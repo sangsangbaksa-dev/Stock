@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#171915">
+<title>Market Desk · 시장 분석실</title>
+<link rel="stylesheet" href="/style.css">
+<script type="module" src="/app.js"></script>
+</head>
+<body>
+<header class="mast"><a href="/" class="brand"><span class="mark"><i></i><i></i><i></i></span> MARKET DESK</a><nav><a href="#performance">수익 현황</a><a href="#portfolio">투자 기록</a><a href="#flow">연결도</a><a href="#team">분석팀</a><a href="#ops">운영</a></nav><span id="mode" class="mode">연결 확인</span></header>
+<main>
+  <section class="hero">
+    <div><div class="eyebrow">CLAUDE RESEARCH DESK</div><h1>운용 현황<span>.</span></h1><p>모의 계좌의 평가액과 누적 손익, AI의 분석 흐름을 확인합니다.</p></div>
+    <div class="clock"><small>서울 · KST</small><strong id="clock">--:--:--</strong><span id="heartbeat">최근 확인 기록 대기</span></div>
+  </section>
+  <section id="performance" class="performance" aria-label="모의 운용 수익 현황">
+    <div class="metrics">
+      <div class="metric"><small>현재 평가액</small><strong id="equity">—</strong></div>
+      <div class="metric"><small>누적 손익</small><strong id="pnl">—</strong></div>
+      <div class="metric"><small>누적 수익률</small><strong id="return">—</strong></div>
+      <div class="metric"><small>최대 낙폭</small><strong id="drawdown">—</strong></div>
+    </div>
+    <div class="chart-panel">
+      <div class="chart-head"><div><h2>자산 추이</h2><p id="source">연결 확인 중</p></div><div class="switch" aria-label="조회 기간"><button data-range="7" aria-pressed="false">7일</button><button data-range="30" aria-pressed="true">30일</button><button data-range="0" aria-pressed="false">전체</button></div></div>
+      <div class="plot"><canvas id="chart" aria-label="모의 계좌 평가액 추이" role="img"></canvas><output id="tooltip" hidden></output></div>
+      <footer class="chart-footer"><span>기준 자본 $10,000 · USD</span><span>모의 운용 · 수수료 0.10% · 슬리피지 0.05%</span></footer>
+    </div>
+  </section>
+  <section id="portfolio" class="portfolio" aria-labelledby="portfolio-title">
+    <div class="heading"><h2 id="portfolio-title">투자 기록</h2><span id="publication-time" class="decision">게시 대기</span></div>
+    <div class="portfolio-grid">
+      <article class="portfolio-card">
+        <h3>10종목 토론 분류</h3>
+        <div id="allocations"></div>
+      </article>
+      <article class="portfolio-card">
+        <h3>현재 뉴스</h3>
+        <div id="news-posts"></div>
+      </article>
+      <article class="portfolio-card">
+        <h3>모의 보유 종목</h3>
+        <div id="holdings"></div>
+      </article>
+      <article class="portfolio-card">
+        <h3>최근 모의 체결</h3>
+        <div id="fills"></div>
+      </article>
+    </div>
+  </section>
+  <section id="flow" class="flow">
+    <div class="heading"><div><div class="eyebrow">AGENT NETWORK</div><h2>에이전트 연결도</h2></div><span id="flow-state" class="decision"></span></div>
+    <div class="flow-board">
+      <div id="flow-map" class="flow-map" aria-label="모델 간 분석 전달 경로"></div>
+      <div class="flow-legend"><span>실선 · 입력 또는 검토 전달</span><span>점선 · 선택 단계의 추가 전달 경로</span></div>
+      <div id="flow-details" class="flow-details" aria-live="polite"></div>
+    </div>
+  </section>
+  <section id="team" class="team">
+    <div class="heading"><div><div class="eyebrow">RESEARCH PIPELINE</div><h2>분석팀</h2></div><span id="decision" class="decision">판정 대기</span></div>
+    <div id="groups" class="groups"></div>
+  </section>
+  <section id="ops" class="ops">
+    <div><div class="eyebrow">OPERATIONS</div><h2>운영 현황</h2></div>
+    <div><small>시세 확인 주기</small><strong>30분</strong></div>
+    <div><small>월간 모델 예산 예약</small><strong id="budget">—</strong><progress id="budget-meter" value="0" max="100"></progress></div>
+    <div><small>운영 모드</small><strong>모의 관찰</strong></div>
+  </section>
+</main>
+<footer class="bottom">MARKET DESK <span>Claude Research · KST</span></footer>
+</body>
+</html>

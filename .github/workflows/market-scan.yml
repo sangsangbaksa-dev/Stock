@@ -1,0 +1,20 @@
+name: Market scan
+on:
+  schedule:
+    - cron: '0,30 * * * *'
+  workflow_dispatch:
+permissions: {}
+jobs:
+  scan:
+    if: ${{ vars.SCAN_URL != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    env:
+      SCAN_URL: ${{ vars.SCAN_URL }}
+      CRON_SECRET: ${{ secrets.CRON_SECRET }}
+    steps:
+      - name: Trigger market scan
+        run: |
+          test -n "$CRON_SECRET"
+          curl --fail --silent --show-error --max-time 130 \
+            --header "Authorization: Bearer $CRON_SECRET" "$SCAN_URL"
