@@ -1,5 +1,6 @@
 import {teams} from './teams.js';
 import {updateFlow} from './flow.js';
+import {desktopState,sourceUrl} from './desktop.js';
 const get=id=>document.getElementById(id);
 const node=(tag,text,cls)=>{const result=document.createElement(tag);result.textContent=text;if(cls)result.className=cls;return result};
 const display=(n,d=2)=>Number.isFinite(n)?n.toLocaleString('en-US',{minimumFractionDigits:d,maximumFractionDigits:d}):'—';
@@ -8,15 +9,18 @@ const format=(date,zone,full=false)=>new Intl.DateTimeFormat('ko',{timeZone:zone
 const money = new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'});
 const shortDate = new Intl.DateTimeFormat('ko-KR',{month:'numeric',day:'numeric',timeZone:'Asia/Seoul'});
 const statusText={complete:'분석 완료',stale:'새 시세 대기',unchanged:'변경 없음',error:'시세 확인 오류'};
-let state={mode:'loading'}, range=30, active=-1, chartData=[];
+let server={mode:'loading'}, imported=null, range=30, active=-1, chartData=[];
 const canvas=get('chart'), ctx=canvas.getContext('2d');
+const dateLabel = t => t && Number.isFinite(Date.parse(t)) ? format(new Date(t),'Asia/Seoul',true)+' KST' : '—';
+const weight = bps => Number.isFinite(bps)?display(bps/100,1)+'%':'—';
 function render() {
+  const state = imported || server;
   const stored = state.snapshot;
   const current = Array.isArray(stored?.publication?.routing);
   const snapshot = current ? stored : null;
-  const account=stored?.performance;
+  const account=stored?.performance || state.comparison?.strategies.ai;
   const mode=get('mode');mode.dataset.mode=state.mode;
-  mode.textContent=({setup:'연결 필요',live:'모의 운용',offline:'연결 오류',loading:'연결 확인'})[state.mode];
+  mode.textContent=({desktop:'Desktop 기록',setup:'연결 필요',live:'모의 운용',offline:'연결 오류',loading:'연결 확인'})[state.mode];
   get('heartbeat').textContent=state.check ? format(new Date(state.check.checkedAt),'Asia/Seoul',true)+' · '+(statusText[state.check.state] || '확인') : state.mode==='setup'?'분석 시작 전':'확인 기록 대기';
   const history = account?.history || [];
   const latest = history.at(-1);
@@ -49,13 +53,75 @@ function render() {
     });
     groups.append(group);
   }
+  renderDesk(state);
+  renderComparison(state.comparison);
+  renderUsage(state);
   renderPortfolio(snapshot?.publication, account);
   updateFlow(state.mode, snapshot);
   draw();
 }
+function renderDesk(state) {
+  const snapshot=state.snapshot;
+  const status=state.mode==='loading'?'연결 상태 확인 중':
+    state.mode==='setup'?'첫 실행 전 · 서버 연결 또는 Claude 결과 불러오기를 기다리는 중':
+    state.mode==='offline'||state.check?.state==='error'?'데이터 연결 또는 분석 실패':
+    !snapshot?'첫 정상 분석 대기':state.check?.state==='stale'?'새 시세 대기':'최근 분석 기록';
+  get('desk-status').textContent=status;
+  get('last-ok').textContent=dateLabel(snapshot?.lastSuccessAt);
+  get('next-scan').textContent=state.nextAt?dateLabel(state.nextAt)+(Date.parse(state.nextAt)<Date.now()?' · 확인 필요':''):state.mode==='desktop'?'수동 실행':'예약 미확인';
+  const inferred=snapshot?.publication?.routing?.find(item=>item.verdict&&item.verdict.action!=='hold');
+  const change=snapshot?.lastChange || (inferred?{...inferred,note:inferred.verdict.note}:null);
+  get('last-change').textContent=change
+    ? change.symbol+' '+weight(change.currentBps)+' → '+weight(change.targetBps)+(change.count>1?' 외 '+(change.count-1)+'종목':'')
+    : snapshot?.publication?'비중 변경 기록 없음':'판단 기록 대기';
+  get('last-reason').textContent=change?.note || '';
+  get('desktop-clear').hidden=!imported;
+}
+
+function renderComparison(comparison) {
+  const container=get('comparison-results');
+  container.replaceChildren();
+  for (const [key,label] of [['ai','AI 토론 전략'],['equal','10종목 동일비중 보유'],['noDebate','토론 생략 전략']]) {
+    const result=comparison?.strategies[key];
+    const card=node('article','','comparison-card');
+    card.append(node('h3',label),node('small','순수익률'),
+      node('strong',result?pct(result.netReturn*100):'—',result?(result.netReturn>=0?'up':'down'):null),
+      node('p','최대 낙폭 '+(result?display(result.drawdown*100)+'%':'—')),
+      node('p','누적 거래비용 '+(result?money.format(result.cost):'—')));
+    container.append(card);
+  }
+  get('comparison-period').textContent=comparison
+    ? dateLabel(comparison.startedAt)+' ~ '+dateLabel(comparison.asOf)+' · 공통 봉 '+comparison.observations+'개'
+    : '동일한 10종목과 시작일, 거래비용으로 비교합니다.';
+  if (comparison?.pairedRounds) {
+    const {ai,equal,noDebate}=comparison.strategies;
+    get('comparison-note').textContent='독립 판단 '+comparison.pairedRounds+'회 반영 · AI의 순수익률 차이: 동일비중 대비 '+
+      display((ai.netReturn-equal.netReturn)*100)+'%p, 토론 생략 대비 '+display((ai.netReturn-noDebate.netReturn)*100)+'%p';
+  } else {
+    get('comparison-note').textContent=comparison
+      ? '공통 초기 배분을 반영했습니다. 첫 독립 판단과 후속 시세가 들어오면 성과 차이를 표시합니다.'
+      : 'Claude 결과에 비교용 시세와 독립 판단 기록이 포함되면 계산을 시작합니다.';
+  }
+}
+const expanded = new Set();
+function renderUsage(state) {
+  const usage=state.usage;
+  const percent=value=>Number.isFinite(value)?display(value,0)+'%':'—';
+  get('usage-session').textContent=percent(usage?.sessionPct);
+  get('usage-week').textContent=percent(usage?.weeklyPct);
+  get('usage-time').textContent=dateLabel(usage?.checkedAt);
+  const log=(state.mode==='desktop'?desktopHistory:state.snapshot?.debateLog || []).slice(-5);
+  const history=get('debate-history');
+  history.replaceChildren();
+  if (!log.length) history.append(node('p','회차별 토론 기록이 아직 없습니다.','portfolio-empty'));
+  for (const entry of log.reverse()) {
+    const row=node('div','','usage-row');
+    row.append(node('time',dateLabel(entry.at)),node('strong','일반 '+entry.debate+'종목 · 긴급 '+entry.urgent+'종목'));
+    history.append(row);
+  }
+}
 function renderPortfolio(post,account){
-  const dateLabel = t => format(new Date(t),'Asia/Seoul',true);
-  get('publication-time').textContent=post ? dateLabel(post.at)+' · KST' : '게시 대기';
+  get('publication-time').textContent=post ? dateLabel(post.at) : '게시 대기';
   const allocations=get('allocations');
   allocations.replaceChildren();
   if (post?.routing) {
@@ -66,10 +132,36 @@ function renderPortfolio(post,account){
     for (const item of post.routing) {
       const row=node('div','','portfolio-row');
       const verdict = item.verdict;
-      row.append(node('strong',item.symbol),node('span',routeLabel[item.route]+' · '+(actionLabel[verdict?.action] || '유지')));
-      if (item.trigger) row.append(node('p','직행 근거 · '+item.trigger));
-      row.append(node('p',verdict && verdict.action!=='hold'
-        ? '목표 '+display(verdict.bps/100,1)+'% · '+verdict.note : verdict?.note || item.note));
+      row.append(node('strong',item.symbol),node('span',routeLabel[item.route]+' · '+(item.waiting?'가격 반응 대기':actionLabel[verdict?.action] || '유지')));
+      row.append(node('p',weight(item.currentBps)+' → '+weight(item.targetBps)+' / '+(item.waiting?item.note:verdict?.note || item.note)));
+      row.append(node('p','판단을 뒤집을 조건 · '+(verdict?.invalidate || item.invalidate || '미기록')));
+      if (item.jury) {
+        const voteLabel={buy:'매수',sell:'축소',hold:'유지'};
+        for (const score of item.jury.results.filter(score=>score.votes)) {
+          row.append(node('p',voteLabel[score.action]+' '+score.votes+'표 · 독립 근거 '+score.independentSources+'개'));
+        }
+      }
+      if (item.volume) {
+        row.append(node('p',item.volume.scope+' 기준 거래량 '+pct(item.volume.percent)+
+          ' · 과거 같은 '+item.volume.slot+' ET ('+item.volume.samples+'일 중앙값)'));
+      }
+      if (item.route==='urgent') row.append(node('p','뉴스 발표 '+dateLabel(item.newsAt)+' / 마지막 시세 '+dateLabel(item.quoteAt)));
+      if (item.sources?.length || item.arguments?.length) {
+        const details=node('details','','row-evidence');
+        details.open=expanded.has(item.symbol);
+        details.ontoggle=()=>details.open?expanded.add(item.symbol):expanded.delete(item.symbol);
+        details.append(node('summary','뉴스 출처와 토론 근거'));
+        for (const entry of item.sources || []) {
+          const r=node('p','');
+          const url=sourceUrl(entry.url);
+          const link=node(url?'a':'span',entry.source || '기사 출처');
+          if(url){link.href=url;link.target='_blank';link.rel='noopener noreferrer';}
+          r.append(link,document.createTextNode(' · '+dateLabel(entry.at)));
+          details.append(r);
+        }
+        for (const argument of item.arguments || []) details.append(node('p',argument.role+' · '+argument.note));
+        row.append(details);
+      }
       allocations.append(row);
     }
   } else {
@@ -92,7 +184,7 @@ function renderPortfolio(post,account){
     const value=position.units*position.mark;
     const row=node('div','','portfolio-row');
     row.append(node('strong',symbol),node('span',money.format(value)+' · '+display(100*value/account.equity,1)+'%'),
-      node('p','평가 기준 '+(position.at ? dateLabel(position.at)+' KST' : '확인 중')));
+      node('p','평가 기준 '+(position.at ? dateLabel(position.at) : '확인 중')));
     holdings.append(row);
   }
   if (!positions.length) holdings.append(node('p','모의 보유 종목이 없습니다.','portfolio-empty'));
@@ -101,7 +193,7 @@ function renderPortfolio(post,account){
   for (const item of (account?.fills || []).slice(-8).reverse()) {
     const row=node('div','','portfolio-row');
     row.append(node('strong',item.symbol+' · '+(item.side==='buy'?'매수':'매도')),
-      node('span',dateLabel(item.at)+' · KST'),node('p',display(item.units,4)+'주 · 수수료 '+money.format(item.fee)));
+      node('span',dateLabel(item.at)),node('p',display(item.units,4)+'주 · 수수료 '+money.format(item.fee)));
     fills.append(row);
   }
   if (!account?.fills?.length) fills.append(node('p','아직 모의 체결이 없습니다.','portfolio-empty'));
@@ -163,8 +255,46 @@ for(const button of document.querySelectorAll('[data-range]'))button.onclick=()=
 };
 const clock=()=>{get('clock').textContent=format(new Date(),'Asia/Seoul')};clock();setInterval(clock,1000);
 async function refresh(){
-  try{const response=await fetch('/api/status',{cache:'no-store'});state=await response.json();}
-  catch{state={mode:'offline'};}
+  try{const response=await fetch('/api/status',{cache:'no-store'});server=await response.json();}
+  catch{server={...server,mode:'offline'};}
   render();
 }
-refresh();setInterval(refresh,60000);
+const importKey='market-desk.desktop.v1';
+const logKey='market-desk.desktop.debates.v1';
+let desktopHistory=[];
+function feedback(message) {
+  const element=get('import-feedback');
+  element.textContent=message;
+  element.hidden=!message;
+}
+try {
+  desktopHistory=JSON.parse(localStorage.getItem(logKey)||'[]') || [];
+  if(!Array.isArray(desktopHistory)) desktopHistory=[];
+  const saved=localStorage.getItem(importKey);
+  if(saved) imported=desktopState(JSON.parse(saved));
+} catch { /* The dashboard can still load its server view. */ }
+get('desktop-file').addEventListener('change',async event=>{
+  const file=event.target.files[0];
+  if(!file) return;
+  try {
+    if(file.size>4*1024*1024) throw Error('4MB 이하의 결과 파일을 선택하세요.');
+    const content=await file.text();
+    imported=desktopState(JSON.parse(content));
+    const {publication}=imported.snapshot;
+    desktopHistory=[...desktopHistory.filter(entry=>entry.at!==publication.at),{at:publication.at,
+      debate:publication.routing.filter(row=>row.route==='debate').length,
+      urgent:publication.routing.filter(row=>row.route==='urgent'&&!row.waiting).length}]
+      .sort((a,b)=>a.at.localeCompare(b.at)).slice(-20);
+    try{localStorage.setItem(importKey,content);localStorage.setItem(logKey,JSON.stringify(desktopHistory));feedback('이 브라우저에 Claude 결과를 불러왔습니다.');}
+    catch{feedback('Claude 결과를 불러왔습니다. 브라우저 저장 공간 부족으로 새로고침하면 사라질 수 있습니다.');}
+    render();
+  } catch(error){feedback('결과를 불러오지 못했습니다. '+error.message);}
+  event.target.value='';
+});
+get('desktop-clear').onclick=()=>{
+  imported=null;
+  try{localStorage.removeItem(importKey);}catch{}
+  feedback('');
+  render();
+};
+render();refresh();setInterval(refresh,60000);

@@ -9,11 +9,22 @@
 <script type="module" src="/app.js"></script>
 </head>
 <body>
-<header class="mast"><a href="/" class="brand"><span class="mark"><i></i><i></i><i></i></span> MARKET DESK</a><nav><a href="#performance">수익 현황</a><a href="#portfolio">투자 기록</a><a href="#flow">연결도</a><a href="#team">분석팀</a><a href="#ops">운영</a></nav><span id="mode" class="mode">연결 확인</span></header>
+<header class="mast"><a href="/" class="brand"><span class="mark"><i></i><i></i><i></i></span> MARKET DESK</a><nav><a href="#latest-decision">최근 판단</a><a href="#comparison">전략 비교</a><a href="#portfolio">투자 기록</a><a href="#flow">연결도</a><a href="#team">분석팀</a><a href="#ops">운영</a></nav><span id="mode" class="mode">연결 확인</span></header>
 <main>
   <section class="hero">
     <div><div class="eyebrow">CLAUDE RESEARCH DESK</div><h1>운용 현황<span>.</span></h1><p>모의 계좌의 평가액과 누적 손익, AI의 분석 흐름을 확인합니다.</p></div>
     <div class="clock"><small>서울 · KST</small><strong id="clock">--:--:--</strong><span id="heartbeat">최근 확인 기록 대기</span></div>
+  </section>
+  <section id="latest-decision" class="decision-desk" aria-labelledby="desk-title">
+    <div class="desk-head"><div><h2 id="desk-title">최근 판단</h2><p id="desk-status" role="status">연결 상태 확인 중</p></div>
+      <div class="import-actions"><label class="import-button" for="desktop-file">Claude 결과 불러오기</label><input id="desktop-file" type="file" accept=".json,application/json"><button id="desktop-clear" type="button" hidden>서버 보기</button></div>
+    </div>
+    <p id="import-feedback" role="status" hidden></p>
+    <dl class="desk-grid">
+      <div><dt>마지막 정상 분석</dt><dd id="last-ok">—</dd></div>
+      <div><dt>다음 분석 예정</dt><dd id="next-scan">—</dd></div>
+      <div><dt>최근 목표 비중 변경</dt><dd id="last-change">—</dd><p id="last-reason"></p></div>
+    </dl>
   </section>
   <section id="performance" class="performance" aria-label="모의 운용 수익 현황">
     <div class="metrics">
@@ -27,6 +38,11 @@
       <div class="plot"><canvas id="chart" aria-label="모의 계좌 평가액 추이" role="img"></canvas><output id="tooltip" hidden></output></div>
       <footer class="chart-footer"><span>기준 자본 $10,000 · USD</span><span>모의 운용 · 수수료 0.10% · 슬리피지 0.05%</span></footer>
     </div>
+  </section>
+  <section id="comparison" class="comparison" aria-labelledby="comparison-title">
+    <div class="heading"><div><h2 id="comparison-title">전략 비교</h2><p id="comparison-period">동일한 10종목과 시세로 계산한 모의 성과</p></div></div>
+    <div class="comparison-grid" id="comparison-results"></div>
+    <p class="comparison-foot" id="comparison-note">Claude 결과에 비교용 시세가 포함되면 순수익률과 최대 낙폭을 계산합니다.</p>
   </section>
   <section id="portfolio" class="portfolio" aria-labelledby="portfolio-title">
     <div class="heading"><h2 id="portfolio-title">투자 기록</h2><span id="publication-time" class="decision">게시 대기</span></div>
@@ -66,6 +82,15 @@
     <div><small>시세 확인 주기</small><strong>30분</strong></div>
     <div><small>월간 모델 예산 예약</small><strong id="budget">—</strong><progress id="budget-meter" value="0" max="100"></progress></div>
     <div><small>운영 모드</small><strong>모의 관찰</strong></div>
+  </section>
+  <section class="usage-panel" aria-labelledby="usage-title">
+    <div class="heading"><h2 id="usage-title">Claude 사용량과 토론 기록</h2></div>
+    <div class="usage-grid">
+      <div><small>세션 사용량</small><strong id="usage-session">—</strong></div>
+      <div><small>주간 사용량</small><strong id="usage-week">—</strong></div>
+      <div><small>Desktop에서 확인한 시각</small><strong id="usage-time">—</strong></div>
+    </div>
+    <div id="debate-history"></div>
   </section>
 </main>
 <footer class="bottom">MARKET DESK <span>Claude Research · KST</span></footer>
