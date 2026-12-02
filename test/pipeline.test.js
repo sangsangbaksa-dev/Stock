@@ -14,6 +14,9 @@ test('role budget and model assignments',()=>{
   assert.equal(stages.find(stage=>stage.id==='judge').name,'Fable');
   assert.equal(stages.find(stage=>stage.id==='audit').name,'Opus');
   assert.throws(()=>parseReview('[{"id":1,"status":"buy","note":"bad"}]',stages.at(-1)));
+  const judge = stages.find(stage=>stage.id==='judge');
+  const contradictory = [{id:1,status:'hold',note:'보류',orders:[{symbol:'AAPL',action:'buy',bps:500,note:'매수'}]}];
+  assert.throws(()=>parseReview(JSON.stringify(contradictory),judge,{allowed:{AAPL:'buy'},portfolio:{holdings:[]}}),/최종 상태/);
 });
 
 function mockServices(t) {
@@ -131,7 +134,7 @@ test('unverified news and inconsistent final actions cannot create orders',async
   const next = new Date(now.getTime()+1800000);
   assert.deepEqual(await scan(next),{state:'complete',decision:'hold'});
   const last = (await latest()).snapshot;
-  assert.equal(last.panel.urgent,0);
+  assert.deepEqual(last.panel,{debate:0,urgent:0,skip:10});
   assert.deepEqual(last.publication.orders,[]);
 });
 
