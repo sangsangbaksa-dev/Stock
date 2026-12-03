@@ -14,7 +14,7 @@ const feeds = stages.slice(1).flatMap(stage=>
 const trunk = new Set(['market:quality','market:research','market:audit','quality:triage','research:strategy',
   'market:news','news:triage','triage:debate','debate:jury','triage:risk','triage:strategy','strategy:judge','jury:judge','risk:judge','judge:report']);
 const payloads = {
-  market:'Alpaca 입력',news:'뉴스 근거',triage:'10종목 선별 · 일반 토론 최대 5개',strategy:'대회 전략 검토',quality:'시세 점검',research:'시장 가설 및 근거',audit:'독립 감사',
+  market:'Alpaca 입력',news:'뉴스 근거',triage:'10종목 선별 · 일반 토론 최대 5개',strategy:'전략 검토 및 모의 복기',quality:'시세 점검',research:'시장 가설 및 근거',audit:'독립 감사',
   debate:'찬반 논거 및 반론',jury:'독립 투표 3표',risk:'위험 재검토 결과',judge:'모의 판정',report:'최종 보고'
 };
 const svgNS = 'http://www.w3.org/2000/svg';
@@ -137,7 +137,7 @@ function renderDetails() {
     if (inputIndex>=0) inbound[inputIndex]=sharedInput;
     else inbound.unshift(sharedInput);
   }
-  if (!stage.roles) outbound.push('대회 전략 분석 · 완료 일봉 및 주봉');
+  if (!stage.roles) outbound.push('전략 분석·복기 · 완료 일봉 및 주봉');
   if (!outbound.length) outbound.push('대시보드 · 최종 보고');
   if (selected==='judge') outbound.push('대시보드 · 종목별 모의 매수·매도·유지');
   for (const [label,items] of [['받는 정보',inbound],['보내는 정보',outbound]]) {
