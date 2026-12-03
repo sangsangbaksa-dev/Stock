@@ -8,6 +8,7 @@ import {krxReviewPolicy,priceOrigin} from '../public/trade-case.js';
 import {jurySummary} from '../public/comparison.js';
 import {claimKrxBudget,checkKrxBudgetClaim} from '../lib/krx-budget-store.js';
 import {krxBudgetId} from '../public/krx-budget.js';
+import {matchingKrxCoverage} from '../public/krx-coverage.js';
 
 const root=resolve(process.env.MARKET_DESK_DIR || '.market-desk');
 const readJson=async file=>JSON.parse(await readFile(file,'utf8'));
@@ -85,7 +86,7 @@ async function validate(file,packetFile,symbolCap) {
   if (korean && (packet.reviewPolicy!==krxReviewPolicy || draft.reviewPolicy!==krxReviewPolicy || result.reviewPolicy!==krxReviewPolicy)) {
     throw Error('최신 한국장 점검 파일의 reviewPolicy를 유지하세요.');
   }
-  if (korean && ['listed','requested','fresh'].some(key=>result.coverage?.[key]!==draft.coverage?.[key])) {
+  if (korean && !matchingKrxCoverage(draft,result)) {
     throw Error('점검 원본의 모집단·조회·최신 시세 집계를 유지하세요.');
   }
   const state=desktopState(result);
@@ -96,7 +97,7 @@ async function validate(file,packetFile,symbolCap) {
   }
   for (const row of result.rows) {
     const evidence=draft.rows.find(item=>item.symbol===row.symbol);
-    if (!evidence || ['quoteAt','newsAt','trigger','currentBps',...(korean?['sector','name']:[])].some(key=>row[key]!==evidence[key])) {
+    if (!evidence || ['quoteAt','newsAt','trigger','currentBps',...(korean?['sector','name','listingMarket','sectorSource']:[])].some(key=>row[key]!==evidence[key])) {
       throw Error('점검 기록의 종목·시각·긴급 조건·현재 비중을 유지하세요.');
     }
     if (!packet.review.includes(row.symbol) && row.route!=='skip' || evidence.route==='urgent' && row.route!=='urgent'

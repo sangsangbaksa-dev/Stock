@@ -1,6 +1,7 @@
 import {jurySummary,runComparison,time} from './comparison.js';
 
 import {krxSymbol,validateKrxTargets} from './krx-result.js';
+import {normaliseKrxCoverage} from './krx-coverage.js';
 
 const iso = value => Number.isFinite(time(value)) ? new Date(time(value)).toISOString() : null;
 const str = (value,length=200) => typeof value==='string' ? value.trim().slice(0,length) : '';
@@ -55,11 +56,7 @@ export function desktopState(input) {
   }
   const comparison=input.comparison ? runComparison(input.comparison,[...seen],korean) : null;
   if (comparison && time(comparison.asOf)>time(checkedAt)) throw Error('점검 이후 가격을 비교 기록에 사용할 수 없습니다.');
-  const c=input.coverage;
-  const coverage=korean && c && [c.listed,c.requested,c.fresh].every(Number.isSafeInteger)
-    && c.listed>=c.requested && c.requested===routing.length
-    && c.fresh===routing.filter(row=>row.quoteAt && time(row.quoteAt)<=time(checkedAt)).length
-    ? {listed:c.listed,requested:c.requested,fresh:c.fresh} : null;
+  const coverage=korean?normaliseKrxCoverage(input.coverage,input.rows,input.checkedAt):null;
   const decision=routing.some(row=>row.verdict)?'watch':'hold';
   const success=input.state==='complete'?checkedAt:iso(input.lastSuccessAt);
   const change=input.lastChange;

@@ -141,6 +141,15 @@ function renderPortfolio(post,account){
     allocations.append(node('p',`관찰 ${post.routing.length}종목 · 토론 ${count('debate')}/5 · 긴급 직행 ${count('urgent')}`,'portfolio-meta'));
     if (post.coverage) allocations.append(node('p','상장주 목록 '+post.coverage.listed.toLocaleString('ko-KR')+
       '종목 · 장중 조회 '+post.coverage.requested+'종목 · 최신 봉 확인 '+post.coverage.fresh+'종목','portfolio-meta'));
+    if (post.coverage?.markets) {
+      const coverageDetail=node('details','','portfolio-meta');
+      coverageDetail.append(node('summary','시장별 조회와 자료 누락'));
+      for (const [market,stats] of Object.entries(post.coverage.markets)) {
+        coverageDetail.append(node('p',market+' · 상장 '+stats.listed+' · 조회 '+stats.requested+
+          ' · 최신 봉 '+stats.fresh+' · 분석 자료 '+stats.ready+' · 업종 확인 '+stats.industryKnown));
+      }
+      allocations.append(coverageDetail);
+    }
     const routeLabel = {debate:'일반 토론',urgent:'긴급 직행',skip:'토론 생략'};
     const actionLabel = {buy:'모의 매수',sell:'모의 매도',hold:'유지'};
     for (const item of post.routing) {
