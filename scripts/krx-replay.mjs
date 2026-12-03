@@ -1,0 +1,18 @@
+import {readFile,stat} from 'node:fs/promises';
+import {replayKrxBasket} from '../lib/krx-paper-replay.js';
+
+try {
+  const [file,...extra]=process.argv.slice(2);
+  if (!file || extra.length) throw Error('사용법: npm run kr:replay -- 가격과 시점별 바스켓.json');
+  const info=await stat(file);
+  if (!info.isFile()||info.size>64*1024*1024) throw Error('64MB 이하의 일반 JSON 파일을 지정하세요.');
+  const input=JSON.parse(await readFile(file,'utf8'));
+  const replay=replayKrxBasket(input);
+  const stress=replayKrxBasket({...input,slippageBps:Math.min(1000,input.slippageBps*2+10),
+    participationBps:Math.max(1,Math.floor(input.participationBps/2))});
+  console.log(JSON.stringify({base:replay,stress:{slippageBps:Math.min(1000,input.slippageBps*2+10),
+    participationBps:Math.max(1,Math.floor(input.participationBps/2)),result:stress}},null,2));
+} catch(error) {
+  console.error(error.message);
+  process.exitCode=1;
+}

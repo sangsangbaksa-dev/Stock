@@ -8,6 +8,7 @@ import {krxSymbol} from '../public/krx-result.js';
 import {krxReviewPolicy,priceOrigin,validKrxCost} from '../public/trade-case.js';
 import {budgetTier,krxBudgetId} from '../public/krx-budget.js';
 import {paperBasket} from '../lib/krx-basket.js';
+import {fetchKindIndustries,listingIndustry} from '../lib/krx-industries.js';
 
 const root=resolve(process.env.MARKET_DESK_DIR || '.market-desk','kr');
 const read=async path=>JSON.parse(await readFile(path,'utf8'));
@@ -24,7 +25,7 @@ async function save(file,value) {
 async function scan() {
   const now=new Date();
   const [op='check',...rest]=process.argv.slice(2);
-  if (!['check','universe','usage'].includes(op) || (op!=='usage' && rest.length)) throw Error('사용법: npm run kr:universe 또는 npm run kr:check');
+  if (!['check','universe','usage','sectors'].includes(op) || (op!=='usage' && rest.length)) throw Error('사용법: npm run kr:universe, npm run kr:sectors 또는 npm run kr:check');
   await mkdir(root,{recursive:true,mode:0o700});
   const usageFile=seoulDay(now)+'-usage.json';
   if (op==='usage') {
@@ -40,9 +41,16 @@ async function scan() {
       return {mode:'usage',...usage,budget:budgetTier(usage,now)};
     } finally { await rm(lock,{recursive:true,force:true}); }
   }
+  if (op==='sectors') {
+    const official=await fetchKindIndustries();
+    const file=join(root,'kind-industries.json');
+    await save(file,official);
+    return {mode:'sectors',counts:official.counts,checkedAt:official.checkedAt,file};
+  }
   const timing=op==='check'?await sessionTiming(now,await optional('calendar.json',{})):null;
   if (op==='check' && !timing) return {mode:'closed',nextAt:null};
   const {dates,listings}=await fetchUniverse();
+  const universeCapturedAt=new Date().toISOString();
   const counts=Object.fromEntries(markets.map(m=>[m,listings.filter(row=>row.market===m).length]));
   const file=join(root,'universe.json');
   await save(file,{source:'한국투자증권 종목 마스터',dates,counts,listings});
@@ -58,6 +66,18 @@ async function scan() {
     const previous=await Promise.all(entries.map(f=>read(join(folder,f))));
     const seen=new Set(previous.flatMap(p=>p.eventKeys));
     const positions=await optional('positions.json',null), sectors=await optional('sectors.json',{});
+    let industries=await optional('kind-industries.json',null), industryIssue=null;
+    if (industries?.day!==timing.day) {
+      try {
+        // Concurrent data scans are already serialized by the day lock.
+        industries=await fetchKindIndustries();
+        await save(join(root,'kind-industries.json'),industries);
+      } catch(error) {
+        industryIssue=error.message;
+        const age=now-Date.parse(industries?.checkedAt);
+        if (!(age>=0 && age<=7*86400000)) industries=null;
+      }
+    }
     if (positions!==null && (typeof positions!=='object' || Array.isArray(positions) ||
         Object.entries(positions).some(([s,b])=>!krxSymbol(s)||!Number.isInteger(b)||b<0||b>10000) ||
         Object.values(positions).reduce((sum,b)=>sum+b,0)>10000 || Object.values(positions).filter(b=>b>0).length>10)) throw Error('positions.json 보유 비중 오류');
@@ -94,15 +114,23 @@ async function scan() {
     packet.draft.market='KRX';
     packet.draft.coverage={listed:listings.length,requested:series.length,
       fresh:packet.draft.rows.filter(row=>row.quoteAt).length};
-    packet.draft.rows.forEach((row,i)=>Object.assign(row,{name:coverage[i].name,sector:sectors[row.symbol]||null}));
+    packet.draft.rows.forEach((row,i)=>Object.assign(row,{name:coverage[i].name,...listingIndustry(coverage[i],sectors,industries)}));
+    packet.sectorCoverage={checkedAt:industries?.checkedAt??null,issue:industryIssue,
+      matched:packet.draft.rows.filter(row=>row.sectorSource==='KRX KIND').length,
+      manual:packet.draft.rows.filter(row=>row.sectorSource==='사용자 지정').length,
+      unmapped:packet.draft.rows.filter(row=>!row.sector).length};
     packet.paperBasket=paperBasket(packet);
+    if (packet.paperBasket.holdings.length) packet.paperReplaySnapshot={
+      observedAt:new Date().toISOString(),universeAsOf:universeCapturedAt,
+      holdings:packet.paperBasket.holdings.map(({symbol,sector,paperBps})=>({symbol,sector,paperBps}))
+    };
     if (timing.slot===timing.session.end && packet.mode==='urgent') {
       packet.mode='data'; packet.review=[]; packet.facts=[];
     }
     // Keep failed slots retryable. Atomic rename publishes a complete packet only.
     if (packet.mode==='error') throw Error('현재 슬롯의 완결 시세를 확인하지 못했습니다.');
     await save(slotFile,packet);
-    return {mode:packet.mode,file:slotFile,total:listings.length,review:packet.review,issues:packet.issues,usage:usage??null,budget:packet.budget,nextAt:null};
+    return {mode:packet.mode,file:slotFile,total:listings.length,review:packet.review,issues:packet.issues,usage:usage??null,budget:packet.budget,sectorCoverage:packet.sectorCoverage,nextAt:null};
   } finally { await rm(lock,{recursive:true,force:true}); }
 }
 try { console.log(JSON.stringify(await scan())); } catch(e) { console.error(JSON.stringify({mode:'error',message:e.message})); process.exitCode=1; }
