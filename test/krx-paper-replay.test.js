@@ -1,0 +1,103 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {replayKrxBasket} from '../lib/krx-paper-replay.js';
+
+const a='005930', b='000660';
+const t=(day,clock)=>'2026-12-'+day+'T'+clock+':00+09:00';
+const quote=(open=10000,close=open,openVolume=100000)=>({open,close,openVolume,halted:false,corporateAction:false});
+const q=(day,quotes,clock='09:00',end='09:30')=>({at:t(day,clock),closeAt:t(day,end),quotes});
+const plan=(day,which,clock='08:45')=>({observedAt:t(day,clock),universeAsOf:t(day,'08:30'),
+  holdings:which.map(symbol=>({symbol,sector:'반도체',paperBps:800}))});
+function fixture() {
+  return {source:'synthetic test only',initialKrw:10000000,feeBps:10,slippageBps:10,
+    participationBps:100,sellTaxBps:{[a]:20,[b]:30},
+    snapshots:[plan('01',[a]),plan('02',[b])],
+    frames:[q('01',{[a]:quote()}),q('02',{[a]:quote(10000,9000),[b]:quote(10000,12000)})]};
+}
+test('replay uses the same entry, then integer-share rotation against fixed holdings and deducts costs',()=>{
+  const result=replayKrxBasket(fixture());
+  assert.equal(result.strategy.positions[a],undefined);
+  assert.ok(result.strategy.positions[b]>0);
+  assert.ok(Number.isInteger(result.strategy.positions[b]));
+  assert.ok(result.baseline.positions[a]>0);
+  assert.ok(result.strategy.cashKrw>=2000000);
+  assert.ok(result.strategy.costKrw>result.baseline.costKrw);
+  assert.ok(result.latestAligned.differenceKrw>0);
+  assert.equal(result.unprocessedSnapshots,0);
+});
+test('same-minute or future observations do not execute at a known open',()=>{
+  const f=fixture();
+  f.snapshots=[plan('01',[a],'09:00')];
+  f.frames=[q('01',{[a]:quote(10000,20000)}),q('01',{[a]:quote(20000,20000)},'09:30','10:00')];
+  const result=replayKrxBasket(f);
+  assert.equal(result.baseline.positions[a],40);
+  assert.ok(result.baseline.returnPct<0);
+  f.snapshots[0].universeAsOf=t('01','09:30');
+  assert.throws(()=>replayKrxBasket(f),/당시 저장/);
+});
+test('opening quantity limits and closing quote omissions remain visible',()=>{
+  const f=fixture();
+  f.frames[0].quotes[a].openVolume=300;
+  f.frames[1].quotes[b].close=null;
+  const result=replayKrxBasket(f);
+  assert.equal(result.baseline.positions[a],3);
+  assert.equal(result.baseline.partialRounds,1);
+  assert.equal(result.strategy.unmarkedFrames,1);
+  assert.equal(result.latestAligned.at,'2026-12-01T00:30:00.000Z');
+});
+test('zero or missing opening print never fills; no quote is synthesized from the close',()=>{
+  const f=fixture();
+  f.frames[0].quotes[a].openVolume=0;
+  f.frames[1].quotes[b].openVolume=null;
+  const r=replayKrxBasket(f);
+  assert.equal(r.strategy.fills,0);
+  assert.equal(r.strategy.waitRounds,2);
+  assert.equal(r.strategy.expiredRounds,1);
+  assert.equal(r.latestAligned,null);
+});
+test('corporate action halts unadjusted performance; no unknown market orders or assumed zeros',()=>{
+  const f=fixture();
+  f.frames[1].quotes[a].corporateAction=true;
+  assert.ok(replayKrxBasket(f).strategy.paused);
+  f.sellTaxBps={};
+  assert.throws(()=>replayKrxBasket(f),/매도비용/);
+});
+test('basket drift with one partially sold ticker does not open a fourth name in its sector',()=>{
+  const f=fixture(), c='005380', d='000270';
+  f.sellTaxBps[c]=20;f.sellTaxBps[d]=20;
+  f.snapshots=[plan('01',[a,b,c]),plan('02',[b,c,d])];
+  f.frames=[q('01',Object.fromEntries([a,b,c].map(s=>[s,quote()]))),
+    q('02',{[a]:quote(10000,10000,200),[b]:quote(),[c]:quote(),[d]:quote()})];
+  const r=replayKrxBasket(f);
+  assert.equal(Object.keys(r.strategy.positions).length,3);
+  assert.equal(r.strategy.positions[d],undefined);
+  assert.ok(r.strategy.positions[a]>0);
+});
+
+test('seeded market stress conserves cash/whole shares and preserves the holding count cap',()=>{
+  let seed=91203;
+  const draw=max=>{seed=(1664525*seed+1013904223)>>>0;return seed%max;};
+  const symbols=Array.from({length:15},(_,i)=>String(100000+i));
+  const snapshot=(date,list)=>({...plan(date,[]),holdings:list.map((symbol,i)=>({
+    symbol,sector:'sector'+(symbols.indexOf(symbol)%5),paperBps:800
+  }))});
+  for(let i=0;i<150;i++){
+    const before=symbols.slice(0,10),after=symbols.slice(5);
+    const quotes=()=>Object.fromEntries(symbols.map(s=>[s,quote(1000+draw(30000),1000+draw(30000),1+draw(100000))]));
+    const f={source:'seeded synthetic stress',initialKrw:50000000,feeBps:2+draw(40),slippageBps:5+draw(80),
+      participationBps:10+draw(901),sellTaxBps:Object.fromEntries(symbols.map(s=>[s,1+draw(70)])),
+      snapshots:[snapshot('01',before),snapshot('02',after)],
+      frames:[q('01',quotes()),q('02',quotes())]};
+    const played=replayKrxBasket(f);
+    for (const book of [played.strategy,played.baseline]){
+      assert.ok(book.cashKrw>=0);
+      assert.ok(Object.values(book.positions).every(n=>Number.isInteger(n)&&n>0));
+      assert.ok(Object.keys(book.positions).length<=10);
+      for(let sector=0;sector<5;sector++){
+        assert.ok(Object.keys(book.positions).filter(s=>symbols.indexOf(s)%5===sector).length<=3);
+      }
+      assert.ok(book.costKrw>=0);
+      assert.ok(Number.isFinite(book.returnPct));
+    }
+  }
+});
