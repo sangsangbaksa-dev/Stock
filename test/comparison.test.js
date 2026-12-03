@@ -58,3 +58,18 @@ test('volume compares only the same New York bar across days and daylight change
   ];
   assert.deepEqual(compareVolume(bars),{scope:'Alpaca IEX',slot:'09:30',samples:3,percent:50});
 });
+
+test('AI-only decision tracks net performance without inventing an independent opinion',()=>{
+  const frames=[
+    {at:at('14:00'),open:table(100),close:table(100),decidedAt:at('14:31'),ai:table(750,1000)},
+    {at:at('15:00'),open:table(100),close:table(100,125)}
+  ];
+  const result=runComparison({symbols,frames},symbols);
+  assert.equal(result.appliedRounds,1);
+  assert.equal(result.pairedRounds,0);
+  assert.deepEqual(Object.keys(result.strategies.ai.positions),symbols);
+  const stockValue=Object.values(result.strategies.ai.positions).reduce((sum,p)=>sum+p.units*p.mark,0);
+  assert.ok(Math.abs(result.strategies.ai.cash+stockValue-result.strategies.ai.equity)<1e-8);
+  assert.equal(result.strategies.noDebate,undefined);
+  assert.ok(result.strategies.ai.equity>result.strategies.equal.equity);
+});

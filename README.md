@@ -2,7 +2,19 @@
 
 미국 주식 시장을 30분마다 확인하는 모의 분석 대시보드. 서버의 기본 감시 종목은 10개이며 스캔이 완료되면 종목별 토론 분류와 모의 판단을 게시합니다.
 
-## 실행 흐름
+## Claude Desktop 구독으로 운영하기
+
+Node.js 24와 Alpaca paper 계정의 시세 조회 키를 준비합니다. 로컬 `.env`에 `ALPACA_KEY`, `ALPACA_SECRET`을 저장한 후 프로젝트 폴더에서 실행합니다.
+
+```sh
+node --env-file=.env scripts/desktop-check.mjs
+```
+
+미국 정규장에 30분 간격으로 이 명령을 실행하세요. 예약하려면 사용자 컴퓨터에서 스케줄러를 별도로 설정해야 합니다. 뉴욕 시각 10:00과 해당 거래일 폐장 30분 전에 전체 검토가 가능하고, 다른 회차는 긴급 종목만 검토합니다. 모델 작업은 Claude Desktop의 Code에서 [CLAUDE.md](CLAUDE.md)를 따릅니다. 이 경로에서는 Anthropic API 키나 Vercel Cron이 필요하지 않습니다.
+
+순수익률과 최대 낙폭을 동일비중 보유와 비교합니다. 독립 비교 모델을 생략한 회차에는 비교 JSON에서 `noDebate`를 생략하세요. 의도적으로 보유를 유지하기로 결정한 경우에만 `null`을 사용합니다. 사용량은 실제로 확인한 시각과 함께 입력하며 `usage.fableWeeklyPct`는 선택 항목입니다.
+
+## 별도 과금 서버 API 실행 흐름
 
 Sonnet 시세 점검, Fable 가설·뉴스 분석, Opus 독립 감사 → Fable 토론 선별 → Opus 종목별 토론·배심 또는 Fable 긴급 위험 점검 → Fable 최종 판단 → Opus 보고.
 
