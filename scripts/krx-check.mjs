@@ -9,6 +9,7 @@ import {krxReviewPolicy,priceOrigin,validKrxCost} from '../public/trade-case.js'
 import {budgetTier,krxBudgetId} from '../public/krx-budget.js';
 import {paperBasket} from '../lib/krx-basket.js';
 import {fetchKindIndustries,listingIndustry} from '../lib/krx-industries.js';
+import {krxCoverage} from '../lib/krx-coverage.js';
 
 const root=resolve(process.env.MARKET_DESK_DIR || '.market-desk','kr');
 const read=async path=>JSON.parse(await readFile(path,'utf8'));
@@ -112,9 +113,9 @@ async function scan() {
     packet.roundTripCostBps=Object.fromEntries(coverage.map(({symbol})=>[symbol,costs[symbol]??costs.default??null]));
     packet.priceEvidenceIds=Object.fromEntries(packet.facts.filter(f=>f.fresh).map(f=>[f.symbol,priceOrigin(f.symbol)]));
     packet.draft.market='KRX';
-    packet.draft.coverage={listed:listings.length,requested:series.length,
-      fresh:packet.draft.rows.filter(row=>row.quoteAt).length};
-    packet.draft.rows.forEach((row,i)=>Object.assign(row,{name:coverage[i].name,...listingIndustry(coverage[i],sectors,industries)}));
+    packet.draft.rows.forEach((row,i)=>Object.assign(row,{name:coverage[i].name,listingMarket:coverage[i].market,
+      ...listingIndustry(coverage[i],sectors,industries)}));
+    packet.draft.coverage=krxCoverage(listings,packet.draft.rows,series);
     packet.sectorCoverage={checkedAt:industries?.checkedAt??null,issue:industryIssue,
       matched:packet.draft.rows.filter(row=>row.sectorSource==='KRX KIND').length,
       manual:packet.draft.rows.filter(row=>row.sectorSource==='사용자 지정').length,
@@ -130,7 +131,7 @@ async function scan() {
     // Keep failed slots retryable. Atomic rename publishes a complete packet only.
     if (packet.mode==='error') throw Error('현재 슬롯의 완결 시세를 확인하지 못했습니다.');
     await save(slotFile,packet);
-    return {mode:packet.mode,file:slotFile,total:listings.length,review:packet.review,issues:packet.issues,usage:usage??null,budget:packet.budget,sectorCoverage:packet.sectorCoverage,nextAt:null};
+    return {mode:packet.mode,file:slotFile,total:listings.length,review:packet.review,issues:packet.issues,usage:usage??null,budget:packet.budget,coverage:packet.draft.coverage,sectorCoverage:packet.sectorCoverage,nextAt:null};
   } finally { await rm(lock,{recursive:true,force:true}); }
 }
 try { console.log(JSON.stringify(await scan())); } catch(e) { console.error(JSON.stringify({mode:'error',message:e.message})); process.exitCode=1; }
