@@ -1,0 +1,92 @@
+import {mkdir,readFile,readdir,rename,rm,writeFile} from 'node:fs/promises';
+import {join,resolve} from 'node:path';
+import {randomUUID} from 'node:crypto';
+import {fetchUniverse,markets,seoulDay,selectCoverage} from '../lib/krx-universe.js';
+import {loadStock,sessionTiming} from '../lib/krx-feed.js';
+import {buildDesktopCheck} from '../lib/desktop-check.js';
+import {krxSymbol} from '../public/krx-result.js';
+
+const root=resolve(process.env.MARKET_DESK_DIR || '.market-desk','kr');
+const read=async path=>JSON.parse(await readFile(path,'utf8'));
+async function optional(name,fallback) {
+  try { return await read(join(root,name)); } catch(e) { if(e.code==='ENOENT') return fallback; throw e; }
+}
+async function save(file,value) {
+  const tmp=file+'.'+randomUUID()+'.tmp';
+  try {
+    await writeFile(tmp,JSON.stringify(value)+'\n',{mode:0o600});
+    await rename(tmp,file);
+  } finally { await rm(tmp,{force:true}); }
+}
+async function scan() {
+  const now=new Date();
+  const [op='check',...rest]=process.argv.slice(2);
+  if (!['check','universe','usage'].includes(op) || (op!=='usage' && rest.length)) throw Error('사용법: npm run kr:universe 또는 npm run kr:check');
+  await mkdir(root,{recursive:true,mode:0o700});
+  const usageFile=seoulDay(now)+'-usage.json';
+  if (op==='usage') {
+    if (rest.length<2 || rest.length>3 || rest.some(s=>!/^\d+(?:\.\d+)?$/.test(s) || Number(s)>100)) throw Error('사용법: npm run kr:usage -- 세션% 주간% [모델주간%] (숫자만)');
+    const lock=join(root,'.usage-lock');
+    await mkdir(lock);
+    try {
+      const previous=await optional(usageFile,null);
+      const [sessionPct,weeklyPct,fableWeeklyPct]=rest.map(Number);
+      const usedToday=(previous?.usedToday || 0)+Math.max(0,weeklyPct-(previous?.weeklyPct??weeklyPct));
+      const usage={checkedAt:now.toISOString(),sessionPct,weeklyPct,fableWeeklyPct:fableWeeklyPct??null,usedToday};
+      await save(join(root,usageFile),usage);
+      return {mode:'usage',...usage};
+    } finally { await rm(lock,{recursive:true,force:true}); }
+  }
+  const timing=op==='check'?await sessionTiming(now,await optional('calendar.json',{})):null;
+  if (op==='check' && !timing) return {mode:'closed',nextAt:null};
+  const {dates,listings}=await fetchUniverse();
+  const counts=Object.fromEntries(markets.map(m=>[m,listings.filter(row=>row.market===m).length]));
+  const file=join(root,'universe.json');
+  await save(file,{source:'한국투자증권 종목 마스터',dates,counts,listings});
+  if (op==='universe') return {mode:'universe',dates,counts,total:listings.length,file};
+  if (Object.values(dates).some(date=>date!==timing.day)) throw Error('당일 3개 시장 종목 마스터가 필요합니다.');
+  const folder=join(root,timing.day), slotFile=join(folder,new Date(timing.slot).toISOString().slice(11,16).replace(':','')+'Z.json');
+  await mkdir(folder,{recursive:true,mode:0o700});
+  const lock=join(folder,'.checking');
+  try { await mkdir(lock); } catch(e) { if (e.code==='EEXIST') return {mode:'busy'}; throw e; }
+  try {
+    const entries=(await readdir(folder)).filter(f=>/^\d{4}Z\.json$/.test(f));
+    if (entries.some(f=>join(folder,f)===slotFile)) return {mode:'duplicate',file:slotFile};
+    const previous=await Promise.all(entries.map(f=>read(join(folder,f))));
+    const seen=new Set(previous.flatMap(p=>p.eventKeys));
+    const positions=await optional('positions.json',null), sectors=await optional('sectors.json',{});
+    if (positions!==null && (typeof positions!=='object' || Array.isArray(positions) ||
+        Object.entries(positions).some(([s,b])=>!krxSymbol(s)||!Number.isInteger(b)||b<0||b>10000) ||
+        Object.values(positions).reduce((sum,b)=>sum+b,0)>10000 || Object.values(positions).filter(b=>b>0).length>10)) throw Error('positions.json 보유 비중 오류');
+    const coverage=selectCoverage(listings,positions);
+    if (!coverage.length) return {mode:'data',counts,review:[]};
+    const series=[];
+    for (let i=0;i<coverage.length;i+=2) {
+      series.push(...await Promise.all(coverage.slice(i,i+2).map(row=>loadStock(row,timing))));
+    }
+    const weights=Object.fromEntries(coverage.map(({symbol})=>[symbol,positions===null?null:positions[symbol]??0]));
+    const packet=buildDesktopCheck({now,timing,series,feed:{items:series.flatMap(r=>r.news)},positions:weights,seen,korean:true});
+    if (packet.mode==='full') {
+      packet.review=packet.facts.filter(f=>f.fresh).map(f=>f.symbol);
+      packet.facts=packet.facts.filter(f=>f.fresh);
+    }
+    const usage=await optional(usageFile,null);
+    if (usage) packet.draft.usage=usage;
+    if (usage && (usage.usedToday>=20 || [usage.sessionPct,usage.weeklyPct,usage.fableWeeklyPct].includes(100))) {
+      packet.mode='data'; packet.review=[]; packet.facts=[]; packet.hold='확인된 구독 한도 도달';
+    }
+    packet.daily=series.map(r=>r.daily).filter(Boolean);
+    packet.issues=series.filter(r=>r.issue).map(({symbol,issue})=>({symbol,issue}));
+    packet.universe={dates,counts,total:listings.length};
+    packet.draft.market='KRX';
+    packet.draft.rows.forEach((row,i)=>Object.assign(row,{name:coverage[i].name,sector:sectors[row.symbol]||null}));
+    if (timing.slot===timing.session.end && packet.mode==='urgent') {
+      packet.mode='data'; packet.review=[]; packet.facts=[];
+    }
+    // Keep failed slots retryable. Atomic rename publishes a complete packet only.
+    if (packet.mode==='error') throw Error('현재 슬롯의 완결 시세를 확인하지 못했습니다.');
+    await save(slotFile,packet);
+    return {mode:packet.mode,file:slotFile,total:listings.length,review:packet.review,issues:packet.issues,usage:usage??'실행 전 /usage 확인',hold:packet.hold,nextAt:null};
+  } finally { await rm(lock,{recursive:true,force:true}); }
+}
+try { console.log(JSON.stringify(await scan())); } catch(e) { console.error(JSON.stringify({mode:'error',message:e.message})); process.exitCode=1; }

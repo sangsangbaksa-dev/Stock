@@ -3,6 +3,7 @@ import {basename,join,resolve} from 'node:path';
 import {buildDesktopCheck,calendarWindow,desktopSlot,validateDesktopAllocation} from '../lib/desktop-check.js';
 import {candidateSymbols,dailyFacts,market,marketCalendar,newsFacts} from '../lib/pipeline.js';
 import {desktopState} from '../public/desktop.js';
+import {seoulDay} from '../lib/krx-universe.js';
 import {jurySummary} from '../public/comparison.js';
 
 const root=resolve(process.env.MARKET_DESK_DIR || '.market-desk');
@@ -74,13 +75,18 @@ async function validate(file,packetFile,symbolCap) {
   const result=await readJson(file);
   const packet=await readJson(packetFile);
   const draft=packet.draft;
-  desktopState(result);
+  const korean=draft.market==='KRX';
+  if (korean && symbolCap!==undefined) throw Error('국내 결과는 Alpaca 실행기에 사용할 수 없습니다.');
+  if (result.market!==draft.market || result.rows?.length!==draft.rows.length) throw Error('점검 시장과 전체 종목 목록을 유지하세요.');
+  const state=desktopState(result);
+  if ((state.market==='KRX')!==korean) throw Error('점검 파일과 결과의 시장이 다릅니다.');
+  if (korean && !['full','urgent'].includes(packet.mode)) throw Error('모델 분석 대상 회차가 아닙니다.');
   if (result.checkedAt!==draft.checkedAt || result.nextAt!==draft.nextAt || result.state!==draft.state) {
     throw Error('점검 기록의 상태와 시각을 유지하세요.');
   }
   for (const row of result.rows) {
     const evidence=draft.rows.find(item=>item.symbol===row.symbol);
-    if (!evidence || ['quoteAt','newsAt','trigger','currentBps'].some(key=>row[key]!==evidence[key])) {
+    if (!evidence || ['quoteAt','newsAt','trigger','currentBps',...(korean?['sector','name']:[])].some(key=>row[key]!==evidence[key])) {
       throw Error('점검 기록의 종목·시각·긴급 조건·현재 비중을 유지하세요.');
     }
     if (!packet.review.includes(row.symbol) && row.route!=='skip' || evidence.route==='urgent' && row.route!=='urgent'
@@ -89,6 +95,7 @@ async function validate(file,packetFile,symbolCap) {
     }
     if (Object.hasOwn(row,'targetBps') && row.targetBps!==row.currentBps) {
       if (!packet.daily?.some(item=>item.symbol===row.symbol && item.sessions>=20)
+        || (korean && packet.issues?.some(issue=>issue.symbol===row.symbol))
         || result.state!=='complete' || row.route==='skip' || row.currentBps==null || !evidence.quoteAt
         || typeof row.reason!=='string' || !row.reason.trim()
         || typeof row.invalidate!=='string' || !row.invalidate.trim()) {
@@ -107,18 +114,20 @@ async function validate(file,packetFile,symbolCap) {
       }
     }
   }
-  validateDesktopAllocation(result.rows,symbolCap);
+  if (!korean) validateDesktopAllocation(result.rows,symbolCap);
   return {mode:'valid',file};
 }
 
 async function claimDailyRole(role,packetFile) {
   const packet=await readJson(packetFile);
-  const day=calendarWindow(new Date()).start;
+  const korean=packet.draft?.market==='KRX';
+  const localDay=korean?seoulDay:date=>calendarWindow(date).start;
+  const day=localDay(new Date());
   if (!['strategy','sentiment'].includes(role) || !['full','urgent'].includes(packet.mode)
-    || !packet.review?.length || calendarWindow(new Date(packet.draft.checkedAt)).start!==day) {
+    || !packet.review?.length || localDay(new Date(packet.draft.checkedAt))!==day) {
     throw Error('오늘의 유효한 검토 점검 파일과 역할이 필요합니다.');
   }
-  const folder=join(root,day);
+  const folder=join(root,korean?'kr':'',day);
   await mkdir(folder,{recursive:true,mode:0o700});
   try {
     await mkdir(join(folder,'.ran-'+role),{mode:0o700});

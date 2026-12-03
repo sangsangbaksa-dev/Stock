@@ -4,20 +4,26 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#171915">
-<title>Market Desk · 시장 분석실</title>
+<title>Market Desk · 한국 주식 분석실</title>
 <link rel="stylesheet" href="/style.css">
 <script type="module" src="/app.js"></script>
 </head>
 <body>
-<header class="mast"><a href="/" class="brand"><span class="mark"><i></i><i></i><i></i></span> MARKET DESK</a><nav><a href="#latest-decision">최근 판단</a><a href="#comparison">전략 비교</a><a href="#portfolio">투자 기록</a><a href="#flow">연결도</a><a href="#team">분석팀</a><a href="#ops">운영</a></nav><span id="mode" class="mode">연결 확인</span></header>
+<header class="mast"><a href="/" class="brand"><span class="mark"><i></i><i></i><i></i></span> MARKET DESK</a><nav><a href="#universe">종목 검색</a><a href="#latest-decision">최근 판단</a><a href="#comparison">전략 비교</a><a href="#portfolio">투자 기록</a><a href="#flow">연결도</a><a href="#team">분석팀</a><a href="#ops">운영</a></nav><span id="mode" class="mode">연결 확인</span></header>
 <main>
   <section class="hero">
-    <div><div class="eyebrow">CLAUDE RESEARCH DESK</div><h1>운용 현황<span>.</span></h1><p>모의 계좌의 평가액과 누적 손익, AI의 분석 흐름을 확인합니다.</p></div>
+    <div><div class="eyebrow">CLAUDE RESEARCH DESK</div><h1>운용 현황<span>.</span></h1><p>코스피·코스닥·코넥스 전 종목을 검색하고, 터미널에서 검토한 모의 판단과 원화 성과를 확인합니다.</p></div>
     <div class="clock"><small>서울 · KST</small><strong id="clock">--:--:--</strong><span id="heartbeat">최근 확인 기록 대기</span></div>
+  </section>
+  <section id="universe" class="decision-desk" aria-labelledby="universe-title">
+    <div class="desk-head"><div><h2 id="universe-title">한국 상장주 검색</h2><p id="universe-status" role="status">세 시장의 종목 목록을 확인하는 중</p></div></div>
+    <div class="universe-body"><div class="universe-tools"><label>종목명 또는 코드 <input id="stock-search" type="search" placeholder="삼성전자 또는 005930"></label>
+      <label>시장 <select id="stock-market"><option value="">전체 시장</option><option>KOSPI</option><option>KOSDAQ</option><option>KONEX</option></select></label></div>
+    <p id="stock-count" aria-live="polite"></p><ul id="stock-matches"></ul><button id="more-stocks" type="button" hidden>더 보기</button></div>
   </section>
   <section id="latest-decision" class="decision-desk" aria-labelledby="desk-title">
     <div class="desk-head"><div><h2 id="desk-title">최근 판단</h2><p id="desk-status" role="status">연결 상태 확인 중</p></div>
-      <div class="import-actions"><label class="import-button" for="desktop-file">Claude 결과 불러오기</label><input id="desktop-file" type="file" accept=".json,application/json"><button id="desktop-clear" type="button" hidden>서버 보기</button></div>
+      <div class="import-actions"><label class="import-button" for="desktop-file">Claude 결과 불러오기</label><input id="desktop-file" type="file" accept=".json,application/json"><button id="desktop-clear" type="button" hidden>불러온 결과 닫기</button></div>
     </div>
     <p id="import-feedback" role="status" hidden></p>
     <dl class="desk-grid">
@@ -26,6 +32,10 @@
       <div><dt>최근 목표 비중 변경</dt><dd id="last-change">—</dd><p id="last-reason"></p></div>
     </dl>
   </section>
+  <details class="terminal-guide"><summary>터미널에서 시작하기</summary><p>Node.js 24와 Claude Code를 준비한 뒤 다음 명령을 실행하세요.</p><pre>git clone https://github.com/sangsangbaksa-dev/Stock.git
+cd Stock
+npm run kr:universe
+npm run kr:check</pre><p>full 또는 urgent이면 <code>claude</code>를 열고 출력된 점검 파일의 분석을 요청하세요. <code>CLAUDE.md</code>에 구독 사용량 확인과 결과 검증 절차가 있습니다.</p><a href="https://github.com/sangsangbaksa-dev/Stock#readme">터미널 운영 지침</a></details>
   <section id="performance" class="performance" aria-label="모의 운용 수익 현황">
     <div class="metrics">
       <div class="metric"><small>현재 평가액</small><strong id="equity">—</strong></div>
@@ -36,7 +46,7 @@
     <div class="chart-panel">
       <div class="chart-head"><div><h2>자산 추이</h2><p id="source">연결 확인 중</p></div><div class="switch" aria-label="조회 기간"><button data-range="7" aria-pressed="false">7일</button><button data-range="30" aria-pressed="true">30일</button><button data-range="0" aria-pressed="false">전체</button></div></div>
       <div class="plot"><canvas id="chart" aria-label="모의 계좌 평가액 추이" role="img"></canvas><output id="tooltip" hidden></output></div>
-      <footer class="chart-footer"><span>기준 자본 $10,000 · USD</span><span>모의 운용 · 수수료 0.10% · 슬리피지 0.05%</span></footer>
+      <footer class="chart-footer"><span id="capital-label">가상 원금 미입력 · KRW</span><span id="cost-label">모의 운용</span></footer>
     </div>
   </section>
   <section id="comparison" class="comparison" aria-labelledby="comparison-title">
@@ -48,7 +58,7 @@
     <div class="heading"><h2 id="portfolio-title">투자 기록</h2><span id="publication-time" class="decision">게시 대기</span></div>
     <div class="portfolio-grid">
       <article class="portfolio-card">
-        <h3>10종목 토론 분류</h3>
+        <h3>집중 검토 종목</h3>
         <div id="allocations"></div>
       </article>
       <article class="portfolio-card">
@@ -80,7 +90,7 @@
   <section id="ops" class="ops">
     <div><div class="eyebrow">OPERATIONS</div><h2>운영 현황</h2></div>
     <div><small>시세 확인 주기</small><strong>30분</strong></div>
-    <div><small>서버 API 월간 예산 예약</small><strong id="budget">—</strong><progress id="budget-meter" value="0" max="100"></progress></div>
+    <div><small>모델 실행</small><strong id="budget">—</strong></div>
     <div><small>운영 모드</small><strong>모의 관찰</strong></div>
   </section>
   <section class="usage-panel" aria-labelledby="usage-title">
@@ -89,7 +99,7 @@
       <div><small>세션 사용량</small><strong id="usage-session">—</strong></div>
       <div><small>주간 사용량</small><strong id="usage-week">—</strong></div>
       <div><small>Fable 주간 한도 사용률</small><strong id="usage-fable">—</strong></div>
-      <div><small>Desktop에서 확인한 시각</small><strong id="usage-time">—</strong></div>
+      <div><small>사용량 확인 시각</small><strong id="usage-time">—</strong></div>
     </div>
     <div id="debate-history"></div>
   </section>

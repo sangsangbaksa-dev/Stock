@@ -5,7 +5,7 @@ const graph = document.getElementById('flow-map');
 const details = document.getElementById('flow-details');
 const badge = document.getElementById('flow-state');
 const stages = [
-  {id:'market',label:'시장 데이터',subtitle:'Alpaca IEX',color:'#e2e6d4'},
+  {id:'market',label:'시장 데이터',subtitle:'국내 시세',color:'#e2e6d4'},
   ...pipelineStages.map(stage=>({...stage,subtitle:stage.name}))
 ];
 const feeds = stages.slice(1).flatMap(stage=>
@@ -14,7 +14,7 @@ const feeds = stages.slice(1).flatMap(stage=>
 const trunk = new Set(['market:quality','market:research','market:audit','quality:triage','research:strategy',
   'market:news','news:triage','triage:debate','debate:jury','triage:risk','triage:strategy','strategy:judge','jury:judge','risk:judge','judge:report']);
 const payloads = {
-  market:'Alpaca 입력',news:'뉴스 근거',triage:'10종목 선별 · 일반 토론 최대 5개',strategy:'전략 검토 및 모의 복기',quality:'시세 점검',research:'시장 가설 및 근거',audit:'독립 감사',
+  market:'시세 입력',sentiment:'시장 심리 관측과 반례',news:'뉴스 근거',triage:'후보 선별 · 일반 토론 최대 5개',strategy:'전략 검토 및 모의 복기',quality:'시세 점검',research:'시장 가설 및 근거',audit:'독립 감사',
   debate:'찬반 논거 및 반론',jury:'독립 투표 3표',risk:'위험 재검토 결과',judge:'모의 판정',report:'최종 보고'
 };
 const svgNS = 'http://www.w3.org/2000/svg';
@@ -133,7 +133,7 @@ function renderDetails() {
   if (stage.roles) {
     const sharedInput = selected==='news' ? '시장 데이터 · 최근 24시간 기사 제목과 출처' :
       selected==='strategy' ? '시장 데이터 · 완료 일봉·주봉 및 대회 공개 전략' : '시장 데이터 · 공통 30분봉';
-    const inputIndex = inbound.indexOf('시장 데이터 · Alpaca 입력');
+    const inputIndex = inbound.indexOf('시장 데이터 · 시세 입력');
     if (inputIndex>=0) inbound[inputIndex]=sharedInput;
     else inbound.unshift(sharedInput);
   }
@@ -151,7 +151,7 @@ function renderDetails() {
   }
   details.append(overview);
   const roles = element('ul',null,'flow-roles');
-  for (const [index,[name,task]] of (stage.roles || [['시장 데이터','Alpaca의 30분봉, 일봉과 뉴스 제목을 각 분석 단계에 전달합니다.']]).entries()) {
+  for (const [index,[name,task]] of (stage.roles || [['시장 데이터','확인된 종목의 30분봉, 일봉과 뉴스 출처를 각 분석 단계에 전달합니다.']]).entries()) {
     const item = element('li');
     item.append(element('strong',name),element('span',report?.rows?.[index]?.note || task));
     roles.append(item);
@@ -192,7 +192,8 @@ function renderCompetition() {
   return section;
 }
 
-export function updateFlow(mode, nextSnapshot) {
+export function updateFlow(mode, nextSnapshot, market) {
+  strengths.get('market').querySelector('.flow-node-label').textContent=market==='US'?'Alpaca IEX':'국내 시세';
   snapshot = nextSnapshot;
   badge.textContent = mode==='setup'?'연결 대기 · 전달 구조':nextSnapshot?.scans?'최근 분석 · 전달 구조':'분석 기록 대기';
   renderDetails();

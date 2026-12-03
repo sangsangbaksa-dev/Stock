@@ -1,1 +1,16 @@
-{"name":"market-desk","private":true,"type":"module","engines":{"node":"24.x"},"scripts":{"test":"node --test"}}
+{
+  "name": "market-desk",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": "24.x"
+  },
+  "scripts": {
+    "test": "node --test",
+    "kr:universe": "node scripts/krx-check.mjs universe",
+    "kr:check": "node scripts/krx-check.mjs check",
+    "kr:validate": "node scripts/desktop-check.mjs --validate",
+    "kr:claim": "node scripts/desktop-check.mjs --claim-daily",
+    "kr:usage": "node scripts/krx-check.mjs usage"
+  }
+}

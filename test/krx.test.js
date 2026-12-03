@@ -1,0 +1,77 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {crc32,deflateRawSync} from 'node:zlib';
+import {readMaster,selectCoverage} from '../lib/krx-universe.js';
+import {sessionTiming} from '../lib/krx-feed.js';
+import {buildDesktopCheck} from '../lib/desktop-check.js';
+import {desktopState} from '../public/desktop.js';
+
+function fixtureArchive() {
+  const row=Buffer.alloc(245,32);
+  row.write('0061P0'); row.write('COMPANY',21); row.write('ST000001000',61);
+  row.write('NNN',82); row.write('000000000010',103);
+  const bytes=Buffer.concat([row,Buffer.from('\r\n')]),compressed=deflateRawSync(bytes);
+  const name=Buffer.from('konex_code.mst'),header=Buffer.alloc(30);
+  header.writeUInt32LE(0x04034b50); header.writeUInt16LE(8,8); header.writeUInt16LE((46<<9)|(12<<5)|3,12);
+  header.writeUInt32LE(crc32(bytes),14); header.writeUInt32LE(compressed.length,18); header.writeUInt32LE(bytes.length,22);
+  header.writeUInt16LE(name.length,26);
+  return Buffer.concat([header,name,compressed]);
+}
+test('KIS master retains alphanumeric short code and checks archive integrity',()=>{
+  const zip=fixtureArchive();
+  const {date,listings}=readMaster('KONEX',zip);
+  assert.equal(date,'2026-12-03');
+  assert.deepEqual(listings,[{market:'KONEX',symbol:'0061P0',name:'COMPANY',basePrice:1000,previousVolume:10,blocked:null}]);
+  zip.writeUInt32LE(0,14);
+  assert.throws(()=>readMaster('KONEX',zip),/손상/);
+});
+test('screening includes holdings and independent new candidates without padding',()=>{
+  const stocks=['005930','0061P0','123450'].map((symbol,i)=>({symbol,basePrice:100,previousVolume:10-i,blocked:i===0?'정지':null}));
+  assert.deepEqual(selectCoverage(stocks,{'005930':800}).map(s=>s.symbol),stocks.map(s=>s.symbol));
+  assert.deepEqual(selectCoverage(stocks,{}).map(s=>s.symbol),['0061P0','123450']);
+});
+test('closed calendar and shifted opening require actual benchmark bar',async t=>{
+  const now=new Date('2026-12-03T10:32:00+09:00');
+  const mock=t.mock.method(globalThis,'fetch',async()=>Response.json([{localDateTime:'20261203100000',
+    openPrice:42,closePrice:44,highPrice:44,lowPrice:41,accumulatedTradingVolume:1200}]));
+  assert.equal(await sessionTiming(now,{'2026-12-03':null}),null);
+  assert.equal(mock.mock.calls.length,0);
+  assert.equal((await sessionTiming(now,{'2026-12-03':{open:'10:00',close:'16:30'}})).full,true);
+  await assert.rejects(sessionTiming(now),/예정 개장/);
+});
+const stamp='2026-12-03T09:32:00+09:00';
+const base={symbol:'0061P0',route:'debate',currentBps:0,quoteAt:'2026-12-03T09:30:00+09:00',
+  sector:'철강',reason:'확인',invalidate:'조건',votes:['a','b'].map(voter=>({voter,action:'buy'}))};
+const result=rows=>({version:1,market:'KRX',state:'complete',checkedAt:stamp,rows});
+test('Korean result honours market, evidence, whole portfolio and 30% caps',()=>{
+  assert.equal(desktopState(result([{...base,targetBps:3000}])).market,'KRX');
+  assert.throws(()=>desktopState(result([{...base,targetBps:3001}])),/30%/);
+  assert.throws(()=>desktopState(result([{...base,targetBps:500},{...base,symbol:'005930',currentBps:2900}])),/30%/);
+  assert.throws(()=>desktopState(result([{...base,targetBps:100,quoteAt:null}])),/최신 시세/);
+  assert.throws(()=>desktopState(result([{...base,targetBps:100,route:'skip'}])),/최신 시세/);
+  assert.throws(()=>desktopState(result([{...base,symbol:5930}])),/종목 코드/);
+  assert.throws(()=>desktopState(result([{...base},{...base}])),/중복/);
+});
+test('Korean won comparison uses caller capital, integer shares and explicit costs',()=>{
+  const rows=Array.from({length:10},(_,i)=>({...base,symbol:String(i).padStart(6,'0'),route:'skip'}));
+  const prices=Object.fromEntries(rows.map(r=>[r.symbol,100000]));
+  const comparison={symbols:rows.map(r=>r.symbol),initialKrw:10000000,feeBps:1,slippageBps:2,
+    sellTaxBps:Object.fromEntries(rows.map(r=>[r.symbol,10])),
+    frames:[{at:'2026-12-03T09:00:00+09:00',open:prices,close:prices}]};
+  const {strategies}=desktopState({...result(rows),comparison}).comparison;
+  assert.ok(strategies.ai.cash>=2000000);
+  assert.ok(strategies.ai.cost>0);
+  assert.ok(Object.values(strategies.ai.positions).every(p=>Number.isInteger(p.units)));
+  assert.equal(strategies.noDebate,undefined);
+  assert.throws(()=>desktopState({...result(rows),comparison:{...comparison,sellTaxBps:{}}}),/매도세율/);
+});
+test('Korean material headlines have distinct event identities and wait for a later bar',()=>{
+  const now=new Date(stamp), start=Date.parse('2026-12-03T09:00:00+09:00');
+  const article={at:'2026-12-03T08:55:00+09:00',headline:'에이치스틸 공급계약',source:'공시',url:'https://example.org/1',symbols:['0061P0'],material:true};
+  const data={now,timing:{slot:start+1800000,session:{start},full:false},korean:true,
+    series:[{symbol:'0061P0',bars:[{t:new Date(start).toISOString(),c:100,v:10}]}],feed:{items:[article]}};
+  const packet=buildDesktopCheck(data);
+  assert.equal(packet.mode,'urgent');
+  assert.equal(buildDesktopCheck({...data,seen:new Set(packet.eventKeys)}).mode,'data');
+  assert.equal(buildDesktopCheck({...data,feed:{items:[{...article,at:stamp}]}}).mode,'data');
+});

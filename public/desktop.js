@@ -1,5 +1,7 @@
 import {jurySummary,runComparison,time} from './comparison.js';
 
+import {krxSymbol,validateKrxTargets} from './krx-result.js';
+
 const iso = value => Number.isFinite(time(value)) ? new Date(time(value)).toISOString() : null;
 const str = (value,length=200) => typeof value==='string' ? value.trim().slice(0,length) : '';
 const bps = value => Number.isInteger(value)&&value>=0&&value<=10000;
@@ -11,12 +13,14 @@ export function sourceUrl(value) {
 }
 export function desktopState(input) {
   const checkedAt=iso(input?.checkedAt);
+  const korean=input?.market==='KRX' || (!input?.market && input?.rows?.length>0 && Array.isArray(input.rows) && input.rows.every(row=>krxSymbol(row?.symbol)));
+  if (input?.market!=null && !['KRX','US'].includes(input.market)) throw Error('시장 코드 오류');
   if(input?.version!==1 || !checkedAt || !['complete','error'].includes(input.state)
-    || !Array.isArray(input.rows) || input.rows.length!==10) throw Error('형식 번호, 점검 시각 및 종목 10개를 확인하세요.');
+    || !Array.isArray(input.rows) || (korean ? input.rows.length<1 || input.rows.length>20 : input.rows.length!==10)) throw Error('형식 번호, 점검 시각 및 종목 수를 확인하세요.');
   const seen=new Set();
   const routing=input.rows.map(row=>{
-    const symbol=str(row?.symbol,8);
-    if (!/^[A-Z][A-Z.]{0,7}$/.test(symbol)||seen.has(symbol)||!['debate','urgent','skip'].includes(row.route)) {
+    const symbol=row?.symbol;
+    if (!(korean ? krxSymbol(symbol) : typeof symbol==='string' && /^[A-Z][A-Z.]{0,7}$/.test(symbol))||seen.has(symbol)||!['debate','urgent','skip'].includes(row.route)) {
       throw Error('중복 없는 종목 코드와 토론 구분이 필요합니다.');
     }
     seen.add(symbol);
@@ -33,7 +37,7 @@ export function desktopState(input) {
     const volumeRatio=typeof volume?.scope==='string' && /^\d\d:\d\d$/.test(volume.slot)
       && Number.isInteger(volume.samples) && volume.samples>=3 && Number.isFinite(volume.percent)
       ? {scope:str(volume.scope,80),slot:volume.slot,samples:volume.samples,percent:volume.percent} : null;
-    return {symbol,route:row.route,currentBps,targetBps,quoteAt,newsAt,waiting,verdict,
+    return {symbol,name:str(row.name,60),route:row.route,currentBps,targetBps,quoteAt,newsAt,waiting,verdict,
       jury:jurySummary(row.votes),volume:volumeRatio,
       note:waiting?'뉴스 발표 이후 시세 확인 대기':str(row.reason),
       invalidate:str(row.invalidate),
@@ -43,10 +47,11 @@ export function desktopState(input) {
         .map(item=>({role:str(item?.side,60),note:str(item?.note)})).filter(item=>item.note)};
   });
   if (routing.filter(row=>row.route==='debate').length>5) throw Error('일반 토론은 최대 5종목입니다.');
+  if (korean) validateKrxTargets(input.rows,input.checkedAt,input.state);
   if (input.comparison?.frames?.some?.(frame=>Number.isFinite(time(frame?.decidedAt)) && time(frame.decidedAt)>time(checkedAt))) {
     throw Error('점검 이후 판정은 비교 기록에 사용할 수 없습니다.');
   }
-  const comparison=input.comparison ? runComparison(input.comparison,[...seen]) : null;
+  const comparison=input.comparison ? runComparison(input.comparison,[...seen],korean) : null;
   if (comparison && time(comparison.asOf)>time(checkedAt)) throw Error('점검 이후 가격을 비교 기록에 사용할 수 없습니다.');
   const decision=routing.some(row=>row.verdict)?'watch':'hold';
   const success=input.state==='complete'?checkedAt:iso(input.lastSuccessAt);
@@ -59,7 +64,7 @@ export function desktopState(input) {
   const desktopUsage=iso(usage?.checkedAt) && time(usage.checkedAt)<=time(checkedAt)
     ? {checkedAt:iso(usage.checkedAt),sessionPct:percent(usage.sessionPct),weeklyPct:percent(usage.weeklyPct),fableWeeklyPct:percent(usage.fableWeeklyPct)} : null;
   return {
-    usage:desktopUsage,mode:'desktop',check:{state:input.state,checkedAt},nextAt:iso(input.nextAt),comparison,
+    market:korean?'KRX':'US',usage:desktopUsage,mode:'desktop',check:{state:input.state,checkedAt},nextAt:iso(input.nextAt),comparison,
     snapshot:{lastSuccessAt:success,lastChange,decision,publication:{at:checkedAt,routing,news:[]}}
   };
 }

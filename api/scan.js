@@ -8,6 +8,7 @@ export default async function handler(req,res) {
   const actual = Buffer.from(req.headers.authorization || '');
   const expected = Buffer.from('Bearer '+secret);
   if (!secret || actual.length!==expected.length || !timingSafeEqual(actual,expected)) return reply(401,{error:'Unauthorized'});
+  if (process.env.LEGACY_US_API_ENABLED!=='true') return reply(409,{error:'국내 분석은 로컬 Claude Code에서 실행합니다.'});
   if (!configured()) return reply(503,{error:'Pipeline configuration missing'});
   try { return reply(200,await scan()); }
   catch (error) {
