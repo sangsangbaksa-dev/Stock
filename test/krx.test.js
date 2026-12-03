@@ -84,3 +84,12 @@ test('ordinary trade must clear estimated round-trip costs over a recorded horiz
     assert.throws(()=>validateTradeCase({tradeCase:{...plan,...delta}}));
   }
 });
+
+test('forward audit tracks reductions, missing entry and immature horizons',async()=>{
+  const {scoreDecision}=await import('../lib/decision-audit.js');
+  const row={currentBps:1000,targetBps:500,tradeCase:{horizonSessions:2,roundTripCostBps:20}};
+  const quotes=[{localDate:'a',openPrice:100,accumulatedTradingVolume:1},{localDate:'b',closePrice:90,accumulatedTradingVolume:2}];
+  assert.equal(scoreDecision(row,['a'],quotes).state,'pending');
+  assert.equal(scoreDecision(row,['a','b'],quotes.slice(1)).state,'missing');
+  assert.ok(Math.abs(scoreDecision(row,['a','b'],quotes).portfolioBps-49)<1e-8);
+});

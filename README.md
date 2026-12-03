@@ -45,3 +45,7 @@ npm run kr:validate -- market-desk-result.json 점검파일.json
 node build.mjs
 npm test
 ```
+
+### 일반 판단 사후 검증
+
+거래 전 로컬 .market-desk/kr/costs.json에 계좌에서 확인한 왕복 비용(bp)을 입력합니다. default를 공통값으로, 6자리 종목코드를 예외 키로 사용합니다. 첫 결과 검증이 회차 원장을 기록합니다. npm run kr:audit로 평가 기간이 끝난 일반 비중 변경의 유지 대비 효과와 미평가 건수를 확인합니다. 오늘 일봉은 평가에서 제외합니다.

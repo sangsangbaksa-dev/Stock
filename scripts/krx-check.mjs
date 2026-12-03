@@ -78,7 +78,9 @@ async function scan() {
     packet.daily=series.map(r=>r.daily).filter(Boolean);
     packet.issues=series.filter(r=>r.issue).map(({symbol,issue})=>({symbol,issue}));
     packet.universe={dates,counts,total:listings.length};
-    packet.reviewPolicy=2;
+    packet.reviewPolicy=3;
+    const costs=await optional('costs.json',{});
+    packet.roundTripCostBps=Object.fromEntries(coverage.map(({symbol})=>[symbol,costs[symbol]??costs.default??null]));
     packet.draft.market='KRX';
     packet.draft.rows.forEach((row,i)=>Object.assign(row,{name:coverage[i].name,sector:sectors[row.symbol]||null}));
     if (timing.slot===timing.session.end && packet.mode==='urgent') {

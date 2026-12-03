@@ -4,6 +4,7 @@ import {buildDesktopCheck,calendarWindow,desktopSlot,validateDesktopAllocation} 
 import {candidateSymbols,dailyFacts,market,marketCalendar,newsFacts} from '../lib/pipeline.js';
 import {desktopState} from '../public/desktop.js';
 import {seoulDay} from '../lib/krx-universe.js';
+import {recordDecision} from '../lib/decision-audit.js';
 import {validateTradeCase} from '../lib/trade-case.js';
 import {jurySummary} from '../public/comparison.js';
 
@@ -102,7 +103,12 @@ async function validate(file,packetFile,symbolCap) {
         || typeof row.invalidate!=='string' || !row.invalidate.trim()) {
         throw Error('비중 변경에는 해당 종목의 시세·일봉·현재 비중·판정 근거·무효화 조건이 필요합니다.');
       }
-      if (korean && packet.reviewPolicy===2 && row.route==='debate') validateTradeCase(row);
+      if (korean && packet.reviewPolicy>=2 && row.route==='debate') {
+        validateTradeCase(row);
+        if (packet.reviewPolicy>=3 && row.tradeCase.roundTripCostBps!==packet.roundTripCostBps?.[row.symbol]) {
+          throw Error('사전 설정된 종목별 왕복 비용과 일치해야 합니다.');
+        }
+      }
       const action=row.targetBps>row.currentBps?'buy':'sell';
       if (row.route==='debate' && !jurySummary(row.votes)?.results.some(item=>item.action===action && item.votes>=2)) {
         throw Error('일반 토론의 비중 변경에는 같은 방향의 배심 의견 2개 이상이 필요합니다.');
@@ -117,7 +123,8 @@ async function validate(file,packetFile,symbolCap) {
     }
   }
   if (!korean) validateDesktopAllocation(result.rows,symbolCap);
-  return {mode:'valid',file};
+  const ledger=korean && packet.reviewPolicy>=3?await recordDecision(join(root,'kr','decisions'),result):null;
+  return {mode:'valid',file,...(ledger?{ledger}:{})};
 }
 
 async function claimDailyRole(role,packetFile) {
