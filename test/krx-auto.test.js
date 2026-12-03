@@ -1,0 +1,112 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {runKrxAutomatic} from '../lib/krx-auto.js';
+import {seoulDay,selectCoverage} from '../lib/krx-universe.js';
+import {ordinarySlots} from '../lib/krx-feed.js';
+import {paperBasket} from '../lib/krx-basket.js';
+import {cliPromptArgs,subscriptionEnv} from '../lib/claude-subscription.js';
+
+const m=60000, start=Date.parse('2026-12-03T09:30:00+09:00'), code='005930';
+function packet(now,urgent=false) {
+  return {mode:urgent?'urgent':'full',reviewPolicy:4,budgetPolicy:'subscription-local-v2',
+    review:[code],roundTripCostBps:{[code]:30},facts:[{symbol:code,fresh:true}],daily:[{symbol:code,sessions:22}],
+    draft:{market:'KRX',version:1,reviewPolicy:4,state:'complete',checkedAt:new Date(now).toISOString(),
+      rows:[{symbol:code,currentBps:0,route:urgent?'urgent':'skip',quoteAt:new Date(now-2*m).toISOString(),
+        ...(urgent?{trigger:'price'}:{})}]}};
+}
+test('exact automatic prompt limits, duplicate runs and read-only artifact',async()=>{
+  const folder=await mkdtemp(join(tmpdir(),'krx-auto-'));
+  const calls=[];
+  const factory=()=>({verify(){},ask(model) {
+    calls.push(model);
+    return [{symbol:code,thesis:'관측',risk:'반대',invalidation:'조건'}];
+  }});
+  async function run(i,urgent=false) {
+    const now=new Date(start+(i*30+2)*m);
+    const day=seoulDay(now);
+    const file=join(folder,i+'.json');
+    await writeFile(file,JSON.stringify(packet(now,urgent)));
+    await writeFile(join(folder,day+'-usage.json'),JSON.stringify({checkedAt:now.toISOString(),
+      sessionPct:10,weeklyPct:20,fableWeeklyPct:30,usedToday:0}));
+    return {file,now,result:await runKrxAutomatic(folder,file,{now,clientFactory:factory})};
+  }
+  try {
+    const first=await run(0);
+    assert.equal(first.result.mode,'watched');
+    const duplicates=await Promise.all([1,2,3].map(()=>runKrxAutomatic(folder,first.file,{now:first.now,clientFactory:factory})));
+    assert.ok(duplicates.every(r=>r.mode==='observe'));
+    for (let i=1;i<5;i++) assert.equal((await run(i)).result.mode,'watched');
+    assert.equal((await run(5)).result.mode,'observe');
+    for (let i=6;i<8;i++) {
+      const result=(await run(i,true)).result;
+      assert.equal(result.mode,'watched');
+      const json=JSON.parse(await readFile(result.file,'utf8'));
+      assert.equal(json.rows[0].targetBps,undefined);
+      assert.equal(json.rows[0].votes,undefined);
+      assert.equal(json.rows[0].arguments[0].note,'반대');
+    }
+    assert.equal((await run(8,true)).result.mode,'observe');
+    assert.deepEqual(calls,Array(5).fill('claude-sonnet-5-5').concat(Array(2).fill('claude-opus-5-5')));
+  } finally { await rm(folder,{recursive:true,force:true}); }
+});
+
+test('error latches automatic analysis for the rest of the trading day',async()=>{
+  const folder=await mkdtemp(join(tmpdir(),'krx-auto-'));
+  let verifies=0;
+  try {
+    for(let i=0;i<2;i++) {
+      const now=new Date(start+i*30*m+2*m),file=join(folder,i+'.json');
+      await writeFile(file,JSON.stringify(packet(now)));
+      await writeFile(join(folder,seoulDay(now)+'-usage.json'),JSON.stringify({checkedAt:now.toISOString(),sessionPct:1,
+        weeklyPct:2,fableWeeklyPct:3,usedToday:0}));
+      const r=await runKrxAutomatic(folder,file,{now,clientFactory:()=>({verify(){verifies++;throw Error('limit');}})});
+      assert.equal(r.mode,'observe');
+    }
+    assert.equal(verifies,1);
+  } finally { await rm(folder,{recursive:true,force:true}); }
+});
+
+test('schedule supports five separate slots and fewer on very short sessions',()=>{
+  const open=start-30*m;
+  const schedule=ordinarySlots(open,open+390*m);
+  assert.equal(schedule.length,5);
+  assert.equal(schedule[0],open+30*m);
+  assert.equal(schedule.at(-1),open+360*m);
+  assert.equal(new Set(schedule).size,5);
+  assert.deepEqual(ordinarySlots(open,open+90*m),[open+30*m,open+60*m]);
+});
+test('market coverage rotates lower-ranked eligible securities from all markets',()=>{
+  const equities=['KOSPI','KOSDAQ','KONEX'].flatMap((market,i)=>Array.from({length:15},(_,j)=>({
+    market,symbol:String(100000+i*100+j),basePrice:10000-i*2000,previousVolume:80000-j,blocked:j===14?'정지':null
+  })));
+  const selected=(rotation)=>selectCoverage(equities,{},rotation);
+  assert.equal(selected(0).length,10);
+  assert.ok(selected(0).some(r=>r.market==='KONEX'));
+  assert.ok(selected(0).some(r=>r.market==='KOSDAQ'));
+  assert.ok(!selected(1).some(r=>r.blocked));
+  const union=new Set(Array.from({length:30},(_,i)=>selected(i)).flat().map(r=>r.symbol));
+  assert.equal(union.size,equities.filter(e=>!e.blocked).length);
+});
+test('paper basket holds near ten without inventing unknown sectors or forcing cash deployment',()=>{
+  const rows=Array.from({length:16},(_,i)=>({symbol:String(i+100000),quoteAt:'2026-12-03T00:30:00Z',
+    sector:i<8?' 업종A ':i<11?'업종B':i<14?'업종C':i===14?'업종D':null}));
+  const daily=rows.map(row=>({symbol:row.symbol,bars:Array.from({length:20},(_,i)=>({
+    date:'202611'+String(i+1).padStart(2,'0'),c:100+i,v:100
+  }))}));
+  const full=paperBasket({draft:{rows},daily});
+  assert.equal(full.holdings.length,10);
+  assert.equal(full.cashBps,2000);
+  assert.equal(full.holdings.filter(r=>r.sector==='업종a').length,3);
+  const tight=paperBasket({draft:{rows:rows.slice(0,8)},daily});
+  assert.equal(tight.holdings.length,3);
+  assert.equal(tight.cashBps,7600);
+});
+test('native subprocess receives no API or broker keys and has only one prompt turn',()=>{
+  assert.deepEqual(subscriptionEnv({PATH:'path',ANTHROPIC_API_KEY:'key',KIS_SECRET:'key'}),{PATH:'path'});
+  const args=cliPromptArgs('claude-sonnet-5-5');
+  assert.equal(args[args.indexOf('--max-turns')+1],'1');
+  assert.ok(!args.includes('--bare'));
+});

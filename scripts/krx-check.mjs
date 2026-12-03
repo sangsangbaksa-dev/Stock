@@ -7,6 +7,7 @@ import {buildDesktopCheck} from '../lib/desktop-check.js';
 import {krxSymbol} from '../public/krx-result.js';
 import {krxReviewPolicy,priceOrigin,validKrxCost} from '../public/trade-case.js';
 import {budgetTier,krxBudgetId} from '../public/krx-budget.js';
+import {paperBasket} from '../lib/krx-basket.js';
 
 const root=resolve(process.env.MARKET_DESK_DIR || '.market-desk','kr');
 const read=async path=>JSON.parse(await readFile(path,'utf8'));
@@ -60,7 +61,9 @@ async function scan() {
     if (positions!==null && (typeof positions!=='object' || Array.isArray(positions) ||
         Object.entries(positions).some(([s,b])=>!krxSymbol(s)||!Number.isInteger(b)||b<0||b>10000) ||
         Object.values(positions).reduce((sum,b)=>sum+b,0)>10000 || Object.values(positions).filter(b=>b>0).length>10)) throw Error('positions.json 보유 비중 오류');
-    const coverage=selectCoverage(listings,positions);
+    const rotation=Math.floor(Date.parse(timing.day)/86400000)*13
+      +Math.round((timing.slot-timing.session.start)/1800000)-1;
+    const coverage=selectCoverage(listings,positions,rotation);
     if (!coverage.length) return {mode:'data',counts,review:[]};
     const series=[];
     for (let i=0;i<coverage.length;i+=2) {
@@ -92,6 +95,7 @@ async function scan() {
     packet.draft.coverage={listed:listings.length,requested:series.length,
       fresh:packet.draft.rows.filter(row=>row.quoteAt).length};
     packet.draft.rows.forEach((row,i)=>Object.assign(row,{name:coverage[i].name,sector:sectors[row.symbol]||null}));
+    packet.paperBasket=paperBasket(packet);
     if (timing.slot===timing.session.end && packet.mode==='urgent') {
       packet.mode='data'; packet.review=[]; packet.facts=[];
     }

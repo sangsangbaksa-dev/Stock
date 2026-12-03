@@ -10,7 +10,7 @@ const now=new Date('2026-12-03T00:33:00Z');
 const observed={checkedAt:'2026-12-03T00:32:00Z',sessionPct:10,weeklyPct:30,fableWeeklyPct:40,usedToday:0};
 function packet(at='2026-12-03T00:32:00Z') {
   const symbols=Array.from({length:12},(_,i)=>String(i+100000));
-  return {mode:'full',reviewPolicy:4,budgetPolicy:'subscription-lean-v1',review:symbols,
+  return {mode:'full',reviewPolicy:4,budgetPolicy:'subscription-local-v2',review:symbols,
     roundTripCostBps:Object.fromEntries(symbols.map(s=>[s,30])),
     facts:symbols.map(symbol=>({symbol,fresh:true})),
     daily:symbols.map(symbol=>({symbol,sessions:20})),
@@ -50,7 +50,6 @@ test('claims are packet-bound, disallow repeated slots, and reserve one urgent p
     const later=new Date('2026-12-03T01:03:00Z');
     const p2=packet('2026-12-03T01:02:00Z'),r2=JSON.stringify(p2);
     await writeFile(usage,JSON.stringify({...observed,checkedAt:p2.draft.checkedAt}));
-    assert.equal((await claimKrxBudget(folder,r2,'full',later)).mode,'observe');
     assert.equal((await claimKrxBudget(folder,r2,'urgent',later)).mode,'claimed');
     await assert.rejects(checkKrxBudgetClaim(folder,r2,{...p2.draft,rows:[{...p2.draft.rows[0],route:'debate'}]}),/벗어났습니다/);
   } finally { await rm(folder,{recursive:true,force:true}); }
