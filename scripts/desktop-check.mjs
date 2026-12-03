@@ -4,6 +4,7 @@ import {buildDesktopCheck,calendarWindow,desktopSlot,validateDesktopAllocation} 
 import {candidateSymbols,dailyFacts,market,marketCalendar,newsFacts} from '../lib/pipeline.js';
 import {desktopState} from '../public/desktop.js';
 import {seoulDay} from '../lib/krx-universe.js';
+import {validateTradeCase} from '../lib/trade-case.js';
 import {jurySummary} from '../public/comparison.js';
 
 const root=resolve(process.env.MARKET_DESK_DIR || '.market-desk');
@@ -101,6 +102,7 @@ async function validate(file,packetFile,symbolCap) {
         || typeof row.invalidate!=='string' || !row.invalidate.trim()) {
         throw Error('비중 변경에는 해당 종목의 시세·일봉·현재 비중·판정 근거·무효화 조건이 필요합니다.');
       }
+      if (korean && packet.reviewPolicy===2 && row.route==='debate') validateTradeCase(row);
       const action=row.targetBps>row.currentBps?'buy':'sell';
       if (row.route==='debate' && !jurySummary(row.votes)?.results.some(item=>item.action===action && item.votes>=2)) {
         throw Error('일반 토론의 비중 변경에는 같은 방향의 배심 의견 2개 이상이 필요합니다.');

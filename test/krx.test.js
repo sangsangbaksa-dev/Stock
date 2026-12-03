@@ -75,3 +75,12 @@ test('Korean material headlines have distinct event identities and wait for a la
   assert.equal(buildDesktopCheck({...data,seen:new Set(packet.eventKeys)}).mode,'data');
   assert.equal(buildDesktopCheck({...data,feed:{items:[{...article,at:stamp}]}}).mode,'data');
 });
+
+test('ordinary trade must clear estimated round-trip costs over a recorded horizon',async()=>{
+  const {validateTradeCase}=await import('../lib/trade-case.js');
+  const plan={horizonSessions:5,basis:'테스트 가정',roundTripCostBps:30,grossEdgeBps:31};
+  assert.doesNotThrow(()=>validateTradeCase({tradeCase:plan}));
+  for (const delta of [{grossEdgeBps:30},{grossEdgeBps:29},{roundTripCostBps:null},{horizonSessions:0},{basis:''}]) {
+    assert.throws(()=>validateTradeCase({tradeCase:{...plan,...delta}}));
+  }
+});
