@@ -69,3 +69,41 @@ npm test
 전략 비교는 같은 10종목, 최초 체결일, 초기 $10,000, 동일 원가에서 시작합니다. 10종목을 각각 8%로 시작해 동일비중 보유 전략은 초기 보유량을 유지합니다. 두 AI 전략은 직접 기록한 독립 판정 이후 첫 공통 시가에서만 목표 비중으로 조정합니다. 수수료 0.10%, 불리한 슬리피지 0.05%를 동일하게 적용합니다. 업로드하지 않은 데이터와 사용량은 표시하지 않습니다.
 
 실제 서버 예약을 켠 뒤 `SCAN_SCHEDULED=true`를 지정하면 다음 30분 희망 슬롯을 표시합니다. 외부 스케줄러의 실행 성공 여부는 마지막 상태와 별도로 확인하세요.
+
+## Windows: Claude 구독 터미널 자동 실행
+
+개인 PC에서 공식 Claude Code에 구독 계정으로 로그인하여 모의 분석을 돌릴 수 있습니다.
+이 경로는 Anthropic Messages API·Vercel Cron·Redis를 호출하지 않습니다. Alpaca 시세 키는 여전히 필요합니다.
+
+1. Node.js 24 및 최신 [Claude Code 네이티브 버전](https://code.claude.com/docs/en/setup)을 설치합니다.
+   PowerShell에서 `claude auth login`을 실행하고 Claude 구독 계정으로 로그인합니다. Console 로그인이 아닙니다.
+   `claude auth status --text`로 확인한 뒤, 추가 과금을 막으려면 Claude 설정 → Usage에서 추가 사용량을 꺼 둡니다.
+2. `(Get-Command claude.exe).Source`로 공식 실행 파일의 전체 경로를 확인합니다.
+   저장소의 로컬 `.env`에 다음 항목을 입력합니다. 키와 파일은 Git에 올리지 않습니다.
+
+   ```dotenv
+   ALPACA_KEY=...
+   ALPACA_SECRET=...
+   MARKET_DESK_CLAUDE="C:/Users/USER/.local/bin/claude.exe"
+   ```
+3. 모의 계좌의 현재 비중은 [CLAUDE.md](CLAUDE.md)의 `positions.json` 절에 따라 입력합니다.
+   이 스크립트는 실계좌 조회나 주문을 하지 않고 현재 비중 파일도 수정하지 않습니다.
+   비중 파일이 없거나 일봉·시세가 부족하면 비중 변경은 보류합니다.
+4. PowerShell에서 저장소로 이동해 실행합니다.
+
+   ```powershell
+   node --env-file-if-exists=.env scripts/subscription-run.mjs
+   ```
+
+   Windows 작업 스케줄러에서 같은 Windows 사용자로 위 명령을 등록합니다.
+   **프로그램**은 `(Get-Command node.exe).Source`, **인수**는 `--env-file-if-exists=.env scripts/subscription-run.mjs`,
+   **시작 위치**는 Stock 저장소 전체 경로입니다. 매시 02분과 32분에 실행하도록 설정하고,
+   이미 실행 중이면 새 인스턴스를 시작하지 않도록 지정합니다. 기존 Desktop 점검 스케줄이 있다면
+   이 실행으로 교체하세요. 두 경로는 중복 점검을 막기 위해 같은 슬롯 파일을 씁니다.
+   실제 스케줄 실행을 확인한 뒤에만 `.env`에 `DESKTOP_CHECK_SCHEDULED=true`를 설정합니다.
+
+정규장 30분봉을 점검하고 주요 이벤트 또는 지정된 브리핑 슬롯에서만 Claude를 실행합니다.
+구독 인증 실패, 한도·시간 초과, 응답 검증 실패 시 그 슬롯에서는 비중 변경 없이 끝나며,
+유료 API로 전환하지 않습니다. 다음 슬롯에서 다시 점검합니다. 아직 잠겨 있거나 꺼진 PC에서는 자동으로 실행된다고 가정하지 마세요.
+출력의 `file`은 `.market-desk/<날짜>/<슬롯>.result.json`이며 대시보드의 **Claude 결과 불러오기**에서 선택합니다.
+기존 서버 API 경로는 별도이며, 구독 전용 운영 시 서버 쪽 스캔 예약은 켜지 않습니다.
