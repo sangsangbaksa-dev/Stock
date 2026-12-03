@@ -1,5 +1,6 @@
 import {mkdir,readFile,readdir,rename,rm,writeFile} from 'node:fs/promises';
 import {basename,join,resolve} from 'node:path';
+import {pathToFileURL} from 'node:url';
 import {buildDesktopCheck,calendarWindow,desktopSlot,validateDesktopAllocation} from '../lib/desktop-check.js';
 import {candidateSymbols,dailyFacts,market,marketCalendar,newsFacts} from '../lib/pipeline.js';
 import {desktopState} from '../public/desktop.js';
@@ -21,7 +22,7 @@ async function readPositions(symbols) {
   return Object.fromEntries(symbols.map(symbol=>[symbol,positions[symbol] ?? 0]));
 }
 
-async function check() {
+export async function check() {
   const now=new Date();
   const {start,end}=calendarWindow(now);
   const timing=desktopSlot(now,await marketCalendar(start,end));
@@ -70,9 +71,7 @@ async function check() {
   }
 }
 
-async function validate(file,packetFile) {
-  const result=await readJson(file);
-  const packet=await readJson(packetFile);
+export function validateResult(result,packet) {
   const draft=packet.draft;
   desktopState(result);
   if (result.checkedAt!==draft.checkedAt || result.nextAt!==draft.nextAt || result.state!==draft.state) {
@@ -108,13 +107,16 @@ async function validate(file,packetFile) {
     }
   }
   validateDesktopAllocation(result.rows);
-  return {mode:'valid',file};
+  return result;
 }
 
-try {
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) try {
   const args=process.argv.slice(2);
   if (!args.length) output(await check());
-  else if (args.length===3 && args[0]==='--validate') output(await validate(args[1],args[2]));
+  else if (args.length===3 && args[0]==='--validate') {
+    validateResult(await readJson(args[1]),await readJson(args[2]));
+    output({mode:'valid',file:args[1]});
+  }
   else throw Error('사용법: node scripts/desktop-check.mjs [--validate 결과.json 점검.json]');
 } catch(error) {
   console.error(error.message);

@@ -57,3 +57,11 @@ node scripts/desktop-check.mjs --validate result.json .market-desk/YYYY-MM-DD/HH
 ```
 
 검증 후 대시보드의 **Claude 결과 불러오기**에서 결과 JSON을 선택한다. 결과에는 모의 운용만 기록한다.
+
+## 터미널 자동 분석
+
+Windows에서 자동 실행하려면 README의 **Windows: Claude 구독 터미널 자동 실행**을 사용한다.
+`scripts/subscription-run.mjs`는 시세 점검부터 필요한 Claude 호출과 결과 검증·저장까지 실행한다.
+수동 Desktop 분석과 동일한 점검 슬롯을 소비하므로 하나의 스케줄만 사용한다.
+이 경로는 공식 Claude Code 구독 로그인을 확인하며 사용자·프로젝트 도구와 별도 API 키를 전달하지 않는다.
+결과에는 모의 판단만 들어가며, 목표 비중을 현재 비중으로 자동 반영하지 않는다.
