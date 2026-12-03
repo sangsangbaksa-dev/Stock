@@ -1,8 +1,6 @@
 name: Claude app update and preview
 
 on:
-  schedule:
-    - cron: '17 */2 * * *'
   workflow_dispatch:
 
 permissions:
@@ -14,7 +12,7 @@ concurrency:
 
 jobs:
   review:
-    if: github.ref == 'refs/heads/main' && vars.CLAUDE_PREVIEW_ENABLED == 'true'
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && vars.CLAUDE_PREVIEW_ENABLED == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
