@@ -70,7 +70,7 @@ async function check() {
   }
 }
 
-async function validate(file,packetFile) {
+async function validate(file,packetFile,symbolCap) {
   const result=await readJson(file);
   const packet=await readJson(packetFile);
   const draft=packet.draft;
@@ -107,15 +107,35 @@ async function validate(file,packetFile) {
       }
     }
   }
-  validateDesktopAllocation(result.rows);
+  validateDesktopAllocation(result.rows,symbolCap);
   return {mode:'valid',file};
+}
+
+async function claimDailyRole(role,packetFile) {
+  const packet=await readJson(packetFile);
+  const day=calendarWindow(new Date()).start;
+  if (!['strategy','sentiment'].includes(role) || !['full','urgent'].includes(packet.mode)
+    || !packet.review?.length || calendarWindow(new Date(packet.draft.checkedAt)).start!==day) {
+    throw Error('오늘의 유효한 검토 점검 파일과 역할이 필요합니다.');
+  }
+  const folder=join(root,day);
+  await mkdir(folder,{recursive:true,mode:0o700});
+  try {
+    await mkdir(join(folder,'.ran-'+role),{mode:0o700});
+    return {mode:'claimed',role,day};
+  } catch(error) {
+    if (error.code==='EEXIST') return {mode:'already-run',role,day};
+    throw error;
+  }
 }
 
 try {
   const args=process.argv.slice(2);
   if (!args.length) output(await check());
   else if (args.length===3 && args[0]==='--validate') output(await validate(args[1],args[2]));
-  else throw Error('사용법: node scripts/desktop-check.mjs [--validate 결과.json 점검.json]');
+  else if (args.length===3 && args[0]==='--validate-execution') output(await validate(args[1],args[2],3000));
+  else if (args.length===3 && args[0]==='--claim-daily') output(await claimDailyRole(args[1],args[2]));
+  else throw Error('사용법: node scripts/desktop-check.mjs [--validate 결과.json 점검.json | --claim-daily 역할 점검.json]');
 } catch(error) {
   console.error(error.message);
   process.exitCode=1;

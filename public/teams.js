@@ -33,9 +33,11 @@ export const stages = [
     ['위험 재검토','선별 종목과 긴급 직행 종목의 반례 및 위험을 독립적으로 점검하고 종목별 매수·매도·유지 의견 제시']]),
   stage('strategy','Fable','전략 분석·복기',['quality','research','news','triage'],[
     ['전략 분석·복기','우리 모의 체결의 당시 판단 근거와 후속 시세를 비교해 성공·실패 요인을 복기하고 다음 판단에 반영한다. 대회 전략, 학술 연구, 공개 실전 전략 중 현재 자료에 맞는 방법을 검토한다. 관측 결과와 원인 가설을 구분한다.']]),
-  stage('judge','Fable','최종 판단',['quality','research','audit','news','triage','debate','jury','risk','strategy'],[
+  stage('sentiment','Fable','시장 심리 분석',['quality','news','triage'],[
+    ['시장 심리 분석','가격 반응·거래량·뉴스의 일치와 괴리로 집단적 추격 매수, 투매, 관망 가설을 검토한다. 관측 근거와 반례를 쓰고 데이터 부족 시 보류한다. 개인의 감정이나 의도를 단정하지 않는다.']]),
+  stage('judge','Fable','최종 판단',['quality','research','audit','news','triage','debate','jury','risk','strategy','sentiment'],[
     ['판단 전용','종목별 표결 또는 긴급 위험 의견을 근거로 모의 매수·매도·유지 최종 판정. 유지 종목의 비중은 조정하지 않음']]),
-  stage('report','Opus','최종 보고',['debate','jury','risk','strategy','judge'],[
+  stage('report','Opus','최종 보고',['debate','jury','risk','strategy','sentiment','judge'],[
     ['최종 보고','확정된 판정을 그대로 인용하고 근거와 반대 의견을 요약. 판정을 변경하지 말 것']])
 ];
 

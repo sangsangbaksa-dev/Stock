@@ -9,7 +9,7 @@ const universe = ['AAPL','MSFT','NVDA','GOOGL','JPM','UNH','XOM','PG','CAT','AMZ
 const urgent = 'AMZN';
 
 test('role budget and model assignments',()=>{
-  assert.deepEqual(teams.map(team=>[team.name,team.roles.length]),[['Sonnet',4],['Opus',9],['Fable',6]]);
+  assert.deepEqual(teams.map(team=>[team.name,team.roles.length]),[['Sonnet',4],['Opus',9],['Fable',7]]);
   assert.equal(stages.find(stage=>stage.id==='triage').name,'Fable');
   assert.equal(stages.find(stage=>stage.id==='judge').name,'Fable');
   assert.equal(stages.find(stage=>stage.id==='audit').name,'Opus');
@@ -154,4 +154,14 @@ test('on a flat bar the selector can skip all follow-up calls',async t=>{
   assert.equal(chats.filter(call=>call.role==='전략 분석·복기').length,1);
   const {snapshot}=await latest();
   assert.equal(snapshot.scans.find(stage=>stage.id==='strategy').status,'skipped');
+});
+
+
+test('strategy and sentiment each run once per New York day even with actionable scans',async t=>{
+  const {chats} = mockServices(t);
+  await scan(now);
+  await scan(new Date(now.getTime()+30*60000));
+  for (const role of ['전략 분석·복기','시장 심리 분석']) {
+    assert.equal(chats.filter(call=>call.role===role).length,1);
+  }
 });
