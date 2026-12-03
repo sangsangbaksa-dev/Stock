@@ -1,0 +1,122 @@
+import {mkdir,readFile,readdir,rename,rm,writeFile} from 'node:fs/promises';
+import {basename,join,resolve} from 'node:path';
+import {buildDesktopCheck,calendarWindow,desktopSlot,validateDesktopAllocation} from '../lib/desktop-check.js';
+import {candidateSymbols,dailyFacts,market,marketCalendar,newsFacts} from '../lib/pipeline.js';
+import {desktopState} from '../public/desktop.js';
+import {jurySummary} from '../public/comparison.js';
+
+const root=resolve(process.env.MARKET_DESK_DIR || '.market-desk');
+const readJson=async file=>JSON.parse(await readFile(file,'utf8'));
+const output=value=>console.log(JSON.stringify(value));
+
+async function readPositions(symbols) {
+  const positions=await readJson(join(root,'positions.json')).catch(error=>{
+    if (error.code==='ENOENT') return null;
+    throw error;
+  });
+  if (positions===null) return {};
+  if (!positions || typeof positions!=='object' || Array.isArray(positions)
+    || Object.entries(positions).some(([symbol,bps])=>!symbols.includes(symbol) || !Number.isInteger(bps) || bps<0 || bps>10000)
+    || Object.values(positions).reduce((sum,bps)=>sum+bps,0)>10000) throw Error('positions.json에 종목별 현재 모의 비중(bp)을 기록하세요.');
+  return Object.fromEntries(symbols.map(symbol=>[symbol,positions[symbol] ?? 0]));
+}
+
+async function check() {
+  const now=new Date();
+  const {start,end}=calendarWindow(now);
+  const timing=desktopSlot(now,await marketCalendar(start,end));
+  const {day,slot,session,nextAt}=timing;
+  if (!session) return {mode:'closed',nextAt};
+  const dayDir=join(root,day);
+  await mkdir(dayDir,{recursive:true,mode:0o700});
+  const lock=join(dayDir,'.checking');
+  try {
+    await mkdir(lock,{mode:0o700});
+  } catch(error) {
+    if (error.code==='EEXIST') return {mode:'busy',nextAt};
+    throw error;
+  }
+  try {
+    const file=join(dayDir,new Date(slot).toISOString().slice(11,16).replace(':','')+'Z.json');
+    const entries=(await readdir(dayDir)).filter(name=>/^\d{4}Z\.json$/.test(name));
+    if (entries.includes(basename(file))) return {mode:'duplicate',file,nextAt};
+    const packets=await Promise.all(entries.map(name=>readJson(join(dayDir,name))));
+    const seen=new Set(packets.flatMap(packet=>packet.eventKeys));
+    const symbols=candidateSymbols();
+    const positions=await readPositions(symbols);
+    const [series,feed]=await Promise.all([
+      market(symbols,now),
+      newsFacts(symbols,now,{includeMetadata:true}).catch(error=>{
+        console.warn(error.message);
+        return null;
+      })
+    ]);
+    const scheduled=process.env.DESKTOP_CHECK_SCHEDULED==='true';
+    const packet=buildDesktopCheck({now,timing,series,feed,positions,seen,scheduled});
+    if (packet.review.length) {
+      try {
+        packet.daily=await dailyFacts(packet.review,now);
+      } catch(error) {
+        packet.daily=null;
+        console.warn(error.message);
+      }
+    }
+    const temporary=join(lock,'packet.json');
+    await writeFile(temporary,JSON.stringify(packet,null,2)+'\n',{mode:0o600});
+    await rename(temporary,file);
+    return {mode:packet.mode,symbols:packet.review,file,nextAt};
+  } finally {
+    await rm(lock,{recursive:true,force:true});
+  }
+}
+
+async function validate(file,packetFile) {
+  const result=await readJson(file);
+  const packet=await readJson(packetFile);
+  const draft=packet.draft;
+  desktopState(result);
+  if (result.checkedAt!==draft.checkedAt || result.nextAt!==draft.nextAt || result.state!==draft.state) {
+    throw Error('점검 기록의 상태와 시각을 유지하세요.');
+  }
+  for (const row of result.rows) {
+    const evidence=draft.rows.find(item=>item.symbol===row.symbol);
+    if (!evidence || ['quoteAt','newsAt','trigger','currentBps'].some(key=>row[key]!==evidence[key])) {
+      throw Error('점검 기록의 종목·시각·긴급 조건·현재 비중을 유지하세요.');
+    }
+    if (!packet.review.includes(row.symbol) && row.route!=='skip' || evidence.route==='urgent' && row.route!=='urgent'
+      || row.route==='urgent' && evidence.route!=='urgent' || row.route==='debate' && !evidence.quoteAt) {
+      throw Error('점검에서 허용된 종목으로 토론과 긴급 검토를 제한하세요.');
+    }
+    if (Object.hasOwn(row,'targetBps') && row.targetBps!==row.currentBps) {
+      if (!packet.daily?.some(item=>item.symbol===row.symbol && item.sessions>=20)
+        || result.state!=='complete' || row.route==='skip' || row.currentBps==null || !evidence.quoteAt
+        || typeof row.reason!=='string' || !row.reason.trim()
+        || typeof row.invalidate!=='string' || !row.invalidate.trim()) {
+        throw Error('비중 변경에는 해당 종목의 시세·일봉·현재 비중·판정 근거·무효화 조건이 필요합니다.');
+      }
+      const action=row.targetBps>row.currentBps?'buy':'sell';
+      if (row.route==='debate' && !jurySummary(row.votes)?.results.some(item=>item.action===action && item.votes>=2)) {
+        throw Error('일반 토론의 비중 변경에는 같은 방향의 배심 의견 2개 이상이 필요합니다.');
+      }
+    }
+    for (const source of row.sources || []) {
+      const fact=packet.facts.find(item=>item.symbol===row.symbol);
+      const allowed=[...evidence.sources,...(fact?.news || []).map(item=>({label:item.source,url:item.url,at:item.at}))];
+      if (!allowed.some(item=>source?.label===item.label && source?.url===item.url && source?.at===item.at)) {
+        throw Error('출처는 해당 종목의 입력 자료와 일치해야 합니다.');
+      }
+    }
+  }
+  validateDesktopAllocation(result.rows);
+  return {mode:'valid',file};
+}
+
+try {
+  const args=process.argv.slice(2);
+  if (!args.length) output(await check());
+  else if (args.length===3 && args[0]==='--validate') output(await validate(args[1],args[2]));
+  else throw Error('사용법: node scripts/desktop-check.mjs [--validate 결과.json 점검.json]');
+} catch(error) {
+  console.error(error.message);
+  process.exitCode=1;
+}

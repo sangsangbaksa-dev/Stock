@@ -47,21 +47,26 @@ export function runComparison(input,expectedSymbols) {
     };
     const hasPlan=Object.hasOwn(frame,'ai') || Object.hasOwn(frame,'noDebate');
     const decidedAt=time(frame.decidedAt);
-    if (hasPlan && (!Number.isFinite(decidedAt)||decidedAt<closeAt||frame.isolated!==true)) {
+    const paired=Object.hasOwn(frame,'noDebate');
+    if (hasPlan && (!Object.hasOwn(frame,'ai') || !Number.isFinite(decidedAt) || decidedAt<closeAt || (paired && frame.isolated!==true))) {
       throw Error('판정 시각과 토론 생략 전략의 독립 실행 여부가 필요합니다.');
     }
     return {start,closeAt,open:prices('open'),close:prices('close'),
-      plans:hasPlan?{at:decidedAt,ai:targets('ai'),noDebate:targets('noDebate')}:null};
+      plans:hasPlan?{at:decidedAt,ai:targets('ai'),paired,noDebate:paired?targets('noDebate'):null}:null};
   });
   if (!records.length) return null;
   const books=Object.fromEntries(names.map(name=>[name,{cash:comparisonCapital,units:Array(10).fill(0),
     cost:0,peak:comparisonCapital,drawdown:0,history:[],usedAt:0}]));
   const plans=records.flatMap(frame=>frame.plans?[frame.plans]:[]).sort((a,b)=>a.at-b.at);
   if (plans.some((plan,index)=>index>0 && plan.at===plans[index-1].at)) throw Error('비교 판정 시각이 중복됐습니다.');
-  let planIndex=0, eligible=null, pairedRounds=0;
+  let planIndex=0, eligible=null, pairedRounds=0, appliedRounds=0, completeComparison=true;
   for (const [index,frame] of records.entries()) {
     while (planIndex<plans.length && plans[planIndex].at<frame.start) eligible=plans[planIndex++];
-    if (eligible && books.ai.usedAt!==eligible.at) pairedRounds++;
+    if (eligible && books.ai.usedAt!==eligible.at) {
+      appliedRounds++;
+      if (eligible.paired) pairedRounds++;
+      else completeComparison=false;
+    }
     for (const name of names) {
       const book=books[name];
       if (index===0) setWeights(book,book.units,frame.open,Array(10).fill(800));
@@ -78,10 +83,12 @@ export function runComparison(input,expectedSymbols) {
   return {
     startedAt:new Date(records[0].start).toISOString(),
     asOf:new Date(records.at(-1).closeAt).toISOString(),
-    observations:records.length,pairedRounds,
-    strategies:Object.fromEntries(names.map(name=>{
+    observations:records.length,pairedRounds,appliedRounds,
+    strategies:Object.fromEntries(names.filter(name=>name!=='noDebate'||completeComparison).map(name=>{
       const book=books[name], equity=book.history.at(-1).value;
-      return [name,{equity,cash:book.cash,netReturn:equity/comparisonCapital-1,drawdown:book.drawdown,cost:book.cost,history:book.history}];
+      const last=records.at(-1);
+      const positions=Object.fromEntries(symbols.map((symbol,i)=>[symbol,{units:book.units[i],mark:last.close[i],at:new Date(last.closeAt).toISOString()}]));
+      return [name,{equity,cash:book.cash,positions,netReturn:equity/comparisonCapital-1,drawdown:book.drawdown,cost:book.cost,history:book.history}];
     }))
   };
 }

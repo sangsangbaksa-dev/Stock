@@ -57,7 +57,7 @@ export function desktopState(input) {
   const usage=input.usage;
   const percent = value=>Number.isFinite(value)&&value>=0&&value<=100 ? value : null;
   const desktopUsage=iso(usage?.checkedAt) && time(usage.checkedAt)<=time(checkedAt)
-    ? {checkedAt:iso(usage.checkedAt),sessionPct:percent(usage.sessionPct),weeklyPct:percent(usage.weeklyPct)} : null;
+    ? {checkedAt:iso(usage.checkedAt),sessionPct:percent(usage.sessionPct),weeklyPct:percent(usage.weeklyPct),fableWeeklyPct:percent(usage.fableWeeklyPct)} : null;
   return {
     usage:desktopUsage,mode:'desktop',check:{state:input.state,checkedAt},nextAt:iso(input.nextAt),comparison,
     snapshot:{lastSuccessAt:success,lastChange,decision,publication:{at:checkedAt,routing,news:[]}}

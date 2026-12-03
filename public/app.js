@@ -34,7 +34,8 @@ function render() {
   get('drawdown').textContent=hasEquity?display(account.drawdown*100)+'%':'—';
   for (const id of ['pnl','return']) get(id).className=hasEquity?(pnl>=0?'up':'down'):'';
   get('source').textContent=latest?'모의 운용 기록 · '+shortDate.format(new Date(latest.t)):'모의 운용 기록 대기';
-  get('decision').textContent=snapshot?.scans?.some(report=>report.id==='quality') && snapshot.decision==='watch'?'모의 거래안 확정':snapshot?.scans?.some(report=>report.id==='quality') && snapshot.decision==='hold'?'보류':'판정 대기';
+  const reviewed=state.mode==='desktop' ? state.check?.state==='complete' : snapshot?.scans?.some(report=>report.id==='quality');
+  get('decision').textContent=reviewed && snapshot?.decision==='watch'?'모의 거래안 확정':reviewed && snapshot?.decision==='hold'?'보유 유지':'판정 대기';
   get('budget').textContent=state.mode==='live'?'$'+display(state.reservedUsd)+' / $'+display(state.capUsd):'—';
   get('budget-meter').value=state.capUsd?state.reservedUsd/state.capUsd*100:0;
   const groups=get('groups');
@@ -93,10 +94,11 @@ function renderComparison(comparison) {
   get('comparison-period').textContent=comparison
     ? dateLabel(comparison.startedAt)+' ~ '+dateLabel(comparison.asOf)+' · 공통 봉 '+comparison.observations+'개'
     : '동일한 10종목과 시작일, 거래비용으로 비교합니다.';
-  if (comparison?.pairedRounds) {
+  if (comparison?.appliedRounds) {
     const {ai,equal,noDebate}=comparison.strategies;
-    get('comparison-note').textContent='독립 판단 '+comparison.pairedRounds+'회 반영 · AI의 순수익률 차이: 동일비중 대비 '+
-      display((ai.netReturn-equal.netReturn)*100)+'%p, 토론 생략 대비 '+display((ai.netReturn-noDebate.netReturn)*100)+'%p';
+    get('comparison-note').textContent='모의 판단 '+comparison.appliedRounds+'회 반영 · 동일비중 보유 대비 순수익률 '+
+      display((ai.netReturn-equal.netReturn)*100)+'%p'+
+      (noDebate?' · 토론 생략 대비 '+display((ai.netReturn-noDebate.netReturn)*100)+'%p':' · 독립 비교 기록 부족');
   } else {
     get('comparison-note').textContent=comparison
       ? '공통 초기 배분을 반영했습니다. 첫 독립 판단과 후속 시세가 들어오면 성과 차이를 표시합니다.'
@@ -109,6 +111,7 @@ function renderUsage(state) {
   const percent=value=>Number.isFinite(value)?display(value,0)+'%':'—';
   get('usage-session').textContent=percent(usage?.sessionPct);
   get('usage-week').textContent=percent(usage?.weeklyPct);
+  get('usage-fable').textContent=percent(usage?.fableWeeklyPct);
   get('usage-time').textContent=dateLabel(usage?.checkedAt);
   const log=(state.mode==='desktop'?desktopHistory:state.snapshot?.debateLog || []).slice(-5);
   const history=get('debate-history');
