@@ -94,9 +94,12 @@ export function runComparison(input,expectedSymbols,korean=false) {
     cost:0,peak:capital,drawdown:0,history:[],usedAt:0}]));
   const plans=records.flatMap(frame=>frame.plans?[frame.plans]:[]).sort((a,b)=>a.at-b.at);
   if (plans.some((plan,index)=>index>0 && plan.at===plans[index-1].at)) throw Error('비교 판정 시각이 중복됐습니다.');
-  let planIndex=0, eligible=null, pairedRounds=0, appliedRounds=0, completeComparison=true;
+  let planIndex=0, eligible=null, pairedRounds=0, appliedRounds=0, supersededRounds=0, completeComparison=true;
   for (const [index,frame] of records.entries()) {
-    while (planIndex<plans.length && plans[planIndex].at<frame.start) eligible=plans[planIndex++];
+    while (planIndex<plans.length && plans[planIndex].at<frame.start) {
+      if (eligible && books.ai.usedAt!==eligible.at) supersededRounds++;
+      eligible=plans[planIndex++];
+    }
     if (eligible && books.ai.usedAt!==eligible.at) {
       appliedRounds++;
       if (eligible.paired) pairedRounds++;
@@ -118,7 +121,7 @@ export function runComparison(input,expectedSymbols,korean=false) {
   return {
     initialCapital:capital,startedAt:new Date(records[0].start).toISOString(),
     asOf:new Date(records.at(-1).closeAt).toISOString(),
-    observations:records.length,pairedRounds,appliedRounds,
+    observations:records.length,pairedRounds,appliedRounds,supersededRounds,pendingRounds:plans.length-planIndex,
     strategies:Object.fromEntries(names.filter(name=>name!=='noDebate'||(completeComparison && (!korean || pairedRounds>0))).map(name=>{
       const book=books[name], equity=book.history.at(-1).value;
       const last=records.at(-1);
