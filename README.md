@@ -69,3 +69,27 @@ npm test
 전략 비교는 같은 10종목, 최초 체결일, 초기 $10,000, 동일 원가에서 시작합니다. 10종목을 각각 8%로 시작해 동일비중 보유 전략은 초기 보유량을 유지합니다. 두 AI 전략은 직접 기록한 독립 판정 이후 첫 공통 시가에서만 목표 비중으로 조정합니다. 수수료 0.10%, 불리한 슬리피지 0.05%를 동일하게 적용합니다. 업로드하지 않은 데이터와 사용량은 표시하지 않습니다.
 
 실제 서버 예약을 켠 뒤 `SCAN_SCHEDULED=true`를 지정하면 다음 30분 희망 슬롯을 표시합니다. 외부 스케줄러의 실행 성공 여부는 마지막 상태와 별도로 확인하세요.
+
+## 로컬 Alpaca 주문 실행
+
+Claude가 생성한 결과 JSON과 시세 점검 JSON을 로컬 주문 실행기에 넘깁니다. Node 24에서 다음 명령을 사용합니다.
+
+```sh
+node --env-file=.env scripts/alpaca-execute.mjs 결과.json 점검.json
+```
+
+초기 설정으로 Alpaca paper 계좌를 조회하고 주문 후보만 표시합니다. 전용 계좌에 감시 목록과 동일한 현물 10종목이 들어 있어야 합니다. 실제 계좌 키와 실행 설정은 사용자 PC의 무시된 `.env`에 보관합니다.
+
+| 변수 | 의미 |
+| --- | --- |
+| EXECUTION_ACCOUNT | `paper` 또는 `live` |
+| EXECUTION_ALPACA_KEY / EXECUTION_ALPACA_SECRET | 실행 계좌의 전용 인증 정보 |
+| EXECUTION_SUBMIT | `true`일 때 검증된 결과를 자동 제출 |
+
+정규장에 최신 호가로 당일 지정가를 제출합니다. 먼저 paper 계좌에서 조회와 체결 흐름을 점검하세요. 제출 요청이 시간 초과되면 주문 상태를 Alpaca의 client order ID로 확인합니다. 실행용 목표는 기본 10종목, 종목당 최대 30%, 업종당 최대 30%, 현금 최소 20%입니다. 로컬 주문 기록은 동일 회차의 주문 재제출을 막습니다. 키와 계좌 세부 정보는 GitHub, Vercel이나 Claude 입력에 포함하지 않습니다.
+
+## 두 시간 간격 Claude 검토 배포
+
+GitHub Actions의 Claude app update and preview 작업은 2시간마다 앱 개선을 검토합니다. 검증된 변경과 공개 상태 API의 최근 모의 분석 요약을 GitHub 프리뷰 브랜치에 올립니다. Stock 저장소에 연결된 Vercel 프로젝트에서 프리뷰를 확인할 수 있습니다. 공개 분석 요약은 `/analysis-summary.json`에서 볼 수 있습니다. 공개 경로에는 시각과 모의 판정, 토론·긴급 건수만 올립니다.
+
+저장소 변수 `CLAUDE_PREVIEW_ENABLED=true`를 켜려면 `CLAUDE_PREVIEW_AUTHOR_EMAIL`에 Vercel에서 인식하는 커밋 이메일을 넣습니다. 저장소 시크릿 `CLAUDE_CODE_OAUTH_TOKEN`에는 Claude Code 구독 토큰을, `CLAUDE_PREVIEW_PUSH_TOKEN`에는 이 저장소 Contents 쓰기 권한만 있는 GitHub 토큰을 넣습니다. 실행기 설정과 증권사 키는 로컬에 둡니다. Desktop에서만 실행한 비공개 결과는 공개 API에 없으므로 자동 요약에 반영되지 않습니다.
