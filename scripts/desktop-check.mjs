@@ -5,7 +5,7 @@ import {candidateSymbols,dailyFacts,market,marketCalendar,newsFacts} from '../li
 import {desktopState} from '../public/desktop.js';
 import {seoulDay} from '../lib/krx-universe.js';
 import {recordDecision} from '../lib/decision-audit.js';
-import {validateTradeCase} from '../lib/trade-case.js';
+import {krxReviewPolicy,priceOrigin} from '../public/trade-case.js';
 import {jurySummary} from '../public/comparison.js';
 
 const root=resolve(process.env.MARKET_DESK_DIR || '.market-desk');
@@ -80,6 +80,12 @@ async function validate(file,packetFile,symbolCap) {
   const korean=draft.market==='KRX';
   if (korean && symbolCap!==undefined) throw Error('국내 결과는 Alpaca 실행기에 사용할 수 없습니다.');
   if (result.market!==draft.market || result.rows?.length!==draft.rows.length) throw Error('점검 시장과 전체 종목 목록을 유지하세요.');
+  if (korean && (packet.reviewPolicy!==krxReviewPolicy || draft.reviewPolicy!==krxReviewPolicy || result.reviewPolicy!==krxReviewPolicy)) {
+    throw Error('최신 한국장 점검 파일의 reviewPolicy를 유지하세요.');
+  }
+  if (korean && ['listed','requested','fresh'].some(key=>result.coverage?.[key]!==draft.coverage?.[key])) {
+    throw Error('점검 원본의 모집단·조회·최신 시세 집계를 유지하세요.');
+  }
   const state=desktopState(result);
   if ((state.market==='KRX')!==korean) throw Error('점검 파일과 결과의 시장이 다릅니다.');
   if (korean && !['full','urgent'].includes(packet.mode)) throw Error('모델 분석 대상 회차가 아닙니다.');
@@ -103,11 +109,12 @@ async function validate(file,packetFile,symbolCap) {
         || typeof row.invalidate!=='string' || !row.invalidate.trim()) {
         throw Error('비중 변경에는 해당 종목의 시세·일봉·현재 비중·판정 근거·무효화 조건이 필요합니다.');
       }
-      if (korean && packet.reviewPolicy>=2 && row.route==='debate') {
-        validateTradeCase(row);
-        if (packet.reviewPolicy>=3 && row.tradeCase.roundTripCostBps!==packet.roundTripCostBps?.[row.symbol]) {
-          throw Error('사전 설정된 종목별 왕복 비용과 일치해야 합니다.');
-        }
+      if (korean && row.tradeCase.roundTripCostBps!==packet.roundTripCostBps?.[row.symbol]) {
+        throw Error('사전 설정된 종목별 왕복 비용과 일치해야 합니다.');
+      }
+      if (korean && (packet.priceEvidenceIds?.[row.symbol]!==priceOrigin(row.symbol)
+          || !packet.facts?.some(item=>item.symbol===row.symbol && item.fresh))) {
+        throw Error('해당 종목의 점검 시세 근거 ID와 최신 봉을 확인하세요.');
       }
       const action=row.targetBps>row.currentBps?'buy':'sell';
       if (row.route==='debate' && !jurySummary(row.votes)?.results.some(item=>item.action===action && item.votes>=2)) {
@@ -123,7 +130,7 @@ async function validate(file,packetFile,symbolCap) {
     }
   }
   if (!korean) validateDesktopAllocation(result.rows,symbolCap);
-  const ledger=korean && packet.reviewPolicy>=3?await recordDecision(join(root,'kr','decisions'),result):null;
+  const ledger=korean && packet.reviewPolicy>=3?await recordDecision(join(root,'kr','decisions'),result,new Date(),{freshOnly:true}):null;
   return {mode:'valid',file,...(ledger?{ledger}:{})};
 }
 

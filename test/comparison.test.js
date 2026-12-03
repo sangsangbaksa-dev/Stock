@@ -73,3 +73,16 @@ test('AI-only decision tracks net performance without inventing an independent o
   assert.equal(result.strategies.noDebate,undefined);
   assert.ok(result.strategies.ai.equity>result.strategies.equal.equity);
 });
+
+test('comparison reports pending and superseded decisions without claiming both filled',()=>{
+  const frames=[
+    {at:at('13:00'),open:table(100),close:table(100),decidedAt:at('14:01'),ai:table(750,1000)},
+    {at:at('13:30'),open:table(100),close:table(100),decidedAt:at('14:15'),ai:null},
+    {at:at('15:00'),open:table(100),close:table(100),decidedAt:at('15:30'),ai:table(750,1000)}
+  ];
+  const result=runComparison({symbols,frames},symbols);
+  assert.equal(result.appliedRounds,1);
+  assert.equal(result.supersededRounds,1);
+  assert.equal(result.pendingRounds,1);
+  assert.equal(result.strategies.ai.equity,result.strategies.equal.equity);
+});

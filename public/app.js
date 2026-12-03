@@ -11,7 +11,7 @@ const usd=new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'});
 const won=new Intl.NumberFormat('ko-KR',{style:'currency',currency:'KRW'});
 let money=won;
 const shortDate = new Intl.DateTimeFormat('ko-KR',{month:'numeric',day:'numeric',timeZone:'Asia/Seoul'});
-const statusText={complete:'분석 완료',stale:'새 시세 대기',unchanged:'변경 없음',error:'시세 확인 오류'};
+const statusText={complete:'모의 분석 기록',stale:'새 시세 대기',unchanged:'변경 없음',error:'시세 확인 오류'};
 let server={mode:'loading'}, imported=null, range=30, active=-1, chartData=[];
 const canvas=get('chart'), ctx=canvas.getContext('2d');
 const dateLabel = t => t && Number.isFinite(Date.parse(t)) ? format(new Date(t),'Asia/Seoul',true)+' KST' : '—';
@@ -101,14 +101,16 @@ function renderComparison(comparison) {
   get('comparison-period').textContent=comparison
     ? dateLabel(comparison.startedAt)+' ~ '+dateLabel(comparison.asOf)+' · 공통 봉 '+comparison.observations+'개'
     : '동일한 10종목과 시작일, 거래비용으로 비교합니다.';
+  const unfilled=comparison && (comparison.pendingRounds || comparison.supersededRounds)
+    ? ' · 다음 공통 봉 대기 '+comparison.pendingRounds+'회 · 체결 전 대체 '+comparison.supersededRounds+'회' : '';
   if (comparison?.appliedRounds) {
     const {ai,equal,noDebate}=comparison.strategies;
     get('comparison-note').textContent='모의 판단 '+comparison.appliedRounds+'회 반영 · 동일비중 보유 대비 순수익률 '+
       display((ai.netReturn-equal.netReturn)*100)+'%p'+
-      (noDebate?' · 토론 생략 대비 '+display((ai.netReturn-noDebate.netReturn)*100)+'%p':' · 독립 비교 기록 부족');
+      (noDebate?' · 토론 생략 대비 '+display((ai.netReturn-noDebate.netReturn)*100)+'%p':' · 독립 비교 기록 부족')+unfilled;
   } else {
     get('comparison-note').textContent=comparison
-      ? '공통 초기 배분을 반영했습니다. 첫 독립 판단과 후속 시세가 들어오면 성과 차이를 표시합니다.'
+      ? '공통 초기 배분만 반영했습니다'+unfilled+'.'
       : 'Claude 결과에 비교용 시세와 독립 판단 기록이 포함되면 계산을 시작합니다.';
   }
 }
@@ -137,6 +139,8 @@ function renderPortfolio(post,account){
   if (post?.routing) {
     const count = route=>post.routing.filter(item=>item.route===route).length;
     allocations.append(node('p',`관찰 ${post.routing.length}종목 · 토론 ${count('debate')}/5 · 긴급 직행 ${count('urgent')}`,'portfolio-meta'));
+    if (post.coverage) allocations.append(node('p','상장주 목록 '+post.coverage.listed.toLocaleString('ko-KR')+
+      '종목 · 장중 조회 '+post.coverage.requested+'종목 · 최신 봉 확인 '+post.coverage.fresh+'종목','portfolio-meta'));
     const routeLabel = {debate:'일반 토론',urgent:'긴급 직행',skip:'토론 생략'};
     const actionLabel = {buy:'모의 매수',sell:'모의 매도',hold:'유지'};
     for (const item of post.routing) {

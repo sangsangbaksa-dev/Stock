@@ -5,6 +5,7 @@ import {fetchUniverse,markets,seoulDay,selectCoverage} from '../lib/krx-universe
 import {loadStock,sessionTiming} from '../lib/krx-feed.js';
 import {buildDesktopCheck} from '../lib/desktop-check.js';
 import {krxSymbol} from '../public/krx-result.js';
+import {krxReviewPolicy,priceOrigin,validKrxCost} from '../public/trade-case.js';
 
 const root=resolve(process.env.MARKET_DESK_DIR || '.market-desk','kr');
 const read=async path=>JSON.parse(await readFile(path,'utf8'));
@@ -78,10 +79,18 @@ async function scan() {
     packet.daily=series.map(r=>r.daily).filter(Boolean);
     packet.issues=series.filter(r=>r.issue).map(({symbol,issue})=>({symbol,issue}));
     packet.universe={dates,counts,total:listings.length};
-    packet.reviewPolicy=3;
+    packet.reviewPolicy=krxReviewPolicy;
+    packet.draft.reviewPolicy=krxReviewPolicy;
     const costs=await optional('costs.json',{});
+    if (!costs || typeof costs!=='object' || Array.isArray(costs) ||
+        Object.entries(costs).some(([key,value])=>(key!=='default' && !krxSymbol(key)) || !validKrxCost(value))) {
+      throw Error('costs.json의 종목별 왕복 비용은 정수 1~1000bp로 설정하세요.');
+    }
     packet.roundTripCostBps=Object.fromEntries(coverage.map(({symbol})=>[symbol,costs[symbol]??costs.default??null]));
+    packet.priceEvidenceIds=Object.fromEntries(packet.facts.filter(f=>f.fresh).map(f=>[f.symbol,priceOrigin(f.symbol)]));
     packet.draft.market='KRX';
+    packet.draft.coverage={listed:listings.length,requested:series.length,
+      fresh:packet.draft.rows.filter(row=>row.quoteAt).length};
     packet.draft.rows.forEach((row,i)=>Object.assign(row,{name:coverage[i].name,sector:sectors[row.symbol]||null}));
     if (timing.slot===timing.session.end && packet.mode==='urgent') {
       packet.mode='data'; packet.review=[]; packet.facts=[];

@@ -41,8 +41,10 @@ test('closed calendar and shifted opening require actual benchmark bar',async t=
 });
 const stamp='2026-12-03T09:32:00+09:00';
 const base={symbol:'0061P0',route:'debate',currentBps:0,quoteAt:'2026-12-03T09:30:00+09:00',
-  sector:'철강',reason:'확인',invalidate:'조건',votes:['a','b'].map(voter=>({voter,action:'buy'}))};
-const result=rows=>({version:1,market:'KRX',state:'complete',checkedAt:stamp,rows});
+  sector:'철강',reason:'확인',invalidate:'조건',
+  tradeCase:{horizonSessions:5,basis:'사전 추정 근거',roundTripCostBps:30,grossEdgeBps:40},
+  votes:['증거','위험'].map(voter=>({voter,action:'buy',origins:['krx:price:0061p0']}))};
+const result=rows=>({version:1,market:'KRX',reviewPolicy:4,state:'complete',checkedAt:stamp,rows});
 test('Korean result honours market, evidence, whole portfolio and 30% caps',()=>{
   assert.equal(desktopState(result([{...base,targetBps:3000}])).market,'KRX');
   assert.throws(()=>desktopState(result([{...base,targetBps:3001}])),/30%/);
@@ -78,9 +80,9 @@ test('Korean material headlines have distinct event identities and wait for a la
 
 test('ordinary trade must clear estimated round-trip costs over a recorded horizon',async()=>{
   const {validateTradeCase}=await import('../lib/trade-case.js');
-  const plan={horizonSessions:5,basis:'테스트 가정',roundTripCostBps:30,grossEdgeBps:31};
+  const plan={horizonSessions:5,basis:'테스트 가정',roundTripCostBps:30,grossEdgeBps:40};
   assert.doesNotThrow(()=>validateTradeCase({tradeCase:plan}));
-  for (const delta of [{grossEdgeBps:30},{grossEdgeBps:29},{roundTripCostBps:null},{horizonSessions:0},{basis:''}]) {
+  for (const delta of [{grossEdgeBps:39},{grossEdgeBps:30},{grossEdgeBps:29},{roundTripCostBps:null},{horizonSessions:0},{horizonSessions:21},{basis:''}]) {
     assert.throws(()=>validateTradeCase({tradeCase:{...plan,...delta}}));
   }
 });
@@ -91,5 +93,70 @@ test('forward audit tracks reductions, missing entry and immature horizons',asyn
   const quotes=[{localDate:'a',openPrice:100,accumulatedTradingVolume:1},{localDate:'b',closePrice:90,accumulatedTradingVolume:2}];
   assert.equal(scoreDecision(row,['a'],quotes).state,'pending');
   assert.equal(scoreDecision(row,['a','b'],quotes.slice(1)).state,'missing');
+  assert.equal(scoreDecision(row,['a','b'],[...quotes,quotes[0]]).state,'missing');
   assert.ok(Math.abs(scoreDecision(row,['a','b'],quotes).portfolioBps-49)<1e-8);
+});
+
+test('KRX urgent does not bypass costs; empty or fabricated votes cannot approve an ordinary trade',()=>{
+  const row={...base,targetBps:100};
+  const urgent={...row,route:'urgent',trigger:'price'};
+  assert.doesNotThrow(()=>desktopState(result([urgent])));
+  assert.throws(()=>desktopState(result([{...urgent,tradeCase:null}])),/평가 기간/);
+  assert.throws(()=>desktopState({...result([row]),reviewPolicy:3}),/최신 한국장/);
+  for (const origins of [[],['fake:005930']]) {
+    assert.throws(()=>desktopState(result([{...row,votes:row.votes.map(v=>({...v,origins}))}])),/배심 2표/);
+  }
+  assert.throws(()=>desktopState(result([{...row,votes:[row.votes[0],row.votes[0]]}])),/배심 2표/);
+});
+test('freeze rejects future or stale decisions and old quotes, while accepted records replay unchanged',async()=>{
+  const {assertFreshDecision,recordDecision}=await import('../lib/decision-audit.js');
+  const {mkdtemp,rm}=await import('node:fs/promises');
+  const {join}=await import('node:path');
+  const {tmpdir}=await import('node:os');
+  const input=result([{...base,targetBps:100}]);
+  const folder=await mkdtemp(join(tmpdir(),'stock-ledger-'));
+  try {
+    assert.throws(()=>assertFreshDecision(input,new Date('2026-12-03T09:31:59+09:00')),/미래/);
+    assert.throws(()=>assertFreshDecision(input,new Date('2026-12-03T10:00:00+09:00')),/시세/);
+    await assert.rejects(recordDecision(folder,input,new Date('2026-12-03T10:02:00+09:00'),{freshOnly:true}),/지난 회차/);
+    const file=await recordDecision(folder,input,new Date('2026-12-03T09:40:00+09:00'),{freshOnly:true});
+    assert.equal(await recordDecision(folder,input,new Date('2026-12-03T10:00:00+09:00'),{freshOnly:true}),file);
+    const different=result([{...input.rows[0],targetBps:200}]);
+    await assert.rejects(recordDecision(folder,different,new Date('2026-12-03T09:41:00+09:00'),{freshOnly:true}),/이미 다른/);
+  } finally { await rm(folder,{recursive:true,force:true}); }
+});
+test('import shows universe population separately from fresh observations',()=>{
+  const input={...result([{...base,route:'skip'}]),coverage:{listed:2700,requested:1,fresh:1}};
+  assert.deepEqual(desktopState(input).snapshot.publication.coverage,input.coverage);
+  assert.equal(desktopState({...input,coverage:{...input.coverage,fresh:2700}}).snapshot.publication.coverage,null);
+});
+
+test('kr:validate binds an urgent trade to the packet cost and records only a successful result',async()=>{
+  const {mkdtemp,rm,writeFile,access}=await import('node:fs/promises');
+  const {join}=await import('node:path');
+  const {tmpdir}=await import('node:os');
+  const {spawnSync}=await import('node:child_process');
+  const folder=await mkdtemp(join(tmpdir(),'stock-validation-'));
+  try {
+    const now=Date.now();
+    const row={...base,route:'urgent',trigger:'price',quoteAt:new Date(now-60000).toISOString()};
+    delete row.targetBps;
+    const draft={...result([row]),checkedAt:new Date(now-30000).toISOString(),coverage:{listed:2700,requested:1,fresh:1}};
+    const symbol=row.symbol;
+    const packet={draft,mode:'urgent',reviewPolicy:4,review:[symbol],facts:[{symbol,fresh:true}],
+      daily:[{symbol,sessions:25}],priceEvidenceIds:{[symbol]:'krx:price:0061p0'},
+      roundTripCostBps:{[symbol]:30}};
+    const input=join(folder,'result.json'),source=join(folder,'packet.json');
+    await writeFile(source,JSON.stringify(packet));
+    const validate=()=>spawnSync(process.execPath,['scripts/desktop-check.mjs','--validate',input,source],
+      {env:{...process.env,MARKET_DESK_DIR:folder},encoding:'utf8'});
+    await writeFile(input,JSON.stringify({...draft,rows:[{...row,targetBps:100,tradeCase:{...row.tradeCase,roundTripCostBps:29}}]}));
+    const rejected=validate();
+    assert.equal(rejected.status,1);
+    assert.match(rejected.stderr,/사전 설정된/);
+    await writeFile(input,JSON.stringify({...draft,rows:[{...row,targetBps:100}]}));
+    const passed=validate();
+    assert.equal(passed.status,0,passed.stderr);
+    await access(JSON.parse(passed.stdout).ledger);
+  } finally { await rm(folder,{recursive:true,force:true}); }
 });
