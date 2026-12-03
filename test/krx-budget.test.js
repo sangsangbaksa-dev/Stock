@@ -1,0 +1,57 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {mkdtemp,mkdir,rm,writeFile} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {budgetPlan,budgetTier} from '../public/krx-budget.js';
+import {claimKrxBudget,checkKrxBudgetClaim} from '../lib/krx-budget-store.js';
+
+const now=new Date('2026-12-03T00:33:00Z');
+const observed={checkedAt:'2026-12-03T00:32:00Z',sessionPct:10,weeklyPct:30,fableWeeklyPct:40,usedToday:0};
+function packet(at='2026-12-03T00:32:00Z') {
+  const symbols=Array.from({length:12},(_,i)=>String(i+100000));
+  return {mode:'full',reviewPolicy:4,budgetPolicy:'subscription-lean-v1',review:symbols,
+    roundTripCostBps:Object.fromEntries(symbols.map(s=>[s,30])),
+    facts:symbols.map(symbol=>({symbol,fresh:true})),
+    daily:symbols.map(symbol=>({symbol,sessions:20})),
+    draft:{market:'KRX',checkedAt:at,rows:symbols.map((symbol,i)=>({symbol,route:i<3?'urgent':'skip',currentBps:i>6?700:0}))}};
+}
+
+test('unknown, stale and near-exhausted usage do not start a full review',()=>{
+  assert.equal(budgetTier(null,now).tier,'observe');
+  assert.equal(budgetTier({...observed,fableWeeklyPct:null},now).tier,'observe');
+  assert.equal(budgetTier(observed,new Date('2026-12-03T00:52:01Z')).tier,'observe');
+  assert.equal(budgetTier({...observed,weeklyPct:85},now).tier,'observe');
+  assert.equal(budgetTier({...observed,fableWeeklyPct:60},now).tier,'urgent');
+  assert.deepEqual(budgetPlan(packet(),{...observed,usedToday:10},now,'full').symbols,[]);
+  assert.equal(budgetPlan(packet(),{...observed,usedToday:10},now,'urgent').symbols.length,2);
+});
+test('shortlist uses real cost/price data, caps urgent, then prioritizes holdings',()=>{
+  const p=packet();
+  delete p.roundTripCostBps['100000'];
+  assert.deepEqual(budgetPlan(p,observed,now,'full').symbols,['100001','100002','100007','100008','100009','100010']);
+  assert.deepEqual(budgetPlan(p,observed,now,'urgent').symbols,['100001','100002']);
+});
+test('claims are packet-bound, disallow repeated slots, and reserve one urgent plus one regular',async()=>{
+  const folder=await mkdtemp(join(tmpdir(),'stock-budget-'));
+  const usage=join(folder,'2026-12-03-usage.json');
+  const p=packet(),raw=JSON.stringify(p);
+  const changed={...p.draft,rows:[{...p.draft.rows[0],targetBps:100}]};
+  try {
+    await assert.rejects(checkKrxBudgetClaim(folder,raw,changed),/검토권/);
+    assert.equal((await claimKrxBudget(folder,raw,'full',now)).mode,'observe');
+    await writeFile(usage,JSON.stringify(observed));
+    const settled=await Promise.all(Array.from({length:4},()=>claimKrxBudget(folder,raw,'full',now)));
+    assert.equal(settled.filter(x=>x.mode==='claimed').length,1);
+    assert.equal((await claimKrxBudget(folder,raw,'urgent',now)).mode,'observe');
+    await checkKrxBudgetClaim(folder,raw,changed);
+    await assert.rejects(checkKrxBudgetClaim(folder,raw+' ',changed),/검토권/);
+    await assert.rejects(checkKrxBudgetClaim(folder,raw,{...changed,rows:[{...p.draft.rows[2],route:'debate'}]}),/범위를|벗어났습니다/);
+    const later=new Date('2026-12-03T01:03:00Z');
+    const p2=packet('2026-12-03T01:02:00Z'),r2=JSON.stringify(p2);
+    await writeFile(usage,JSON.stringify({...observed,checkedAt:p2.draft.checkedAt}));
+    assert.equal((await claimKrxBudget(folder,r2,'full',later)).mode,'observe');
+    assert.equal((await claimKrxBudget(folder,r2,'urgent',later)).mode,'claimed');
+    await assert.rejects(checkKrxBudgetClaim(folder,r2,{...p2.draft,rows:[{...p2.draft.rows[0],route:'debate'}]}),/벗어났습니다/);
+  } finally { await rm(folder,{recursive:true,force:true}); }
+});

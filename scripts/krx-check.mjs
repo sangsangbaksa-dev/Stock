@@ -6,6 +6,7 @@ import {loadStock,sessionTiming} from '../lib/krx-feed.js';
 import {buildDesktopCheck} from '../lib/desktop-check.js';
 import {krxSymbol} from '../public/krx-result.js';
 import {krxReviewPolicy,priceOrigin,validKrxCost} from '../public/trade-case.js';
+import {budgetTier,krxBudgetId} from '../public/krx-budget.js';
 
 const root=resolve(process.env.MARKET_DESK_DIR || '.market-desk','kr');
 const read=async path=>JSON.parse(await readFile(path,'utf8'));
@@ -35,7 +36,7 @@ async function scan() {
       const usedToday=(previous?.usedToday || 0)+Math.max(0,weeklyPct-(previous?.weeklyPct??weeklyPct));
       const usage={checkedAt:now.toISOString(),sessionPct,weeklyPct,fableWeeklyPct:fableWeeklyPct??null,usedToday};
       await save(join(root,usageFile),usage);
-      return {mode:'usage',...usage};
+      return {mode:'usage',...usage,budget:budgetTier(usage,now)};
     } finally { await rm(lock,{recursive:true,force:true}); }
   }
   const timing=op==='check'?await sessionTiming(now,await optional('calendar.json',{})):null;
@@ -73,9 +74,8 @@ async function scan() {
     }
     const usage=await optional(usageFile,null);
     if (usage) packet.draft.usage=usage;
-    if (usage && (usage.usedToday>=20 || [usage.sessionPct,usage.weeklyPct,usage.fableWeeklyPct].includes(100))) {
-      packet.mode='data'; packet.review=[]; packet.facts=[]; packet.hold='확인된 구독 한도 도달';
-    }
+    packet.budgetPolicy=krxBudgetId;
+    packet.budget=budgetTier(usage,now);
     packet.daily=series.map(r=>r.daily).filter(Boolean);
     packet.issues=series.filter(r=>r.issue).map(({symbol,issue})=>({symbol,issue}));
     packet.universe={dates,counts,total:listings.length};
@@ -98,7 +98,7 @@ async function scan() {
     // Keep failed slots retryable. Atomic rename publishes a complete packet only.
     if (packet.mode==='error') throw Error('현재 슬롯의 완결 시세를 확인하지 못했습니다.');
     await save(slotFile,packet);
-    return {mode:packet.mode,file:slotFile,total:listings.length,review:packet.review,issues:packet.issues,usage:usage??'실행 전 /usage 확인',hold:packet.hold,nextAt:null};
+    return {mode:packet.mode,file:slotFile,total:listings.length,review:packet.review,issues:packet.issues,usage:usage??null,budget:packet.budget,nextAt:null};
   } finally { await rm(lock,{recursive:true,force:true}); }
 }
 try { console.log(JSON.stringify(await scan())); } catch(e) { console.error(JSON.stringify({mode:'error',message:e.message})); process.exitCode=1; }
