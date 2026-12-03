@@ -144,3 +144,13 @@ test('cron route rejects unsigned calls',async()=>{
   assert.deepEqual(await scanRoute({method:'GET',headers:{}},res),{error:'Unauthorized'});
   assert.equal(status,401);
 });
+
+test('a new flat bar and an already reviewed article skip the strategy call',async t=>{
+  const {chats} = mockServices(t);
+  await scan(now);
+  assert.equal(chats.filter(call=>call.role==='대회 전략 분석').length,1);
+  await scan(new Date(now.getTime()+30*60000));
+  assert.equal(chats.filter(call=>call.role==='대회 전략 분석').length,1);
+  const {snapshot}=await latest();
+  assert.equal(snapshot.scans.find(stage=>stage.id==='strategy').status,'skipped');
+});
