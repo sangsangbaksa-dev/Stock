@@ -16,9 +16,10 @@ for (const file of files.filter(f=>f.endsWith('.json')).sort()) {
     let outcome={state:'pending'};
     if (today>day) {
       try {
-        const calendar=await dailyChart('index/KOSPI',day,today);
+        const packetDay=seoulDay(new Date(result.checkedAt)).replaceAll('-','');
+        const calendar=await dailyChart('index/KOSPI',packetDay,today);
         const dates=[...new Set(calendar.map(q=>q.localDate))].sort();
-        if (!dates.includes(day)) throw Error('시작일의 지수 일봉 없음');
+        if (!dates.includes(packetDay)) throw Error('시작일의 지수 일봉 없음');
         const sessions=dates.filter(d=>d>day && d<today);
         const quotes=sessions.length>=row.tradeCase.horizonSessions?await dailyChart('item/'+row.symbol,day,today):[];
         outcome=scoreDecision(row,sessions,quotes);
