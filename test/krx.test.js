@@ -144,7 +144,7 @@ test('kr:validate binds an urgent trade to the packet cost and records only a su
     delete row.targetBps;
     const draft={...result([row]),checkedAt:new Date(now).toISOString(),coverage:{listed:2700,requested:1,fresh:1}};
     const symbol=row.symbol;
-    const packet={draft,mode:'urgent',reviewPolicy:4,budgetPolicy:'subscription-lean-v1',review:[symbol],facts:[{symbol,fresh:true}],
+    const packet={draft,mode:'urgent',reviewPolicy:4,budgetPolicy:'subscription-local-v2',review:[symbol],facts:[{symbol,fresh:true}],
       daily:[{symbol,sessions:25}],priceEvidenceIds:{[symbol]:'krx:price:0061p0'},
       roundTripCostBps:{[symbol]:30}};
     const input=join(folder,'result.json'),source=join(folder,'packet.json');

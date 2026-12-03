@@ -43,8 +43,8 @@ function render() {
   for (const id of ['pnl','return']) get(id).className=hasEquity?(pnl>=0?'up':'down'):'';
   get('source').textContent=latest?'모의 운용 기록 · '+shortDate.format(new Date(latest.t)):'모의 운용 기록 대기';
   const reviewed=state.mode==='desktop' ? state.check?.state==='complete' : snapshot?.scans?.some(report=>report.id==='quality');
-  get('decision').textContent=reviewed && snapshot?.decision==='watch'?'모의 거래안 확정':reviewed && snapshot?.decision==='hold'?'보유 유지':'판정 대기';
-  get('budget').textContent=state.mode==='live'?'$'+display(state.reservedUsd)+' / $'+display(state.capUsd):korean?'Claude 구독 · 일반 1회 + 긴급 1회/일':'Claude Code 구독';
+  get('decision').textContent=state.observationOnly?'자동 관찰 · 비중 변경 없음':reviewed && snapshot?.decision==='watch'?'모의 거래안 확정':reviewed && snapshot?.decision==='hold'?'보유 유지':'판정 대기';
+  get('budget').textContent=state.mode==='live'?'$'+display(state.reservedUsd)+' / $'+display(state.capUsd):korean?'Claude 구독 · 일반 최대 5회 · 긴급 최대 2회/일':'Claude Code 구독';
   const groups=get('groups');
   const opened=[...groups.querySelectorAll('details')].map(detail=>detail.open);
   groups.replaceChildren();

@@ -12,6 +12,7 @@
     "kr:validate": "node scripts/desktop-check.mjs --validate",
     "kr:claim": "node scripts/desktop-check.mjs --claim-daily",
     "kr:usage": "node scripts/krx-check.mjs usage",
-    "kr:audit": "node scripts/krx-audit.mjs"
+    "kr:audit": "node scripts/krx-audit.mjs",
+    "kr:auto": "node --env-file-if-exists=.env scripts/krx-auto.mjs"
   }
 }
