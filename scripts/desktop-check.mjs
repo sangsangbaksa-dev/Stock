@@ -3,10 +3,11 @@ import {basename,join,resolve} from 'node:path';
 import {buildDesktopCheck,calendarWindow,desktopSlot,validateDesktopAllocation} from '../lib/desktop-check.js';
 import {candidateSymbols,dailyFacts,market,marketCalendar,newsFacts} from '../lib/pipeline.js';
 import {desktopState} from '../public/desktop.js';
-import {seoulDay} from '../lib/krx-universe.js';
 import {recordDecision} from '../lib/decision-audit.js';
 import {krxReviewPolicy,priceOrigin} from '../public/trade-case.js';
 import {jurySummary} from '../public/comparison.js';
+import {claimKrxBudget,checkKrxBudgetClaim} from '../lib/krx-budget-store.js';
+import {krxBudgetId} from '../public/krx-budget.js';
 
 const root=resolve(process.env.MARKET_DESK_DIR || '.market-desk');
 const readJson=async file=>JSON.parse(await readFile(file,'utf8'));
@@ -75,7 +76,8 @@ async function check() {
 
 async function validate(file,packetFile,symbolCap) {
   const result=await readJson(file);
-  const packet=await readJson(packetFile);
+  const packetRaw=await readFile(packetFile,'utf8');
+  const packet=JSON.parse(packetRaw);
   const draft=packet.draft;
   const korean=draft.market==='KRX';
   if (korean && symbolCap!==undefined) throw Error('국내 결과는 Alpaca 실행기에 사용할 수 없습니다.');
@@ -130,14 +132,20 @@ async function validate(file,packetFile,symbolCap) {
     }
   }
   if (!korean) validateDesktopAllocation(result.rows,symbolCap);
+  if (korean) {
+    if (packet.budgetPolicy!==krxBudgetId) throw Error('새 한국장 점검으로 구독 검토권을 확보하세요.');
+    await checkKrxBudgetClaim(join(root,'kr'),packetRaw,result);
+  }
   const ledger=korean && packet.reviewPolicy>=3?await recordDecision(join(root,'kr','decisions'),result,new Date(),{freshOnly:true}):null;
   return {mode:'valid',file,...(ledger?{ledger}:{})};
 }
 
 async function claimDailyRole(role,packetFile) {
-  const packet=await readJson(packetFile);
+  const packetRaw=await readFile(packetFile,'utf8');
+  const packet=JSON.parse(packetRaw);
   const korean=packet.draft?.market==='KRX';
-  const localDay=korean?seoulDay:date=>calendarWindow(date).start;
+  if (korean) return claimKrxBudget(join(root,'kr'),packetRaw,role);
+  const localDay=date=>calendarWindow(date).start;
   const day=localDay(new Date());
   if (!['strategy','sentiment'].includes(role) || !['full','urgent'].includes(packet.mode)
     || !packet.review?.length || localDay(new Date(packet.draft.checkedAt))!==day) {

@@ -132,7 +132,8 @@ test('import shows universe population separately from fresh observations',()=>{
 });
 
 test('kr:validate binds an urgent trade to the packet cost and records only a successful result',async()=>{
-  const {mkdtemp,rm,writeFile,access}=await import('node:fs/promises');
+  const {mkdir,mkdtemp,rm,writeFile,access}=await import('node:fs/promises');
+  const {seoulDay}=await import('../lib/krx-universe.js');
   const {join}=await import('node:path');
   const {tmpdir}=await import('node:os');
   const {spawnSync}=await import('node:child_process');
@@ -141,13 +142,17 @@ test('kr:validate binds an urgent trade to the packet cost and records only a su
     const now=Date.now();
     const row={...base,route:'urgent',trigger:'price',quoteAt:new Date(now-60000).toISOString()};
     delete row.targetBps;
-    const draft={...result([row]),checkedAt:new Date(now-30000).toISOString(),coverage:{listed:2700,requested:1,fresh:1}};
+    const draft={...result([row]),checkedAt:new Date(now).toISOString(),coverage:{listed:2700,requested:1,fresh:1}};
     const symbol=row.symbol;
-    const packet={draft,mode:'urgent',reviewPolicy:4,review:[symbol],facts:[{symbol,fresh:true}],
+    const packet={draft,mode:'urgent',reviewPolicy:4,budgetPolicy:'subscription-lean-v1',review:[symbol],facts:[{symbol,fresh:true}],
       daily:[{symbol,sessions:25}],priceEvidenceIds:{[symbol]:'krx:price:0061p0'},
       roundTripCostBps:{[symbol]:30}};
     const input=join(folder,'result.json'),source=join(folder,'packet.json');
     await writeFile(source,JSON.stringify(packet));
+    await mkdir(join(folder,'kr'));
+    await writeFile(join(folder,'kr',seoulDay(new Date(now))+'-usage.json'),JSON.stringify({
+      checkedAt:draft.checkedAt,sessionPct:10,weeklyPct:20,fableWeeklyPct:30,usedToday:0
+    }));
     const validate=()=>spawnSync(process.execPath,['scripts/desktop-check.mjs','--validate',input,source],
       {env:{...process.env,MARKET_DESK_DIR:folder},encoding:'utf8'});
     await writeFile(input,JSON.stringify({...draft,rows:[{...row,targetBps:100,tradeCase:{...row.tradeCase,roundTripCostBps:29}}]}));
@@ -155,6 +160,12 @@ test('kr:validate binds an urgent trade to the packet cost and records only a su
     assert.equal(rejected.status,1);
     assert.match(rejected.stderr,/사전 설정된/);
     await writeFile(input,JSON.stringify({...draft,rows:[{...row,targetBps:100}]}));
+    const unclaimed=validate();
+    assert.match(unclaimed.stderr,/검토권/);
+    const claim=spawnSync(process.execPath,['scripts/desktop-check.mjs','--claim-daily','urgent',source],
+      {env:{...process.env,MARKET_DESK_DIR:folder},encoding:'utf8'});
+    assert.equal(claim.status,0,claim.stderr);
+    assert.equal(JSON.parse(claim.stdout).mode,'claimed');
     const passed=validate();
     assert.equal(passed.status,0,passed.stderr);
     await access(JSON.parse(passed.stdout).ledger);
