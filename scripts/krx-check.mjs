@@ -2,14 +2,14 @@ import {mkdir,readFile,readdir,rename,rm,writeFile} from 'node:fs/promises';
 import {join,resolve} from 'node:path';
 import {randomUUID} from 'node:crypto';
 import {fetchUniverse,markets,seoulDay,selectCoverage} from '../lib/krx-universe.js';
-import {loadStock,sessionTiming,ordinarySlots} from '../lib/krx-feed.js';
+import {loadStock,sessionTiming,ordinarySlots,verifyStockHistory} from '../lib/krx-feed.js';
 import {buildDesktopCheck} from '../lib/desktop-check.js';
 import {krxSymbol} from '../public/krx-result.js';
 import {krxReviewPolicy,priceOrigin,validKrxCost} from '../public/trade-case.js';
 import {krxBudgetId,observedUsage} from '../public/krx-budget.js';
 import {paperBasket} from '../lib/krx-basket.js';
 import {fetchKindIndustries,listingIndustry} from '../lib/krx-industries.js';
-import {readKrxBudgetStatus} from '../lib/krx-budget-store.js';
+import {claimedKrxSignals,readKrxBudgetStatus} from '../lib/krx-budget-store.js';
 import {krxCoverage} from '../lib/krx-coverage.js';
 
 const root=resolve(process.env.MARKET_DESK_DIR || '.market-desk','kr');
@@ -67,8 +67,7 @@ async function scan() {
   try {
     const entries=(await readdir(folder)).filter(f=>/^\d{4}Z\.json$/.test(f));
     if (entries.some(f=>join(folder,f)===slotFile)) return {mode:'duplicate',file:slotFile};
-    const previous=await Promise.all(entries.map(f=>read(join(folder,f))));
-    const seen=new Set(previous.flatMap(p=>p.eventKeys));
+    const seen=await claimedKrxSignals(root,timing.day);
     const positions=await optional('positions.json',null), sectors=await optional('sectors.json',{});
     let industries=await optional('kind-industries.json',null), industryIssue=null;
     if (industries?.day!==timing.day) {
@@ -91,7 +90,7 @@ async function scan() {
     if (!coverage.length) return {mode:'data',counts,review:[]};
     const series=[];
     for (let i=0;i<coverage.length;i+=2) {
-      series.push(...await Promise.all(coverage.slice(i,i+2).map(row=>loadStock(row,timing))));
+      series.push(...await Promise.all(coverage.slice(i,i+2).map(async row=>verifyStockHistory(await loadStock(row,timing),timing.previousTradingDay))));
     }
     const weights=Object.fromEntries(coverage.map(({symbol})=>[symbol,positions===null?null:positions[symbol]??0]));
     const packet=buildDesktopCheck({now,timing,series,feed:{items:series.flatMap(r=>r.news)},positions:weights,seen,korean:true});
@@ -106,6 +105,7 @@ async function scan() {
     packet.budget=await readKrxBudgetStatus(root,now);
     packet.remainingOrdinaryWindows=ordinarySlots(timing.session.start,timing.session.end).filter(slot=>slot>timing.slot).length;
     packet.daily=series.map(r=>r.daily).filter(Boolean);
+    packet.historyQuality={previousTradingDay:timing.previousTradingDay,stale:series.filter(r=>r.historyStale).length};
     packet.issues=series.filter(r=>r.issue).map(({symbol,issue})=>({symbol,issue}));
     packet.universe={dates,counts,total:listings.length};
     packet.reviewPolicy=krxReviewPolicy;
@@ -136,7 +136,7 @@ async function scan() {
     // Keep failed slots retryable. Atomic rename publishes a complete packet only.
     if (packet.mode==='error') throw Error('현재 슬롯의 완결 시세를 확인하지 못했습니다.');
     await save(slotFile,packet);
-    return {mode:packet.mode,file:slotFile,total:listings.length,review:packet.review,issues:packet.issues,usage:usage??null,budget:packet.budget,coverage:packet.draft.coverage,sectorCoverage:packet.sectorCoverage,reviewWindow:packet.reviewWindow,remainingOrdinaryWindows:packet.remainingOrdinaryWindows,basketSummary:{
+    return {mode:packet.mode,file:slotFile,total:listings.length,review:packet.review,issues:packet.issues,usage:usage??null,budget:packet.budget,coverage:packet.draft.coverage,sectorCoverage:packet.sectorCoverage,reviewWindow:packet.reviewWindow,remainingOrdinaryWindows:packet.remainingOrdinaryWindows,historyQuality:packet.historyQuality,basketSummary:{
       holdings:packet.paperBasket.holdings.length,cashBps:packet.paperBasket.cashBps,...packet.paperBasket.capacity
     },nextAt:null};
   } finally { await rm(lock,{recursive:true,force:true}); }
