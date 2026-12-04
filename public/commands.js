@@ -118,12 +118,28 @@ export function startCommandForm(doc,win) {
       note.value=record.note;
       dates();
     };
-    const summary=el('summary'), loadDraft=el('load-draft');
+    const summary=el('summary'), loadDraft=el('load-draft'), meaning=el('access-meaning'),
+      accountOptions=el('account-options'), codeTitle=el('code-title');
+    let access, accessChecked=false;
+    async function checkAccess(){
+      if (!meaning||accessChecked) return;
+      accessChecked=true;
+      try {
+        const response=await win.fetch('/api/owner-auth',{cache:'no-store',credentials:'same-origin'});
+        if (response.ok) access=await response.json();
+      } catch {/* The existing reader form remains usable. */}
+    }
     function paint(){
       const reader=session?.role==='reader';
       const editing=session?.role==='owner';
       unlockForm.hidden=!!session;
       connected.hidden=!session;
+      if (accountOptions) accountOptions.hidden=!!session;
+      if (meaning && access?.legacyOwner) {
+        meaning.textContent='운영자 계정 전환 중에는 기존 접근 코드도 사용할 수 있습니다. 에이전트는 읽기 전용입니다.';
+        codeTitle.textContent='공유 접근 코드';
+        unlock.textContent='코드로 열기';
+      }
       mode.disabled=reader||syncing;
       dates();
       if (syncing) until.disabled=true;
@@ -158,7 +174,7 @@ export function startCommandForm(doc,win) {
       if(!response.ok) throw Object.assign(Error('sync'),{status:response.status});
       return response.json();
     }
-    const failure=(error)=>error.status===401?'유효한 접근 코드로 잠금을 해제하세요.':
+    const failure=(error)=>error.status===401?'운영자 계정에 로그인하거나 유효한 읽기 코드를 입력하세요.':
       error.status===409?'다른 기기에서 먼저 저장했습니다. 공유본을 다시 불러온 뒤 수정하세요.':
       error.status===503?'공유 설정을 사용할 수 없습니다. 이 기기의 초안과 JSON은 사용할 수 있습니다.':
       error.status===400?'명령 형식과 종료일을 확인하세요.':'공유 명령에 연결하지 못했습니다.';
@@ -172,7 +188,7 @@ export function startCommandForm(doc,win) {
           if(session.role==='owner'&&dirty) reauthRevision=session.revision;
           session=null;
           if(!reauthRevision) show(draft);
-          updateSync('접근 시간이 끝났습니다. 접근 코드를 다시 입력하세요.',true);
+          updateSync('접근 시간이 끝났습니다. 계정에 다시 로그인하거나 읽기 코드를 입력하세요.',true);
         } else {
           if(error.status===409) staleDraft=true;
           updateSync(failure(error),true);
@@ -218,7 +234,7 @@ export function startCommandForm(doc,win) {
         staleDraft=false;
         reauthRevision=null;
         show(draft);
-        updateSync('잠갔습니다. 공유 명령을 보려면 코드를 다시 입력하세요.');
+        updateSync('잠갔습니다. 다시 로그인하거나 읽기 코드를 입력하세요.');
       });
     });
     loadDraft?.addEventListener('click',()=>{
@@ -245,10 +261,12 @@ export function startCommandForm(doc,win) {
     function checkVisible(){
       if(panel?.hidden||doc.visibilityState==='hidden'||dirty||Date.now()-lastChecked<15000) return;
       busy(async()=>{
+        await checkAccess();
         try {await refresh();}
         catch(error) {
           if(error.status!==401||session) throw error;
-          updateSync('기기 간 공유를 사용하려면 관리 코드 또는 읽기 코드를 입력하세요.');
+          updateSync(access?.legacyOwner?'운영자 계정에 로그인하거나 기존 접근 코드를 입력하세요.':
+            '공유 명령을 편집하려면 운영자 계정에 로그인하세요. 에이전트는 읽기 코드를 입력하세요.');
         }
       });
     }

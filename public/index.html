@@ -9,15 +9,17 @@
 <link rel="stylesheet" href="/flow-krx.css">
 <link rel="stylesheet" href="/guide.css">
 <link rel="stylesheet" href="/commands.css">
+<link rel="stylesheet" href="/account.css">
 <script type="module" src="/navigation.js"></script>
 <script type="module" src="/app.js"></script>
 <script type="module" src="/commands.js"></script>
+<script type="module" src="/account.js"></script>
 <script type="module" src="/krx-health.js"></script>
 </head>
 <body class="desk-page">
 <a class="desk-skip" href="#desk-main">본문으로 건너뛰기</a>
 <header class="mast desk-mast"><a href="/" class="brand" data-desk-route="overview"><span class="mark" aria-hidden="true"><i></i><i></i><i></i></span> MARKET DESK</a>
-  <nav class="desk-nav" aria-label="Market Desk 화면"><a data-desk-route="overview" href="/" aria-current="page">운용 현황</a><a data-desk-route="universe" href="/?view=universe">종목 검색</a><a data-desk-route="latest-decision" href="/?view=latest-decision">최근 판단</a><a data-desk-route="comparison" href="/?view=comparison">전략 비교</a><a data-desk-route="portfolio" href="/?view=portfolio">투자 기록</a><a data-desk-route="flow" href="/?view=flow">연결도</a><a data-desk-route="team" href="/?view=team">분석팀</a><a data-desk-route="ops" href="/?view=ops">운영</a><a data-desk-route="guide" href="/?view=guide">운영 지침</a><a data-desk-route="commands" href="/?view=commands">사용자 명령</a></nav>
+  <nav class="desk-nav" aria-label="Market Desk 화면"><a data-desk-route="overview" href="/" aria-current="page">운용 현황</a><a data-desk-route="universe" href="/?view=universe">종목 검색</a><a data-desk-route="latest-decision" href="/?view=latest-decision">최근 판단</a><a data-desk-route="comparison" href="/?view=comparison">전략 비교</a><a data-desk-route="portfolio" href="/?view=portfolio">투자 기록</a><a data-desk-route="flow" href="/?view=flow">연결도</a><a data-desk-route="team" href="/?view=team">분석팀</a><a data-desk-route="ops" href="/?view=ops">운영</a><a data-desk-route="guide" href="/?view=guide">운영 지침</a><a data-desk-route="commands" href="/?view=commands">사용자 명령</a><a data-desk-route="account" href="/?view=account">계정</a></nav>
   <span id="mode" class="mode">연결 확인</span>
 </header>
 <main id="desk-main" tabindex="-1">
@@ -167,13 +169,16 @@ npm run kr:check</pre><p>full 또는 urgent이면 <code>claude</code>를 열고 
       </header>
       <section class="commands-handoff command-sync" aria-labelledby="command-sync-title">
         <h3 id="command-sync-title">기기 간 명령 공유</h3>
-        <p>관리 코드는 저장·수정용, 읽기 코드는 에이전트와 열람용입니다. 주소나 메모에 코드를 넣지 마세요.</p>
+        <p id="command-access-meaning">운영자 계정은 저장·수정할 수 있습니다. 에이전트 읽기 코드는 열람 전용입니다.</p>
+        <div class="commands-actions" id="command-account-options">
+          <a class="account-action" href="/?view=account" data-desk-route="account">운영자 계정</a>
+        </div>
         <form id="command-unlock-form" autocomplete="off">
           <div class="commands-field">
-            <label for="command-access-code">공유 접근 코드</label>
+            <label for="command-access-code" id="command-code-title">에이전트 읽기 코드</label>
             <input id="command-access-code" type="password" maxlength="100" spellcheck="false" required>
           </div>
-          <div class="commands-actions"><button type="submit" id="command-unlock">잠금 해제</button></div>
+          <div class="commands-actions"><button type="submit" id="command-unlock">읽기 전용 열기</button></div>
         </form>
         <div class="commands-actions" id="command-connected" hidden>
           <button id="command-refresh" type="button">공유본 다시 불러오기</button>
@@ -227,6 +232,34 @@ npm run kr:check</pre><p>full 또는 urgent이면 <code>claude</code>를 열고 
         <pre><code>npm run kr:command -- "C:\Users\이름\Downloads\market-desk-command.json"</code></pre>
         <p>사이트에서 공유해도 Windows 터미널이나 Claude를 원격 실행하지 않습니다. 사이트만 읽는 에이전트에게는 읽기 코드를 사용하세요.</p>
       </aside>
+    </section>
+  </div>
+  <div class="desk-view" data-desk-view="account" hidden>
+    <section class="commands-shell account-shell" aria-labelledby="account-title">
+      <header class="commands-intro">
+        <p class="eyebrow">MARKET DESK / ACCESS</p>
+        <h2 id="account-title" data-view-heading tabindex="-1">계정<span>.</span></h2>
+        <p>운영자 계정으로 로그인해 기기 간 공유 명령을 저장하고 수정하세요.</p>
+      </header>
+      <section class="commands-handoff account-card" aria-labelledby="account-login-title">
+        <h3 id="account-login-title">운영자 로그인</h3>
+        <p>등록된 GitHub 계정만 운영자 권한을 얻습니다. 저장소나 주문 권한은 요청하지 않습니다.</p>
+        <p id="account-status" class="command-status" role="status">계정 상태를 확인하고 있습니다.</p>
+        <dl id="account-profile" class="command-shared-summary" hidden>
+          <div><dt>로그인한 계정</dt><dd id="account-identity"></dd></div>
+          <div><dt>권한</dt><dd>운영자 · 명령 저장 및 수정</dd></div>
+          <div><dt>이 기기의 세션 만료</dt><dd id="account-expiry"></dd></div>
+        </dl>
+        <div class="commands-actions">
+          <a class="account-action account-action-primary" id="account-signin" href="/api/owner-auth?action=start" hidden>GitHub로 로그인</a>
+          <button type="button" id="account-signout" hidden>이 기기에서 로그아웃</button>
+          <a class="account-action" href="/?view=commands" data-desk-route="commands">사용자 명령 열기</a>
+        </div>
+      </section>
+      <section class="commands-handoff account-card" aria-labelledby="account-reader-title">
+        <h3 id="account-reader-title">에이전트는 읽기 전용</h3>
+        <p>자동 분석 에이전트에게는 읽기 코드만 제공하세요. 읽기 코드는 운영자 계정을 대신할 수 없습니다.</p>
+      </section>
     </section>
   </div>
   <noscript><p class="desk-no-script">화면 전환과 분석 결과를 보려면 JavaScript를 켜세요. <a href="/guide.html">운영 지침 원본 열기</a></p></noscript>
