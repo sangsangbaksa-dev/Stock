@@ -10,9 +10,9 @@ const clock=()=>new Date('2026-12-03T15:01:00Z');
 const source=overrides=>JSON.stringify({version:1,source:'KOFIA_KOTC',asOf:day,
   items:[{symbol:'A00006',name:' 참고기업 '}],...overrides});
 const exchange={dates:{KOSPI:day,KOSDAQ:day,KONEX:day},listings:[
-  {market:'KOSPI',symbol:'005930',name:'삼성전자',basePrice:100,previousVolume:100,blocked:null},
-  {market:'KONEX',symbol:'004570',name:'코넥스 기업',basePrice:50,previousVolume:100,blocked:null},
-  {market:'KOSDAQ',symbol:'062770',name:'코스닥 기업',basePrice:60,previousVolume:100,blocked:null},
+  {market:'KOSPI',symbol:'005930',name:'삼성전자',basePrice:100,previousVolume:100,blocked:null,group:'ST',entryBlock:null},
+  {market:'KONEX',symbol:'004570',name:'코넥스 기업',basePrice:50,previousVolume:100,blocked:null,group:'ST',entryBlock:null},
+  {market:'KOSDAQ',symbol:'062770',name:'코스닥 기업',basePrice:60,previousVolume:100,blocked:null,group:'ST',entryBlock:null},
 ]};
 
 test('current K-OTC catalog is separate from exchange screening and carries no trade data',()=>{

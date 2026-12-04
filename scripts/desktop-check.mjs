@@ -1,3 +1,4 @@
+import {validateKrxEntryEligibility} from '../lib/krx-universe.js';
 import {mkdir,readFile,readdir,rename,rm,writeFile} from 'node:fs/promises';
 import {basename,join,resolve} from 'node:path';
 import {createInterface} from 'node:readline/promises';
@@ -145,6 +146,7 @@ async function validate(file,packetFile,symbolCap) {
       beforeRecord:async()=>{
         const folder=join(root,'kr');
         const receipt=await checkKrxBudgetClaim(folder,packetRaw,result,now);
+        validateKrxEntryEligibility(packet,result);
         validateKrxIndependentBasis(packet,result);
         await checkKrxScaleApprovals(folder,result,receipt,now);
         return receipt;

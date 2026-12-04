@@ -280,7 +280,7 @@ test('four two-hour windows, shorter final interval, and no closing-only normal 
 });
 test('one rotating pool covers all sources without quotas, blocked stocks or duplicate candidates',()=>{
   const equities=['KOSPI','KOSDAQ','KONEX'].flatMap((market,i)=>Array.from({length:15},(_,j)=>({
-    market,symbol:String(100000+i*100+j),basePrice:10000-i*2000,previousVolume:80000-j,blocked:j===14?'정지':null
+    market,symbol:String(100000+i*100+j),basePrice:10000-i*2000,previousVolume:80000-j,blocked:j===14?'정지':null,group:'ST',entryBlock:j===14?'정지':null
   })));
   const selected=(rotation)=>selectCoverage(equities,{},rotation);
   assert.equal(selected(0).length,10);
@@ -294,7 +294,7 @@ test('one rotating pool covers all sources without quotas, blocked stocks or dup
 });
 test('weekends do not leave permanent blind spots in a 273-stock rotating pool',()=>{
   const names=Array.from({length:280},(_,i)=>({
-    symbol:String(100000+i),market:'KOSDAQ',basePrice:1000,previousVolume:10000-i,blocked:null,
+    symbol:String(100000+i),market:'KOSDAQ',basePrice:1000,previousVolume:10000-i,blocked:null,group:'ST',entryBlock:null,
   }));
   const friday=Date.parse('2026-12-04T09:00:00+09:00');
   const monday=Date.parse('2026-12-07T09:00:00+09:00');
