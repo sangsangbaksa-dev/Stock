@@ -1,30 +1,31 @@
 import {mountLegacyFlow} from './flow-legacy.js';
 import {krxBudgetCaps} from './krx-budget.js';
+import {maxKrxDebates,maxKrxHoldings} from './krx-sweep.js';
 
 const item = (label, tag, summary, detail, action=null) => ({label,tag,summary,detail,action});
 export const krxFlowNodes = {
   data:item('공개 시장 데이터 점검','로컬 터미널','상장주 목록 · 완료 시세 · 관련 뉴스',
-    '코스피·코스닥·코넥스 상장주 전체를 1차 선별합니다. 장중에는 보유종목과 제한된 신규 후보의 최신 완결 30분봉과 직전 거래일 일봉, 출처와 확인 시각을 확인합니다. 오래되거나 상충하는 시세는 검토 근거로 쓰지 않습니다.','npm run kr:check'),
-  gate:item('검토 가능 여부 확인','로컬 제한','운용 명령 · 시세 · 비용 · 구독',
-    '로컬에서 적용한 운용 명령, 시세 상태, 거래비용과 Claude 사용량을 함께 확인합니다. 긴급만 설정하면 확인된 긴급 신호만, 규칙 관찰만 설정하면 Claude를 부르지 않습니다. 사용량이 부족하면 일반 검토를 한 종목으로 줄이고, 긴급에도 여유가 없으면 모델 호출을 생략합니다.'),
+    '코스피·코스닥·코넥스 상장주 목록을 불러옵니다. 신규 후보를 검토하기 전에 기존 보유나 모의 바스켓의 전 종목을 먼저 확인합니다. 완료 시세와 필수 일봉, 출처를 확인하며 오래되거나 상충하는 자료는 검토 근거로 쓰지 않습니다.','npm run kr:check'),
+  gate:item('보유 전체 검증 후 검토','로컬 제한','보유 전체 · 운용 명령 · 비용·한도',
+    '기존 보유 전체(최대 '+maxKrxHoldings+'종목), 또는 설정된 보유가 없으면 모의 바스켓 전 종목을 검증합니다. 일부 보유가 누락되거나 최신 완료 시세·필수 일봉·필요한 보유 비중을 확인할 수 없으면 모델을 호출하지 않습니다. 검증 후에도 운용 명령, 거래비용과 Claude 사용량 기준을 충족해야 합니다.'),
   sonnet:item('일반 자동 관찰','Sonnet','짧은 관찰 메모',
-    '일반 검토 조건과 예약 한도를 충족한 종목만 전달합니다. 사용량이 빠듯하면 한 종목만 확인합니다. 설정상 일반 자동 호출은 한국 거래일 하루 최대 '+krxBudgetCaps.full+'회입니다.'),
-  opus:item('긴급 자동 관찰','Opus','확인된 급변·주요 뉴스',
-    '새 급변이나 뉴스가 확인되고 긴급 검토권을 확보한 경우에만 먼저 검토합니다. 한국 거래일 하루 최대 '+krxBudgetCaps.urgent+'회, 일반과 합쳐 같은 슬롯에서 최대 한 번만 모델을 호출합니다.'),
+    '일반 검토 조건과 예약 한도를 충족한 종목만 전달합니다. 긴급으로 분류됐거나 확인이 보류된 긴급 신호는 일반 경로에서 제외합니다. 사용량이 빠듯하면 한 종목만 확인합니다. 설정상 일반 자동 호출은 한국 거래일 하루 최대 '+krxBudgetCaps.full+'회입니다.'),
+  opus:item('긴급 자동 관찰','Opus','독립 위험 확인 · 토론·배심 없음',
+    '확인된 긴급 신호 중 검토권을 확보한 최대 한 종목만 독립적으로 위험을 확인합니다. 토론·배심은 생략하고, 긴급 검토가 막혀도 같은 신호를 일반 경로로 넘기지 않습니다. 한국 거래일 하루 최대 '+krxBudgetCaps.urgent+'회, 일반과 합쳐 같은 슬롯에서 최대 한 번만 모델을 호출합니다.'),
   watch:item('Claude 관찰 기록','읽기 전용','관찰 메모만 저장',
     '자동 결과에는 근거, 반대 가능성과 무효화 조건을 담습니다. 목표 비중도, 독립 배심 표도, 주문도 만들지 않습니다.','.watch.json'),
-  rules:item('로컬 규칙 관찰','모델 미사용','시세 누락 · 긴급 신호 · 집중 점검',
-    '구독 여유가 없거나 모델이 실패해도 최신 시세 여부, 급변 신호, 보유 비중과 업종 집중을 로컬에서 확인합니다. 추가 결제나 API, 다른 계정으로 전환하지 않습니다.','npm run kr:fallback -- 점검파일.json'),
+  rules:item('로컬 규칙 관찰','모델 미사용','자료 누락 · 급변 · 집중 점검',
+    '보유 점검이 불완전하거나 구독 여유가 없거나 모델이 실패하면 최신 시세 여부, 급변 신호, 보유 비중과 업종 집중을 로컬에서 확인합니다. 추가 결제나 API, 다른 계정으로 전환하지 않습니다.','npm run kr:fallback -- 점검파일.json'),
   rulesDoc:item('규칙 관찰 기록','읽기 전용','비중 변경 없이 기록',
     '원본 점검 파일이 있을 때만 규칙 관찰을 저장합니다. 휴장·시세 오류로 점검 파일이 없으면 파일 대신 상태만 표시합니다. 수동 규칙 재검토에서 과거 시세를 현재 시세로 바꾸지 않습니다. 모의 비중 변경이나 배심을 만들지 않습니다.','.rules.json'),
   reserve:item('수동 검토권 확보','요청 시','종목·비용·예산 확인',
-    '일반 또는 긴급 검토를 선택합니다. 검토권을 확보한 회차만, 허용된 종목과 토론 범위에서 진행합니다. 필요 근거가 없으면 기존 모의 비중을 유지합니다.',['npm run kr:claim -- full "점검파일.json"','npm run kr:claim -- urgent "점검파일.json"']),
-  triage:item('일반 후보 선별','Opus','토론 후보 최대 2종목',
-    'Opus가 기존 유지 판단을 바꿀 만한 관측이 있는 후보만 선별합니다. 모두 유지라면 후속 모델을 부르지 않습니다.','debate-triage'),
+    '보유 전체 검증이 끝나고 일반 또는 긴급 검토권을 확보한 회차만 허용된 종목과 범위에서 진행합니다. 긴급 검토권이 없으면 해당 신호를 일반 검토로 넘기지 않습니다. 필요 근거가 없으면 기존 모의 비중을 유지합니다.',['npm run kr:claim -- full "점검파일.json"','npm run kr:claim -- urgent "점검파일.json"']),
+  triage:item('일반 후보 선별','Opus','토론 후보 0~'+maxKrxDebates+'종목',
+    '보유 전체 확인 후 일반 검토권을 받은 종목 중, 유지 판단을 바꿀 만한 근거가 있는 후보만 최대 '+maxKrxDebates+'종목까지 선별합니다. 후보가 0종목이면 토론·배심과 후속 모델 호출을 생략합니다.','debate-triage'),
   jury:item('일반 독립 배심','별도 세션','증거 · 위험 · 반론',
     '선별을 통과한 후보만 토론하고, 실제로 분리해 실행한 역할의 표만 남깁니다. 모의 비중을 바꾸려면 같은 방향의 독립 표 2개와 비용 기준이 필요합니다.'),
   risk:item('긴급 독립 위험 검토','별도 확인','토론·배심 대신 위험 확인',
-    '확인된 긴급 신호 한 종목을 대상으로 반대 근거와 위험을 검토합니다. 토론·배심은 생략해도 별도 위험 검토, 최신 시세와 거래비용 기준은 적용합니다.'),
+    '확인된 긴급 신호 중 최대 한 종목을 독립 경로에서 검토합니다. 토론·배심은 생략하지만 반대 근거, 최신 시세와 거래비용은 확인합니다. 검토가 막혀도 일반 경로로 넘기지 않습니다.'),
   fable:item('모의 최종 판단','Fable','유지 또는 모의 비중안',
     '비중을 변경할 근거가 남았을 때만 최종 판단을 맡깁니다. 검토권, 비용, 신선도나 필요한 의견이 부족하면 기존 비중을 유지합니다. 실주문을 만들지 않습니다.'),
   validate:item('결과 검산과 저장','로컬 검증','시세·근거·비중·현금 확인',
@@ -148,21 +149,21 @@ function mountKrxFlow(graph, details, legend) {
   const commonHeading=identify(el('h3','공통 점검'),'common');
   common.setAttribute('aria-labelledby',commonHeading.id);
   common.append(commonHeading,steps(krxFlowRoutes.shared,true));
-  const switchpoint=el('p','점검 결과에 따라 경로 선택','krx-flow-fanout');
+  const switchpoint=el('p','보유 전체 점검 후 경로 선택','krx-flow-fanout');
   switchpoint.id='krx-flow-route-switch';
   const paths=el('div',null,'krx-flow-lanes');
   paths.setAttribute('role','group');
   paths.setAttribute('aria-labelledby',switchpoint.id);
   paths.append(lane('auto','01','Claude 자동 관찰','일반 또는 긴급 한 경로 · 슬롯당 모델 최대 1회',[
-    forks(krxFlowRoutes.automatic,['일반 허용 슬롯','확인된 긴급 신호 우선']),
+    forks(krxFlowRoutes.automatic,['일반 허용 슬롯','긴급 신호 · 독립 경로']),
     el('p','성공한 응답만 저장','krx-flow-merge'),steps(krxFlowRoutes.watch),
-    el('p','긴급 검토권이 없으면 허용된 일반 슬롯만 사용합니다. 둘 다 불가하면 모델 없이 계속합니다.','krx-flow-stop')
-  ]),lane('rules','02','모델 없이 계속','한도 부족 · 호출 실패 · 규칙 모드 선택',[
+    el('p','긴급 검토가 막히면 해당 신호를 일반 관찰로 넘기지 않고 모델 없이 계속합니다.','krx-flow-stop')
+  ]),lane('rules','02','모델 없이 계속','보유 미검증 · 한도 · 호출 실패 · 규칙 모드',[
     steps(krxFlowRoutes.rules)
   ]),lane('manual','03','수동 모의 검토','요청과 검토권이 있을 때만 · 근거 없으면 유지',[
     steps(krxFlowRoutes.reserve),
     el('p','일반 또는 긴급 검토','krx-flow-merge'),
-    forks(krxFlowRoutes.manual,['일반: 새 근거가 있어야 토론·배심','긴급: 별도 위험 확인']),
+    forks(krxFlowRoutes.manual,['일반: 토론 0~'+maxKrxDebates+'종목','긴급: 별도 위험 확인']),
     el('p','변경 근거가 남은 경우만 진행','krx-flow-merge'),
     steps(krxFlowRoutes.final,true),
     el('p','검토권·새 근거·검산 기준이 부족할 때','krx-flow-stop krx-flow-exit-label'),

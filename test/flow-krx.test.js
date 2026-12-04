@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {krxFlowNodes,krxFlowRoutes,updateFlow} from '../public/flow.js';
 import {krxBudgetCaps} from '../public/krx-budget.js';
+import {maxKrxDebates,maxKrxHoldings} from '../public/krx-sweep.js';
 
 test('KRX graph keeps ordinary/urgent Claude and rules-only lanes separate from approved manual checks',()=>{
   assert.deepEqual(krxFlowRoutes.shared,['data','gate']);
@@ -24,6 +25,12 @@ test('KRX graph keeps ordinary/urgent Claude and rules-only lanes separate from 
   assert.match(krxFlowNodes.watch.detail,/목표 비중도, 독립 배심 표도, 주문도 만들지 않습니다/);
   assert.match(krxFlowNodes.rules.detail,/추가 결제나 API, 다른 계정으로 전환하지 않습니다/);
   assert.equal(krxFlowNodes.fable.tag,'Fable');
+  assert.match(krxFlowNodes.gate.detail,new RegExp('기존 보유 전체.*최대 '+maxKrxHoldings+'종목'));
+  assert.match(krxFlowNodes.gate.detail,/누락되거나.*모델을 호출하지 않습니다/);
+  assert.equal(krxFlowNodes.triage.summary,'토론 후보 0~'+maxKrxDebates+'종목');
+  assert.match(krxFlowNodes.triage.detail,/후보가 0종목이면 토론·배심과 후속 모델 호출을 생략/);
+  assert.match(krxFlowNodes.opus.detail,/토론·배심은 생략.*같은 신호를 일반 경로로 넘기지 않습니다/);
+  assert.match(krxFlowNodes.risk.detail,/최대 한 종목을 독립 경로.*일반 경로로 넘기지 않습니다/);
   assert.equal(krxFlowNodes.report.label,'선택: 최종 보고');
 });
 
@@ -72,6 +79,8 @@ test('KRX graph renders all role buttons and expands nearby details without fabr
   const common=rendered.find(n=>n.className==='krx-flow-common');
   const laneGroup=rendered.find(n=>n.className==='krx-flow-lanes');
   assert.equal(laneGroup.attributes['aria-labelledby'],'krx-flow-route-switch');
+  assert.equal(rendered.find(n=>n.id==='krx-flow-route-switch').textContent,'보유 전체 점검 후 경로 선택');
+  assert.match(flatten(laneGroup.children[0]).find(n=>n.className==='krx-flow-stop').textContent,/일반 관찰로 넘기지 않고 모델 없이/);
   assert.deepEqual(laneGroup.children.map(n=>n.dataset.lane),['auto','rules','manual']);
   assert.deepEqual(flatten(common).filter(n=>n.dataset.flowNode).map(n=>n.dataset.flowNode),['data','gate']);
   assert.deepEqual(laneGroup.children.map(lane=>flatten(lane).filter(n=>n.dataset.flowNode).map(n=>n.dataset.flowNode)),[
