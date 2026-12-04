@@ -50,7 +50,7 @@ export function startCommandForm(doc,win) {
   const publish=el('publish'), unlockForm=el('unlock-form'), credential=el('access-code'),
     unlock=el('unlock'), connected=el('connected'), sync=el('sync-status'), version=el('version');
   let session=null, syncing=false, dirty=false, staleDraft=false, editRevision=null, lastChecked=0, polling=false;
-  let draft=blank();
+  let draft=blank(), editBase=null;
   let healthyStorage=true, hasLocalDraft=false;
   const setStatus=(message,error=false)=>{
     status.textContent=message;
@@ -89,10 +89,18 @@ export function startCommandForm(doc,win) {
       return null;
     }
   }
+  function rememberEditBase() {
+    editRevision=session?.role==='owner'?session.revision:null;
+    editBase=editRevision!==null?session.command??blank():null;
+  }
+  function clearEditBase() {
+    editRevision=null;
+    editBase=null;
+  }
   form.addEventListener('submit',event=>event.preventDefault());
   form.addEventListener('input',()=>{
     dates();
-    if(!dirty&&session?.role==='owner') editRevision=session.revision;
+    if(!dirty) rememberEditBase();
     dirty=true;
     setStatus('변경사항이 아직 저장되지 않았습니다.');
   });
@@ -105,7 +113,7 @@ export function startCommandForm(doc,win) {
       draft=record;
       hasLocalDraft=true;
       dirty=false;
-      editRevision=null;
+      clearEditBase();
       staleDraft=false;
       setStatus('이 브라우저에만 저장했습니다. 터미널에는 아직 적용되지 않았습니다.');
     } catch {
@@ -209,7 +217,7 @@ export function startCommandForm(doc,win) {
       if(!keep) {
         show(draft);
         dirty=false;
-        editRevision=null;
+        clearEditBase();
       }
       updateSync('이 기기의 연결이 끝났습니다. 계정에 다시 로그인하면 공유본을 열 수 있습니다.',true);
     }
@@ -238,7 +246,7 @@ export function startCommandForm(doc,win) {
       if (!keep) {
         show(session.command??blank());
         dirty=false;
-        editRevision=null;
+        clearEditBase();
         setStatus('');
       } else if (!staleDraft) {
         setStatus('이 기기에서 편집 중인 내용은 아직 공유되지 않았습니다.');
@@ -285,7 +293,7 @@ export function startCommandForm(doc,win) {
         session=null;
         dirty=false;
         staleDraft=false;
-        editRevision=null;
+        clearEditBase();
         show(draft);
         await loadAccount();
         updateSync('이 기기를 잠갔습니다. 공유본을 열려면 다시 로그인하세요.');
@@ -295,7 +303,7 @@ export function startCommandForm(doc,win) {
       if(session?.role!=='owner'||syncing||staleDraft||!hasLocalDraft) return;
       if(dirty&&!win.confirm('편집 중인 내용을 이 기기에 저장한 초안으로 바꿀까요?')) return;
       show(draft);
-      editRevision=session.revision;
+      rememberEditBase();
       dirty=true;
       const expired=draft.untilDate&&draft.untilDate<koreanCommandDay();
       setStatus(expired?'이 기기의 초안이 만료됐습니다. 종료일을 고친 뒤 공유 저장하세요.':
@@ -311,9 +319,18 @@ export function startCommandForm(doc,win) {
           updateSync('공유본이 다시 바뀌었습니다. 새 공유 명령을 확인한 뒤 편집본 유지를 다시 선택하세요.',true);
           return;
         }
-        editRevision=reviewed;
+        const latest=session.command??blank();
+        const localUntil=mode.value==='normal'?null:until.value||null;
+        // Mode and date form a single rule: never combine one from each draft.
+        const modeChanged=!editBase||mode.value!==editBase.mode||localUntil!==editBase.untilDate;
+        const noteChanged=!editBase||note.value!==editBase.note;
+        show({...latest,
+          ...(modeChanged?{mode:mode.value,untilDate:localUntil}:{}),
+          ...(noteChanged?{note:note.value}:{}),
+        });
+        rememberEditBase();
         staleDraft=false;
-        setStatus('편집본을 유지했습니다. 확인 후 공유 저장을 눌러야 다른 기기에 반영됩니다.');
+        setStatus('편집한 항목은 유지했고, 나머지는 최신 공유본으로 맞췄습니다. 확인 후 공유 저장을 누르세요.');
         updateSync('최신 공유본을 확인했습니다. 편집 중인 내용은 아직 공유되지 않았습니다.');
       });
     });
@@ -323,7 +340,7 @@ export function startCommandForm(doc,win) {
       if(!record) return;
       busy(async()=>{
         if(!dirty) {
-          editRevision=session.revision;
+          rememberEditBase();
           dirty=true;
         }
         try {session=await query('PUT',record,editRevision);}
@@ -335,7 +352,7 @@ export function startCommandForm(doc,win) {
           return;
         }
         dirty=false;
-        editRevision=null;
+        clearEditBase();
         show(session.command);
         setStatus('공유 저장했습니다.');
         updateSync('같은 계정으로 로그인한 다른 기기에도 반영됩니다.');

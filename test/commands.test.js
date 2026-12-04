@@ -268,6 +268,8 @@ test('two account sessions sync the complete record; a dirty or hidden editor is
 
   mobile.get('note').value='다른 기기에서 쓰는 중';
   mobile.form.dispatchEvent(new Event('input'));
+  desktop.get('mode').value='observe-only';
+  desktop.get('until').value='2099-12-20';
   desktop.get('note').value='데스크톱에서 다시 저장';
   desktop.get('publish').click();
   await rendered();
@@ -275,6 +277,8 @@ test('two account sessions sync the complete record; a dirty or hidden editor is
   now+=30000;
   await mobile.poll();
   assert.equal(mobile.get('note').value,'다른 기기에서 쓰는 중');
+  assert.equal(mobile.get('mode').value,'urgent-only');
+  assert.equal(mobile.get('until').value,'2099-12-10');
   assert.equal(mobile.get('live-note').textContent,'데스크톱에서 다시 저장');
   assert.equal(mobile.get('keep-local').hidden,false);
   assert.equal(mobile.get('publish').disabled,true);
@@ -290,6 +294,8 @@ test('two account sessions sync the complete record; a dirty or hidden editor is
   mobile.get('keep-local').click(); // Explicitly keeping the draft checks the latest version again.
   await rendered();
   assert.equal(mobile.get('note').value,'다른 기기에서 쓰는 중');
+  assert.equal(mobile.get('mode').value,'observe-only');
+  assert.equal(mobile.get('until').value,'2099-12-20');
   assert.equal(mobile.get('publish').disabled,false);
   assert.equal(mobile.get('keep-local').hidden,true);
   assert.equal(sharedState.record.note,'데스크톱에서 다시 저장');
@@ -297,7 +303,7 @@ test('two account sessions sync the complete record; a dirty or hidden editor is
   await rendered();
   assert.deepEqual(mobile.calls.map(e=>e.method),['GET','GET','GET','GET','PUT']);
   assert.equal(mobile.calls.at(-1).revision,'"rev3"');
-  assert.equal(sharedState.record.note,'다른 기기에서 쓰는 중');
+  assert.deepEqual(sharedState.record,{version:1,mode:'observe-only',untilDate:'2099-12-20',note:'다른 기기에서 쓰는 중'});
 });
 
 test('session expiry stops displaying a previously shared command and restores the account entry',async(t)=>{
@@ -383,4 +389,25 @@ test('expiry during editing hides the shared command without losing the draft or
   assert.equal(f.get('live-note').textContent,'다시 로그인하기 전 변경');
   assert.equal(f.get('publish').disabled,true);
   assert.equal(f.get('keep-local').hidden,false);
+});
+
+
+test('keeping a locally changed mode treats the date as part of that rule while retaining the latest untouched note',async()=>{
+  const record={version:1,mode:'urgent-only',untilDate:'2099-10-11',note:'초기 메모'};
+  const sharedState={revision:1,record};
+  const f=accountUi({owner:true,sharedState});
+  await rendered();
+  f.get('mode').value='observe-only';
+  f.form.dispatchEvent(new Event('input'));
+  sharedState.revision++;
+  sharedState.record={...record,untilDate:'2099-10-21',note:'다른 기기 메모'};
+  f.get('publish').click();
+  await rendered();
+  f.get('keep-local').click();
+  await rendered();
+  assert.equal(f.get('mode').value,'observe-only');
+  assert.equal(f.get('until').value,'2099-10-11');
+  assert.equal(f.get('note').value,'다른 기기 메모');
+  assert.equal(sharedState.record.mode,'urgent-only');
+  assert.deepEqual(f.calls.map(e=>e.method),['GET','PUT','GET','GET']);
 });
