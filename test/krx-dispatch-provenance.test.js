@@ -52,7 +52,7 @@ test('empty receipt records only elapsed request/response time and cannot popula
 });
 
 test('only connected watch evidence reveals requested model; plain or mismatching results cannot',()=>{
-  const normal={version:1,market:'KRX',state:'complete',checkedAt:stamp,rows:[{symbol,route:'skip',quoteAt:stamp}]};
+  const normal={version:1,market:'KRX',state:'complete',checkedAt:stamp,rows:[{symbol,route:'urgent',trigger:'price',quoteAt:stamp}]};
   const observed=annotateWatch({draft:normal},{symbols:[symbol]},reply);
   const dispatchTrace=trace();
   assert.equal(parseFlowImport({...normal,dispatchTrace}).record.dispatch,null);
@@ -61,6 +61,8 @@ test('only connected watch evidence reveals requested model; plain or mismatchin
   assert.equal(parseFlowImport(watch).record.dispatch.requestedModel,model);
   assert.equal(parseFlowImport({...watch,dispatchTrace:{...dispatchTrace,responseCount:0}}).record.dispatch,null);
   assert.equal(parseFlowImport({...watch,dispatchTrace:{...dispatchTrace,startedAt:'2026-12-04T00:00:00.000Z'}}).record.dispatch,null);
+  assert.equal(parseFlowImport({...watch,dispatchTrace:{...dispatchTrace,finishedAt:'2026-12-04T00:36:00.000Z'}},{now:wall+6000}).record.dispatch,null);
+  assert.equal(parseFlowImport({...watch,dispatchTrace:{...dispatchTrace,requestedModel:'claude-sonnet-5-5'}}).record.dispatch,null);
 });
 
 test('graph receipt labels the model as locally requested and not provider-verified',()=>{
@@ -75,4 +77,16 @@ test('graph receipt labels the model as locally requested and not provider-verif
   assert.match(ui,/기록된 CLI 요청 모델 claude-opus-5-5 · 로컬 파일 기록, 서비스 확인 아님/);
   assert.match(ui,/Fable·배심 등 별도 단계의 실행·소요는 확인할 수 없습니다/);
   assert.deepEqual(highlighted,[]);
+});
+
+test('the attached CLI request must match the observed symbol route and cannot exceed its route cap',()=>{
+  const checked={version:1,market:'KRX',state:'complete',checkedAt:stamp,
+    rows:[{symbol,route:'skip',quoteAt:stamp}]};
+  const ordinary=annotateWatch({draft:checked},{symbols:[symbol]},reply);
+  const dispatchTrace=trace();
+  const modelReview={requested:1,responded:1};
+  const wrong=parseFlowImport({...ordinary,modelReview,dispatchTrace},{now:wall+6000}).record;
+  assert.equal(wrong.dispatch,null);
+  assert.deepEqual(wrong.rows[0].nodes,['data','watch']);
+  assert.equal(normaliseKrxDispatchRecord({...dispatchTrace,responseCount:2}),null);
 });

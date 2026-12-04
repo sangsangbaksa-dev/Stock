@@ -10,7 +10,7 @@ export function normaliseKrxDispatchRecord(value) {
      !keys.every(key=>Object.hasOwn(value,key))||value.version!==1||value.kind!=='krx-auto-dispatch'||
      !requestedKrxModels.includes(value.requestedModel)||!isIso(value.startedAt)||!isIso(value.finishedAt)||
      !Number.isSafeInteger(value.elapsedMs)||value.elapsedMs<0||value.elapsedMs>86400000||
-     !Number.isInteger(value.responseCount)||value.responseCount<0||value.responseCount>krxBudgetCaps.fullSymbols||
+     !Number.isInteger(value.responseCount)||value.responseCount<0||value.responseCount>(value.requestedModel===requestedKrxModels[0]?krxBudgetCaps.urgentSymbols:krxBudgetCaps.fullSymbols)||
      ![value.promptSha256,value.replySha256].every(hash=>typeof hash==='string'&&/^[0-9a-f]{64}$/.test(hash))) return null;
   // Wall-clock adjustments do not invalidate the monotonic elapsed measurement.
   return Object.fromEntries(keys.map(key=>[key,value[key]]));
