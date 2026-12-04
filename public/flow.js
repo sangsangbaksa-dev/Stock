@@ -64,146 +64,297 @@ function el(tag, content, css) {
   return result;
 }
 
+// Canvas coordinates represent relationships, not execution timing. The same world is
+// used for fit and 1:1 views, so a zoom never changes the network or tab order.
+const world={width:1160,height:664};
+const portrait={width:350,height:580};
+const previousAnchors={gate:'common',sonnet:'auto',rules:'rules',reserve:'manual'};
+const paint={
+  common:'#d8e9ac', ordinary:'#8fcaec', urgent:'#ffb690', rules:'#a3d4ad', manual:'#c6b7ed',
+};
+export const krxFlowLayout={
+  data:[536,74,'common'], gate:[536,258,'common'],
+  sonnet:[113,237,'ordinary'], opus:[285,153,'urgent'], watch:[112,88,'ordinary'],
+  rules:[286,411,'rules'], rulesDoc:[119,522,'rules'],
+  reserve:[772,259,'manual'], triage:[994,161,'ordinary'], debate:[1034,305,'ordinary'],
+  jury:[1044,425,'ordinary'], risk:[766,111,'urgent'],
+  fable:[825,424,'manual'], hold:[561,426,'manual'], validate:[771,547,'manual'],
+  saved:[962,595,'manual'], rejected:[587,595,'manual'], report:[1024,63,'manual'],
+};
+// An explicit cross-link is conditional, not a way to reroute an urgent signal to standard review.
+export const krxFlowLinks=[
+  ['data','gate','common'],
+  ['gate','sonnet','ordinary'], ['gate','opus','urgent'], ['gate','reserve','manual'],
+  ['gate','rules','rules',true], ['sonnet','watch','ordinary'], ['opus','watch','urgent'],
+  ['sonnet','rules','rules',true], ['opus','rules','rules',true,[371,303,373,346]],
+  ['rules','rulesDoc','rules'],
+  ['reserve','triage','ordinary'], ['reserve','risk','urgent'],
+  ['triage','debate','ordinary'], ['debate','jury','ordinary'], ['jury','fable','ordinary'],
+  ['risk','fable','urgent',false,[662,179,687,393]],
+  ['triage','hold','manual',true,[856,350,674,275]],
+  ['jury','hold','manual',true,[882,509,710,493]],
+  ['risk','hold','manual',true,[619,174,625,337]],
+  ['fable','validate','manual'], ['hold','validate','manual'],
+  ['validate','saved','manual'], ['validate','rejected','manual'],
+  ['saved','report','manual',true,[1138,598,1142,72]],
+];
+const portraitPositions={
+  data:[175,36], gate:[175,175], sonnet:[292,104], opus:[292,175], watch:[292,36],
+  rules:[58,104], rulesDoc:[58,36], reserve:[175,252], triage:[292,252],
+  debate:[292,326], jury:[292,403], risk:[58,252], fable:[58,403],
+  hold:[175,326], validate:[175,465], saved:[258,535], rejected:[108,535], report:[58,465],
+};
+const portraitTitles={
+  data:'시장 점검', gate:'보유 전체 검증', sonnet:'일반 자동', opus:'긴급 자동', watch:'Claude 기록',
+  rules:'규칙 관찰', rulesDoc:'규칙 기록', reserve:'수동 검토권', triage:'일반 선별', debate:'일반 토론',
+  jury:'독립 배심', risk:'긴급 위험', fable:'모의 최종 판단', hold:'비중 유지', validate:'수동 검산',
+  saved:'모의 기록', rejected:'원장 보존', report:'선택 보고',
+};
+const portraitCurves={
+  'gate:sonnet':[211,124,224,121],
+  'sonnet:rules':[250,74,100,74],
+  'opus:watch':[347,146,346,63],
+  'opus:rules':[239,143,72,174],
+  'risk:hold':[70,304,111,332],
+  'jury:hold':[264,375,239,361],
+  'triage:hold':[206,277,232,293],
+  'jury:fable':[271,451,78,364],
+  'saved:report':[163,581,7,560],
+};
+
+const nodeRadius=(key,compact)=>compact?(key==='gate'?57:46):(key==='gate'?101:78);
+
+function anchor(key,toward,positions,compact,extra=0) {
+  const [x,y]=positions[key], dx=toward[0]-x, dy=toward[1]-y;
+  const halfHeight=compact?23:29;
+  const t=1/Math.max(Math.abs(dx)/(nodeRadius(key,compact)+extra),Math.abs(dy)/(halfHeight+extra));
+  return [x+dx*t,y+dy*t];
+}
+
+function wirePath(from,to,curve,compact) {
+  const positions=compact?portraitPositions:krxFlowLayout;
+  const [x,y]=positions[from], [u,v]=positions[to], pad=compact?5:9;
+  const endOf=(key,toward,extra=0)=>anchor(key,toward,positions,compact,extra);
+  if (curve) {
+    const [cx,cy,dx,dy]=curve;
+    return 'M '+endOf(from,[cx,cy]).join(' ')+' C '+curve.join(' ')+' '+endOf(to,[dx,dy],pad).join(' ');
+  }
+  const [x1,y1]=endOf(from,[u,v]), [x2,y2]=endOf(to,[x,y],pad);
+  if (Math.abs(x2-x1)>Math.abs(y2-y1)) {
+    const mid=(x1+x2)/2;
+    return `M ${x1} ${y1} C ${mid} ${y1}, ${mid} ${y2}, ${x2} ${y2}`;
+  }
+  const mid=(y1+y2)/2;
+  return `M ${x1} ${y1} C ${x1} ${mid}, ${x2} ${mid}, ${x2} ${y2}`;
+}
+
+function vector(tag,attrs={}) {
+  const node=document.createElementNS('http://www.w3.org/2000/svg',tag);
+  Object.entries(attrs).forEach(([key,value])=>node.setAttribute(key,String(value)));
+  return node;
+}
+
 function mountKrxFlow(graph, details, legend) {
-  const controls = new Map();
-  let active=null;
-
-  function select(key) {
-    const selected=controls.get(key);
-    const repeated=active===key;
-    if (active!==null) {
-      const previous=controls.get(active);
-      previous.button.setAttribute('aria-expanded','false');
-      previous.panel.hidden=true;
-    }
-    active=repeated?null:key;
-    if (active===null) return;
-    selected.button.setAttribute('aria-expanded','true');
-    selected.panel.hidden=false;
+  const controls=new Map();
+  let active=null, actual=false, compact=null, scale=1;
+  const scene=el('div',null,'krx-network-scene');
+  const viewport=el('div',null,'krx-network-viewport');
+  viewport.id='krx-network-viewport';
+  viewport.tabIndex=0;
+  viewport.setAttribute('role','region');
+  viewport.setAttribute('aria-label','에이전트 마인드맵');
+  viewport.setAttribute('aria-describedby','krx-network-hint');
+  viewport.append(scene);
+  const canvas=el('div',null,'krx-network-canvas');
+  scene.append(canvas);
+  const svg=vector('svg',{viewBox:`0 0 ${world.width} ${world.height}`,'aria-hidden':'true'});
+  svg.classList.add('krx-network-wires');
+  const defs=vector('defs');
+  for(const [role,color] of Object.entries(paint)) {
+    const marker=vector('marker',{id:'krx-wire-'+role,viewBox:'0 0 9 8',refX:8,refY:4,markerWidth:7,markerHeight:7,orient:'auto'});
+    marker.append(vector('path',{d:'M 0 0 L 9 4 L 0 8 Z',fill:color}));
+    defs.append(marker);
   }
-
-  function steps(keys, horizontal=false) {
-    const list=el('ol',null,horizontal?'krx-flow-steps krx-flow-horizontal':'krx-flow-steps');
-    for (const key of keys) {
-      const data=krxFlowNodes[key], li=el('li',null,'krx-flow-step'), button=el('button',null,'krx-flow-node');
-      const panel=el('div',null,'krx-flow-details');
-      panel.id='krx-flow-panel-'+key;
-      panel.hidden=true;
-      button.type='button';
-      button.id='krx-flow-button-'+key;
-      button.dataset.flowNode=key;
-      button.setAttribute('aria-controls',panel.id);
-      button.setAttribute('aria-expanded','false');
-      panel.setAttribute('aria-labelledby',button.id);
-      button.append(el('span',data.tag,'krx-flow-tag'),el('strong',data.label),el('span',data.summary,'krx-flow-summary'));
-      button.addEventListener('click',()=>select(key));
-      panel.append(el('p',data.detail));
-      for(const line of [].concat(data.action||[])) {
-        const command=el('p',null,'krx-flow-command');
-        command.append(el('code',line));
-        panel.append(command);
-      }
-      if (key==='gate') {
-        const link=el('a','운용 명령 열기','krx-flow-jump');
-        link.href='/?view=commands';
-        link.dataset.deskRoute='commands';
-        panel.append(link);
-      }
-      if (key==='reserve') {
-        const link=el('a','운영 지침 열기','krx-flow-jump');
-        link.href='/?view=guide';
-        link.dataset.deskRoute='guide';
-        panel.append(link);
-      }
-      controls.set(key,{button,panel});
-      li.append(button,panel);
-      list.append(li);
-    }
-    return list;
-  }
-
-  function forks(reviews, labels) {
-    const group=el('div',null,'krx-flow-forks');
-    reviews.forEach((review,index)=>{
-      const branch=el('div',null,'krx-flow-fork');
-      if (labels) branch.append(el('h4',labels[index],'krx-flow-fork-label'));
-      branch.append(steps(review));
-      group.append(branch);
-    });
-    return group;
-  }
-
-  function identify(heading, section) {
-    heading.id='krx-flow-'+section;
-    heading.tabIndex=-1;
-    return heading;
-  }
-
-  function lane(which, index, name, rule, children) {
-    const region=el('section',null,'krx-flow-lane');
-    region.dataset.lane=which;
-    const heading=identify(el('h3',name),which);
-    region.setAttribute('aria-labelledby',heading.id);
-    const header=el('header',null,'krx-flow-lane-head');
-    const number=el('span',index,'krx-flow-lane-number');
-    number.setAttribute('aria-hidden','true');
-    header.append(number,heading);
-    region.append(header,el('p',rule,'krx-flow-rule'),...children);
-    return region;
-  }
+  svg.append(defs);
+  const wires=krxFlowLinks.map(([from,to,role,conditional,curve])=>{
+    const edge=vector('path',{stroke:paint[role],'marker-end':'url(#krx-wire-'+role+')',
+      'data-from':from,'data-to':to});
+    edge.classList.add('krx-network-wire');
+    if(conditional) edge.classList.add('krx-network-conditional');
+    svg.append(edge);
+    return {edge,from,to,curve};
+  });
+  canvas.append(svg);
 
   graph.replaceChildren();
   graph.setAttribute('aria-label','한국장 자동·규칙·수동 분석 경로');
-  details.hidden=true;
-  const common=el('section',null,'krx-flow-common');
-  const commonHeading=identify(el('h3','공통 점검'),'common');
-  common.setAttribute('aria-labelledby',commonHeading.id);
-  common.append(commonHeading,steps(krxFlowRoutes.shared,true));
-  const switchpoint=el('p','보유 전체 점검 후 경로 선택','krx-flow-fanout');
-  switchpoint.id='krx-flow-route-switch';
-  const paths=el('div',null,'krx-flow-lanes');
-  paths.setAttribute('role','group');
-  paths.setAttribute('aria-labelledby',switchpoint.id);
-  paths.append(lane('auto','01','Claude 자동 관찰','예약 자동 실행은 일반·긴급 합쳐 30분 구간당 최대 1회',[
-    forks(krxFlowRoutes.automatic,['일반 허용 슬롯','긴급 신호 · 독립 경로']),
-    el('p','성공한 응답만 저장','krx-flow-merge'),steps(krxFlowRoutes.watch),
-    el('p','긴급 검토가 막히면 해당 신호를 일반 관찰로 넘기지 않고 모델 없이 계속합니다.','krx-flow-stop')
-  ]),lane('rules','02','모델 없이 계속','보유 미검증 · 한도 · 호출 실패 · 규칙 모드',[
-    steps(krxFlowRoutes.rules)
-  ]),lane('manual','03','수동 모의 검토','요청 시 하나씩 순차 검토 · 종료 후 실제 사용량 갱신',[
-    steps(krxFlowRoutes.reserve),
-    el('p','일반 또는 긴급 검토','krx-flow-merge'),
-    forks(krxFlowRoutes.manual,['일반: 토론 0~'+maxKrxDebates+'종목','긴급: 별도 위험 확인']),
-    el('p','근거에 따라 판단','krx-flow-merge'),
-    forks(krxFlowRoutes.decision,['변경 근거 충족','후보 없음 · 근거 부족']),
-    el('p','수동 결과를 기록할 때','krx-flow-merge'),
-    steps(krxFlowRoutes.final),
-    el('p','검산 결과','krx-flow-merge'),
-    forks(krxFlowRoutes.outcomes)
-  ]));
-  const broker=el('aside',null,'krx-flow-broker');
-  broker.setAttribute('aria-label','실주문 연결 상태');
-  broker.append(el('strong','현재 실주문 미연결'),el('p','현재 분석과 모의 검토만 제공하며, 증권사 주문 전송 기능은 연결되지 않았습니다.'));
-  const optional=el('aside',null,'krx-flow-optional');
-  optional.append(el('h3','요청한 경우에만'),steps(krxFlowRoutes.optional));
-  const jumpNav=el('nav',null,'krx-flow-shortcuts');
-  jumpNav.setAttribute('aria-label','연결도 구간 바로가기');
-  for (const [id,label] of [
-    ['common','공통 점검'],['auto','Claude 자동 관찰'],['rules','모델 없는 관찰'],['manual','수동 모의 검토'],
-  ]) {
-    const link=el('a',label,'krx-flow-jump');
-    link.href='#krx-flow-'+id;
-    jumpNav.append(link);
+  const header=el('div',null,'krx-network-tools');
+  const intro=el('div',null,'krx-network-intro');
+  intro.append(el('strong','한국 주식 분석 맵'),el('span','보유 전 종목을 점검한 뒤 목적에 맞는 경로로 나뉩니다.'));
+  const view=el('div',null,'krx-network-view');
+  view.setAttribute('role','group');
+  view.setAttribute('aria-label','마인드맵 크기');
+  const zoomButtons=[['전체 보기',false],['확대 보기',true]].map(([label,zoom])=>{
+    const button=el('button',label,'krx-network-view-button');
+    button.type='button';
+    button.setAttribute('aria-controls',viewport.id);
+    button.addEventListener('click',()=>setZoom(zoom,active||'gate'));
+    view.append(button);
+    return button;
+  });
+  header.append(intro,view);
+  const hint=el('p','역할을 누르면 연결 관계를 볼 수 있어요. 좁은 화면에서는 확대 후 지도를 밀어서 이동하세요.','krx-network-hint');
+  hint.id='krx-network-hint';
+  const routes=el('nav',null,'krx-network-jumps');
+  routes.setAttribute('aria-label','경로 바로가기');
+  function jump(key,focus=false) {
+    if (!compact && scale<.78) setZoom(true,key);
+    else if (actual) center(key);
+    if (active!==key) select(key);
+    if (focus) controls.get(key).focus?.({preventScroll:true});
   }
-  const importLink=el('a','결과 불러오기','krx-flow-jump');
+  for(const [key,label] of [
+    ['gate','공통 점검'],['sonnet','일반 자동'],['opus','긴급 자동'],['rules','규칙 대체'],['reserve','수동 검토'],
+  ]) {
+    const target=el('button',label,'krx-network-jump');
+    target.type='button';
+    target.style.setProperty('--branch-tone',paint[krxFlowLayout[key][2]]);
+    target.setAttribute('aria-controls',viewport.id);
+    target.addEventListener('click',()=>jump(key,true));
+    routes.append(target);
+  }
+  const importLink=el('a','결과 불러오기','krx-network-import');
   importLink.href='/?view=latest-decision';
   importLink.dataset.deskRoute='latest-decision';
-  jumpNav.append(importLink);
-  const footer=el('div',null,'krx-flow-footer');
-  footer.append(optional,broker);
-  graph.append(jumpNav,common,switchpoint,paths,footer);
-  legend.replaceChildren(el('span','단계를 누르면 세부 역할을 볼 수 있습니다.'),el('span','이 도식은 실행 구조이며, 이번 회차 실행 기록이 아닙니다.'));
-  return { destroy(){ graph.parentElement.append(details); graph.replaceChildren(); details.replaceChildren(); details.hidden=false; }};
+  routes.append(importLink);
+
+  const srTitle=el('h3',null,'krx-network-detail-title');
+  srTitle.id='krx-network-detail-title';
+  details.setAttribute('aria-labelledby',srTitle.id);
+  for(const key of Object.keys(krxFlowNodes)) {
+    const data=krxFlowNodes[key], role=krxFlowLayout[key][2];
+    const button=el('button',null,'krx-network-node');
+    button.type='button';
+    button.id='krx-flow-'+(previousAnchors[key]||'button-'+key);
+    button.dataset.flowNode=key;
+    button.style.setProperty('--node-tone',paint[role]);
+    button.setAttribute('aria-label',data.label);
+    button.setAttribute('aria-controls','flow-details');
+    button.setAttribute('aria-pressed','false');
+    button.append(el('span',data.tag,'krx-network-tag'),el('strong',data.label,'krx-network-node-title'),el('strong',portraitTitles[key],'krx-network-node-brief'),
+      el('span',data.summary,'krx-network-summary'));
+    button.addEventListener('click',()=>select(key));
+    button.addEventListener('focus',()=>{
+      if(previousAnchors[key] && globalThis.location?.hash==='#'+button.id && active!==key) select(key);
+    });
+    controls.set(key,button);
+    canvas.append(button);
+  }
+
+  function relation(label,keys) {
+    if (!keys.length) return null;
+    const group=el('div',null,'krx-network-relation');
+    const heading=el('h4',label), list=el('ul');
+    for (const key of keys) {
+      const li=el('li'), button=el('button',krxFlowNodes[key].label,'krx-network-detail-link');
+      button.type='button';
+      button.addEventListener('click',()=>jump(key,true));
+      li.append(button);
+      list.append(li);
+    }
+    group.append(heading,list);
+    return group;
+  }
+  function select(key) {
+    active=key;
+    const data=krxFlowNodes[key];
+    for (const [id,button] of controls) button.setAttribute('aria-pressed',String(id===key));
+    for (const {edge,from,to} of wires) edge.dataset.connected=String(from===key||to===key);
+    const body=el('div',null,'krx-network-detail-body');
+    const overview=el('div',null,'krx-network-role');
+    srTitle.textContent=data.label;
+    overview.append(el('div',data.tag,'krx-network-detail-tag'),srTitle,el('p',data.detail));
+    for(const line of [].concat(data.action||[])) {
+      const command=el('p',null,'krx-network-command');
+      command.append(el('code',line));
+      overview.append(command);
+    }
+    if(key==='gate'||key==='reserve') {
+      const route=key==='gate'?'commands':'guide';
+      const link=el('a',key==='gate'?'운용 명령 열기':'운영 지침 열기','krx-network-detail-link');
+      link.href='/?view='+route;
+      link.dataset.deskRoute=route;
+      overview.append(link);
+    }
+    const neighbors=el('div',null,'krx-network-neighbors');
+    for (const group of [
+      relation('받는 연결',wires.filter(w=>w.to===key).map(w=>w.from)),
+      relation('보내는 연결',wires.filter(w=>w.from===key).map(w=>w.to)),
+    ]) if(group) neighbors.append(group);
+    body.append(overview,neighbors);
+    details.replaceChildren(body);
+  }
+  function size() {
+    const available=viewport.clientWidth||world.width;
+    const nextCompact=!actual && available<640;
+    const box=nextCompact?portrait:world;
+    if(compact!==nextCompact) {
+      compact=nextCompact;
+      canvas.dataset.compact=String(compact);
+      svg.setAttribute('viewBox',`0 0 ${box.width} ${box.height}`);
+      for(const {edge,from,to,curve} of wires) {
+        edge.setAttribute('d',wirePath(from,to,compact?portraitCurves[from+':'+to]:curve,compact));
+      }
+      for(const [key,button] of controls) {
+        const [x,y]=(compact?portraitPositions:krxFlowLayout)[key];
+        button.style.setProperty('--node-x',x+'px');
+        button.style.setProperty('--node-y',y+'px');
+        button.style.setProperty('--node-width',2*nodeRadius(key,compact)+'px');
+      }
+      canvas.style.setProperty('--world-width',box.width+'px');
+      canvas.style.setProperty('--world-height',box.height+'px');
+    }
+    scale=actual?1:Math.min(1,available/box.width);
+    scene.style.setProperty('--map-width',box.width*scale+'px');
+    scene.style.setProperty('--map-height',box.height*scale+'px');
+    canvas.style.setProperty('--map-scale',String(scale));
+    viewport.dataset.mode=actual?'actual':'fit';
+  }
+  function center(key) {
+    const [x,y]=(compact?portraitPositions:krxFlowLayout)[key];
+    viewport.scrollTo?.({left:Math.max(0,x*scale-(viewport.clientWidth||0)/2),
+      top:Math.max(0,y*scale-(viewport.clientHeight||0)/2),behavior:'instant'});
+  }
+  function setZoom(zoom,key) {
+    actual=zoom;
+    zoomButtons.forEach((button,i)=>button.setAttribute('aria-pressed',String(i===Number(actual))));
+    size();
+    center(key);
+  }
+  const broker=el('aside',null,'krx-network-broker');
+  broker.setAttribute('aria-label','실주문 연결 상태');
+  broker.append(el('strong','현재 실주문 미연결'),el('span','분석·모의 검토 전용. 증권사로 주문을 전송하지 않습니다.'));
+  graph.append(header,routes,viewport,hint,broker);
+  const key=el('ul',null,'krx-network-key');
+  for (const [role,label] of Object.entries({common:'공통',ordinary:'일반',urgent:'긴급',rules:'규칙 대체',manual:'수동·판정'})) {
+    const entry=el('li',label);
+    entry.style.setProperty('--key-tone',paint[role]);
+    key.append(entry);
+  }
+  legend.replaceChildren(key,el('span','실선: 처리 경로 · 점선: 조건부 전달'),el('span','실행 구조이며 이번 회차 실행 기록이 아닙니다.'));
+  details.hidden=false;
+  const initial=Object.keys(previousAnchors).find(key=>globalThis.location?.hash==='#krx-flow-'+previousAnchors[key])||'gate';
+  select(initial);
+  setZoom(false,initial);
+  const observer=typeof ResizeObserver==='function'?new ResizeObserver(size):null;
+  observer?.observe(viewport);
+  return {destroy(){
+    observer?.disconnect();
+    graph.replaceChildren();
+    details.replaceChildren();
+    details.removeAttribute('aria-labelledby');
+    details.hidden=false;
+  }};
 }
 
 let mounted, display;
