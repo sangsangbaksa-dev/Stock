@@ -116,6 +116,8 @@ function renderComparison(comparison) {
     card.append(node('h3',label),node('small','순수익률'),
       node('strong',Number.isFinite(result?.netReturn)?pct(result.netReturn*100):'—',Number.isFinite(result?.netReturn)?(result.netReturn>=0?'up':'down'):null),
       node('p','최대 낙폭 (30분봉 종가) '+(Number.isFinite(result?.drawdown)?display(result.drawdown*100)+'%':'—')),
+      ...(comparison?.market==='KRX'?[node('p','장중 낙폭 (공통 관측) '+(Number.isFinite(result?.intrabarDrawdown)?
+        display(result.intrabarDrawdown*100)+'% · '+comparison.intrabar.intervalMinutes+'분 간격':'미확인'))]:[]),
       node('p','누적 거래비용 '+(result?money.format(result.cost):'—')));
     container.append(card);
   }
