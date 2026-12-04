@@ -50,12 +50,13 @@ test('observed, budget-denied, and confirmed urgent claims are distinct signal s
     assert.equal((await claimedKrxSignals(dir,day)).size,0);
     await writeFile(join(dir,day+'-usage.json'),JSON.stringify({checkedAt:snapshot.draft.checkedAt,sessionPct:10,
       weeklyPct:10,fableWeeklyPct:10,observedBps:0}));
-    assert.deepEqual((await claimKrxBudget(dir,raw,'urgent',now,{automatic:true})).symbols,[a]);
+    // The verified holding outranks an unheld news candidate; only its event is consumed.
+    assert.deepEqual((await claimKrxBudget(dir,raw,'urgent',now,{automatic:true})).symbols,[b]);
     const seen=await claimedKrxSignals(dir,day);
     assert.equal(seen.size,2);
-    assert.ok([...seen].every(key=>key.startsWith(a+':')));
+    assert.ok([...seen].every(key=>key.startsWith(b+':')));
     const next=check(close(3),[make([100,101,101],a),make([100,101,101],b)],seen,feed);
-    assert.deepEqual(next.review,[b]);
+    assert.deepEqual(next.review,[a]);
   }finally{await rm(dir,{recursive:true,force:true});}
 });
 
