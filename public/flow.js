@@ -174,6 +174,10 @@ function mountKrxFlow(graph, details, legend) {
     link.href='#krx-flow-'+id;
     jumpNav.append(link);
   }
+  const importLink=el('a','결과 불러오기','krx-flow-jump');
+  importLink.href='/?view=latest-decision';
+  importLink.dataset.deskRoute='latest-decision';
+  jumpNav.append(importLink);
   graph.append(jumpNav,common,el('p','↓ 점검 결과와 운영 방식에 따라 경로 선택','krx-flow-merge'),paths,optional,broker);
   legend.replaceChildren(el('span','단계를 누르면 세부 역할을 볼 수 있습니다.'),el('span','이 도식은 실행 구조이며, 이번 회차 실행 기록이 아닙니다.'));
   return { destroy(){ graph.parentElement.append(details); graph.replaceChildren(); details.replaceChildren(); details.hidden=false; }};
