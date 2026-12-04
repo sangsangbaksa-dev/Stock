@@ -6,36 +6,22 @@
 <meta name="theme-color" content="#171915">
 <title>Market Desk · 한국 주식 분석실</title>
 <link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="/guide.css">
+<script type="module" src="/navigation.js"></script>
 <script type="module" src="/app.js"></script>
 </head>
-<body>
-<header class="mast"><a href="/" class="brand"><span class="mark"><i></i><i></i><i></i></span> MARKET DESK</a><nav><a href="#universe">종목 검색</a><a href="#latest-decision">최근 판단</a><a href="#comparison">전략 비교</a><a href="#portfolio">투자 기록</a><a href="#flow">연결도</a><a href="#team">분석팀</a><a href="#ops">운영</a></nav><span id="mode" class="mode">연결 확인</span></header>
-<main>
+<body class="desk-page">
+<a class="desk-skip" href="#desk-main">본문으로 건너뛰기</a>
+<header class="mast desk-mast"><a href="/" class="brand" data-desk-route="overview"><span class="mark" aria-hidden="true"><i></i><i></i><i></i></span> MARKET DESK</a>
+  <nav class="desk-nav" aria-label="Market Desk 화면"><a data-desk-route="overview" href="/" aria-current="page">운용 현황</a><a data-desk-route="universe" href="/?view=universe">종목 검색</a><a data-desk-route="latest-decision" href="/?view=latest-decision">최근 판단</a><a data-desk-route="comparison" href="/?view=comparison">전략 비교</a><a data-desk-route="portfolio" href="/?view=portfolio">투자 기록</a><a data-desk-route="flow" href="/?view=flow">연결도</a><a data-desk-route="team" href="/?view=team">분석팀</a><a data-desk-route="ops" href="/?view=ops">운영</a><a data-desk-route="guide" href="/?view=guide">운영 지침</a></nav>
+  <span id="mode" class="mode">연결 확인</span>
+</header>
+<main id="desk-main" tabindex="-1">
+  <div class="desk-view" data-desk-view="overview">
   <section class="hero">
-    <div><div class="eyebrow">CLAUDE RESEARCH DESK</div><h1>운용 현황<span>.</span></h1><p>코스피·코스닥·코넥스 전 종목을 검색하고, 터미널에서 검토한 모의 판단과 원화 성과를 확인합니다.</p></div>
+    <div><div class="eyebrow">CLAUDE RESEARCH DESK</div><h1 data-view-heading tabindex="-1">운용 현황<span>.</span></h1><p>코스피·코스닥·코넥스 전 종목을 검색하고, 터미널에서 검토한 모의 판단과 원화 성과를 확인합니다.</p></div>
     <div class="clock"><small>서울 · KST</small><strong id="clock">--:--:--</strong><span id="heartbeat">최근 확인 기록 대기</span></div>
   </section>
-  <section id="universe" class="decision-desk" aria-labelledby="universe-title">
-    <div class="desk-head"><div><h2 id="universe-title">한국 상장주 검색</h2><p id="universe-status" role="status">세 시장의 종목 목록을 확인하는 중</p></div></div>
-    <div class="universe-body"><div class="universe-tools"><label>종목명 또는 코드 <input id="stock-search" type="search" placeholder="삼성전자 또는 005930"></label>
-      <label>시장 <select id="stock-market"><option value="">전체 시장</option><option>KOSPI</option><option>KOSDAQ</option><option>KONEX</option></select></label></div>
-    <p id="stock-count" aria-live="polite"></p><ul id="stock-matches"></ul><button id="more-stocks" type="button" hidden>더 보기</button></div>
-  </section>
-  <section id="latest-decision" class="decision-desk" aria-labelledby="desk-title">
-    <div class="desk-head"><div><h2 id="desk-title">최근 판단</h2><p id="desk-status" role="status">연결 상태 확인 중</p></div>
-      <div class="import-actions"><label class="import-button" for="desktop-file">Claude 결과 불러오기</label><input id="desktop-file" type="file" accept=".json,application/json"><button id="desktop-clear" type="button" hidden>불러온 결과 닫기</button></div>
-    </div>
-    <p id="import-feedback" role="status" hidden></p>
-    <dl class="desk-grid">
-      <div><dt>마지막 정상 분석</dt><dd id="last-ok">—</dd></div>
-      <div><dt>다음 분석 예정</dt><dd id="next-scan">—</dd></div>
-      <div><dt>최근 목표 비중 변경</dt><dd id="last-change">—</dd><p id="last-reason"></p></div>
-    </dl>
-  </section>
-  <details class="terminal-guide"><summary>터미널에서 시작하기</summary><p>Node.js 24와 Claude Code를 준비한 뒤 다음 명령을 실행하세요.</p><pre>git clone https://github.com/sangsangbaksa-dev/Stock.git
-cd Stock
-npm run kr:universe
-npm run kr:check</pre><p>full 또는 urgent이면 <code>claude</code>를 열고 출력된 점검 파일의 분석을 요청하세요. <code>CLAUDE.md</code>에 구독 사용량 확인과 결과 검증 절차가 있습니다.</p><a href="https://github.com/sangsangbaksa-dev/Stock#readme">터미널 운영 지침</a> · <a href="/guide.html">Markdown 운영 지침 보기</a></details>
   <section id="performance" class="performance" aria-label="모의 운용 수익 현황">
     <div class="metrics">
       <div class="metric"><small>현재 평가액</small><strong id="equity">—</strong></div>
@@ -49,13 +35,38 @@ npm run kr:check</pre><p>full 또는 urgent이면 <code>claude</code>를 열고 
       <footer class="chart-footer"><span id="capital-label">가상 원금 미입력 · KRW</span><span id="cost-label">모의 운용</span></footer>
     </div>
   </section>
+  </div>
+  <div class="desk-view" data-desk-view="universe" hidden>
+  <section id="universe" class="decision-desk" aria-labelledby="universe-title">
+    <div class="desk-head"><div><h2 data-view-heading tabindex="-1" id="universe-title">한국 상장주 검색</h2><p id="universe-status" role="status">세 시장의 종목 목록을 확인하는 중</p></div></div>
+    <div class="universe-body"><div class="universe-tools"><label>종목명 또는 코드 <input id="stock-search" type="search" placeholder="삼성전자 또는 005930"></label>
+      <label>시장 <select id="stock-market"><option value="">전체 시장</option><option>KOSPI</option><option>KOSDAQ</option><option>KONEX</option></select></label></div>
+    <p id="stock-count" aria-live="polite"></p><ul id="stock-matches"></ul><button id="more-stocks" type="button" hidden>더 보기</button></div>
+  </section>
+  </div>
+  <div class="desk-view" data-desk-view="latest-decision" hidden>
+  <section id="latest-decision" class="decision-desk" aria-labelledby="desk-title">
+    <div class="desk-head"><div><h2 data-view-heading tabindex="-1" id="desk-title">최근 판단</h2><p id="desk-status" role="status">연결 상태 확인 중</p></div>
+      <div class="import-actions"><label class="import-button" for="desktop-file">Claude 결과 불러오기</label><input id="desktop-file" type="file" accept=".json,application/json"><button id="desktop-clear" type="button" hidden>불러온 결과 닫기</button></div>
+    </div>
+    <p id="import-feedback" role="status" hidden></p>
+    <dl class="desk-grid">
+      <div><dt>마지막 정상 분석</dt><dd id="last-ok">—</dd></div>
+      <div><dt>다음 분석 예정</dt><dd id="next-scan">—</dd></div>
+      <div><dt>최근 목표 비중 변경</dt><dd id="last-change">—</dd><p id="last-reason"></p></div>
+    </dl>
+  </section>
+  </div>
+  <div class="desk-view" data-desk-view="comparison" hidden>
   <section id="comparison" class="comparison" aria-labelledby="comparison-title">
-    <div class="heading"><div><h2 id="comparison-title">전략 비교</h2><p id="comparison-period">동일한 10종목과 시세로 계산한 모의 성과</p></div></div>
+    <div class="heading"><div><h2 data-view-heading tabindex="-1" id="comparison-title">전략 비교</h2><p id="comparison-period">동일한 10종목과 시세로 계산한 모의 성과</p></div></div>
     <div class="comparison-grid" id="comparison-results"></div>
     <p class="comparison-foot" id="comparison-note">Claude 결과에 비교용 시세가 포함되면 순수익률과 최대 낙폭을 계산합니다.</p>
   </section>
+  </div>
+  <div class="desk-view" data-desk-view="portfolio" hidden>
   <section id="portfolio" class="portfolio" aria-labelledby="portfolio-title">
-    <div class="heading"><h2 id="portfolio-title">투자 기록</h2><span id="publication-time" class="decision">게시 대기</span></div>
+    <div class="heading"><h2 data-view-heading tabindex="-1" id="portfolio-title">투자 기록</h2><span id="publication-time" class="decision">게시 대기</span></div>
     <div class="portfolio-grid">
       <article class="portfolio-card">
         <h3>집중 검토 종목</h3>
@@ -75,24 +86,34 @@ npm run kr:check</pre><p>full 또는 urgent이면 <code>claude</code>를 열고 
       </article>
     </div>
   </section>
+  </div>
+  <div class="desk-view" data-desk-view="flow" hidden>
   <section id="flow" class="flow">
-    <div class="heading"><div><div class="eyebrow">AGENT NETWORK</div><h2>에이전트 연결도</h2></div><span id="flow-state" class="decision"></span></div>
+    <div class="heading"><div><div class="eyebrow">AGENT NETWORK</div><h2 data-view-heading tabindex="-1">에이전트 연결도</h2></div><span id="flow-state" class="decision"></span></div>
     <div class="flow-board">
       <div id="flow-map" class="flow-map" aria-label="모델 간 분석 전달 경로"></div>
       <div class="flow-legend"><span>실선 · 입력 또는 검토 전달</span><span>점선 · 선택 단계의 추가 전달 경로</span></div>
       <div id="flow-details" class="flow-details" aria-live="polite"></div>
     </div>
   </section>
+  </div>
+  <div class="desk-view" data-desk-view="team" hidden>
   <section id="team" class="team">
-    <div class="heading"><div><div class="eyebrow">RESEARCH PIPELINE</div><h2>분석팀</h2></div><span id="decision" class="decision">판정 대기</span></div>
+    <div class="heading"><div><div class="eyebrow">RESEARCH PIPELINE</div><h2 data-view-heading tabindex="-1">분석팀</h2></div><span id="decision" class="decision">판정 대기</span></div>
     <div id="groups" class="groups"></div>
   </section>
+  </div>
+  <div class="desk-view" data-desk-view="ops" hidden>
   <section id="ops" class="ops">
-    <div><div class="eyebrow">OPERATIONS</div><h2>운영 현황</h2></div>
+    <div><div class="eyebrow">OPERATIONS</div><h2 data-view-heading tabindex="-1">운영 현황</h2></div>
     <div><small>시세 확인 주기</small><strong>30분</strong></div>
     <div><small>모델 실행</small><strong id="budget">—</strong></div>
     <div><small>운영 모드</small><strong>모의 관찰</strong></div>
   </section>
+  <details class="terminal-guide"><summary>터미널에서 시작하기</summary><p>Node.js 24와 Claude Code를 준비한 뒤 다음 명령을 실행하세요.</p><pre>git clone https://github.com/sangsangbaksa-dev/Stock.git
+cd Stock
+npm run kr:universe
+npm run kr:check</pre><p>full 또는 urgent이면 <code>claude</code>를 열고 출력된 점검 파일의 분석을 요청하세요. <code>CLAUDE.md</code>에 구독 사용량 확인과 결과 검증 절차가 있습니다.</p><a href="https://github.com/sangsangbaksa-dev/Stock#readme">터미널 운영 지침</a> · <a href="/?view=guide" data-desk-route="guide">Markdown 운영 지침 보기</a></details>
   <section class="usage-panel" aria-labelledby="usage-title">
     <div class="heading"><h2 id="usage-title">Claude 사용량과 토론 기록</h2></div>
     <div class="usage-grid">
@@ -103,6 +124,23 @@ npm run kr:check</pre><p>full 또는 urgent이면 <code>claude</code>를 열고 
     </div>
     <div id="debate-history"></div>
   </section>
+  </div>
+  <div class="desk-view" data-desk-view="guide" hidden>
+    <section class="guide-shell" aria-label="Markdown 운영 지침">
+  <header class="guide-intro">
+    <p class="eyebrow">MARKET DESK / OPERATIONS</p>
+    <h2 data-view-heading tabindex="-1">운영 지침<span>.</span></h2>
+    <p>한국장 모의 운용과 Claude Code 터미널 사용법을 한곳에서 확인하세요.</p>
+    <div class="guide-actions">
+      <a href="/market-desk-guide.md" download="market-desk-guide.md">Markdown 다운로드</a>
+      <a href="/market-desk-guide.md">원본 보기</a>
+    </div>
+  </header>
+  <p id="guide-state" class="guide-state" role="status">운영 지침을 불러오는 중…</p>
+  <article id="guide-text" class="guide-text" aria-label="운영 지침 본문"></article>
+    </section>
+  </div>
+  <noscript><p class="desk-no-script">화면 전환과 분석 결과를 보려면 JavaScript를 켜세요. <a href="/guide.html">운영 지침 원본 열기</a></p></noscript>
 </main>
 <footer class="bottom">MARKET DESK <span>Claude Research · KST</span></footer>
 </body>
