@@ -126,6 +126,27 @@ test('desktop and portrait share every connection; selecting a role retains an h
   assertNames('krx-network-node-title');
   const svg=rendered.find(n=>n.tag==='svg');
   const wires=svg.children.filter(n=>n.classes.has('krx-network-wire'));
+  const assertVisibleWires=(compact)=>{
+    const [,,width,height]=svg.attributes.viewBox.split(' ').map(Number);
+    for(const wire of wires){
+      const from=wire.attributes['data-from'],to=wire.attributes['data-to'];
+      const [x0,y0,x1,y1,x2,y2,x3,y3]=wire.attributes.d.match(/-?[0-9]+(?:\.[0-9]+)?/g).map(Number);
+      const obstacles=nodes.filter(n=>![from,to].includes(n.dataset.flowNode));
+      for(let i=0;i<=100;i++){
+        const t=i/100,a=1-t;
+        const x=a**3*x0+3*a*a*t*x1+3*a*t*t*x2+t**3*x3;
+        const y=a**3*y0+3*a*a*t*y1+3*a*t*t*y2+t**3*y3;
+        assert.ok(x>=2&&x<=width-2&&y>=2&&y<=height-2,from+' → '+to+' leaves the canvas');
+        for(const node of obstacles){
+          const style=node.styleProps;
+          assert.ok(Math.abs(x-parseFloat(style['--node-x']))>=parseFloat(style['--node-width'])/2+1||
+            Math.abs(y-parseFloat(style['--node-y']))>=(compact?23:29)+1,
+            from+' → '+to+' passes behind '+node.dataset.flowNode+' ('+(compact?'portrait':'desktop')+')');
+        }
+      }
+    }
+  };
+  assertVisibleWires(false);
   const dashed=wires.filter(n=>n.classes.has('krx-network-conditional'));
   assert.ok(dashed.length>0&&dashed.length<wires.length);
   assert.equal(nodes.length,Object.keys(krxFlowNodes).length);
@@ -184,6 +205,7 @@ test('desktop and portrait share every connection; selecting a role retains an h
   assert.notEqual(wires[0].attributes.d,left);
   assert.equal(byClass(graph,'krx-network-canvas').dataset.compact,'true');
   assertNames('krx-network-node-brief');
+  assertVisibleWires(true);
   assert.equal(risk.attributes['aria-label'],'긴급 위험 · '+krxFlowNodes.risk.label);
   const zoom=byClass(graph,'krx-network-view').children;
   const canvas=byClass(graph,'krx-network-canvas');
