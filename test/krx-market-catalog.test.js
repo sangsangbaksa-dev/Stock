@@ -142,3 +142,18 @@ test('exact, short and full-width codes work; exact name comes before partial ma
   assert.equal(findStocks(stocks,'0061p0')[0].name,'영문 코드');
   assert.deepEqual(findStocks(stocks,'삼성 전자').map(row=>row.name),['삼성전자','삼성전자우']);
 });
+
+test('partial source results stay searchable without promising complete domestic coverage',async()=>{
+  const {doc,get}=domFixture();
+  const data=buildSearchUniverse({dates:{KONEX:day},listings:[exchange.listings[1]]},source(),clock());
+  await startUniverse(doc,async()=>Response.json(data));
+  assert.match(get('universe-status').textContent,/일부 목록만 연결/);
+  assert.equal(get('stock-count').textContent,'검색 결과 2종목');
+  assert.equal(get('retry-stocks').hidden,false);
+  const search=get('stock-search');
+  search.value='삼성전자';search.handlers.input();
+  assert.equal(get('stock-count').textContent,'연결된 목록에서 일치하는 종목이 없어요.');
+  search.value='004570';search.handlers.input();
+  assert.equal(get('stock-count').textContent,'검색 결과 1종목');
+  assert.match(get('stock-matches').children[0].children.join(''),/기업/);
+});
