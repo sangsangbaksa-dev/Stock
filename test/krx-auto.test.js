@@ -139,7 +139,8 @@ test('an empty reply keeps the urgent claim, records no opinion and runs rules w
   const ask=()=>runKrxAutomatic(folder,file,{now,clientFactory:()=>({verify(){},ask(){calls++;return [];}})});
   const cycle=await runKrxAutoCycle({file,now:()=>now,runClaude:ask,rulesOnly:(file,opts)=>{
     ruleCalls++;
-    assert.match(opts.cause,/의견을 남기지 않/);
+    assert.match(opts.cause,/의견이 없는 요청 종목/);
+    assert.deepEqual(opts.symbols,[code]);
     return saveRuleObservation(file,{...opts,now});
   }});
   assert.equal(cycle.failed,false);
@@ -147,6 +148,7 @@ test('an empty reply keeps the urgent claim, records no opinion and runs rules w
   assert.deepEqual(cycle.health.modelReview,{requested:1,responded:0});
   assert.equal(cycle.health.state,'no-opinion');
   assert.equal(cycle.result.fallback.counts.urgent,1);
+  assert.match(cycle.result.fallback.file,/\.unanswered\.rules\.json$/);
   assert.equal(ruleCalls,1);
   assert.deepEqual((await readdir(folder)).filter(f=>f.endsWith('.watch.json')),[]);
   const claims=join(folder,day,'claims'),names=await readdir(claims);
@@ -191,12 +193,16 @@ test('urgent alternatives stay on the local receipt, not health or the watch evi
 test('a partial reply publishes only the actual notes and is distinct from all names observed',async t=>{
   const folder=await mkdtemp(join(tmpdir(),'krx-partial-watch-'));
   t.after(()=>rm(folder,{recursive:true,force:true}));
-  const now=new Date(start+2*m),day=seoulDay(now),file=join(folder,'packet.json'),other='000660';
+  const now=new Date(start+2*m),day=seoulDay(now),file=join(folder,'packet.json'),other='000660',notRequested='123456';
   const value=packet(now);
   value.draft.rows.push({...value.draft.rows[0],symbol:other,reason:'완료 시세 확인'});
   value.daily.push({symbol:other,sessions:22});
   value.facts.push({symbol:other,fresh:true});
   value.roundTripCostBps[other]=30;
+  value.draft.rows.push({...value.draft.rows[0],symbol:notRequested});
+  value.facts.push({symbol:notRequested,fresh:false});
+  const existingGeneral=join(folder,'packet.rules.json');
+  await writeFile(existingGeneral,'preserve exact full fallback');
   await Promise.all([
     writeFile(file,JSON.stringify(value)),
     writeFile(join(folder,day+'-usage.json'),JSON.stringify({checkedAt:now.toISOString(),
@@ -209,11 +215,20 @@ test('a partial reply publishes only the actual notes and is distinct from all n
       assert.deepEqual(new Set(prompt.rows.map(row=>row.symbol)),new Set([code,other]));
       return [{symbol:other,thesis:'확인된 관측',risk:'반례',invalidation:'조건'}];
     }})
-  }),rulesOnly:()=>assert.fail('partial model result must not be relabeled as rules')});
+  }),rulesOnly:(file,opts)=>{
+    assert.deepEqual(opts.symbols,[code]);
+    return saveRuleObservation(file,{...opts,now});
+  }});
   assert.equal(calls,1);
   assert.equal(cycle.failed,false);
   assert.equal(cycle.health.state,'partial-watch');
   assert.deepEqual(cycle.health.modelReview,{requested:2,responded:1});
+  assert.deepEqual(cycle.result.unansweredSymbols,[code]);
+  assert.equal(cycle.result.fallback.scope,'unanswered-model-symbols');
+  const complement=JSON.parse(await readFile(cycle.result.fallback.file,'utf8'));
+  assert.deepEqual(complement.rows.map(row=>row.symbol),[code]);
+  assert.doesNotMatch(JSON.stringify(complement),/000660|123456|portfolioSweep/);
+  assert.equal(await readFile(existingGeneral,'utf8'),'preserve exact full fallback');
   const stored=JSON.parse(await readFile(cycle.result.file,'utf8'));
   assert.equal(stored.observationOnly,true);
   assert.deepEqual(stored.modelReview,cycle.health.modelReview);

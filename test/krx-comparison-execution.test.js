@@ -1,0 +1,118 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {runComparison} from '../public/comparison.js';
+import {replayKrxBasket} from '../lib/krx-paper-replay.js';
+const stamp=(day,clock)=>'2026-12-'+day+'T'+clock+':00+09:00', a='005930';
+const quote=(openVolume=100_000,open=10000)=>({open,close:open,openVolume,halted:false,corporateAction:false});
+const frame=(day,clock,quotes,more={})=>({at:stamp(day,clock),quotes,...more});
+const input=(symbols,frames,extra={})=>({symbols,frames,source:'synthetic',initialKrw:50_000_000,feeBps:10,slippageBps:0,
+  sellTaxBps:Object.fromEntries(symbols.map(s=>[s,10])),participationBps:100,...extra});
+const run=f=>runComparison(f,f.symbols,true);
+const snapshot=(day,clock,symbol=a)=>({observedAt:stamp(day,clock),universeAsOf:stamp(day,'08:00'),
+  holdings:[{symbol,sector:'검증용 업종',paperBps:800}]});
+const local=f=>replayKrxBasket({...f,snapshots:[snapshot('04','08:30')],
+  frames:f.frames.map(row=>({...row,closeAt:new Date(Date.parse(row.at)+1800000).toISOString()}))});
+
+test('KRX browser and local replay never fill on zero, unknown, or unverified opening liquidity',()=>{
+  for(const print of [quote(0),quote(null),{...quote(),halted:true},{...quote(),corporateAction:undefined}]){
+    const f=input([a],[frame('04','09:00',{[a]:print})]);
+    const result=run(f);
+    assert.equal(result.strategies.ai.fills.length,0);
+    assert.deepEqual(result.strategies.ai.positions,{});
+    assert.equal(result.strategies.ai.equity,50_000_000);
+  }
+  const f=input([a],[frame('04','09:00',{[a]:quote(0)})]);
+  assert.equal(local(f).strategy.fills,0);
+  const priceOnly={...f,participationBps:undefined,frames:[{at:f.frames[0].at,open:{[a]:10000},close:{[a]:11000}}]};
+  assert.equal(run(priceOnly).strategies.ai.equity,50_000_000);
+  assert.equal(run(priceOnly).liquidityConfigured,false);
+});
+
+test('shared participation integer fills reconcile shares, sale quantity, cash, fees and live audit fields',()=>{
+  const f=input([a],[frame('04','09:00',{[a]:quote(300)})],{slippageBps:15});
+  const web=run(f), terminal=local(f);
+  const expected={symbol:a,side:'buy',units:3,price:10015,referencePrice:10000,fee:31,tax:0,
+    slippage:45,cost:76,gross:30045,at:new Date(f.frames[0].at).toISOString(),reason:'initial'};
+  for(const item of [web.strategies.ai.fills[0],terminal.strategy.fillRecords[0]]){
+    const {decisionAt,...trade}=item;
+    assert.deepEqual(trade,expected);
+  }
+  assert.equal(web.strategies.ai.positions[a].units,3);
+  assert.equal(web.initialStatus,'partial');
+  assert.equal(web.strategies.ai.cash,50_000_000-expected.gross-expected.fee);
+  assert.equal(web.strategies.ai.equity,web.strategies.ai.cash+web.strategies.ai.positions[a].units*expected.referencePrice);
+  assert.equal(terminal.strategy.cashKrw,web.strategies.ai.cash);
+  assert.equal(terminal.strategy.costKrw,web.strategies.ai.cost);
+
+  const f2=input([a],[
+    frame('04','09:00',{[a]:quote()}, {decidedAt:stamp('04','09:31'),ai:{[a]:0}}),
+    frame('04','10:00',{[a]:quote(50_000)}),
+  ],{slippageBps:15});
+  const {ai}=run(f2).strategies;
+  const [buy,sell]=ai.fills;
+  assert.equal(sell.side,'sell');
+  assert.equal(sell.units,buy.units);
+  assert.ok(sell.tax>0);
+  assert.equal(ai.cash,50_000_000-buy.gross-buy.fee+sell.gross-sell.fee-sell.tax);
+  assert.deepEqual(ai.positions,{});
+});
+
+test('Friday plans expire identically with or without missing quotations; explicit shifted session is enforced',()=>{
+  const first=frame('04','14:00',{[a]:quote()}, {decidedAt:stamp('04','14:31'),ai:{[a]:0}});
+  const blocked=frame('04','15:00',{[a]:quote(0)});
+  const monday=frame('07','09:00',{[a]:quote()});
+  for(const tape of [[first,blocked,monday],[first,monday]]){
+    const web=run(input([a],tape));
+    assert.equal(web.appliedRounds,0);
+    assert.equal(web.expiredRounds,1);
+    assert.equal(web.strategies.ai.fills.length,1);
+    const localInput=input([a],tape);
+    localInput.snapshots=[snapshot('04','14:31')];
+    localInput.frames=tape.map(r=>({...r,closeAt:new Date(Date.parse(r.at)+1800000).toISOString()}));
+    const terminal=replayKrxBasket(localInput);
+    assert.equal(terminal.strategy.fills,0);
+    assert.equal(terminal.strategy.expiredRounds,1);
+  }
+  const calendar={'2026-12-04':{open:'10:00',close:'13:00'}};
+  const r=run(input([a],[frame('04','09:00',{[a]:quote()}),frame('04','10:00',{[a]:quote()})],{calendar}));
+  assert.equal(r.strategies.ai.fills[0].at,new Date(stamp('04','10:00')).toISOString());
+});
+
+test('1–10 symbols retain starting weights/cash and a marked explicit empty strategy is supported',()=>{
+  const symbols=Array.from({length:9},(_,i)=>String(100000+i));
+  const quotes=Object.fromEntries(symbols.map(s=>[s,quote()]));
+  const weighted=run(input(symbols,[frame('04','09:00',quotes)],{initialWeights:{[symbols[0]]:1500}}));
+  assert.equal(weighted.symbolCount,9);
+  assert.deepEqual(Object.keys(weighted.strategies.equal.positions),[symbols[0]]);
+  assert.ok(weighted.strategies.equal.cash>42_000_000);
+  const cash=run(input([],[frame('04','09:00',{})],{initialWeights:{}}));
+  assert.equal(cash.initialStatus,'cash');
+  assert.equal(cash.strategies.ai.cash,50_000_000);
+  assert.equal(cash.strategies.ai.fills.length,0);
+});
+
+test('local replay accepts an explicitly empty recorded allocation without marking a share fill',()=>{
+  const f=input([],[frame('04','09:00',{})]);
+  const snapshotCash={...snapshot('04','08:30'),holdings:[]};
+  const replay=replayKrxBasket({...f,snapshots:[snapshotCash],frames:[{...f.frames[0],closeAt:stamp('04','09:30')}]});
+  assert.equal(replay.strategy.fills,0);
+  assert.equal(replay.baseline.cashKrw,50_000_000);
+  assert.equal(replay.latestAligned.differenceKrw,0);
+});
+
+test('auditable synchronized intrabar marks expose a sampled drop hidden from all closes',()=>{
+  const bars=[frame('04','09:00',{[a]:quote()}),frame('04','09:30',{[a]:quote()})];
+  const simple=input([a],bars,{feeBps:0});
+  const samples=[{at:stamp('04','09:15'),close:{[a]:5000}},{at:stamp('04','09:45'),close:{[a]:10000}}];
+  const r=run({...simple,intrabar:{source:'synthetic supervised sample',intervalMinutes:15,samples}});
+  assert.equal(r.strategies.ai.drawdown,0);
+  assert.ok(Math.abs(r.strategies.ai.intrabarDrawdown-.04)<1e-10);
+  assert.deepEqual(r.intrabar,{status:'observed',intervalMinutes:15,observed:2,expected:2});
+  assert.equal(run(simple).strategies.ai.intrabarDrawdown,null);
+  for(const invalid of [samples.slice(0,1),[samples[0],samples[0]], [samples[0],{...samples[1],close:{}}], [samples[0],{...samples[1],at:stamp('04','09:46')}]]){
+    const fail=run({...simple,intrabar:{source:'synthetic',intervalMinutes:15,samples:invalid}});
+    assert.equal(fail.intrabar.status,'incomplete');
+    assert.equal(fail.strategies.ai.intrabarDrawdown,null);
+    assert.equal(fail.strategies.ai.drawdown,0);
+  }
+});

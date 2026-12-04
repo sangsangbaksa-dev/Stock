@@ -8,6 +8,8 @@ import {krxSymbol} from '../public/krx-result.js';
 import {krxBarMs,krxReviewPolicy,priceOrigin,validKrxCost} from '../public/trade-case.js';
 import {krxBudgetId,observedUsage} from '../public/krx-budget.js';
 import {paperBasket} from '../lib/krx-basket.js';
+import {loadPriorHypotheses} from '../lib/krx-hypothesis.js';
+import {downsideScenarios} from '../lib/krx-downside-scenarios.js';
 import {fetchKindIndustries,listingIndustry} from '../lib/krx-industries.js';
 import {claimedKrxSignals,readKrxBudgetStatus} from '../lib/krx-budget-store.js';
 import {krxCoverage} from '../lib/krx-coverage.js';
@@ -139,11 +141,19 @@ async function scan() {
     if (packet.mode==='error') throw Error('현재 슬롯의 완결 시세를 확인하지 못했습니다.');
     if (timing.slot===timing.session.end) packet.mode='data';
     packet.portfolioBaseline=krxPortfolioBaseline(positions,packet.paperBasket);
+    // Hypothetical stress display, never a trade or routing signal.
+    const scenario=await optional('risk-scenario.json',null).catch(()=>({}));
+    const scenarioRoster=packet.portfolioBaseline.source==='configured'&&
+      packet.portfolioBaseline.symbols.every(symbol=>packet.draft.rows.some(row=>row.symbol===symbol&&row.currentBps>0));
+    packet.downsideScenarios=scenarioRoster?
+      downsideScenarios(packet.draft.rows,{capitalKrw:scenario===null?50_000_000:scenario?.paperCapitalKrw}):null;
     packet.routePlan=planKrxPortfolio(packet,now);
     packet.review=[...packet.routePlan.urgent,...packet.routePlan.ordinary];
     if (!packet.review.length) packet.mode='data';
+    try {packet.priorHypotheses=await loadPriorHypotheses(root,packet,now);}
+    catch {packet.priorHypotheses={};packet.hypothesisHistoryNote='이전 자동 관찰 기록을 확인하지 못했습니다.';}
     await save(slotFile,packet);
-    return {mode:packet.mode,file:slotFile,total:listings.length,review:packet.review,routePlan:packet.routePlan,issues:packet.issues,usage:usage??null,budget:packet.budget,coverage:packet.draft.coverage,sectorCoverage:packet.sectorCoverage,reviewWindow:packet.reviewWindow,remainingOrdinaryWindows:packet.remainingOrdinaryWindows,historyQuality:packet.historyQuality,basketSummary:{
+    return {mode:packet.mode,file:slotFile,total:listings.length,review:packet.review,routePlan:packet.routePlan,issues:packet.issues,usage:usage??null,budget:packet.budget,coverage:packet.draft.coverage,sectorCoverage:packet.sectorCoverage,downsideScenarios:packet.downsideScenarios,reviewWindow:packet.reviewWindow,remainingOrdinaryWindows:packet.remainingOrdinaryWindows,historyQuality:packet.historyQuality,basketSummary:{
       holdings:packet.paperBasket.holdings.length,cashBps:packet.paperBasket.cashBps,...packet.paperBasket.capacity
     },nextAt:null,nextModelSlotAt};
   } finally { await rm(lock,{recursive:true,force:true}); }

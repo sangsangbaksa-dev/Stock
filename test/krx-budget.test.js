@@ -4,7 +4,7 @@ import {mkdtemp,mkdir,rm,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {budgetPlan,budgetTier,observedUsage,dailyUsage} from '../public/krx-budget.js';
-import {claimKrxBudget,checkKrxBudgetClaim} from '../lib/krx-budget-store.js';
+import {claimKrxBudget,checkKrxBudgetClaim,startKrxManualUrgent} from '../lib/krx-budget-store.js';
 
 const now=new Date('2026-12-03T00:33:00Z');
 const observed={checkedAt:'2026-12-03T00:32:00Z',sessionPct:10,weeklyPct:30,fableWeeklyPct:40,usedToday:0};
@@ -90,8 +90,12 @@ test('claims are packet-bound and require fresh usage before the next claim in a
     const later=new Date('2026-12-03T01:03:00Z');
     const p2=packet('2026-12-03T01:02:00Z'),r2=JSON.stringify(p2);
     await writeFile(usage,JSON.stringify({...observed,checkedAt:p2.draft.checkedAt}));
-    assert.equal((await claimKrxBudget(folder,r2,'urgent',later)).mode,'claimed');
-    await assert.rejects(checkKrxBudgetClaim(folder,r2,{...p2.draft,rows:[{...p2.draft.rows[0],route:'debate'}]}),/벗어/);
+    const lease=await claimKrxBudget(folder,r2,'urgent',later);
+    assert.equal(lease.mode,'claimed');
+    const invalidPath={...p2.draft,rows:[{...p2.draft.rows[0],route:'debate'}]};
+    await assert.rejects(checkKrxBudgetClaim(folder,r2,invalidPath,later),/먼저 시작/);
+    assert.equal((await startKrxManualUrgent(folder,r2,lease.claimId,later)).mode,'started');
+    await assert.rejects(checkKrxBudgetClaim(folder,r2,invalidPath,later),/벗어/);
   } finally { await rm(folder,{recursive:true,force:true}); }
 });
 test('reserves on top of observed usage even when a rounded counter does not move after a call',async()=>{

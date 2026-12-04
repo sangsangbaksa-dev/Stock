@@ -75,7 +75,9 @@ test('Korean won comparison uses caller capital, integer shares and explicit cos
   const prices=Object.fromEntries(rows.map(r=>[r.symbol,100000]));
   const comparison={symbols:rows.map(r=>r.symbol),initialKrw:10000000,feeBps:1,slippageBps:2,
     sellTaxBps:Object.fromEntries(rows.map(r=>[r.symbol,10])),
-    frames:[{at:'2026-12-03T09:00:00+09:00',open:prices,close:prices}]};
+    participationBps:100,
+    frames:[{at:'2026-12-03T09:00:00+09:00',quotes:Object.fromEntries(rows.map(({symbol})=>
+      [symbol,{open:prices[symbol],close:prices[symbol],openVolume:100000,halted:false,corporateAction:false}]))}]};
   const {strategies}=desktopState({...result(rows),comparison}).comparison;
   assert.ok(strategies.ai.cash>=2000000);
   assert.ok(strategies.ai.cost>0);
@@ -191,7 +193,10 @@ test('kr:validate binds an urgent trade to the packet cost and records only a su
       {env:{...process.env,MARKET_DESK_DIR:folder},encoding:'utf8'});
     assert.equal(claim.status,0,claim.stderr);
     assert.equal(JSON.parse(claim.stdout).mode,'claimed');
-    const ledger=join(folder,'kr','decisions',draft.checkedAt.replaceAll(':','-')+'.json');
+    const begun=spawnSync(process.execPath,['scripts/desktop-check.mjs','--start-urgent',JSON.parse(claim.stdout).claimId,source],
+      {env:{...process.env,MARKET_DESK_DIR:folder},encoding:'utf8'});
+    assert.equal(begun.status,0,begun.stderr);
+    const ledger=join(folder,'kr','decisions',draft.checkedAt.replaceAll(':','-')+'.claim-'+JSON.parse(claim.stdout).claimId+'.json');
     const {targetBps:approvedTarget,...legacyReview}=riskReview;
     for (const invalid of [
       {...draft,observationOnly:true},
@@ -218,6 +223,8 @@ test('kr:validate binds an urgent trade to the packet cost and records only a su
     assert.equal(replay.status,0,replay.stderr);
     assert.equal(JSON.parse(replay.stdout).ledger,ledger);
     await writeFile(input,JSON.stringify({...draft,rows:[{...row,targetBps:approvedTarget,riskReview}]}));
+    assert.match(validate().stderr,/전체 보유|이미 다른 판정/);
+    await writeFile(join(folder,'kr','positions.json'),JSON.stringify({[symbol]:500}));
     assert.match(validate().stderr,/이미 다른 판정/);
   } finally { await rm(folder,{recursive:true,force:true}); }
 });

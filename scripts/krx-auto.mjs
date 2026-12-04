@@ -3,6 +3,7 @@ import {fileURLToPath} from 'node:url';
 import {resolve} from 'node:path';
 import {saveRuleObservation} from '../lib/krx-fallback.js';
 import {runKrxAutomatic} from '../lib/krx-auto.js';
+import {recoverKrxSlot} from '../lib/krx-auto-recovery.js';
 import {runKrxAutoCycle,saveKrxAutoHealth} from '../lib/krx-auto-cycle.js';
 import {readKrxAutoReadiness} from '../lib/krx-auto-readiness.js';
 
@@ -20,6 +21,7 @@ if (extra.length) {
     runClaude:enabled ? packet=>runKrxAutomatic(root,packet) : null,
     getReadiness:input=>readKrxAutoReadiness(root,{...input,enabled}),
     rulesOnly:saveRuleObservation,
+    recoverDuplicate:(packet,current)=>recoverKrxSlot(root,packet,current),
   });
   let statusSaved=false;
   try {

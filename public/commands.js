@@ -133,7 +133,9 @@ export function startCommandForm(doc,win) {
     };
     const summary=el('summary'), loadDraft=el('load-draft'), keepLocal=el('keep-local'), accountEntry=el('account-entry'),
       accountHelp=el('account-help'), passkey=el('passkey'), code=el('code'), codeTitle=el('code-title'),
-      credentialLabel=el('credential-label'), credentialHelp=el('credential-help');
+      credentialLabel=el('credential-label'), credentialHelp=el('credential-help'),
+      pcStatus=el('pc-status'), pcDetail=el('pc-detail'), pcExport=el('pc-export');
+    let pcReceipt=null, pcGeneration=0;
     let accountInfo;
     async function loadAccount(){
       if (!accountEntry) return;
@@ -141,6 +143,27 @@ export function startCommandForm(doc,win) {
       catch {/* The existing account settings and reader paths remain available. */}
     }
     const canSignIn=()=>!!(accountInfo?.enabled&&(accountInfo.active||accountInfo.pending)&&supportsPasskeys(win));
+    function paintPc(){
+      if(!pcStatus||!pcDetail||!pcExport)return;
+      const owner=session?.role==='owner', listed=pcReceipt?.onRevision===session?.revision?pcReceipt:null;
+      pcStatus.hidden=!owner;
+      pcExport.hidden=!owner||!session.command||!!session.expired;
+      pcExport.disabled=syncing||pcExport.hidden;
+      let message='';
+      if(owner){
+        if(!listed)message='PC 반영 보고를 확인하는 중입니다.';
+        else if(listed.failed)message='웹에서 PC 반영 보고를 확인하지 못했습니다.';
+        else if(!listed.lastApplied)message='웹에서 확인된 PC 반영 보고가 아직 없습니다.';
+        else{
+          const appliedAt=new Intl.DateTimeFormat('ko-KR',{dateStyle:'medium',timeStyle:'short',timeZone:'Asia/Seoul'})
+            .format(new Date(listed.lastApplied.receivedAt));
+          const version=listed.lastApplied.revision;
+          message=(listed.verifiedCurrent&&!session.expired?'현재 공유본 버전의 마지막 PC 반영 보고: ':
+            '현재 적용 상태는 확인되지 않았습니다. 마지막 PC 반영 보고: ')+version+' · '+appliedAt+' KST';
+        }
+      }
+      if(pcDetail.textContent!==message)pcDetail.textContent=message;
+    }
     function paint(){
       const reader=session?.role==='reader';
       const editing=session?.role==='owner';
@@ -196,6 +219,7 @@ export function startCommandForm(doc,win) {
         el('live-until').textContent=session?.command?(session.expired?'만료':session.command.untilDate??'제한 없음'):'';
         el('live-note').textContent=session?.command?(!session.expired&&session.command.note||'없음'):'';
       }
+      paintPc();
     }
     async function query(method,body,etag) {
       const response=await win.fetch('/api/operator-command',{
@@ -206,6 +230,27 @@ export function startCommandForm(doc,win) {
       if(!response.ok) throw Object.assign(Error('sync'),{status:response.status});
       return response.json();
     }
+    async function pcQuery(method,body){
+      const response=await win.fetch('/api/operator-command-receipt',{method,cache:'no-store',credentials:'same-origin',
+        ...(body?{headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{})});
+      if(!response.ok)throw Object.assign(Error('receipt'),{status:response.status});
+      return response.json();
+    }
+    async function refreshPc(){
+      if(!pcStatus||session?.role!=='owner')return;
+      const requested=session.revision,generation=++pcGeneration;
+      const stillCurrent=()=>session?.role==='owner'&&session.revision===requested&&generation===pcGeneration;
+      try{
+        const info=await pcQuery('GET');
+        if(!stillCurrent())return;
+        const applied=info?.lastApplied;
+        if(applied&&(!(typeof applied.revision==='string'&&/^(?:"[\w.-]{1,128}"|[\w.-]{1,128})$/.test(applied.revision))||
+            !Number.isFinite(Date.parse(applied.receivedAt))))throw Error('receipt');
+        pcReceipt={onRevision:requested,lastApplied:applied,
+          verifiedCurrent:info?.verifiedCurrent===true&&requested===info.currentRevision&&requested===applied?.revision};
+      }catch{if(stillCurrent())pcReceipt={onRevision:requested,failed:true};}
+      finally{if(stillCurrent())paintPc();}
+    }
     const failure=(error)=>error.status===401?'계정으로 로그인하세요. 입력한 읽기 코드가 있다면 다시 확인하세요.':
       error.status===409?'다른 기기에서 먼저 저장했습니다. 공유본을 다시 불러온 뒤 수정하세요.':
       error.status===503?'공유 설정을 사용할 수 없습니다. 이 기기의 초안과 JSON은 사용할 수 있습니다.':
@@ -213,6 +258,8 @@ export function startCommandForm(doc,win) {
     function loseSession(){
       const keep=session?.role==='owner'&&dirty;
       session=null;
+      pcReceipt=null;
+      pcGeneration++;
       staleDraft=false;
       if(!keep) {
         show(draft);
@@ -261,7 +308,22 @@ export function startCommandForm(doc,win) {
       if(options?.keepDraft&&dirty&&session?.role==='owner'&&next.role==='reader') loseSession();
       else applySession(next,options);
       if (next.role==='reader') await loadAccount();
+      else void refreshPc();
     }
+    pcExport?.addEventListener('click',()=>{
+      if(syncing||session?.role!=='owner'||!session.command||session.expired)return;
+      busy(async()=>{
+        try{
+          const exported=await pcQuery('POST',{action:'export',revision:session.revision});
+          offerCommandDownload(exported,doc,win);
+          setStatus('저장된 공유본을 받았습니다. 20분 안에 Stock 터미널에서 적용하세요.');
+        }catch(error){
+          if(error.status===401)throw error;
+          if(error.status===409)await refresh({keepDraft:true});
+          setStatus('PC 반영 확인 파일을 받지 못했습니다. 최신 공유본과 종료일을 확인하세요.',true);
+        }
+      });
+    });
     passkey?.addEventListener('click',()=>{
       if(!canSignIn()||!confirmPasskeyTransition(win,accountInfo)) return;
       busy(async()=>{
@@ -291,6 +353,8 @@ export function startCommandForm(doc,win) {
       busy(async()=>{
         await query('DELETE');
         session=null;
+        pcReceipt=null;
+        pcGeneration++;
         dirty=false;
         staleDraft=false;
         clearEditBase();
@@ -356,6 +420,7 @@ export function startCommandForm(doc,win) {
         show(session.command);
         setStatus('공유 저장했습니다.');
         updateSync('같은 계정으로 로그인한 다른 기기에도 반영됩니다.');
+        void refreshPc();
       });
     });
     const panel=form.closest?.('[data-desk-view="commands"]');
@@ -389,6 +454,7 @@ export function startCommandForm(doc,win) {
           if(!staleDraft) updateSync('다른 기기의 변경사항 또는 만료 상태를 반영했습니다.');
           paint();
         }
+        void refreshPc();
       }catch(error) {
         if(error.status===401&&stillCurrent()) await busy(async()=>{loseSession();await loadAccount();});
         // Preserve the last verified record on a transient connection failure.
