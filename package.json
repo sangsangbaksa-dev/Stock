@@ -21,5 +21,8 @@
     "kr:fallback": "node scripts/krx-fallback.mjs",
     "kr:replay": "node scripts/krx-replay.mjs",
     "kr:sectors": "node scripts/krx-check.mjs sectors"
+  },
+  "dependencies": {
+    "@vercel/blob": "^2.9.0"
   }
 }
