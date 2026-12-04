@@ -283,11 +283,10 @@
   height: 8px;
   border-inline-start: 1px solid var(--krx-wire);
 }
+.krx-flow-forks:last-child::after,
+.krx-flow-forks:last-child > .krx-flow-fork::after { display: none; }
+.krx-flow-node[data-flow-node="rejected"] { border-inline-start-color: #e4b487; }
 .krx-flow-stop { color: #e4c49b; }
-.krx-flow-exit-label {
-  padding-left: 9px;
-  border-inline-start: 1px dashed #a58e6f;
-}
 
 .krx-flow-details[hidden] { display: none; }
 .krx-flow-details {

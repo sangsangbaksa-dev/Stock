@@ -46,6 +46,7 @@ export function desktopState(input) {
       && Number.isInteger(volume.samples) && volume.samples>=3 && Number.isFinite(volume.percent)
       ? {scope:str(volume.scope,80),slot:volume.slot,samples:volume.samples,percent:volume.percent} : null;
     return {symbol,name:str(row.name,60),route:row.route,currentBps,targetBps,quoteAt,newsAt,waiting,verdict,
+      legacyRiskTarget:korean && row.route==='urgent' && verdict!==null && row.riskReview?.targetBps===undefined,
       jury:jurySummary(row.votes),volume:volumeRatio,
       note:waiting?'뉴스 발표 이후 시세 확인 대기':str(row.reason),
       invalidate:str(row.invalidate),

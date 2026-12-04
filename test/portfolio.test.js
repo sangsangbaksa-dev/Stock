@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {newAccount,settleAndMark} from '../lib/performance.js';
-import {parseOrders,routeSymbols} from '../lib/routing.js';
+import {clearance,parseOrders,routeSymbols} from '../lib/routing.js';
 
 const order = (symbol,action='buy',bps=1000)=>({symbol,action,bps,note:'모의 검증'});
 const time = minute=>`2026-11-30T14:${minute}:00.000Z`;
@@ -44,4 +44,20 @@ test('refresh enforces cash floor and group caps at fill prices',()=>{
   assert.ok(account.cash/account.equity>=.2-1e-12);
   assert.throws(()=>parseOrders([order('AAPL','buy',1100)],{AAPL:'buy'},[],1000));
   assert.equal(parseOrders([order('AAPL','sell',0)],{AAPL:'buy'},[{symbol:'AAPL',bps:500}],1000)[0].action,'hold');
+});
+
+test('paper changes require a sourced risk direction and two distinct supporting debate votes',()=>{
+  const symbol='AAPL';
+  const opinion=(action,origins=['iex:AAPL'])=>({symbol,action,origins});
+  const role=(name,item)=>({role:name,available:true,items:[item]});
+  const stage=(...rows)=>({status:'ok',rows});
+  const buy=opinion('buy');
+  const votes=stage(role('증거',buy),role('위험',buy),role('반론',opinion('hold')));
+  const allowed=(route,risk,jury=votes)=>clearance([{symbol,route}],stage(),jury,stage(role('위험 재검토',risk)))[symbol];
+  assert.equal(allowed('debate',buy),'buy');
+  assert.equal(allowed('debate',opinion('sell')),'hold');
+  assert.equal(allowed('debate',buy,stage(role('증거',buy),role('증거',buy))),'hold');
+  assert.equal(allowed('debate',buy,stage(role('증거',buy),role('위험',opinion('buy',[])))),'hold');
+  assert.equal(allowed('urgent',opinion('buy',[])),'hold');
+  assert.equal(allowed('urgent',opinion('sell')),'sell');
 });

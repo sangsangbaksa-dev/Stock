@@ -134,11 +134,15 @@ async function validate(file,packetFile,symbolCap) {
     }
   }
   if (!korean) validateDesktopAllocation(result.rows,symbolCap);
+  let ledger;
   if (korean) {
     if (packet.budgetPolicy!==krxBudgetId) throw Error('새 한국장 점검으로 구독 검토권을 확보하세요.');
-    await checkKrxBudgetClaim(join(root,'kr'),packetRaw,result,new Date());
+    const now=new Date();
+    ledger=await recordDecision(join(root,'kr','decisions'),result,now,{
+      freshOnly:true,
+      beforeRecord:()=>checkKrxBudgetClaim(join(root,'kr'),packetRaw,result,now)
+    });
   }
-  const ledger=korean && packet.reviewPolicy>=3?await recordDecision(join(root,'kr','decisions'),result,new Date(),{freshOnly:true}):null;
   return {mode:'valid',file,...(ledger?{ledger}:{})};
 }
 

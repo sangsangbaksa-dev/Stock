@@ -55,7 +55,7 @@ test('review tickets accept only a fresh, manually validated ledger path, withou
   const recordedAt='2026-12-04T00:33:00.000Z';
   const now=new Date('2026-12-04T00:40:00Z');
   const row={symbol:'005930',listingMarket:'KOSPI',sector:'반도체',route:'urgent',trigger:'price',quoteAt,
-    currentBps:0,targetBps:800,riskReview:{role:'독립 위험',verdict:'allow',origin:'krx:price:005930',note:'독립 반대 근거'},reason:'모의 테스트',invalidate:'새로운 시세',tradeCase:{
+    currentBps:0,targetBps:800,riskReview:{targetBps:800,role:'독립 위험',verdict:'allow',origin:'krx:price:005930',note:'독립 반대 근거'},reason:'모의 테스트',invalidate:'새로운 시세',tradeCase:{
       grossEdgeBps:100,roundTripCostBps:30,horizonSessions:5,basis:'테스트: 관측 시점, 계산식 및 비용 근거'
     }};
   const result={version:1,market:'KRX',state:'complete',checkedAt,reviewPolicy:4,rows:[row]};

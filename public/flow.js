@@ -21,19 +21,25 @@ export const krxFlowNodes = {
   rulesDoc:item('규칙 관찰 기록','읽기 전용','비중 변경 없이 기록',
     '원본 점검 파일이 있을 때만 규칙 관찰을 저장합니다. 휴장·시세 오류로 점검 파일이 없으면 파일 대신 상태만 표시합니다. 수동 규칙 재검토에서 과거 시세를 현재 시세로 바꾸지 않습니다. 모의 비중 변경이나 배심을 만들지 않습니다.','.rules.json'),
   reserve:item('수동 검토권 확보','요청 시','종목·비용·예산 확인',
-    '보유 전체 검증이 끝나고 일반 또는 긴급 검토권을 확보한 회차만 허용된 종목과 범위에서 진행합니다. 긴급 검토권이 없으면 해당 신호를 일반 검토로 넘기지 않습니다. 수동 검토권은 하나씩 순차로 확보하며, 직전 검토 종료 뒤 실제 /usage를 갱신해야 다음 검토권을 확인할 수 있습니다. 같은 검토를 중복 실행하거나 지난 구간을 소급 실행하지 않습니다. '+slotLimit+'는 부여 상한이며 실제 부여 수는 더 적을 수 있습니다. '+dailyLimit,['npm run kr:claim -- full "점검파일.json"','npm run kr:claim -- urgent "점검파일.json"']),
+    '보유 전체 검증이 끝나고 일반 또는 긴급 검토권을 확보한 회차만 허용된 종목과 범위에서 진행합니다. 검토권이 없으면 수동 경로를 여기서 종료합니다. 긴급 검토권이 없으면 해당 신호를 일반 검토로 넘기지 않습니다. 수동 검토권은 하나씩 순차로 확보하며, 직전 검토 종료 뒤 실제 /usage를 갱신해야 다음 검토권을 확인할 수 있습니다. 같은 검토를 중복 실행하거나 지난 구간을 소급 실행하지 않습니다. '+slotLimit+'는 부여 상한이며 실제 부여 수는 더 적을 수 있습니다. '+dailyLimit,['npm run kr:claim -- full "점검파일.json"','npm run kr:claim -- urgent "점검파일.json"']),
   triage:item('일반 후보 선별','Opus','토론 후보 0~'+maxKrxDebates+'종목',
     '보유 전체 확인 후 일반 검토권을 받은 종목 중, 유지 판단을 바꿀 만한 근거가 있는 후보만 최대 '+maxKrxDebates+'종목까지 선별합니다. 후보가 0종목이면 토론·배심과 후속 모델 호출을 생략합니다.','debate-triage'),
+  debate:item('일반 토론','수동 검토','변경안과 기존 비중 유지 비교',
+    '선별된 종목마다 비중 변경을 뒷받침하는 근거와 유지 쪽의 가장 강한 반론을 대조합니다. 두 판단을 가를 관측과 무효화 조건을 남깁니다. 한 기사나 공시를 여러 곳에서 인용해도 원출처는 하나입니다.'),
   jury:item('일반 독립 배심','별도 세션','증거 · 위험 · 반론',
-    '선별을 통과한 후보만 토론하고, 실제로 분리해 실행한 역할의 표만 남깁니다. 모의 비중을 바꾸려면 같은 방향의 독립 표 2개와 비용 기준이 필요합니다.'),
+    '토론한 후보에 대해 별도 세션에서 이미 확보한 역할별 표만 사용합니다. 모의 비중을 바꾸려면 같은 방향의 독립 표 2개와 비용 기준이 필요합니다.'),
   risk:item('긴급 독립 위험 검토','별도 확인','토론·배심 대신 위험 확인',
-    '확인된 긴급 신호 중 최대 한 종목을 독립 경로에서 검토합니다. 토론·배심은 생략하지만 반대 근거, 최신 시세와 거래비용은 확인합니다. 검토가 막혀도 일반 경로로 넘기지 않습니다.'),
+    '확인된 긴급 신호 중 최대 한 종목을 독립 경로에서 검토합니다. 토론·배심은 생략하지만 반대 근거, 최신 시세와 거래비용은 확인합니다. 승인한 목표 비중을 기록하고 변경안과 대조합니다. 검토가 막혀도 일반 경로로 넘기지 않습니다.'),
   fable:item('모의 최종 판단','Fable','유지 또는 모의 비중안',
     '비중을 변경할 근거가 남았을 때만 최종 판단을 맡깁니다. 검토권, 비용, 신선도나 필요한 의견이 부족하면 기존 비중을 유지합니다. 실주문을 만들지 않습니다.'),
-  validate:item('결과 검산과 저장','로컬 검증','시세·근거·비중·현금 확인',
-    '원래 점검 범위와 확정 시점 시세, 증거·비용, 집중 한도를 검증합니다. 검증을 통과한 모의 결과만 저장되며, 대시보드에서 불러올 수 있습니다.','npm run kr:validate -- 결과.json 점검파일.json'),
-  hold:item('유지 · 검토 종료','추가 호출 없음','근거 부족 또는 검산 불합격',
-    '검토권을 얻지 못하거나 새 근거, 독립 의견, 비용 검산 중 하나라도 부족하면 모의 비중을 그대로 두고 해당 변경안을 마칩니다.'),
+  validate:item('수동 결과 검산','로컬 검증','검토권 · 시세 · 비용 · 비중',
+    '변경안과 유지 결과 모두 원본 점검과 검토권을 대조합니다. 비중을 바꿀 때는 당시 시세, 근거와 비용, 종목·업종 및 현금 한도를 추가로 확인합니다.','npm run kr:validate -- 결과.json 점검파일.json'),
+  hold:item('비중 유지','추가 호출 없음','변경 근거가 부족하면 종료',
+    '후보가 없거나 독립 의견·비용 기준을 충족하지 못하면 기존 비중을 유지합니다. 검토권이 있는 수동 유지 결과도 원장에 남기려면 검산을 거칩니다.'),
+  saved:item('모의 판정 기록','검산 통과','유지 또는 승인된 비중 변경',
+    '수동 점검 결과를 회차별 원장에 저장합니다. 같은 결과를 다시 검산하면 기존 기록을 확인할 수 있습니다.'),
+  rejected:item('기존 원장 보존','검산 실패','새 판정 기록 없음',
+    '자료가 오래됐거나 승인 비중이 다르거나 검토권이 없으면 원장을 갱신하지 않습니다. 자동·규칙 관찰은 각 관찰 파일에 남습니다.'),
   report:item('선택: 최종 보고','Opus','요청 시 검산한 근거 요약',
     '기본 흐름에는 보고 모델 호출이 없습니다. 요청이 있을 때만 계좌 정보가 없는 검토 메모를 요약합니다. 비중·원장을 수정하거나 주문하지 않습니다.','closing-reporter')
 };
@@ -44,9 +50,10 @@ export const krxFlowRoutes = {
   watch:['watch'],
   rules:['rules','rulesDoc'],
   reserve:['reserve'],
-  manual:[['triage','jury'],['risk']],
-  final:['fable','validate'],
-  hold:['hold'],
+  manual:[['triage','debate','jury'],['risk']],
+  decision:[['fable'],['hold']],
+  final:['validate'],
+  outcomes:[['saved'],['rejected']],
   optional:['report']
 };
 
@@ -119,7 +126,8 @@ function mountKrxFlow(graph, details, legend) {
     const group=el('div',null,'krx-flow-forks');
     reviews.forEach((review,index)=>{
       const branch=el('div',null,'krx-flow-fork');
-      branch.append(el('h4',labels[index],'krx-flow-fork-label'),steps(review));
+      if (labels) branch.append(el('h4',labels[index],'krx-flow-fork-label'));
+      branch.append(steps(review));
       group.append(branch);
     });
     return group;
@@ -166,10 +174,12 @@ function mountKrxFlow(graph, details, legend) {
     steps(krxFlowRoutes.reserve),
     el('p','일반 또는 긴급 검토','krx-flow-merge'),
     forks(krxFlowRoutes.manual,['일반: 토론 0~'+maxKrxDebates+'종목','긴급: 별도 위험 확인']),
-    el('p','변경 근거가 남은 경우만 진행','krx-flow-merge'),
-    steps(krxFlowRoutes.final,true),
-    el('p','검토권·새 근거·검산 기준이 부족할 때','krx-flow-stop krx-flow-exit-label'),
-    steps(krxFlowRoutes.hold)
+    el('p','근거에 따라 판단','krx-flow-merge'),
+    forks(krxFlowRoutes.decision,['변경 근거 충족','후보 없음 · 근거 부족']),
+    el('p','수동 결과를 기록할 때','krx-flow-merge'),
+    steps(krxFlowRoutes.final),
+    el('p','검산 결과','krx-flow-merge'),
+    forks(krxFlowRoutes.outcomes)
   ]));
   const broker=el('aside',null,'krx-flow-broker');
   broker.setAttribute('aria-label','실주문 연결 상태');
@@ -210,7 +220,7 @@ export function updateFlow(mode, nextSnapshot, market, imported) {
     graph.dataset.flowMarket=next;
     if (next==='US') {
       graph.setAttribute('aria-label','미국장 이전 모의 분석 전달 구조');
-      legend.replaceChildren(el('span','실선 · 입력 또는 검토 전달'),el('span','점선 · 선택 단계의 추가 전달 경로'));
+      legend.replaceChildren(el('span','실선 · 입력 또는 검토 전달'),el('span','점선 · 선택한 단계가 보내는 추가 정보'));
       mounted=mountLegacyFlow(graph,details,badge);
     } else {
       mounted=mountKrxFlow(graph,details,legend);

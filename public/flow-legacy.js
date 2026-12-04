@@ -10,8 +10,8 @@ export function mountLegacyFlow(graph, details, badge) {
   const feeds = stages.slice(1).flatMap(stage=>
     (stage.dependencies.length ? stage.dependencies : ['market']).map(from=>[from,stage.id])
   );
-  const trunk = new Set(['market:quality','market:research','market:audit','quality:triage','research:strategy',
-    'market:news','news:triage','triage:debate','debate:jury','triage:risk','triage:strategy','strategy:judge','jury:judge','risk:judge','judge:report']);
+  const trunk = new Set(['market:quality','market:research','market:audit','quality:triage',
+    'market:news','news:triage','triage:debate','debate:jury','triage:risk','triage:strategy','triage:sentiment','strategy:judge','sentiment:judge','jury:judge','risk:judge','judge:report']);
   const payloads = {
     market:'시세 입력',sentiment:'시장 심리 관측과 반례',news:'뉴스 근거',triage:'후보 선별 · 일반 토론 최대 5개',strategy:'전략 검토 및 모의 복기',quality:'시세 점검',research:'시장 가설 및 근거',audit:'독립 감사',
     debate:'찬반 논거 및 반론',jury:'독립 투표 3표',risk:'위험 재검토 결과',judge:'모의 판정',report:'최종 보고'
@@ -22,7 +22,7 @@ export function mountLegacyFlow(graph, details, badge) {
   svg.classList.add('flow-wires');
   graph.append(svg);
   const strengths = new Map();
-  let selected = 'judge';
+  let selected = 'market';
   let snapshot;
 
   function element(tag, text, className) {
@@ -77,7 +77,7 @@ export function mountLegacyFlow(graph, details, badge) {
     arrow.append(arrowTip);
     defs.append(arrow);
     svg.append(defs);
-    const visible = feeds.filter(([from,to])=>trunk.has(from+':'+to) || from===selected || to===selected);
+    const visible = feeds.filter(([from,to])=>trunk.has(from+':'+to) || from===selected);
     for (const [from,to] of visible) {
       const bypass = !trunk.has(from+':'+to);
       let shape;
@@ -122,6 +122,8 @@ export function mountLegacyFlow(graph, details, badge) {
     if (state) title.append(element('span',state,'flow-result'));
     const overview = element('div',null,'flow-overview');
     overview.append(title);
+    if (selected==='triage') overview.append(element('p','시세·가설·독립 감사·뉴스 점검이 끝나면 일반 토론을 최대 5종목까지 선별합니다.'));
+    if (selected==='judge') overview.append(element('p','일반 종목은 같은 방향의 독립 배심 2표와 위험 의견이 필요합니다. 긴급 종목은 출처를 인용한 위험 의견을 확인합니다.'));
     if (snapshot?.panel && ['triage','jury','judge'].includes(selected)) {
       const {debate,urgent,skip} = snapshot.panel;
       overview.append(element('p',`토론 ${debate}/5 · 긴급 ${urgent} · 생략 ${skip}`,'flow-votes'));
