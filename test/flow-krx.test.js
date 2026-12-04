@@ -116,8 +116,12 @@ test('KRX graph renders all role buttons and expands nearby details without fabr
   assert.equal(risk.attributes['aria-expanded'],'false');
   assert.equal(gate.attributes['aria-expanded'],'true');
   assert.equal(gatePanel.hidden,false);
+  assert.equal(gatePanel.children.at(-1).textContent,'운용 명령 열기');
   assert.equal(gatePanel.children.at(-1).href,'/?view=commands');
-  assert.match(flatten(graph).find(n=>n.attributes['aria-label']==='실주문 안내').children[1].textContent,/직접 제출/);
+  const broker=flatten(graph).find(n=>n.attributes['aria-label']==='실주문 연결 상태');
+  assert.equal(broker.children[0].textContent,'현재 실주문 미연결');
+  assert.match(broker.children[1].textContent,/증권사 주문 전송 기능은 연결되지 않았습니다/);
+  assert.doesNotMatch(flatten(graph).map(n=>n.textContent||'').join(' '),/사용자|직접 제출/);
   updateFlow('desktop',null,'US');
   assert.equal(graph.dataset.flowMarket,'US');
   assert.equal(details.parentElement,board);
