@@ -114,7 +114,7 @@ test('ordinary same-slot work can be a manual reservation plus one nonoverlappin
   for(const symbol of ['100004','100005']){
     p.review.push(symbol);
     p.draft.rows.push({symbol,route:'skip',currentBps:0,quoteAt});
-    p.facts.push({symbol,fresh:true,move:.02});p.daily.push({symbol,sessions:22});
+    p.facts.push({symbol,fresh:true,move:symbol==='100005'?0:.02});p.daily.push({symbol,sessions:22});
     p.roundTripCostBps[symbol]=25;
   }
   const raw=JSON.stringify(p);

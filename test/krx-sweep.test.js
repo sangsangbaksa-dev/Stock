@@ -27,12 +27,12 @@ function make(){
   };
 }
 
-test('all ten holdings are checked before six ordinary candidates are reduced to a five-name shortlist',()=>{
+test('all ten holdings are checked before six ordinary candidates enter the untruncated screening pool',()=>{
   const packet=make();
   const result=planKrxPortfolio(packet,now);
   assert.equal(result.sweep.complete,true);
   assert.deepEqual([result.sweep.expected,result.sweep.verified],[10,10]);
-  assert.deepEqual(result.debate,symbols.slice(1,6).reverse());
+  assert.deepEqual(result.debate,symbols.slice(0,6).reverse());
   assert.deepEqual(budgetPlan(packet,usage,now,'full').symbols,result.debate);
   packet.facts.forEach(fact=>{fact.move=0});
   assert.deepEqual(planKrxPortfolio(packet,now).debate,[]);
@@ -108,7 +108,7 @@ test('automatic runner records no second route when urgent capacity is exhausted
 });
 
 
-test('manual claim approves no more than five out of six and rechecks the positions file',async()=>{
+test('manual claim screens six but validates no more than five and rechecks the positions file',async()=>{
   const folder=await mkdtemp(join(tmpdir(),'stock-debate-recheck-')),day='2026-12-04';
   const raw=JSON.stringify(make());
   try {
@@ -117,9 +117,11 @@ test('manual claim approves no more than five out of six and rechecks the positi
     const claim=await claimKrxBudget(folder,raw,'full',now);
     assert.equal(claim.mode,'claimed');
     assert.equal(claim.maxDebates,5);
-    const rows=claim.symbols.map(symbol=>({symbol,route:'debate'}));
+    assert.equal(claim.screening.holdings.length,10);
+    assert.deepEqual(claim.screening.candidates.map(row=>row.symbol),claim.symbols);
+    const rows=claim.symbols.slice(1).map(symbol=>({symbol,route:'debate'}));
     await checkKrxBudgetClaim(folder,raw,{checkedAt,rows},now);
-    await assert.rejects(checkKrxBudgetClaim(folder,raw,{checkedAt,rows:[...rows,{symbol:symbols[0],route:'debate'}]},now),/토론 수/);
+    await assert.rejects(checkKrxBudgetClaim(folder,raw,{checkedAt,rows:[...rows,{symbol:claim.symbols[0],route:'debate'}]},now),/토론 수/);
     await writeFile(join(folder,'positions.json'),JSON.stringify({...positions,[symbols[9]]:300}));
     await assert.rejects(checkKrxBudgetClaim(folder,raw,{checkedAt,rows},now),/전체 보유 목록/);
   } finally {await rm(folder,{recursive:true,force:true});}
