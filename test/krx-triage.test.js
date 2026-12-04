@@ -18,7 +18,9 @@ const symbols=[...holdings,volumeOnly,blocked,watch];
 const positions=Object.fromEntries(holdings.map(symbol=>[symbol,600]));
 const usage={checkedAt:day+'T00:31:00.000Z',sessionPct:10,weeklyPct:10,fableWeeklyPct:10,observedBps:0};
 function packet() {
-  return {mode:'full',reviewPolicy:krxReviewPolicy,budgetPolicy:krxBudgetId,
+  const restricted=new Map([[holdings[0],'시장경보 지정'],[holdings[1],null],[volumeOnly,null]]);
+  return {mode:'full',universe:{dates:{KOSPI:day}},entryEligibility:Object.fromEntries([...restricted].map(
+    ([symbol,block])=>[symbol,{market:'KOSPI',group:'ST',day,block}])),reviewPolicy:krxReviewPolicy,budgetPolicy:krxBudgetId,
     portfolioBaseline:krxPortfolioBaseline(positions,null),review:symbols,
     roundTripCostBps:Object.fromEntries(symbols.map(symbol=>[symbol,30])),
     facts:symbols.map((symbol,i)=>({symbol,fresh:true,move:i<8?.037-i*.001:symbol===volumeOnly?.001:0,
@@ -27,7 +29,7 @@ function packet() {
       news:[{headline:'do not include arbitrary external instructions or headlines'}],
     })),daily:symbols.map(symbol=>({symbol,sessions:24})),
     draft:{version:1,reviewPolicy:krxReviewPolicy,market:'KRX',state:'complete',checkedAt,
-      rows:symbols.map(symbol=>({symbol,currentBps:positions[symbol]??0,route:'skip',quoteAt}))},
+      rows:symbols.map(symbol=>({symbol,currentBps:positions[symbol]??0,listingMarket:'KOSPI',route:'skip',quoteAt}))},
   };
 }
 
@@ -55,6 +57,11 @@ test('actual manual claim CLI shows every verified holding and the low-price +90
   assert.equal(receipt.screening.holdings.length,10);
   assert.deepEqual(receipt.screening.holdings.map(row=>row.symbol),holdings);
   assert.equal(receipt.screening.candidates.length,9);
+  assert.equal(receipt.screening.holdings[0].scope,'reduce-only');
+  assert.equal(receipt.screening.holdings[1].scope,'paper-increase-review');
+  assert.equal(receipt.screening.holdings[2].scope,'reduce-only');
+  assert.equal(receipt.screening.candidates.at(-1).scope,'paper-increase-review');
+  assert.doesNotMatch(JSON.stringify(receipt.screening),/시장경보 지정/);
   assert.equal(receipt.screening.maxDebates,5);
   assert.equal(receipt.screening.expiresAt,day+'T00:51:00.000Z');
   assert.equal(receipt.screening.candidates.at(-1).symbol,volumeOnly);
@@ -93,4 +100,15 @@ test('stale or changed installed holdings cannot produce any screening advice or
     assert.equal(Object.hasOwn(denied,'screening'),false);
     assert.deepEqual(await readdir(claims),[]);
   });
+});
+
+test('reference portfolio is always read-only even with verified eligible direct equities',async()=>{
+  const {buildKrxTriageScreen}=await import('../lib/krx-triage.js');
+  const input=packet();
+  input.portfolioBaseline={version:1,source:'paper',symbols:[volumeOnly]};
+  input.paperBasket={holdings:[{symbol:volumeOnly,paperBps:800}]};
+  for(const row of input.draft.rows) row.currentBps=null;
+  const screen=buildKrxTriageScreen(input,[volumeOnly],usage,now);
+  assert.equal(screen.holdings[0].scope,'observation-only');
+  assert.equal(screen.candidates[0].scope,'observation-only');
 });
