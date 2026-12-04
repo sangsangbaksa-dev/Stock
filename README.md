@@ -101,6 +101,8 @@ GitHub의 예전 Claude 앱 코드 검토와 미국장 스캔은 수동 실행�
 
 `npm run kr:auto`는 Claude를 부를 수 없으면 `*.rules.json`에 규칙 기반 관찰을 남깁니다. 다른 모델, 계정, API나 추가 결제로 자동 전환하지 않습니다. 로컬 점검 파일은 `npm run kr:fallback -- 점검파일.json`으로 다시 볼 수 있습니다. 규칙 관찰에는 보유·업종·현금 비중 위험, 누락 시세와 긴급 확인 신호가 기록되며 매매안이나 배심은 없습니다. 실제 보유 설정이 없으면 현금과 보유 수를 추정하지 않습니다.
 
+자동 점검에서 관찰 파일이 안 나와도 `npm run kr:health`로 마지막 자동 점검 상태를 확인할 수 있습니다. 휴장(`closed`), 중복(`duplicate`), 시세 점검 실패(`check-error`), 규칙 파일 저장 실패(`rules-error`) 등을 구분합니다. `npm run kr:health -- --provided`는 직접 지정한 점검 파일의 처리 상태만 확인합니다. 상태에는 시세·보유·계좌 정보가 없으며, 지난 결과의 시각이나 거래 상태를 새로 갱신하지 않습니다. 확인에 실패한 슬롯은 시세가 복구된 뒤 다시 점검할 수 있습니다.
+
 장중 모니터링은 `kr:check`, 모의 판정 원장은 `kr:validate`, 마감 복기는 `kr:audit`, 시점 재현은 `kr:replay`로 확인합니다. [Market Desk에서 운영 지침을 Markdown으로 읽거나 내려받을 수 있습니다](https://stock-market-desk-phi.vercel.app/guide.html).
 
 ## 한국투자증권 잔고와 주문 전 검토
