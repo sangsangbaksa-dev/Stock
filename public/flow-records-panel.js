@@ -61,6 +61,7 @@ export function createFlowRecordsPanel(doc,highlight) {
     if(entry.model) field('회차 전체 자동 검토 수',entry.model.requested+'종목 요청 · '+entry.model.responded+'종목 응답 기록');
     if(entry.startedAt) field('자동 점검 전체 소요',entry.cycleSeconds+'초 · '+recordedTime(entry.startedAt)+' 시작');
     if(entry.generatedAt) field('규칙 기록 생성',recordedTime(entry.generatedAt));
+    if(entry.ruleScope==='unanswered') field('규칙 확인 범위',entry.rows.length+'종목 · 이 파일의 미응답 보완 범위만 표시합니다. 보유 전체 점검이나 원래 요청과의 연결을 증명하지 않습니다.');
     if(entry.ledgerAt) field('원장 저장 시각',recordedTime(entry.ledgerAt));
     if(entry.dispatch) {
       const trace=entry.dispatch;
