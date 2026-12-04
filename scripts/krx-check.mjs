@@ -12,7 +12,7 @@ import {fetchKindIndustries,listingIndustry} from '../lib/krx-industries.js';
 import {claimedKrxSignals,readKrxBudgetStatus} from '../lib/krx-budget-store.js';
 import {krxCoverage} from '../lib/krx-coverage.js';
 import {buildSearchUniverse} from '../lib/krx-market-catalog.js';
-import {krxPortfolioBaseline,planKrxPortfolio} from '../public/krx-sweep.js';
+import {krxPortfolioBaseline,planKrxPortfolio,validKrxPositions} from '../public/krx-sweep.js';
 
 const root=resolve(process.env.MARKET_DESK_DIR || '.market-desk','kr');
 const read=async path=>JSON.parse(await readFile(path,'utf8'));
@@ -76,7 +76,9 @@ async function scan() {
     const entries=(await readdir(folder)).filter(f=>/^\d{4}Z\.json$/.test(f));
     if (entries.some(f=>join(folder,f)===slotFile)) return {mode:'duplicate',file:slotFile};
     const seen=await claimedKrxSignals(root,timing.day);
-    const positions=await optional('positions.json',null), sectors=await optional('sectors.json',{});
+    const savedPositions=await optional('positions.json',undefined);
+    if (savedPositions!==undefined&&!validKrxPositions(savedPositions)) throw Error('positions.json 보유 비중 오류');
+    const positions=savedPositions??null, sectors=await optional('sectors.json',{});
     let industries=await optional('kind-industries.json',null), industryIssue=null;
     if (industries?.day!==timing.day) {
       try {
@@ -89,9 +91,6 @@ async function scan() {
         if (!(age>=0 && age<=7*86400000)) industries=null;
       }
     }
-    if (positions!==null && (typeof positions!=='object' || Array.isArray(positions) ||
-        Object.entries(positions).some(([s,b])=>!krxSymbol(s)||!Number.isInteger(b)||b<0||b>10000) ||
-        Object.values(positions).reduce((sum,b)=>sum+b,0)>10000 || Object.values(positions).filter(b=>b>0).length>10)) throw Error('positions.json 보유 비중 오류');
     const rotation=candidateRotation(timing);
     const coverage=selectCoverage(listings,positions,rotation);
     if (!coverage.length) return {mode:'data',counts,review:[]};
