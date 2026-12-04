@@ -28,3 +28,9 @@
 @media(max-width:520px){.commands-grid{grid-template-columns:minmax(0,1fr);gap:15px}.commands-actions button{flex:1 1 148px}}
 
 .command-sync{display:grid;gap:12px}.command-sync h3{margin:0}.command-sync form{display:flex;align-items:end;gap:9px;flex-wrap:wrap}.command-sync .commands-field{flex:1 1 240px}.commands-shell [hidden]{display:none!important}
+
+.command-shared-summary{display:grid;gap:10px;margin:0;padding:12px 14px;border:1px solid var(--line);border-radius:8px;background:var(--bg)}
+.command-shared-summary div{display:grid;grid-template-columns:10rem minmax(0,1fr);gap:4px 12px}
+.command-shared-summary dt{color:var(--muted);font-size:.85rem}
+.command-shared-summary dd{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
+@media(max-width:520px){.command-shared-summary div{grid-template-columns:minmax(0,1fr)}}
