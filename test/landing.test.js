@@ -6,7 +6,7 @@ import {legacyLandingTarget} from '../public/landing.js';
 const root='https://market-desk.test';
 
 test('landing root forwards old dashboard bookmarks without accepting arbitrary destinations',()=>{
-  const cases=[['performance','overview'],['flow','flow'],['commands','commands'],['guide','guide']];
+  const cases=[['performance','overview'],['flow','flow'],['commands','commands'],['guide','guide'],['account','account']];
   for(const [hash,view] of cases){
     assert.equal(legacyLandingTarget(root+'/#'+hash),root+'/?view='+view);
   }
@@ -22,8 +22,11 @@ test('landing exposes the current dashboard screens in its top menu without a sc
   const menu=html.match(/<nav[^>]*aria-label="데스크 메뉴"[^>]*>(.*?)<\/nav>/s)[1];
   const dashboardRoutes=[...index.matchAll(/data-desk-view="([^"]+)"/g)].map(match=>match[1]);
   const landingRoutes=[...menu.matchAll(/href="\/\?view=([^"]+)"/g)].map(match=>match[1]);
-  assert.deepEqual(landingRoutes,dashboardRoutes.filter(route=>route!=='account'));
+  assert.deepEqual(landingRoutes,dashboardRoutes);
   assert.equal((html.match(/<h1\b/g)||[]).length,1);
   assert.match(html,/href="#main"/);
   assert.match(html,/실제 시세나 운용 실적이 아닙니다/);
+  assert.match(menu,/view=commands">운용 명령/);
+  assert.match(menu,/view=account">계정/);
+  assert.match(html,/name="theme-color" content="#090a09"/);
 });
