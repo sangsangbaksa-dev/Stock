@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {krxFlowNodes,krxFlowRoutes,updateFlow} from '../public/flow.js';
+import {krxFlowNodes,krxFlowRoutes,krxFlowLayout,krxFlowLinks,updateFlow} from '../public/flow.js';
 import {dailyUsage,krxSlotCaps} from '../public/krx-budget.js';
 import {maxKrxDebates,maxKrxHoldings} from '../public/krx-sweep.js';
 
@@ -42,30 +42,63 @@ test('KRX graph keeps ordinary/urgent Claude and rules-only lanes separate from 
   assert.equal(krxFlowNodes.report.label,'선택: 최종 보고');
 });
 
+test('network wires make branching, merges and conditional cross-links explicit',()=>{
+  assert.deepEqual(Object.keys(krxFlowLayout).sort(),Object.keys(krxFlowNodes).sort());
+  const targets=(source)=>krxFlowLinks.filter(link=>link[0]===source).map(link=>link[1]);
+  const starts=(dest)=>krxFlowLinks.filter(link=>link[1]===dest).map(link=>link[0]);
+  assert.deepEqual(targets('gate'),['sonnet','opus','reserve','rules']);
+  assert.deepEqual(starts('watch'),['sonnet','opus']);
+  assert.deepEqual(targets('opus'),['watch','rules']);
+  assert.deepEqual(targets('risk'),['fable','hold']);
+  assert.deepEqual(starts('report'),['saved']);
+  assert.equal(krxFlowLinks.find(([from,to])=>from==='opus'&&to==='rules')[3],true);
+  assert.equal(krxFlowLinks.find(([from,to])=>from==='saved'&&to==='report')[3],true);
+  const pairs=new Set();
+  for(const [from,to] of krxFlowLinks) {
+    assert.ok(krxFlowNodes[from]&&krxFlowNodes[to]&&from!==to);
+    assert.ok(!pairs.has(from+':'+to));
+    pairs.add(from+':'+to);
+  }
+});
+
 function mockElement(tag) {
   return {tag,children:[],attributes:{},dataset:{},events:{},parentElement:null,
-    classList:{add(){}}, style:{setProperty(){}}, getBoundingClientRect(){return {width:0}},
+    classes:new Set(),styleProps:{},
+    classList:{add(...names){names.forEach(name=>this.owner.classes.add(name));}},
+    style:{setProperty(name,value){this.owner.styleProps[name]=value;}},
+    getBoundingClientRect(){return {width:0}},
     append(...nodes){for (const node of nodes) {
       if (node.parentElement) node.parentElement.children=node.parentElement.children.filter(x=>x!==node);
       node.parentElement=this; this.children.push(node);
     }},
     replaceChildren(...nodes){for(const node of this.children)node.parentElement=null;this.children=[];this.append(...nodes)},
     setAttribute(name,value){this.attributes[name]=value},
+    removeAttribute(name){delete this.attributes[name]},
     addEventListener(name,fn){this.events[name]=fn},
     querySelector(selector){return selector.startsWith('.')?this.children.find(n=>n.className===selector.slice(1)):null}
   };
 }
+function createMock(tag) {
+  const node=mockElement(tag);
+  node.style.owner=node;
+  node.classList.owner=node;
+  return node;
+}
 const flatten=node=>[node,...node.children.flatMap(flatten)];
-test('KRX graph renders all role buttons and expands nearby details without fabricating execution',t=>{
-  const graph=mockElement('map'),details=mockElement('detail'),badge=mockElement('badge'),legend=mockElement('legend');
+const byClass=(node,cls)=>flatten(node).find(n=>n.className===cls);
+
+test('desktop and portrait share every connection; selecting a role retains an honest import badge',t=>{
+  const graph=createMock('map'),details=createMock('detail'),badge=createMock('badge'),legend=createMock('legend');
   legend.className='flow-legend';
-  const board=mockElement('board');
+  const board=createMock('board');
   board.append(graph,legend,details);
   const ids={'flow-map':graph,'flow-details':details,'flow-state':badge};
   const before=globalThis.document, priorObserver=globalThis.ResizeObserver;
-  let disconnected=0;
-  globalThis.document={createElement:mockElement,createElementNS:(_ns,tag)=>mockElement(tag),getElementById:id=>ids[id]};
-  globalThis.ResizeObserver=class {observe(){} disconnect(){disconnected++}};
+  let disconnected=0, resized;
+  globalThis.document={createElement:createMock,createElementNS:(_ns,tag)=>createMock(tag),getElementById:id=>ids[id]};
+  globalThis.ResizeObserver=class {
+    constructor(fn){resized=fn;} observe(){} disconnect(){disconnected++;}
+  };
   t.after(()=>{
     if(before)globalThis.document=before;else delete globalThis.document;
     if(priorObserver)globalThis.ResizeObserver=priorObserver;else delete globalThis.ResizeObserver;
@@ -73,47 +106,46 @@ test('KRX graph renders all role buttons and expands nearby details without fabr
   updateFlow('setup',null,'KRX');
   assert.equal(graph.dataset.flowMarket,'KRX');
   assert.equal(badge.textContent,'한국장 · 실행 구조');
-  assert.ok(details.hidden);
+  assert.equal(details.hidden,false);
   const rendered=flatten(graph);
-  assert.equal(rendered.filter(n=>n.tag==='button').length,Object.keys(krxFlowNodes).length);
-  const shortcuts=rendered.find(n=>n.className==='krx-flow-shortcuts');
-  assert.equal(shortcuts.attributes['aria-label'],'연결도 구간 바로가기');
-  assert.deepEqual(shortcuts.children.slice(0,4).map(link=>link.href),
-    ['#krx-flow-common','#krx-flow-auto','#krx-flow-rules','#krx-flow-manual']);
-  for(const {href} of shortcuts.children.slice(0,4)) {
-    assert.equal(rendered.filter(n=>n.id===href.slice(1)).length,1);
-    assert.equal(rendered.find(n=>n.id===href.slice(1)).tabIndex,-1);
-  }
-  const common=rendered.find(n=>n.className==='krx-flow-common');
-  const laneGroup=rendered.find(n=>n.className==='krx-flow-lanes');
-  assert.equal(laneGroup.attributes['aria-labelledby'],'krx-flow-route-switch');
-  assert.equal(rendered.find(n=>n.id==='krx-flow-route-switch').textContent,'보유 전체 점검 후 경로 선택');
-  assert.match(flatten(laneGroup.children[0]).find(n=>n.className==='krx-flow-stop').textContent,/일반 관찰로 넘기지 않고 모델 없이/);
-  assert.match(flatten(laneGroup.children[0]).find(n=>n.className==='krx-flow-rule').textContent,/예약 자동 실행은.*구간당 최대 1회/);
-  assert.match(flatten(laneGroup.children[2]).find(n=>n.className==='krx-flow-rule').textContent,/하나씩 순차 검토.*실제 사용량 갱신/);
-  assert.deepEqual(laneGroup.children.map(n=>n.dataset.lane),['auto','rules','manual']);
-  assert.deepEqual(flatten(common).filter(n=>n.dataset.flowNode).map(n=>n.dataset.flowNode),['data','gate']);
-  assert.deepEqual(laneGroup.children.map(lane=>flatten(lane).filter(n=>n.dataset.flowNode).map(n=>n.dataset.flowNode)),[
-    ['sonnet','opus','watch'],
-    ['rules','rulesDoc'],
-    ['reserve','triage','debate','jury','risk','fable','hold','validate','saved','rejected'],
-  ]);
-  const optional=rendered.find(n=>n.className==='krx-flow-optional');
-  assert.ok(!flatten(laneGroup).includes(optional));
-  assert.deepEqual(flatten(optional).filter(n=>n.dataset.flowNode).map(n=>n.dataset.flowNode),['report']);
-  const risk=rendered.find(n=>n.dataset.flowNode==='risk');
-  const gate=rendered.find(n=>n.dataset.flowNode==='gate');
-  const riskPanel=risk.parentElement.children[1],gatePanel=gate.parentElement.children[1];
-  const buttons=rendered.filter(n=>n.dataset.flowNode);
-  assert.equal(new Set(buttons.map(n=>n.attributes['aria-controls'])).size,buttons.length);
-  assert.equal(risk.attributes['aria-controls'],riskPanel.id);
-  activate(risk);
-  assert.equal(risk.attributes['aria-expanded'],'true');
-  assert.equal(riskPanel.hidden,false);
-  assert.match(riskPanel.children[0].textContent,/토론·배심은 생략/);
-  updateFlow('desktop',{scans:[{id:'risk',status:'ok'}]},'KRX');
-  assert.equal(badge.textContent,'한국장 · 실행 구조');
-  assert.equal(risk.attributes['aria-expanded'],'true');
+  const nodes=rendered.filter(n=>n.dataset.flowNode);
+  const svg=rendered.find(n=>n.tag==='svg');
+  const wires=svg.children.filter(n=>n.classes.has('krx-network-wire'));
+  const dashed=wires.filter(n=>n.classes.has('krx-network-conditional'));
+  assert.ok(dashed.length>0&&dashed.length<wires.length);
+  assert.equal(nodes.length,Object.keys(krxFlowNodes).length);
+  assert.equal(wires.length,krxFlowLinks.length);
+  assert.deepEqual(wires.map(n=>[n.attributes['data-from'],n.attributes['data-to']]),krxFlowLinks.map(item=>item.slice(0,2)));
+  assert.equal(nodes.filter(n=>n.attributes['aria-pressed']==='true').length,1);
+  assert.ok(nodes.every(n=>n.attributes['aria-controls']==='flow-details'));
+  for(const key of ['common','auto','rules','manual']) assert.equal(nodes.filter(n=>n.id==='krx-flow-'+key).length,1);
+  const risk=nodes.find(n=>n.dataset.flowNode==='risk'),gate=nodes.find(n=>n.dataset.flowNode==='gate');
+  assert.equal(gate.attributes['aria-pressed'],'true');
+  assert.equal(byClass(details,'krx-network-detail-title').textContent,krxFlowNodes.gate.label);
+  assert.equal(byClass(details,'krx-network-detail-link').href,'/?view=commands');
+  risk.events.click();
+  assert.equal(risk.attributes['aria-pressed'],'true');
+  assert.equal(gate.attributes['aria-pressed'],'false');
+  assert.match(flatten(details).find(n=>n.tag==='p').textContent,/토론·배심은 생략/);
+  assert.deepEqual(wires.filter(n=>n.dataset.connected==='true').map(n=>n.attributes['data-from']+':'+n.attributes['data-to']),
+    ['reserve:risk','risk:fable','risk:hold']);
+
+  assert.equal(svg.attributes.viewBox,'0 0 1160 664');
+  const viewport=byClass(graph,'krx-network-viewport');
+  const left=wires[0].attributes.d;
+  viewport.clientWidth=290;
+  resized();
+  assert.equal(svg.attributes.viewBox,'0 0 350 580');
+  assert.notEqual(wires[0].attributes.d,left);
+  assert.equal(byClass(graph,'krx-network-canvas').dataset.compact,'true');
+  const zoom=byClass(graph,'krx-network-view').children;
+  zoom[1].events.click();
+  assert.equal(viewport.dataset.mode,'actual');
+  assert.equal(zoom[1].attributes['aria-pressed'],'true');
+  assert.equal(svg.attributes.viewBox,'0 0 1160 664');
+  zoom[0].events.click();
+  assert.equal(viewport.dataset.mode,'fit');
+  assert.equal(svg.attributes.viewBox,'0 0 350 580');
   for (const [imported,label] of [
     [{state:'complete',observationOnly:true,ruleBased:true},'규칙 관찰'],
     [{state:'complete',observationOnly:true},'비중 변경 없는 관찰'],
@@ -122,33 +154,26 @@ test('KRX graph renders all role buttons and expands nearby details without fabr
   ]) {
     updateFlow('desktop',{},'KRX',imported);
     assert.equal(badge.textContent,'불러온 기록: '+label);
-    assert.equal(risk.attributes['aria-expanded'],'true');
+    assert.equal(risk.attributes['aria-pressed'],'true');
     assert.equal(flatten(graph).find(n=>n.dataset.flowNode==='risk'),risk);
   }
   updateFlow('setup',null,'KRX');
   assert.equal(badge.textContent,'한국장 · 실행 구조');
-  assert.match(legend.children[1].textContent,/실행 기록이 아닙니다/);
-  assert.equal(shortcuts.children[4].href,'/?view=latest-decision');
-  assert.equal(shortcuts.children[4].dataset.deskRoute,'latest-decision');
-  activate(gate);
-  assert.equal(riskPanel.hidden,true);
-  assert.equal(risk.attributes['aria-expanded'],'false');
-  assert.equal(gate.attributes['aria-expanded'],'true');
-  assert.equal(gatePanel.hidden,false);
-  assert.equal(gatePanel.children.at(-1).textContent,'운용 명령 열기');
-  assert.equal(gatePanel.children.at(-1).href,'/?view=commands');
-  const broker=flatten(graph).find(n=>n.attributes['aria-label']==='실주문 연결 상태');
+  assert.match(legend.children[2].textContent,/실행 기록이 아닙니다/);
+  const importLink=byClass(graph,'krx-network-import');
+  assert.equal(importLink.href,'/?view=latest-decision');
+  assert.equal(importLink.dataset.deskRoute,'latest-decision');
+  const broker=byClass(graph,'krx-network-broker');
   assert.equal(broker.children[0].textContent,'현재 실주문 미연결');
-  assert.match(broker.children[1].textContent,/증권사 주문 전송 기능은 연결되지 않았습니다/);
+  assert.match(broker.children[1].textContent,/증권사로 주문을 전송하지 않습니다/);
   assert.doesNotMatch(flatten(graph).map(n=>n.textContent||'').join(' '),/사용자|직접 제출/);
   updateFlow('desktop',null,'US');
   assert.equal(graph.dataset.flowMarket,'US');
   assert.equal(details.parentElement,board);
-  assert.ok(!flatten(graph).some(n=>n.id===gatePanel.id));
+  assert.ok(!flatten(graph).some(n=>n===svg));
   assert.equal(graph.children.find(n=>n.dataset.stage==='market').children[0].textContent,'Alpaca IEX');
   updateFlow('desktop',null,'KRX');
   assert.equal(graph.dataset.flowMarket,'KRX');
-  assert.equal(disconnected,1);
-  assert.equal(flatten(graph).filter(n=>n.tag==='button').length,Object.keys(krxFlowNodes).length);
-  function activate(button){button.events.click();}
+  assert.equal(disconnected,2);
+  assert.equal(flatten(graph).filter(n=>n.dataset.flowNode).length,Object.keys(krxFlowNodes).length);
 });
