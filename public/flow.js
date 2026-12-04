@@ -72,8 +72,8 @@ function mountKrxFlow(graph, details, legend) {
     selected.panel.hidden=false;
   }
 
-  function steps(keys) {
-    const list=el('ol',null,'krx-flow-steps');
+  function steps(keys, horizontal=false) {
+    const list=el('ol',null,horizontal?'krx-flow-steps krx-flow-horizontal':'krx-flow-steps');
     for (const key of keys) {
       const data=krxFlowNodes[key], li=el('li',null,'krx-flow-step'), button=el('button',null,'krx-flow-node');
       const panel=el('div',null,'krx-flow-details');
@@ -128,12 +128,16 @@ function mountKrxFlow(graph, details, legend) {
     return heading;
   }
 
-  function lane(which, name, rule, children) {
+  function lane(which, index, name, rule, children) {
     const region=el('section',null,'krx-flow-lane');
     region.dataset.lane=which;
     const heading=identify(el('h3',name),which);
     region.setAttribute('aria-labelledby',heading.id);
-    region.append(heading,el('p',rule,'krx-flow-rule'),...children);
+    const header=el('header',null,'krx-flow-lane-head');
+    const number=el('span',index,'krx-flow-lane-number');
+    number.setAttribute('aria-hidden','true');
+    header.append(number,heading);
+    region.append(header,el('p',rule,'krx-flow-rule'),...children);
     return region;
   }
 
@@ -143,21 +147,25 @@ function mountKrxFlow(graph, details, legend) {
   const common=el('section',null,'krx-flow-common');
   const commonHeading=identify(el('h3','공통 점검'),'common');
   common.setAttribute('aria-labelledby',commonHeading.id);
-  common.append(commonHeading,steps(krxFlowRoutes.shared));
+  common.append(commonHeading,steps(krxFlowRoutes.shared,true));
+  const switchpoint=el('p','점검 결과에 따라 경로 선택','krx-flow-fanout');
+  switchpoint.id='krx-flow-route-switch';
   const paths=el('div',null,'krx-flow-lanes');
-  paths.append(lane('auto','01  Claude 자동 관찰','일반 또는 긴급 중 한 경로만 · 슬롯당 모델 1회 이내',[
+  paths.setAttribute('role','group');
+  paths.setAttribute('aria-labelledby',switchpoint.id);
+  paths.append(lane('auto','01','Claude 자동 관찰','일반 또는 긴급 한 경로 · 슬롯당 모델 최대 1회',[
     forks(krxFlowRoutes.automatic,['일반 허용 슬롯','확인된 긴급 신호 우선']),
-    el('p','긴급 검토권이 없으면 허용된 일반 슬롯에서만 일반을 시도합니다. 둘 다 불가하면 모델 없이 계속합니다.','krx-flow-stop'),
-    el('p','↓ 성공한 모델 응답만 관찰 기록으로 저장','krx-flow-merge'),steps(krxFlowRoutes.watch)
-  ]),lane('rules','02  모델 없이 계속','한도 부족 · 호출 실패 · 사용자가 규칙 모드 선택',[
+    el('p','성공한 응답만 저장','krx-flow-merge'),steps(krxFlowRoutes.watch),
+    el('p','긴급 검토권이 없으면 허용된 일반 슬롯만 사용합니다. 둘 다 불가하면 모델 없이 계속합니다.','krx-flow-stop')
+  ]),lane('rules','02','모델 없이 계속','한도 부족 · 호출 실패 · 규칙 모드 선택',[
     steps(krxFlowRoutes.rules)
-  ]),lane('manual','03  수동 모의 검토','요청과 검토권이 있을 때만 · 검토 근거 없으면 유지',[
+  ]),lane('manual','03','수동 모의 검토','요청과 검토권이 있을 때만 · 근거 없으면 유지',[
     steps(krxFlowRoutes.reserve),
-    el('p','↓ 일반 또는 긴급 검토','krx-flow-merge'),
+    el('p','일반 또는 긴급 검토','krx-flow-merge'),
     forks(krxFlowRoutes.manual,['일반: 새 근거가 있어야 토론·배심','긴급: 별도 위험 확인']),
-    el('p','↓ 변경 근거가 남은 경우에만 최종 판단과 검산으로 진행','krx-flow-merge'),
-    steps(krxFlowRoutes.final),
-    el('p','검토권 없음 · 새 근거 부족 · 기준 불충족이면 여기서 종료합니다.','krx-flow-stop'),
+    el('p','변경 근거가 남은 경우만 진행','krx-flow-merge'),
+    steps(krxFlowRoutes.final,true),
+    el('p','검토권·새 근거·검산 기준이 부족할 때','krx-flow-stop krx-flow-exit-label'),
     steps(krxFlowRoutes.hold)
   ]));
   const broker=el('aside',null,'krx-flow-broker');
@@ -178,7 +186,9 @@ function mountKrxFlow(graph, details, legend) {
   importLink.href='/?view=latest-decision';
   importLink.dataset.deskRoute='latest-decision';
   jumpNav.append(importLink);
-  graph.append(jumpNav,common,el('p','↓ 점검 결과와 운영 방식에 따라 경로 선택','krx-flow-merge'),paths,optional,broker);
+  const footer=el('div',null,'krx-flow-footer');
+  footer.append(optional,broker);
+  graph.append(jumpNav,common,switchpoint,paths,footer);
   legend.replaceChildren(el('span','단계를 누르면 세부 역할을 볼 수 있습니다.'),el('span','이 도식은 실행 구조이며, 이번 회차 실행 기록이 아닙니다.'));
   return { destroy(){ graph.parentElement.append(details); graph.replaceChildren(); details.replaceChildren(); details.hidden=false; }};
 }
