@@ -160,6 +160,7 @@ function renderPortfolio(post,account){
       row.append(node('strong',item.name?item.name+' ('+item.symbol+')':item.symbol),node('span',routeLabel[item.route]+' · '+(item.waiting?'가격 반응 대기':actionLabel[verdict?.action] || '유지')));
       row.append(node('p',weight(item.currentBps)+' → '+weight(item.targetBps)+' / '+(item.waiting?item.note:verdict?.note || item.note)));
       row.append(node('p','판단을 뒤집을 조건 · '+(verdict?.invalidate || item.invalidate || '미기록')));
+      if (item.legacyRiskTarget) row.append(node('p','과거 긴급 기록 · 독립 검토에서 승인한 목표 비중은 기록되지 않았습니다.'));
       if (item.jury) {
         const voteLabel={buy:'매수',sell:'축소',hold:'유지'};
         for (const score of item.jury.results.filter(score=>score.votes)) {

@@ -13,7 +13,8 @@ test('role budget and model assignments',()=>{
   assert.deepEqual(teams.map(team=>[team.name,team.roles.length]),[['Sonnet',4],['Opus',10],['Fable',6]]);
   assert.equal(stages.find(stage=>stage.id==='triage').name,'Opus');
   assert.equal(stages.find(stage=>stage.id==='judge').name,'Fable');
-  const triageAgent = readFileSync(new URL('../.claude/agents/debate-triage.md', import.meta.url),'utf8').split('---')[1];
+  const triageAgent = readFileSync(new URL('../.claude/agents/debate-triage.md', import.meta.url),'utf8');
+  assert.match(triageAgent,/검토권의 maxDebates와 5종목 중 작은 값/);
   assert.match(triageAgent,/^model: opus$/m);
   assert.match(triageAgent,/^effort: low$/m);
   assert.equal(stages.find(stage=>stage.id==='audit').name,'Opus');
@@ -75,6 +76,7 @@ function mockServices(t) {
     const call = JSON.parse(payload.messages[0].content);
     const {roles,facts,panel} = call;
     chats.push({model:payload.model,role:roles[0].role,facts,panel});
+    if (settings.failRole===roles[0].role) return Response.json({error:'unavailable'},{status:503});
     const result = roles.map(({id,role})=>{
       const row = {id,status:panel?.decision || 'watch',note:'관측 자료에 근거'};
       if (role==='뉴스 분석') row.briefs=[{id:1,summary:'발표 관련 보도를 확인했습니다.'}];
@@ -83,7 +85,7 @@ function mockServices(t) {
         priority:index,newsId:symbol===urgent?1:null,note:'종목별 근거'
       }));
       if (['찬성 토론','반대 토론','토론 진행','대안 시나리오','위험 재검토'].includes(role) || role.endsWith('배심원')) {
-        row.items=facts.symbols.map(({symbol})=>({symbol,action:'buy',note:'종목별 평가'}));
+        row.items=facts.symbols.map(({symbol})=>({symbol,action:'buy',note:'종목별 평가',origins:['iex:'+symbol]}));
       }
       if (role==='판단 전용') row.orders=Object.keys(facts.allowed).map(symbol=>({
         symbol,action:settings.rejectUrgent && symbol===urgent?'sell':'buy',bps:500,note:'최종 모의 판단'
@@ -168,4 +170,25 @@ test('strategy and sentiment each run once per New York day even with actionable
   for (const role of ['전략 분석·복기','시장 심리 분석']) {
     assert.equal(chats.filter(call=>call.role===role).length,1);
   }
+});
+
+
+test('a failed opening debate stops the rebuttal and jury without blocking a separate urgent symbol',async t=>{
+  const {settings,chats}=mockServices(t);
+  settings.failRole='반대 토론';
+  await scan(now);
+  const {snapshot}=await latest();
+  assert.equal(snapshot.scans.find(stage=>stage.id==='jury').status,'skipped');
+  assert.deepEqual(snapshot.publication.orders.map(order=>order.symbol),[urgent]);
+  assert.ok(!chats.some(call=>call.role==='대안 시나리오' || call.role.endsWith('배심원')));
+});
+
+test('missing required input stops triage before it consumes a model call',async t=>{
+  const {settings,chats}=mockServices(t);
+  settings.newsFailed=true;
+  await scan(now);
+  const {snapshot}=await latest();
+  assert.equal(snapshot.scans.find(stage=>stage.id==='triage').status,'skipped');
+  assert.ok(!chats.some(call=>call.role==='토론 선별'));
+  assert.deepEqual(snapshot.publication.orders,[]);
 });

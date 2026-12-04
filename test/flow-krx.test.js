@@ -10,9 +10,10 @@ test('KRX graph keeps ordinary/urgent Claude and rules-only lanes separate from 
   assert.deepEqual(krxFlowRoutes.watch,['watch']);
   assert.deepEqual(krxFlowRoutes.rules,['rules','rulesDoc']);
   assert.deepEqual(krxFlowRoutes.reserve,['reserve']);
-  assert.deepEqual(krxFlowRoutes.manual,[['triage','jury'],['risk']]);
-  assert.deepEqual(krxFlowRoutes.final,['fable','validate']);
-  assert.deepEqual(krxFlowRoutes.hold,['hold']);
+  assert.deepEqual(krxFlowRoutes.manual,[['triage','debate','jury'],['risk']]);
+  assert.deepEqual(krxFlowRoutes.decision,[['fable'],['hold']]);
+  assert.deepEqual(krxFlowRoutes.final,['validate']);
+  assert.deepEqual(krxFlowRoutes.outcomes,[['saved'],['rejected']]);
   assert.deepEqual(krxFlowRoutes.optional,['report']);
   assert.deepEqual(krxFlowNodes.reserve.action,[
     'npm run kr:claim -- full "점검파일.json"',
@@ -95,7 +96,7 @@ test('KRX graph renders all role buttons and expands nearby details without fabr
   assert.deepEqual(laneGroup.children.map(lane=>flatten(lane).filter(n=>n.dataset.flowNode).map(n=>n.dataset.flowNode)),[
     ['sonnet','opus','watch'],
     ['rules','rulesDoc'],
-    ['reserve','triage','jury','risk','fable','validate','hold'],
+    ['reserve','triage','debate','jury','risk','fable','hold','validate','saved','rejected'],
   ]);
   const optional=rendered.find(n=>n.className==='krx-flow-optional');
   assert.ok(!flatten(laneGroup).includes(optional));

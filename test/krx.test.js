@@ -117,7 +117,10 @@ test('KRX urgent does not bypass costs; empty or fabricated votes cannot approve
   const row={...base,targetBps:100};
   const urgent={...row,route:'urgent',trigger:'price',votes:[],
     riskReview:{role:'독립 위험',verdict:'allow',origin:'krx:price:0061p0',note:'반대 근거 점검'}};
-  assert.doesNotThrow(()=>desktopState(result([urgent])));
+  assert.equal(desktopState(result([urgent])).snapshot.publication.routing[0].legacyRiskTarget,true);
+  const approved=targetBps=>({...urgent,riskReview:{...urgent.riskReview,targetBps}});
+  assert.throws(()=>desktopState(result([approved(200)])),/승인한 목표 비중/);
+  assert.equal(desktopState(result([approved(100)])).snapshot.publication.routing[0].legacyRiskTarget,false);
   assert.throws(()=>desktopState(result([{...urgent,tradeCase:null}])),/평가 기간/);
   assert.throws(()=>desktopState({...result([row]),reviewPolicy:3}),/최신 한국장/);
   for (const origins of [[],['fake:005930']]) {
@@ -157,7 +160,7 @@ test('kr:validate binds an urgent trade to the packet cost and records only a su
   const folder=await mkdtemp(join(tmpdir(),'stock-validation-'));
   try {
     const now=Date.now();
-    const riskReview={role:'독립 위험',verdict:'allow',origin:'krx:price:0061p0',note:'반대 근거 점검'};
+    const riskReview={targetBps:100,role:'독립 위험',verdict:'allow',origin:'krx:price:0061p0',note:'반대 근거 점검'};
     const row={...base,route:'urgent',trigger:'price',currentBps:500,votes:[],quoteAt:new Date(now-60000).toISOString()};
     delete row.targetBps;
     const draft={...result([row]),checkedAt:new Date(now).toISOString(),coverage:{listed:2700,requested:1,fresh:1}};
@@ -182,12 +185,39 @@ test('kr:validate binds an urgent trade to the packet cost and records only a su
     await writeFile(input,JSON.stringify({...draft,rows:[{...row,targetBps:100,riskReview}]}));
     const unclaimed=validate();
     assert.match(unclaimed.stderr,/검토권/);
+    await writeFile(input,JSON.stringify(draft));
+    assert.match(validate().stderr,/검토권/);
     const claim=spawnSync(process.execPath,['scripts/desktop-check.mjs','--claim-daily','urgent',source],
       {env:{...process.env,MARKET_DESK_DIR:folder},encoding:'utf8'});
     assert.equal(claim.status,0,claim.stderr);
     assert.equal(JSON.parse(claim.stdout).mode,'claimed');
+    const ledger=join(folder,'kr','decisions',draft.checkedAt.replaceAll(':','-')+'.json');
+    const {targetBps:approvedTarget,...legacyReview}=riskReview;
+    for (const invalid of [
+      {...draft,observationOnly:true},
+      {...draft,observationOnly:true,engine:'local-rules'},
+      {...draft,rows:[{...row,targetBps:0,riskReview}]},
+      {...draft,rows:[{...row,targetBps:800,riskReview}]},
+      {...draft,rows:[{...row,targetBps:approvedTarget,riskReview:legacyReview}]},
+    ]) {
+      await writeFile(input,JSON.stringify(invalid));
+      const attempt=validate();
+      assert.equal(attempt.status,1);
+      assert.match(attempt.stderr,/관찰 전용|승인한 목표 비중/);
+      await assert.rejects(access(ledger),{code:'ENOENT'});
+    }
+    const exit={...draft,rows:[{...row,targetBps:0,riskReview:{...riskReview,targetBps:0}}]};
+    await writeFile(input,JSON.stringify(exit));
     const passed=validate();
     assert.equal(passed.status,0,passed.stderr);
-    await access(JSON.parse(passed.stdout).ledger);
+    assert.equal(JSON.parse(passed.stdout).ledger,ledger);
+    await access(ledger);
+    // Changes to live holdings cannot alter the original acceptance, or authorize a new result.
+    await writeFile(join(folder,'kr','positions.json'),'{}');
+    const replay=validate();
+    assert.equal(replay.status,0,replay.stderr);
+    assert.equal(JSON.parse(replay.stdout).ledger,ledger);
+    await writeFile(input,JSON.stringify({...draft,rows:[{...row,targetBps:approvedTarget,riskReview}]}));
+    assert.match(validate().stderr,/이미 다른 판정/);
   } finally { await rm(folder,{recursive:true,force:true}); }
 });

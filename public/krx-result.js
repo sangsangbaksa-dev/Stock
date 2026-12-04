@@ -17,6 +17,10 @@ function validUrgentRiskReview(row) {
     && typeof review.note==='string' && !!review.note.trim() && review.note.length<=600;
 }
 
+export function assertApprovedRiskTarget(row) {
+  if (row.riskReview?.targetBps!==row.targetBps) throw Error('독립 위험 검토가 승인한 목표 비중과 변경안이 일치해야 합니다.');
+}
+
 export function validateKrxTargets(rows,checkedAt,state,policy) {
   let invested=0,holdings=0,changed=false;
   const sectors=new Map();
@@ -44,6 +48,7 @@ export function validateKrxTargets(rows,checkedAt,state,policy) {
         throw Error('긴급 근거와 시세 시각을 확인하세요.');
       }
       if (row.route==='urgent'&&!validUrgentRiskReview(row)) throw Error('긴급 비중 변경에는 독립 위험 검토와 시세 근거가 필요합니다.');
+      if (row.route==='urgent' && Object.hasOwn(row.riskReview,'targetBps')) assertApprovedRiskTarget(row);
       if (policy!==krxReviewPolicy) throw Error('비중 변경을 표시하려면 최신 한국장 점검으로 다시 검증하세요.');
       validateTradeCase(row);
       if (row.route==='debate' && !hasKrxJury(row,action)) {
