@@ -86,3 +86,14 @@ test('comparison reports pending and superseded decisions without claiming both 
   assert.equal(result.pendingRounds,1);
   assert.equal(result.strategies.ai.equity,result.strategies.equal.equity);
 });
+
+test('only the newest pending decision can fill when the next common bar arrives',()=>{
+  const frames=[
+    {at:at('13:00'),open:table(100),close:table(100),ai:null,decidedAt:at('14:05')},
+    {at:at('13:30'),open:table(100),close:table(100),ai:null,decidedAt:at('14:10')}
+  ];
+  const waiting=runComparison({symbols,frames},symbols);
+  assert.deepEqual([waiting.appliedRounds,waiting.supersededRounds,waiting.pendingRounds],[0,1,1]);
+  const filled=runComparison({symbols,frames:[...frames,{at:at('14:30'),open:table(100),close:table(100)}]},symbols);
+  assert.deepEqual([filled.appliedRounds,filled.supersededRounds,filled.pendingRounds],[1,1,0]);
+});

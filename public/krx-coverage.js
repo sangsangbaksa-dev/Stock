@@ -1,10 +1,16 @@
 import {time} from './comparison.js';
+import {krxBarMs} from './trade-case.js';
 export const krxMarkets=['KOSPI','KOSDAQ','KONEX'];
 const types=['listed','requested','fresh','ready','industryKnown'];
 const integer=value=>Number.isSafeInteger(value)&&value>=0;
 
 export function normaliseKrxCoverage(input,rows,checkedAt) {
-  const actual=rows.filter(r=>r.quoteAt&&time(r.quoteAt)<=time(checkedAt)).length;
+  const checked=time(checkedAt);
+  const freshQuote=row=>{
+    const age=checked-time(row.quoteAt);
+    return age>=0 && age<krxBarMs;
+  };
+  const actual=rows.filter(freshQuote).length;
   if (!input || !['listed','requested','fresh'].every(key=>integer(input[key])) ||
       input.listed<input.requested || input.requested!==rows.length || input.fresh!==actual) return null;
   const base={listed:input.listed,requested:input.requested,fresh:input.fresh};
@@ -14,7 +20,7 @@ export function normaliseKrxCoverage(input,rows,checkedAt) {
   for (const market of krxMarkets) {
     const row=input.markets[market];
     const selected=rows.filter(item=>item.listingMarket===market);
-    const fresh=selected.filter(item=>item.quoteAt&&time(item.quoteAt)<=time(checkedAt)).length;
+    const fresh=selected.filter(freshQuote).length;
     const known=selected.filter(item=>typeof item.sector==='string'&&item.sector.trim()).length;
     if (!row||!types.every(key=>integer(row[key]))||row.listed<row.requested||row.requested!==selected.length||
         row.fresh!==fresh||row.ready>row.fresh||row.industryKnown!==known) return null;

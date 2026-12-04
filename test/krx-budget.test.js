@@ -39,6 +39,8 @@ test('claims are packet-bound, disallow repeated slots, and reserve one urgent p
   const changed={...p.draft,rows:[{...p.draft.rows[0],targetBps:100}]};
   try {
     await assert.rejects(checkKrxBudgetClaim(folder,raw,changed),/검토권/);
+    await assert.rejects(checkKrxBudgetClaim(folder,raw,p.draft),/검토권/);
+    await assert.rejects(checkKrxBudgetClaim(folder,raw,{...p.draft,observationOnly:true}),/자동 관찰/);
     assert.equal((await claimKrxBudget(folder,raw,'full',now)).mode,'observe');
     await writeFile(usage,JSON.stringify(observed));
     const settled=await Promise.all(Array.from({length:4},()=>claimKrxBudget(folder,raw,'full',now)));
@@ -52,5 +54,23 @@ test('claims are packet-bound, disallow repeated slots, and reserve one urgent p
     await writeFile(usage,JSON.stringify({...observed,checkedAt:p2.draft.checkedAt}));
     assert.equal((await claimKrxBudget(folder,r2,'urgent',later)).mode,'claimed');
     await assert.rejects(checkKrxBudgetClaim(folder,r2,{...p2.draft,rows:[{...p2.draft.rows[0],route:'debate'}]}),/벗어났습니다/);
+  } finally { await rm(folder,{recursive:true,force:true}); }
+});
+
+test('a full KRX claim permits five of its six symbols to debate',async()=>{
+  const folder=await mkdtemp(join(tmpdir(),'stock-debates-'));
+  try {
+    const p=packet();
+    for (const row of p.draft.rows) row.route='skip';
+    const raw=JSON.stringify(p);
+    await writeFile(join(folder,'2026-12-03-usage.json'),JSON.stringify(observed));
+    const claim=await claimKrxBudget(folder,raw,'full',now);
+    assert.equal(claim.mode,'claimed');
+    assert.equal(claim.maxDebates,5);
+    assert.equal(claim.symbols.length,6);
+    const withDebates=count=>({...p.draft,rows:p.draft.rows.map(row=>
+      claim.symbols.slice(0,count).includes(row.symbol)?{...row,route:'debate'}:row)});
+    await checkKrxBudgetClaim(folder,raw,withDebates(5));
+    await assert.rejects(checkKrxBudgetClaim(folder,raw,withDebates(6)),/토론 수/);
   } finally { await rm(folder,{recursive:true,force:true}); }
 });

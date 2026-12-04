@@ -3,7 +3,7 @@ import {validKrxCost} from './trade-case.js';
 // Local operating buffers, not an Anthropic quota or a cost estimate.
 export const krxBudgetId='subscription-local-v2';
 export const usageMaxAgeMs=20*60000;
-export const krxBudgetCaps=Object.freeze({full:5,urgent:2,fullSymbols:6,urgentSymbols:2,maxDebates:2});
+export const krxBudgetCaps=Object.freeze({full:5,urgent:2,fullSymbols:6,urgentSymbols:2,maxDebates:5});
 const percent=n=>Number.isFinite(n) && n>=0 && n<=100;
 export function budgetTier(usage,now,{automatic=false}={}) {
   const age=now-Date.parse(usage?.checkedAt);

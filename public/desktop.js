@@ -1,7 +1,9 @@
 import {jurySummary,runComparison,time} from './comparison.js';
 
-import {krxSymbol,validateKrxTargets} from './krx-result.js';
 import {normaliseKrxCoverage} from './krx-coverage.js';
+import {krxBudgetCaps,krxBudgetId} from './krx-budget.js';
+import {priceOrigin} from './trade-case.js';
+import {hasRiskReview,krxSymbol,validateKrxTargets} from './krx-result.js';
 
 const iso = value => Number.isFinite(time(value)) ? new Date(time(value)).toISOString() : null;
 const str = (value,length=200) => typeof value==='string' ? value.trim().slice(0,length) : '';
@@ -38,7 +40,7 @@ export function desktopState(input) {
     const volumeRatio=typeof volume?.scope==='string' && /^\d\d:\d\d$/.test(volume.slot)
       && Number.isInteger(volume.samples) && volume.samples>=3 && Number.isFinite(volume.percent)
       ? {scope:str(volume.scope,80),slot:volume.slot,samples:volume.samples,percent:volume.percent} : null;
-    return {symbol,name:str(row.name,60),route:row.route,currentBps,targetBps,quoteAt,newsAt,waiting,verdict,
+    return {symbol,name:str(row.name,60),route:row.route,trigger:row.trigger,currentBps,targetBps,quoteAt,newsAt,waiting,verdict,
       jury:jurySummary(row.votes),volume:volumeRatio,
       note:waiting?'뉴스 발표 이후 시세 확인 대기':str(row.reason),
       invalidate:str(row.invalidate),
@@ -47,7 +49,11 @@ export function desktopState(input) {
       arguments:(Array.isArray(row.arguments)?row.arguments:[]).slice(0,5)
         .map(item=>({role:str(item?.side,60),note:str(item?.note)})).filter(item=>item.note)};
   });
-  if (routing.filter(row=>row.route==='debate').length>5) throw Error('일반 토론은 최대 5종목입니다.');
+  const currentBudget=korean && input.budgetPolicy===krxBudgetId;
+  const debateLimit=korean?krxBudgetCaps.maxDebates:5;
+  if (routing.filter(row=>row.route==='debate').length>debateLimit) throw Error('일반 토론은 최대 '+debateLimit+'종목입니다.');
+  if (currentBudget && input.rows.some(row=>row.route==='urgent' && row.targetBps!=null && row.targetBps!==row.currentBps &&
+      !hasRiskReview(row,priceOrigin(row.symbol)))) throw Error('긴급 비중 변경의 독립 위험 검토 기록을 확인하세요.');
   if (korean && input.observationOnly===true && input.rows.some(row=>Object.hasOwn(row,'targetBps') ||
       row.route==='debate' || row.votes?.length)) throw Error('자동 관찰에는 비중 변경이나 배심 기록을 넣을 수 없습니다.');
   if (korean) validateKrxTargets(input.rows,input.checkedAt,input.state,input.reviewPolicy);
@@ -57,18 +63,31 @@ export function desktopState(input) {
   const comparison=input.comparison ? runComparison(input.comparison,[...seen],korean) : null;
   if (comparison && time(comparison.asOf)>time(checkedAt)) throw Error('점검 이후 가격을 비교 기록에 사용할 수 없습니다.');
   const coverage=korean?normaliseKrxCoverage(input.coverage,input.rows,input.checkedAt):null;
-  const decision=routing.some(row=>row.verdict)?'watch':'hold';
-  const success=input.state==='complete'?checkedAt:iso(input.lastSuccessAt);
+  if (currentBudget && !coverage) throw Error('점검의 모집단·조회·최신 봉 수를 확인하세요.');
+  const observationOnly=korean && input.observationOnly===true;
+  const decision=input.state==='error' || observationOnly ? null : routing.some(row=>row.verdict)?'watch':'hold';
+  const previousSuccess=time(input.lastSuccessAt)<=time(checkedAt)?iso(input.lastSuccessAt):null;
+  const success=decision ? checkedAt : previousSuccess;
   const change=input.lastChange;
-  const lastChange=seen.has(change?.symbol) && bps(change.currentBps) && bps(change.targetBps)
+  const validSymbol=korean?krxSymbol(change?.symbol):seen.has(change?.symbol);
+  const lastChange=validSymbol && bps(change.currentBps) && bps(change.targetBps) && change.currentBps!==change.targetBps
     && time(change.at)<=time(checkedAt) ? {symbol:change.symbol,currentBps:change.currentBps,targetBps:change.targetBps,
       note:str(change.note),at:iso(change.at)} : null;
+  const news=new Map();
+  for (const row of routing) {
+    for (const source of row.sources) {
+      if (!source.url || !source.at || time(source.at)>time(checkedAt)) continue;
+      const article=news.get(source.url) ?? {...source,symbols:[]};
+      if (!article.symbols.includes(row.symbol)) article.symbols.push(row.symbol);
+      news.set(source.url,article);
+    }
+  }
   const usage=input.usage;
   const percent = value=>Number.isFinite(value)&&value>=0&&value<=100 ? value : null;
   const desktopUsage=iso(usage?.checkedAt) && time(usage.checkedAt)<=time(checkedAt)
     ? {checkedAt:iso(usage.checkedAt),sessionPct:percent(usage.sessionPct),weeklyPct:percent(usage.weeklyPct),fableWeeklyPct:percent(usage.fableWeeklyPct)} : null;
   return {
-    market:korean?'KRX':'US',observationOnly:korean&&input.observationOnly===true,usage:desktopUsage,mode:'desktop',check:{state:input.state,checkedAt},nextAt:iso(input.nextAt),comparison,
-    snapshot:{lastSuccessAt:success,lastChange,decision,publication:{at:checkedAt,routing,coverage,news:[]}}
+    market:korean?'KRX':'US',observationOnly,usage:desktopUsage,mode:'desktop',check:{state:input.state,checkedAt},nextAt:iso(input.nextAt),comparison,
+    snapshot:{lastSuccessAt:success,lastChange,decision,publication:{at:checkedAt,routing,coverage,news:[...news.values()].sort((a,b)=>b.at.localeCompare(a.at))}}
   };
 }

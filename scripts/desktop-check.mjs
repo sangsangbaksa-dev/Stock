@@ -5,6 +5,7 @@ import {candidateSymbols,dailyFacts,market,marketCalendar,newsFacts} from '../li
 import {desktopState} from '../public/desktop.js';
 import {recordDecision} from '../lib/decision-audit.js';
 import {krxReviewPolicy,priceOrigin} from '../public/trade-case.js';
+import {hasRiskReview} from '../public/krx-result.js';
 import {jurySummary} from '../public/comparison.js';
 import {claimKrxBudget,checkKrxBudgetClaim} from '../lib/krx-budget-store.js';
 import {krxBudgetId} from '../public/krx-budget.js';
@@ -89,6 +90,7 @@ async function validate(file,packetFile,symbolCap) {
   if (korean && !matchingKrxCoverage(draft,result)) {
     throw Error('점검 원본의 모집단·조회·최신 시세 집계를 유지하세요.');
   }
+  if (korean && result.budgetPolicy!==draft.budgetPolicy) throw Error('점검의 구독 검토 기준을 유지하세요.');
   const state=desktopState(result);
   if ((state.market==='KRX')!==korean) throw Error('점검 파일과 결과의 시장이 다릅니다.');
   if (korean && !['full','urgent'].includes(packet.mode)) throw Error('모델 분석 대상 회차가 아닙니다.');
@@ -124,6 +126,14 @@ async function validate(file,packetFile,symbolCap) {
         throw Error('일반 토론의 비중 변경에는 같은 방향의 배심 의견 2개 이상이 필요합니다.');
       }
     }
+    if (korean && draft.budgetPolicy===krxBudgetId) {
+      const volumeFields=['scope','slot','samples','percent'];
+      if ((row.volume==null)!==(evidence.volume==null) || volumeFields.some(key=>row.volume?.[key]!==evidence.volume?.[key])) {
+        throw Error('점검에서 확인한 거래량 비교 자료를 유지하세요.');
+      }
+      if (row.trigger==='news' && row.targetBps!=null && row.targetBps!==row.currentBps &&
+          !row.sources?.some(source=>source?.at===row.newsAt && source.url)) throw Error('긴급 변경의 뉴스 발표 출처가 필요합니다.');
+    }
     for (const source of row.sources || []) {
       const fact=packet.facts.find(item=>item.symbol===row.symbol);
       const allowed=[...evidence.sources,...(fact?.news || []).map(item=>({label:item.source,url:item.url,at:item.at}))];
@@ -135,9 +145,19 @@ async function validate(file,packetFile,symbolCap) {
   if (!korean) validateDesktopAllocation(result.rows,symbolCap);
   if (korean) {
     if (packet.budgetPolicy!==krxBudgetId) throw Error('새 한국장 점검으로 구독 검토권을 확보하세요.');
-    await checkKrxBudgetClaim(join(root,'kr'),packetRaw,result);
   }
-  const ledger=korean && packet.reviewPolicy>=3?await recordDecision(join(root,'kr','decisions'),result,new Date(),{freshOnly:true}):null;
+  const ledger=korean ? await recordDecision(join(root,'kr','decisions'),result,new Date(),{
+    freshOnly:true,
+    beforeRecord:async()=>{
+      await checkKrxBudgetClaim(join(root,'kr'),packetRaw,result);
+      for (const row of result.rows) {
+        if (row.route!=='urgent' || row.targetBps==null || row.targetBps===row.currentBps) continue;
+        if (!hasRiskReview(row,packet.priceEvidenceIds[row.symbol])) {
+          throw Error('긴급 비중 변경에는 해당 시세 근거를 인용한 독립 위험 검토 기록이 필요합니다.');
+        }
+      }
+    }
+  }):null;
   return {mode:'valid',file,...(ledger?{ledger}:{})};
 }
 
