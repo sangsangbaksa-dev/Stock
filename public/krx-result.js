@@ -1,4 +1,5 @@
 import {time} from './comparison.js';
+import {groupKrxSectors} from './krx-industry.js';
 import {juryRoles,krxBarMs,krxReviewPolicy,priceOrigin,validateTradeCase} from './trade-case.js';
 
 export const krxSymbol=value=>typeof value==='string' && /^[0-9A-Z]{6}$/.test(value) && /\d/.test(value);
@@ -21,10 +22,45 @@ export function assertApprovedRiskTarget(row) {
   if (row.riskReview?.targetBps!==row.targetBps) throw Error('독립 위험 검토가 승인한 목표 비중과 변경안이 일치해야 합니다.');
 }
 
+const valid=bps=>Number.isInteger(bps) && bps>=0 && bps<=10000;
+const exposureKey='전체 비중·업종 확인 필요 (보유 최대 10개, 종목·업종 30%, 현금 최소 20%)';
+const maxExposure=3000;
+
+// Public renderer and local ledger must use the same conservative aggregate exposure check.
+export function validateKrxAllocation(rows) {
+  const weight=row=>Object.hasOwn(row,'targetBps')?row.targetBps:row.currentBps;
+  const trades=rows.filter(row=>weight(row)!==row.currentBps);
+  if (!trades.length) return;
+  if (rows.some(row=>!valid(row.currentBps)||!valid(weight(row)))) throw Error(exposureKey);
+  const labels=groupKrxSectors(rows), before=new Map(), after=new Map();
+  let invested=0, held=0, installed=0;
+  rows.forEach((row,i)=>{
+    const previous=row.currentBps,next=weight(row),group=labels[i];
+    if (next) {
+      if (!group) throw Error(exposureKey);
+      held++;
+      invested+=next;
+      after.set(group,(after.get(group)??0)+next);
+    }
+    installed+=previous;
+    if (previous&&group) before.set(group,(before.get(group)??0)+previous);
+  });
+  if (held>10||invested>8000||installed>10000 ||
+      rows.some((row,i)=>row.currentBps>0&&!labels[i])&&trades.some(row=>weight(row)>row.currentBps)) throw Error(exposureKey);
+  const priorExcess=rows.some(row=>row.currentBps>maxExposure)||[...before.values()].some(bps=>bps>maxExposure);
+  if (!priorExcess) {
+    if (rows.some(row=>weight(row)>maxExposure)||[...after.values()].some(bps=>bps>maxExposure)) throw Error(exposureKey);
+    return;
+  }
+  // Permit de-risking of a legacy breach, not reallocating, worsening or opening a new breach.
+  const reducesKnownBreach=rows.some(row=>row.currentBps>maxExposure&&weight(row)<row.currentBps)||
+    [...before].some(([group,bps])=>bps>maxExposure&&(after.get(group)??0)<bps);
+  if (!reducesKnownBreach||trades.some(row=>weight(row)>row.currentBps)||
+      rows.some(row=>weight(row)>Math.max(maxExposure,row.currentBps))||
+      [...after].some(([group,bps])=>bps>Math.max(maxExposure,before.get(group)??0))) throw Error(exposureKey);
+}
+
 export function validateKrxTargets(rows,checkedAt,state,policy) {
-  let invested=0,holdings=0,changed=false;
-  const sectors=new Map();
-  const valid=bps=>Number.isInteger(bps) && bps>=0 && bps<=10000;
   for (const row of rows) {
     if (row.route==='urgent' && row.votes!=null && (!Array.isArray(row.votes)||row.votes.length)) {
       throw Error('긴급 경로에는 토론이나 배심을 기록할 수 없습니다.');
@@ -38,7 +74,6 @@ export function validateKrxTargets(rows,checkedAt,state,policy) {
     const target=Object.hasOwn(row,'targetBps')?row.targetBps:current;
     if (Object.hasOwn(row,'targetBps') && !valid(target)) throw Error('목표 비중 오류');
     if (target!==current) {
-      changed=true;
       const age=time(checkedAt)-time(row.quoteAt);
       const action=target>current?'buy':'sell';
       if (state!=='complete' || current==null || row.route==='skip' || !(age>=0 && age<krxBarMs)
@@ -55,14 +90,6 @@ export function validateKrxTargets(rows,checkedAt,state,policy) {
         throw Error('일반 비중 변경에는 점검 시세 근거 ID를 인용한 같은 방향의 독립 배심 2표가 필요합니다.');
       }
     }
-    if (target>0) {
-      holdings++;
-      invested+=target;
-      sectors.set(row.sector,(sectors.get(row.sector)||0)+target);
-    }
   }
-  if (changed && (rows.some(r=>r.currentBps==null) || rows.some(r=>(r.targetBps??r.currentBps)>3000) ||
-      holdings>10 || invested>8000 || [...sectors].some(([sector,bps])=>typeof sector!=='string' || !sector.trim() || bps>3000))) {
-    throw Error('전체 비중·업종 확인 필요 (보유 최대 10개, 종목·업종 30%, 현금 최소 20%)');
-  }
+  validateKrxAllocation(rows);
 }

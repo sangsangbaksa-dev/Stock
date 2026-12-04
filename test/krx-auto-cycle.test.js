@@ -41,6 +41,25 @@ test('failed scan publishes sanitized status and does not affect the retry',asyn
   }
 });
 
+test('partial model responses cannot broaden fallback or vanish if scoped rules fail',async()=>{
+  const result={mode:'partial-watch',modelReview:{requested:2,responded:1},
+    symbols:['005930','000660'],unansweredSymbols:['000660']};
+  let attempts=0;
+  const failure=await runKrxAutoCycle({file:privateField,runClaude:()=>result,rulesOnly:(_file,opts)=>{
+    attempts++;
+    assert.deepEqual(opts.symbols,['000660']);
+    throw Error(privateField);
+  }});
+  assert.equal(failure.failed,true);
+  assert.equal(failure.health.state,'partial-watch');
+  assert.deepEqual(failure.health.modelReview,{requested:2,responded:1});
+  assert.deepEqual(failure.result.fallback,{mode:'error'});
+  const invalid=await runKrxAutoCycle({file:privateField,runClaude:()=>({...result,unansweredSymbols:['999999']}),
+    rulesOnly:()=>assert.fail('unrequested scope must not write')});
+  assert.equal(invalid.failed,true);
+  assert.equal(attempts,1);
+});
+
 test('provided replay does not replace scheduled status; status writes leave no temp files',async t=>{
   const dir=await mkdtemp(join(tmpdir(),'stock-auto-health-'));
   t.after(()=>rm(dir,{recursive:true,force:true}));

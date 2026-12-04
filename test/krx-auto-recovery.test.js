@@ -1,0 +1,87 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
+import {mkdtemp,mkdir,rm,writeFile} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {runKrxAutoCycle} from '../lib/krx-auto-cycle.js';
+import {recoverKrxSlot} from '../lib/krx-auto-recovery.js';
+import {krxBarMs,krxReviewPolicy} from '../public/trade-case.js';
+import {krxBudgetId} from '../public/krx-budget.js';
+
+const checkedAt='2026-12-04T01:02:00.000Z',now=new Date('2026-12-04T01:03:00Z');
+const stamp=Math.floor(+now/krxBarMs);
+const snapshot={version:1,reviewPolicy:krxReviewPolicy,market:'KRX',state:'complete',checkedAt,
+  rows:[{symbol:'005930',route:'skip',currentBps:0,quoteAt:'2026-12-04T01:00:00Z'}]};
+const packet={reviewPolicy:krxReviewPolicy,budgetPolicy:krxBudgetId,draft:snapshot};
+const save=(path,value)=>writeFile(path,JSON.stringify(value));
+async function fixture(t){
+  const root=await mkdtemp(join(tmpdir(),'krx-crash-resume-'));
+  t.after(()=>rm(root,{recursive:true,force:true}));
+  const dir=join(root,'2026-12-04'),claims=join(dir,'claims'),file=join(dir,'0100Z.json');
+  await mkdir(claims,{recursive:true});
+  await save(file,packet);
+  let model=0,fallback=0;
+  const run=()=>runKrxAutoCycle({now:()=>now,checkMarket:()=>({mode:'duplicate',file}),
+    recoverDuplicate:(name,at)=>recoverKrxSlot(root,name,at),
+    runClaude:async()=>{model++;return {mode:'watched'};},rulesOnly:async(_path,{symbols}={})=>{
+      fallback++;await save(join(dir,symbols?'0100Z.unanswered.rules.json':'0100Z.rules.json'),{...snapshot,observationOnly:true,engine:'local-rules',
+        ...(symbols?{rows:symbols.map(symbol=>({...snapshot.rows[0],symbol})),ruleReport:{scope:'unanswered-model-symbols'}}:{})});
+      return {mode:'observe'};
+    }});
+  return {root,dir,claims,file,run,counts:()=>({model,fallback})};
+}
+test('a crashed scanner that only persisted its packet resumes the model phase in the same fresh slot',async t=>{
+  const f=await fixture(t);
+  const result=await f.run();
+  assert.deepEqual(f.counts(),{model:1,fallback:0});
+  assert.equal(result.result.recovered,'model');
+  assert.equal(result.health.state,'watched');
+  await save(join(f.dir,stamp+'.watch.json'),{...snapshot,observationOnly:true});
+  const duplicate=await f.run();
+  assert.equal(duplicate.health.state,'duplicate');
+  assert.deepEqual(f.counts(),{model:1,fallback:0});
+});
+test('dispatched or uncertain same-slot attempts only recover local rules and never resend',async t=>{
+  for(const caseName of ['claim','marker','corrupt','watch']){
+    const f=await fixture(t);
+    if(caseName==='claim')await save(join(f.claims,stamp+'-1.json'),{automatic:true});
+    if(caseName==='marker')await mkdir(join(f.claims,'.automatic-follow-through'));
+    if(caseName==='corrupt')await writeFile(join(f.claims,stamp+'-1.json'),'{');
+    if(caseName==='watch')await save(join(f.dir,stamp+'.watch.json'),{...snapshot,observationOnly:false});
+    const result=await f.run();
+    assert.equal(result.result.recovered,'rules',caseName);
+    assert.equal(result.health.state,'rules');
+    assert.equal(result.result.mode,'observe');
+    assert.deepEqual(f.counts(),{model:0,fallback:1});
+    assert.equal((await f.run()).health.state,'duplicate');
+  }
+});
+test('old, future, malformed and unrelated duplicate paths cannot dispatch',async t=>{
+  const f=await fixture(t);
+  assert.equal((await recoverKrxSlot(f.root,f.file,new Date('2026-12-04T01:31:00Z'))).action,'skip');
+  assert.equal((await recoverKrxSlot(f.root,f.file,new Date('2026-12-04T01:01:00Z'))).action,'skip');
+  assert.equal((await recoverKrxSlot(f.root,join(f.dir,'0100Z.rules.json'),now)).action,'skip');
+  await save(f.file,{...packet,budgetPolicy:'other'});
+  assert.equal((await f.run()).health.state,'duplicate');
+  assert.deepEqual(f.counts(),{model:0,fallback:0});
+});
+
+test('a crash after partial watch resumes only the bound unanswered rules step',async t=>{
+  const f=await fixture(t);
+  const a='005930',b='000660',symbols=[a,b],unansweredSymbols=[b];
+  const fresh={...snapshot,rows:[snapshot.rows[0],{...snapshot.rows[0],symbol:b}]};
+  const raw=JSON.stringify({...packet,draft:fresh});
+  await writeFile(f.file,raw);
+  const packetHash=createHash('sha256').update(raw).digest('hex');
+  await save(join(f.claims,stamp+'-1.json'),{automatic:true,packetHash,checkedAt,symbols});
+  await save(join(f.dir,stamp+'.watch.json'),{...fresh,observationOnly:true,modelReview:{requested:2,responded:1},
+    reviewScope:{packetHash,symbols,unansweredSymbols}});
+  const recovered=await f.run();
+  assert.equal(recovered.health.state,'partial-watch');
+  assert.deepEqual(recovered.result.unansweredSymbols,[b]);
+  assert.equal(recovered.result.recovered,'scoped-rules');
+  assert.deepEqual(f.counts(),{model:0,fallback:1});
+  assert.equal((await f.run()).health.state,'duplicate');
+  assert.deepEqual(f.counts(),{model:0,fallback:1});
+});
