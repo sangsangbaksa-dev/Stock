@@ -39,6 +39,8 @@ test('claims are packet-bound, disallow repeated slots, and reserve one urgent p
   const changed={...p.draft,rows:[{...p.draft.rows[0],targetBps:100}]};
   try {
     await assert.rejects(checkKrxBudgetClaim(folder,raw,changed),/검토권/);
+    await assert.rejects(checkKrxBudgetClaim(folder,raw,p.draft),/검토권/);
+    await assert.rejects(checkKrxBudgetClaim(folder,raw,{...p.draft,observationOnly:true}),/자동 관찰/);
     assert.equal((await claimKrxBudget(folder,raw,'full',now)).mode,'observe');
     await writeFile(usage,JSON.stringify(observed));
     const settled=await Promise.all(Array.from({length:4},()=>claimKrxBudget(folder,raw,'full',now)));

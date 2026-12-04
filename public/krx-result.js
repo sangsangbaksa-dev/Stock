@@ -3,6 +3,17 @@ import {juryRoles,krxBarMs,krxReviewPolicy,priceOrigin,validateTradeCase} from '
 
 export const krxSymbol=value=>typeof value==='string' && /^[0-9A-Z]{6}$/.test(value) && /\d/.test(value);
 
+export function sectorKey(value) {
+  return typeof value==='string' ? value.normalize('NFKC').trim().toLowerCase() : '';
+}
+
+export function hasRiskReview(row,origin) {
+  const votes=Array.isArray(row.votes)?row.votes.filter(vote=>vote?.voter==='위험'):[];
+  const [risk]=votes;
+  return votes.length===1 && ['buy','hold','sell'].includes(risk.action) &&
+    Array.isArray(risk.origins) && risk.origins.length===1 && risk.origins[0]===origin;
+}
+
 function hasKrxJury(row,action) {
   const votes=row.votes;
   if (!Array.isArray(votes) || votes.length>3 || new Set(votes.map(v=>v?.voter)).size!==votes.length) return false;
@@ -37,11 +48,12 @@ export function validateKrxTargets(rows,checkedAt,state,policy) {
     if (target>0) {
       holdings++;
       invested+=target;
-      sectors.set(row.sector,(sectors.get(row.sector)||0)+target);
+      const sector=sectorKey(row.sector);
+      sectors.set(sector,(sectors.get(sector)||0)+target);
     }
   }
   if (changed && (rows.some(r=>r.currentBps==null) || rows.some(r=>(r.targetBps??r.currentBps)>3000) ||
-      holdings>10 || invested>8000 || [...sectors].some(([sector,bps])=>typeof sector!=='string' || !sector.trim() || bps>3000))) {
+      holdings>10 || invested>8000 || [...sectors].some(([sector,bps])=>!sector || bps>3000))) {
     throw Error('전체 비중·업종 확인 필요 (보유 최대 10개, 종목·업종 30%, 현금 최소 20%)');
   }
 }

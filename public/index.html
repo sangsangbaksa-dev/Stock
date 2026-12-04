@@ -9,21 +9,21 @@
 <script type="module" src="/app.js"></script>
 </head>
 <body>
-<header class="mast"><a href="/" class="brand"><span class="mark"><i></i><i></i><i></i></span> MARKET DESK</a><nav><a href="#universe">종목 검색</a><a href="#latest-decision">최근 판단</a><a href="#comparison">전략 비교</a><a href="#portfolio">투자 기록</a><a href="#flow">연결도</a><a href="#team">분석팀</a><a href="#ops">운영</a></nav><span id="mode" class="mode">연결 확인</span></header>
+<header class="mast"><a href="/" class="brand"><span class="mark"><i></i><i></i><i></i></span> MARKET DESK</a><nav aria-label="대시보드 메뉴"><a href="#universe">종목 검색</a><a href="#latest-decision">최근 판단</a><a href="#comparison">전략 비교</a><a href="#portfolio">투자 기록</a><a href="#flow">검토 절차</a><a href="#team" id="team-link" hidden>분석팀</a><a href="#ops">운영</a></nav><span id="mode" class="mode">연결 확인</span></header>
 <main>
   <section class="hero">
     <div><div class="eyebrow">CLAUDE RESEARCH DESK</div><h1>운용 현황<span>.</span></h1><p>코스피·코스닥·코넥스 전 종목을 검색하고, 터미널에서 검토한 모의 판단과 원화 성과를 확인합니다.</p></div>
     <div class="clock"><small>서울 · KST</small><strong id="clock">--:--:--</strong><span id="heartbeat">최근 확인 기록 대기</span></div>
   </section>
   <section id="universe" class="decision-desk" aria-labelledby="universe-title">
-    <div class="desk-head"><div><h2 id="universe-title">한국 상장주 검색</h2><p id="universe-status" role="status">세 시장의 종목 목록을 확인하는 중</p></div></div>
-    <div class="universe-body"><div class="universe-tools"><label>종목명 또는 코드 <input id="stock-search" type="search" placeholder="삼성전자 또는 005930"></label>
-      <label>시장 <select id="stock-market"><option value="">전체 시장</option><option>KOSPI</option><option>KOSDAQ</option><option>KONEX</option></select></label></div>
+    <div class="desk-head"><div><h2 id="universe-title">한국 상장주 검색</h2><p id="universe-status" role="status">세 시장의 종목 목록을 확인하는 중</p><button id="retry-universe" type="button" hidden>목록 다시 불러오기</button></div></div>
+    <div class="universe-body"><div class="universe-tools"><label>종목명 또는 코드 <input id="stock-search" type="search" disabled placeholder="삼성전자 또는 005930"></label>
+      <label>시장 <select id="stock-market" disabled><option value="">전체 시장</option><option value="KOSPI">코스피</option><option value="KOSDAQ">코스닥</option><option value="KONEX">코넥스</option></select></label></div>
     <p id="stock-count" aria-live="polite"></p><ul id="stock-matches"></ul><button id="more-stocks" type="button" hidden>더 보기</button></div>
   </section>
   <section id="latest-decision" class="decision-desk" aria-labelledby="desk-title">
     <div class="desk-head"><div><h2 id="desk-title">최근 판단</h2><p id="desk-status" role="status">연결 상태 확인 중</p></div>
-      <div class="import-actions"><label class="import-button" for="desktop-file">Claude 결과 불러오기</label><input id="desktop-file" type="file" accept=".json,application/json"><button id="desktop-clear" type="button" hidden>불러온 결과 닫기</button></div>
+      <div class="import-actions"><span id="decision" class="decision"></span><label class="import-button" for="desktop-file">Claude 결과 불러오기</label><input id="desktop-file" type="file" accept=".json,application/json"><button id="desktop-clear" type="button" hidden>불러온 결과 닫기</button></div>
     </div>
     <p id="import-feedback" role="status" hidden></p>
     <dl class="desk-grid">
@@ -35,7 +35,7 @@
   <details class="terminal-guide"><summary>터미널에서 시작하기</summary><p>Node.js 24와 Claude Code를 준비한 뒤 다음 명령을 실행하세요.</p><pre>git clone https://github.com/sangsangbaksa-dev/Stock.git
 cd Stock
 npm run kr:universe
-npm run kr:check</pre><p>full 또는 urgent이면 <code>claude</code>를 열고 출력된 점검 파일의 분석을 요청하세요. <code>CLAUDE.md</code>에 구독 사용량 확인과 결과 검증 절차가 있습니다.</p><a href="https://github.com/sangsangbaksa-dev/Stock#readme">터미널 운영 지침</a></details>
+npm run kr:check</pre><p>full 또는 urgent이면 <code>/usage</code>의 세 사용률을 <code>npm run kr:usage</code>로 기록하세요. <code>npm run kr:claim -- full 점검파일.json</code>에서 full을 해당 회차의 모드로 바꿉니다. claimed가 나오면 반환된 종목만 검토합니다. <code>npm run kr:validate -- 결과.json 점검파일.json</code>을 통과한 결과를 불러오세요.</p><a href="https://github.com/sangsangbaksa-dev/Stock#readme">터미널 운영 지침</a></details>
   <section id="performance" class="performance" aria-label="모의 운용 수익 현황">
     <div class="metrics">
       <div class="metric"><small>현재 평가액</small><strong id="equity">—</strong></div>
@@ -76,15 +76,25 @@ npm run kr:check</pre><p>full 또는 urgent이면 <code>claude</code>를 열고 
     </div>
   </section>
   <section id="flow" class="flow">
+    <div id="krx-flow">
+      <div class="heading"><h2>한국장 검토 절차</h2></div>
+      <div class="krx-paths">
+        <article><h3>공통 시세 점검</h3><p>30분마다 완결 봉을 확인합니다. 보유 종목과 유동성 상위 신규 7종목, 시장별 순환 후보를 조회합니다.</p></article>
+        <article><h3>자동 관찰</h3><p>일반은 Sonnet, 긴급은 Opus가 슬롯당 한 번 관찰 메모를 작성합니다. 비중은 유지합니다.</p></article>
+        <article><h3>수동 비중 검토</h3><p>일반은 최대 6종목을 선별해 2종목까지 토론합니다. 변경에는 같은 방향의 독립 배심 2표가 필요합니다. 긴급은 최대 2종목의 독립 위험 검토를 거칩니다. 최종 모의안은 거래비용까지 검산합니다.</p></article>
+      </div>
+    </div>
+    <div id="us-flow" hidden>
     <div class="heading"><div><div class="eyebrow">AGENT NETWORK</div><h2>에이전트 연결도</h2></div><span id="flow-state" class="decision"></span></div>
     <div class="flow-board">
       <div id="flow-map" class="flow-map" aria-label="모델 간 분석 전달 경로"></div>
       <div class="flow-legend"><span>실선 · 입력 또는 검토 전달</span><span>점선 · 선택 단계의 추가 전달 경로</span></div>
       <div id="flow-details" class="flow-details" aria-live="polite"></div>
     </div>
+    </div>
   </section>
-  <section id="team" class="team">
-    <div class="heading"><div><div class="eyebrow">RESEARCH PIPELINE</div><h2>분석팀</h2></div><span id="decision" class="decision">판정 대기</span></div>
+  <section id="team" class="team" hidden>
+    <div class="heading"><div><div class="eyebrow">RESEARCH PIPELINE</div><h2>분석팀</h2></div></div>
     <div id="groups" class="groups"></div>
   </section>
   <section id="ops" class="ops">

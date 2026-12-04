@@ -17,14 +17,22 @@ function show() {
 for(const id of ['stock-market','stock-search']) el(id).addEventListener('input',()=>{limit=6;show();});
 el('more-stocks').onclick=()=>{limit+=30;show();};
 async function load() {
+  const retry=el('retry-universe');
+  retry.hidden=true;
+  el('universe-status').textContent='세 시장의 종목 목록을 확인하는 중';
   try {
-    const r=await fetch('/api/universe');
+    const r=await fetch('/api/universe',{signal:AbortSignal.timeout(20000)});
     if (!r.ok) throw Error();
     const {dates,counts,listings}=await r.json();
     const labels=Object.keys(marketNames).map(m=>marketNames[m]+' '+counts[m].toLocaleString('ko-KR')+'개 ('+dates[m]+')');
     el('universe-status').textContent='한국투자증권 종목 마스터 · '+labels.join(' / ');
     stocks=listings.sort((a,b)=>a.name.localeCompare(b.name,'ko'));
+    for (const id of ['stock-market','stock-search']) el(id).disabled=false;
     show();
-  } catch { el('universe-status').textContent='종목 목록 조회 실패. 새로고침해 다시 확인하세요.'; }
+  } catch {
+    el('universe-status').textContent='종목 목록을 불러오지 못했습니다.';
+    retry.hidden=false;
+  }
 }
+el('retry-universe').onclick=load;
 load();

@@ -30,14 +30,14 @@ async function scan() {
   await mkdir(root,{recursive:true,mode:0o700});
   const usageFile=seoulDay(now)+'-usage.json';
   if (op==='usage') {
-    if (rest.length<2 || rest.length>3 || rest.some(s=>!/^\d+(?:\.\d+)?$/.test(s) || Number(s)>100)) throw Error('사용법: npm run kr:usage -- 세션% 주간% [모델주간%] (숫자만)');
+    if (rest.length!==3 || rest.some(s=>!/^\d+(?:\.\d+)?$/.test(s) || Number(s)>100)) throw Error('사용법: npm run kr:usage -- 세션% 주간% Fable주간% (숫자만)');
     const lock=join(root,'.usage-lock');
     await mkdir(lock);
     try {
       const previous=await optional(usageFile,null);
       const [sessionPct,weeklyPct,fableWeeklyPct]=rest.map(Number);
       const usedToday=(previous?.usedToday || 0)+Math.max(0,weeklyPct-(previous?.weeklyPct??weeklyPct));
-      const usage={checkedAt:now.toISOString(),sessionPct,weeklyPct,fableWeeklyPct:fableWeeklyPct??null,usedToday};
+      const usage={checkedAt:now.toISOString(),sessionPct,weeklyPct,fableWeeklyPct,usedToday};
       await save(join(root,usageFile),usage);
       return {mode:'usage',...usage,budget:budgetTier(usage,now)};
     } finally { await rm(lock,{recursive:true,force:true}); }
@@ -99,6 +99,7 @@ async function scan() {
     const usage=await optional(usageFile,null);
     if (usage) packet.draft.usage=usage;
     packet.budgetPolicy=krxBudgetId;
+    packet.draft.budgetPolicy=krxBudgetId;
     packet.budget=budgetTier(usage,now);
     packet.daily=series.map(r=>r.daily).filter(Boolean);
     packet.issues=series.filter(r=>r.issue).map(({symbol,issue})=>({symbol,issue}));

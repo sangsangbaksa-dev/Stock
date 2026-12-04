@@ -166,8 +166,79 @@ test('kr:validate binds an urgent trade to the packet cost and records only a su
       {env:{...process.env,MARKET_DESK_DIR:folder},encoding:'utf8'});
     assert.equal(claim.status,0,claim.stderr);
     assert.equal(JSON.parse(claim.stdout).mode,'claimed');
+    await writeFile(input,JSON.stringify({...draft,rows:[{...row,targetBps:100,votes:[]}]}));
+    const withoutRisk=validate();
+    assert.equal(withoutRisk.status,1);
+    assert.match(withoutRisk.stderr,/위험 검토/);
+    await writeFile(input,JSON.stringify({...draft,rows:[{...row,targetBps:100}]}));
     const passed=validate();
     assert.equal(passed.status,0,passed.stderr);
     await access(JSON.parse(passed.stdout).ledger);
   } finally { await rm(folder,{recursive:true,force:true}); }
+});
+
+test('equivalent sector labels share the portfolio cap',()=>{
+  const other={...base,symbol:'005930',route:'skip',currentBps:2900,sector:' IT '};
+  assert.throws(()=>desktopState(result([{...base,sector:'ＩＴ',targetBps:200},other])),/업종/);
+});
+
+test('watch imports keep previous decisions distinct and expose only dated article links',()=>{
+  const at='2026-12-03T08:30:00+09:00';
+  const source={url:'https://example.org/release',at,label:'공시'};
+  const row={...base,route:'skip',votes:[],sources:[source,{...source,at:'2026-12-04T08:30:00+09:00',url:'https://example.org/later'}]};
+  const lastChange={symbol:'000660',currentBps:700,targetBps:0,at,note:'이전 회차 청산'};
+  const data={...result([row,{...row,symbol:'005930'}]),observationOnly:true,lastSuccessAt:at,lastChange};
+  const {snapshot}=desktopState(data);
+  assert.equal(snapshot.decision,null);
+  assert.equal(snapshot.lastSuccessAt,new Date(at).toISOString());
+  assert.equal(snapshot.lastChange.symbol,'000660');
+  assert.deepEqual(snapshot.publication.news.map(n=>[n.url,n.symbols]),[[source.url,['0061P0','005930']]]);
+  assert.equal(desktopState({...data,lastSuccessAt:'2026-12-04T00:00:00Z'}).snapshot.lastSuccessAt,null);
+});
+
+test('duplicate provider bars affect only that security and identify the data issue',async t=>{
+  const {loadStock}=await import('../lib/krx-feed.js');
+  const quote={localDateTime:'20261203090000',openPrice:20,lowPrice:19,highPrice:21,currentPrice:20,accumulatedTradingVolume:10};
+  t.mock.method(globalThis,'fetch',async url=>Response.json(url.includes('/minute30')?
+    url.includes('/005930/')?[quote,quote]:[quote]:[]));
+  const timing={day:'2026-12-03',slot:Date.parse(stamp)-120000};
+  const [invalid,valid]=await Promise.all(['005930','0061P0'].map(symbol=>loadStock({symbol,name:'테스트'},timing)));
+  assert.deepEqual(invalid.bars,[]);
+  assert.match(invalid.issue,/중복/);
+  assert.equal(valid.bars.length,1);
+});
+
+test('a market with no eligible rotation candidate leaves the slot unused',()=>{
+  const stocks=Array.from({length:20},(_,i)=>({market:'KOSPI',symbol:String(100000+i),basePrice:100,previousVolume:100-i}));
+  assert.equal(selectCoverage(stocks,{},0).length,8);
+});
+
+test('KRW comparison reports actual integer fills and omits zero-share purchases',()=>{
+  const rows=Array.from({length:10},(_,i)=>({...base,symbol:String(100000+i),route:'skip'}));
+  const symbols=rows.map(row=>row.symbol);
+  const map=fn=>Object.fromEntries(symbols.map((s,i)=>[s,fn(i)]));
+  const prices=map(i=>i===0?1_000_000:5_000);
+  const frame={at:'2026-12-03T09:00:00+09:00',open:prices,close:prices};
+  const comparison={symbols,frames:[frame],initialKrw:500_000,feeBps:1,slippageBps:1,sellTaxBps:map(()=>10)};
+  const {ai}=desktopState({...result(rows),comparison}).comparison.strategies;
+  assert.equal(ai.fills.length,8);
+  assert.equal(ai.positions[symbols[0]].units,0);
+  for (const fill of ai.fills) {
+    assert.equal(fill.side,'buy');
+    assert.equal(fill.units,ai.positions[fill.symbol].units);
+    assert.ok(fill.units>0 && Number.isInteger(fill.units) && fill.fee>0);
+    assert.equal(fill.at,new Date(frame.at).toISOString());
+  }
+});
+
+test('current KRX imports bind debate limits, fresh coverage and urgent risk evidence',()=>{
+  const rows=['0061P0','005930','000660'].map(symbol=>({...base,symbol}));
+  const input={...result(rows),budgetPolicy:'subscription-local-v2',coverage:{listed:2882,requested:3,fresh:3}};
+  assert.throws(()=>desktopState(input),/2종목/);
+  const allowed={...input,rows:[...rows.slice(0,2),{...rows[2],route:'skip'}]};
+  assert.doesNotThrow(()=>desktopState(allowed));
+  assert.throws(()=>desktopState({...allowed,rows:[...allowed.rows.slice(0,2),{...allowed.rows[2],quoteAt:'2026-12-02T00:00:00Z'}]}),/최신 봉/);
+  const changed={...rows[0],targetBps:100,route:'urgent',trigger:'price'};
+  assert.doesNotThrow(()=>desktopState({...allowed,rows:[changed,...allowed.rows.slice(1)]}));
+  assert.throws(()=>desktopState({...allowed,rows:[{...changed,votes:[]},...allowed.rows.slice(1)]}),/위험 검토/);
 });
