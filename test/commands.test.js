@@ -68,3 +68,71 @@ test('storage denial is explicit and export remains available',()=>{
   f.get('download').click();
   assert.equal(f.downloads.length,1);
 });
+
+function syncUi({role='owner',existing=true,date='2099-12-10',confirm=true}={}) {
+  const ids=['desk-command-form','command-mode','command-until','command-note','command-save','command-download',
+    'command-status','command-publish','command-unlock-form','command-access-code','command-unlock',
+    'command-connected','command-sync-status','command-version','command-refresh','command-lock','command-load-draft',
+    'command-summary','command-live-mode','command-live-until','command-live-note'];
+  class Node extends EventTarget {
+    dataset={};
+    reportValidity(){return true}
+    click(){this.dispatchEvent(new Event('click'))}
+  }
+  const controls=new Map(ids.map(id=>[id,new Node()]));
+  const local={version:1,mode:'urgent-only',untilDate:date,note:'기존 기기 초안'};
+  const shared={version:1,mode:'normal',untilDate:null,note:'서버에서 저장한 메모'};
+  const apiCalls=[];
+  const doc=new EventTarget();
+  doc.getElementById=id=>controls.get(id);
+  const win={
+    confirm:()=>confirm,
+    localStorage:{getItem:()=>existing?JSON.stringify(local):null},
+    async fetch(_url,{method,body,headers}){
+      apiCalls.push({method,body,headers});
+      return {ok:true,json:async()=>({
+        role,command:body?JSON.parse(body):shared,revision:'"rev1"',effectiveMode:'normal',updatedAt:'2026-12-04T05:55:00Z',
+      })};
+    }
+  };
+  startCommandForm(doc,win);
+  return {note:local.note,inputs:name=>controls.get('command-'+name),apiCalls};
+}
+
+const rendered=()=>new Promise(resolve=>setImmediate(resolve));
+test('the owner can load the previous device draft without publishing it',async()=>{
+  const f=syncUi();
+  await rendered();
+  assert.equal(f.inputs('note').value,'서버에서 저장한 메모');
+  assert.equal(f.inputs('load-draft').hidden,false);
+  f.inputs('load-draft').click();
+  assert.equal(f.inputs('until').value,'2099-12-10');
+  assert.equal(f.inputs('note').value,f.note);
+  assert.equal(f.inputs('live-note').textContent,'서버에서 저장한 메모');
+  assert.deepEqual(f.apiCalls.map(c=>c.method),['GET']);
+  f.inputs('publish').click();
+  await rendered();
+  assert.deepEqual(f.apiCalls.map(c=>c.method),['GET','PUT']);
+  assert.equal(f.apiCalls[1].headers['If-Match'],'"rev1"');
+  assert.equal(JSON.parse(f.apiCalls[1].body).note,f.note);
+});
+
+test('loading a device draft cannot be triggered by readers or with no saved draft',async()=>{
+  for(const config of [{role:'reader'},{existing:false}]){
+    const f=syncUi(config);
+    await rendered();
+    assert.equal(f.inputs('load-draft').hidden,true);
+    f.inputs('load-draft').click();
+    assert.equal(f.inputs('note').value,'서버에서 저장한 메모');
+    assert.deepEqual(f.apiCalls.map(c=>c.method),['GET']);
+  }
+});
+
+test('an expired local draft can be revised, but cannot be published as is',async()=>{
+  const f=syncUi({date:'2020-12-10'});
+  await rendered();
+  f.inputs('load-draft').click();
+  assert.match(f.inputs('status').textContent,/만료/);
+  f.inputs('publish').click();
+  assert.deepEqual(f.apiCalls.map(c=>c.method),['GET']);
+});
