@@ -12,6 +12,7 @@
 <script type="module" src="/navigation.js"></script>
 <script type="module" src="/app.js"></script>
 <script type="module" src="/commands.js"></script>
+<script type="module" src="/krx-health.js"></script>
 </head>
 <body class="desk-page">
 <a class="desk-skip" href="#desk-main">본문으로 건너뛰기</a>
@@ -117,6 +118,20 @@
 cd Stock
 npm run kr:universe
 npm run kr:check</pre><p>full 또는 urgent이면 <code>claude</code>를 열고 출력된 점검 파일의 분석을 요청하세요. <code>CLAUDE.md</code>에 구독 사용량 확인과 결과 검증 절차가 있습니다.</p><a href="https://github.com/sangsangbaksa-dev/Stock#readme">터미널 운영 지침</a> · <a href="/?view=guide" data-desk-route="guide">Markdown 운영 지침 보기</a></details>
+  <section class="usage-panel ops-health" aria-labelledby="ops-health-title">
+    <div class="heading"><h2 id="ops-health-title">터미널 점검 상태</h2></div>
+    <p id="ops-health-note"><code>auto-status.json</code> 또는 <code>auto-provided-status.json</code>을 불러오세요. 이 브라우저에만 저장되며 시세·최근 판단과 별도입니다.</p>
+    <div class="ops-health-actions">
+      <label class="ops-health-label" for="ops-health-file">상태 JSON 선택</label>
+      <input id="ops-health-file" type="file" accept=".json,application/json" aria-describedby="ops-health-note">
+      <button type="button" id="ops-health-clear" hidden>불러온 상태 지우기</button>
+    </div>
+    <p id="ops-health-message" role="status"></p>
+    <ul aria-label="불러온 점검 상태">
+      <li id="ops-health-scheduled">현재 시점 자동 점검: 불러온 기록 없음</li>
+      <li id="ops-health-provided">지정 파일로 실행: 불러온 기록 없음</li>
+    </ul>
+  </section>
   <section class="usage-panel" aria-labelledby="usage-title">
     <div class="heading"><h2 id="usage-title">Claude 사용량과 토론 기록</h2></div>
     <div class="usage-grid">

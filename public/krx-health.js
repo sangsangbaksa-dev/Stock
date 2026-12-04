@@ -1,0 +1,92 @@
+const fields=['version','kind','market','source','state','startedAt','finishedAt'];
+const states=new Map([
+  ['closed','시장 시간 외 또는 휴장'],['busy','다른 점검이 진행 중'],['duplicate','이미 점검한 슬롯'],
+  ['no-data','새 점검에 쓸 데이터 없음'],['check-error','시세 점검 실패'],['rules-error','규칙 관찰 파일 생성 실패'],
+  ['stale','과거 자료의 규칙 관찰'],['rules','규칙 관찰 저장'],['watched','Claude 관찰 저장'],
+]);
+const sources=new Map([['scheduled','현재 시점 자동 점검'],['provided','지정 파일로 실행']]);
+const storageKey='market-desk.krx-health.v1';
+const kst=new Intl.DateTimeFormat('ko-KR',{timeZone:'Asia/Seoul',dateStyle:'short',timeStyle:'medium'});
+
+export function parseKrxHealth(value,{now=Date.now()}={}) {
+  if (!value || typeof value!=='object' || Array.isArray(value) ||
+      Object.keys(value).length!==fields.length || !fields.every(key=>Object.hasOwn(value,key)) ||
+      value.version!==1 || value.kind!=='krx-auto-health' || value.market!=='KRX' ||
+      !sources.has(value.source) || !states.has(value.state)) throw Error('자동 점검 상태 JSON 형식이 아닙니다.');
+  for (const field of ['startedAt','finishedAt']) {
+    const stamp=value[field];
+    if (typeof stamp!=='string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(stamp) ||
+        !Number.isFinite(Date.parse(stamp)) || new Date(stamp).toISOString()!==stamp) throw Error('점검 시각이 올바르지 않습니다.');
+  }
+  if (value.startedAt>value.finishedAt || Date.parse(value.finishedAt)>now+300000) throw Error('점검 시각이 올바르지 않습니다.');
+  return Object.fromEntries(fields.map(key=>[key,value[key]]));
+}
+
+export function acceptKrxHealth(records,next) {
+  const current=records[next.source];
+  if (current && next.finishedAt<current.finishedAt) throw Error('더 최신 점검 상태를 이미 불러왔습니다.');
+  return {...records,[next.source]:next};
+}
+
+export function startKrxHealthPanel(doc, win) {
+  const get=id=>doc.getElementById(id);
+  const input=get('ops-health-file'), clear=get('ops-health-clear'), message=get('ops-health-message');
+  if (!input || !clear || !message) return;
+  let records={};
+  try {
+    const raw=JSON.parse(win.localStorage.getItem(storageKey)||'{}');
+    for (const source of sources.keys()) {
+      if (!raw?.[source]) continue;
+      try {
+        const status=parseKrxHealth(raw[source]);
+        if (status.source===source) records=acceptKrxHealth(records,status);
+      } catch { /* Invalid local data is not a current status. */ }
+    }
+  } catch { /* Private browsing or unparseable saved data. */ }
+
+  function render() {
+    for (const [source,title] of sources) {
+      const status=records[source];
+      get('ops-health-'+source).textContent=status?
+        title+': '+states.get(status.state)+' · '+kst.format(new Date(status.finishedAt))+' KST':
+        title+': 불러온 기록 없음';
+      get('ops-health-'+source).dataset.healthState=status?.state??'';
+    }
+    clear.hidden=!Object.keys(records).length;
+  }
+
+  input.addEventListener('change',async()=>{
+    const file=input.files?.[0];
+    if (!file) return;
+    try {
+      if (file.size>4096) throw Error('4KB 이하의 자동 점검 상태 JSON을 선택하세요.');
+      const status=parseKrxHealth(JSON.parse(await file.text()));
+      records=acceptKrxHealth(records,status);
+      render();
+      try {
+        win.localStorage.setItem(storageKey,JSON.stringify(records));
+        message.textContent='이 브라우저에 점검 상태를 불러왔습니다.';
+      } catch {
+        message.textContent='점검 상태를 불러왔지만 브라우저에 저장하지 못했습니다.';
+      }
+    } catch(error) {
+      message.textContent='불러오지 못했습니다. '+(error instanceof SyntaxError?'유효한 JSON 파일인지 확인하세요.':error.message);
+    } finally {
+      input.value='';
+    }
+  });
+  clear.addEventListener('click',()=>{
+    records={};
+    render();
+    input.focus();
+    try {
+      win.localStorage.removeItem(storageKey);
+      message.textContent='불러온 점검 상태를 지웠습니다.';
+    } catch {
+      message.textContent='화면에서는 지웠지만 브라우저에 저장된 상태를 삭제하지 못했습니다.';
+    }
+  });
+  render();
+}
+
+if (typeof document!=='undefined' && typeof window!=='undefined') startKrxHealthPanel(document,window);
