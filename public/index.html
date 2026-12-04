@@ -181,6 +181,11 @@ npm run kr:check</pre><p>full 또는 urgent이면 <code>claude</code>를 열고 
         </div>
         <p id="command-sync-status" class="command-status" role="status">공유 연결을 확인하는 중입니다.</p>
         <p id="command-version" class="command-status" aria-live="polite"></p>
+        <dl class="command-shared-summary" id="command-summary" aria-label="현재 공유 명령" hidden>
+          <div><dt>현재 적용 모드</dt><dd id="command-live-mode"></dd></div>
+          <div><dt>제한 종료일 (KST)</dt><dd id="command-live-until"></dd></div>
+          <div><dt>공유 검토 메모</dt><dd id="command-live-note"></dd></div>
+        </dl>
       </section>
       <form id="desk-command-form" class="commands-form" aria-describedby="commands-privacy" autocomplete="off">
         <p id="commands-privacy" class="commands-privacy">

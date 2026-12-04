@@ -1,5 +1,6 @@
 const key='market-desk-command-draft-v1';
 const modes=new Set(['normal','urgent-only','observe-only']);
+const modeText={normal:'기본 정책대로','urgent-only':'긴급만 허용','observe-only':'시세 관찰만'};
 const formatter=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Seoul',year:'numeric',month:'2-digit',day:'2-digit'});
 const blank=()=>({version:1,mode:'normal',untilDate:null,note:''});
 export const koreanCommandDay=(now=new Date())=>formatter.format(now);
@@ -46,7 +47,7 @@ export function startCommandForm(doc,win) {
   const mode=el('mode'), until=el('until'), note=el('note'), save=el('save'), download=el('download'),status=el('status');
   const publish=el('publish'), unlockForm=el('unlock-form'), credential=el('access-code'),
     unlock=el('unlock'), connected=el('connected'), sync=el('sync-status'), version=el('version');
-  let session=null, syncing=false, dirty=false;
+  let session=null, syncing=false, dirty=false, staleDraft=false, reauthRevision=null, lastChecked=0;
   let draft=blank();
   let healthyStorage=true;
   const setStatus=(message,error=false)=>{
@@ -114,6 +115,7 @@ export function startCommandForm(doc,win) {
       note.value=record.note;
       dates();
     };
+    const summary=el('summary');
     function paint(){
       const reader=session?.role==='reader';
       const editing=session?.role==='owner';
@@ -125,7 +127,7 @@ export function startCommandForm(doc,win) {
       note.readOnly=reader||syncing;
       save.hidden=!!session;
       publish.hidden=!editing;
-      publish.disabled=!editing||syncing;
+      publish.disabled=!editing||syncing||staleDraft;
       unlock.disabled=syncing;
       el('refresh').disabled=syncing;
       el('lock').disabled=syncing;
@@ -133,6 +135,12 @@ export function startCommandForm(doc,win) {
         (session.expired?'제한 기간이 끝나 현재 모드는 기본값입니다. ':'')+
         '공유본 저장: '+new Intl.DateTimeFormat('ko-KR',{dateStyle:'medium',timeStyle:'short',
           timeZone:'Asia/Seoul'}).format(new Date(session.updatedAt))+' KST':'아직 공유된 명령이 없습니다.';
+      if(summary){
+        summary.hidden=!session?.command;
+        el('live-mode').textContent=session?.command?modeText[session.effectiveMode]:'';
+        el('live-until').textContent=session?.command?(session.expired?'만료':session.command.untilDate??'제한 없음'):'';
+        el('live-note').textContent=session?.command?(!session.expired&&session.command.note||'없음'):'';
+      }
     }
     async function query(method,body,etag) {
       const response=await win.fetch('/api/operator-command',{
@@ -152,17 +160,32 @@ export function startCommandForm(doc,win) {
       syncing=true;
       paint();
       try {await action();}
-      catch(error){updateSync(failure(error),true);}
+      catch(error){
+        if(error.status===401&&session){
+          if(session.role==='owner'&&dirty) reauthRevision=session.revision;
+          session=null;
+          if(!reauthRevision) show(draft);
+          updateSync('접근 시간이 끝났습니다. 접근 코드를 다시 입력하세요.',true);
+        } else {
+          if(error.status===409) staleDraft=true;
+          updateSync(failure(error),true);
+        }
+      }
       finally {syncing=false;paint();}
     }
-    async function refresh(){
+    async function refresh({keepDraft=false}={}){
+      lastChecked=Date.now();
       session=await query('GET');
-      if (session.command || session.role==='reader') {
+      const keep=keepDraft&&reauthRevision&&dirty&&session.role==='owner';
+      staleDraft=!!keep&&reauthRevision!==session.revision;
+      reauthRevision=null;
+      if (!keep && (session.command || session.role==='reader')) {
         show(session.command??blank());
         dirty=false;
         setStatus('');
       }
-      updateSync(session.role==='owner'?'관리 모드입니다. 공유 저장을 누르면 다른 기기에서 읽을 수 있습니다.':
+      if (staleDraft) updateSync('접근이 끝난 사이 다른 기기에서 바뀌었습니다. 편집본을 따로 복사한 뒤 공유본을 다시 불러오세요.',true);
+      else updateSync(session.role==='owner'?'관리 모드입니다. 공유 저장을 누르면 다른 기기에서 읽을 수 있습니다.':
         '읽기 전용입니다. 공유 명령을 수정할 수 없습니다.');
     }
     unlockForm.addEventListener('submit',event=>{
@@ -172,23 +195,28 @@ export function startCommandForm(doc,win) {
       if(!token) return;
       busy(async()=>{
         await query('POST',{token});
-        await refresh();
+        await refresh({keepDraft:true});
       });
     });
     el('refresh').addEventListener('click',()=>{
       if(dirty&&!win.confirm('이 기기에서 편집 중인 내용을 버리고 최신 공유본을 불러올까요?')) return;
-      busy(refresh);
+      busy(()=>refresh());
     });
-    el('lock').addEventListener('click',()=>busy(async()=>{
-      await query('DELETE');
-      session=null;
-      dirty=false;
-      show(draft);
-      updateSync('잠갔습니다. 공유 명령을 보려면 코드를 다시 입력하세요.');
-    }));
+    el('lock').addEventListener('click',()=>{
+      if(dirty&&!win.confirm('저장하지 않은 내용을 버리고 이 기기를 잠글까요?')) return;
+      busy(async()=>{
+        await query('DELETE');
+        session=null;
+        dirty=false;
+        staleDraft=false;
+        reauthRevision=null;
+        show(draft);
+        updateSync('잠갔습니다. 공유 명령을 보려면 코드를 다시 입력하세요.');
+      });
+    });
     publish.addEventListener('click',()=>{
       const record=read();
-      if(!record || session?.role!=='owner') return;
+      if(!record || session?.role!=='owner' || staleDraft) return;
       busy(async()=>{
         session=await query('PUT',record,session.revision);
         dirty=false;
@@ -197,13 +225,21 @@ export function startCommandForm(doc,win) {
         updateSync('최신 명령이 다른 잠금 해제 기기에서 열립니다.');
       });
     });
-    busy(async()=>{
-      try {await refresh();}
-      catch(error) {
-        if(error.status!==401) throw error;
-        updateSync('기기 간 공유를 사용하려면 관리 코드 또는 읽기 코드를 입력하세요.');
-      }
-    });
+    const panel=form.closest?.('[data-desk-view="commands"]');
+    function checkVisible(){
+      if(panel?.hidden||doc.visibilityState==='hidden'||dirty||Date.now()-lastChecked<15000) return;
+      busy(async()=>{
+        try {await refresh();}
+        catch(error) {
+          if(error.status!==401||session) throw error;
+          updateSync('기기 간 공유를 사용하려면 관리 코드 또는 읽기 코드를 입력하세요.');
+        }
+      });
+    }
+    paint();
+    checkVisible();
+    if(panel&&win.MutationObserver) new win.MutationObserver(checkVisible).observe(panel,{attributes:true,attributeFilter:['hidden']});
+    doc.addEventListener('visibilitychange',checkVisible);
   }
   download.addEventListener('click',()=>{
     const record=read();
