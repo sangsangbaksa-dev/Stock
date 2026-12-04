@@ -232,12 +232,12 @@ test('KRW comparison reports actual integer fills and omits zero-share purchases
 });
 
 test('current KRX imports bind debate limits, fresh coverage and urgent risk evidence',()=>{
-  const rows=['0061P0','005930','000660'].map(symbol=>({...base,symbol}));
-  const input={...result(rows),budgetPolicy:'subscription-local-v2',coverage:{listed:2882,requested:3,fresh:3}};
-  assert.throws(()=>desktopState(input),/2종목/);
-  const allowed={...input,rows:[...rows.slice(0,2),{...rows[2],route:'skip'}]};
+  const rows=['0061P0','005930','000660','005380','035420','051910'].map(symbol=>({...base,symbol}));
+  const input={...result(rows),budgetPolicy:'subscription-local-v2',coverage:{listed:2882,requested:6,fresh:6}};
+  assert.throws(()=>desktopState(input),/최대 5종목/);
+  const allowed={...input,rows:[...rows.slice(0,5),{...rows[5],route:'skip'}]};
   assert.doesNotThrow(()=>desktopState(allowed));
-  assert.throws(()=>desktopState({...allowed,rows:[...allowed.rows.slice(0,2),{...allowed.rows[2],quoteAt:'2026-12-02T00:00:00Z'}]}),/최신 봉/);
+  assert.throws(()=>desktopState({...allowed,rows:[...allowed.rows.slice(0,5),{...allowed.rows[5],quoteAt:'2026-12-02T00:00:00Z'}]}),/최신 봉/);
   const changed={...rows[0],targetBps:100,route:'urgent',trigger:'price'};
   assert.doesNotThrow(()=>desktopState({...allowed,rows:[changed,...allowed.rows.slice(1)]}));
   assert.throws(()=>desktopState({...allowed,rows:[{...changed,votes:[]},...allowed.rows.slice(1)]}),/위험 검토/);

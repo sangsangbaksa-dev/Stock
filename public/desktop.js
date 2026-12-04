@@ -50,7 +50,7 @@ export function desktopState(input) {
         .map(item=>({role:str(item?.side,60),note:str(item?.note)})).filter(item=>item.note)};
   });
   const currentBudget=korean && input.budgetPolicy===krxBudgetId;
-  const debateLimit=currentBudget?krxBudgetCaps.maxDebates:5;
+  const debateLimit=korean?krxBudgetCaps.maxDebates:5;
   if (routing.filter(row=>row.route==='debate').length>debateLimit) throw Error('일반 토론은 최대 '+debateLimit+'종목입니다.');
   if (currentBudget && input.rows.some(row=>row.route==='urgent' && row.targetBps!=null && row.targetBps!==row.currentBps &&
       !hasRiskReview(row,priceOrigin(row.symbol)))) throw Error('긴급 비중 변경의 독립 위험 검토 기록을 확인하세요.');
