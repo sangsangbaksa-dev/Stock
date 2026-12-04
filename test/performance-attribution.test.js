@@ -7,7 +7,8 @@ const symbols=Array.from({length:10},(_,i)=>String(100000+i));
 const table=(price,first=price)=>Object.fromEntries(symbols.map((symbol,i)=>[symbol,i===0?first:price]));
 const at=clock=>'2026-12-04T'+clock+':00Z';
 const run=(frames,costs={})=>runComparison({
-  symbols,frames,initialKrw:50_000_000,feeBps:0,slippageBps:0,sellTaxBps:table(0),...costs,
+  symbols,frames:frames.map(frame=>({openVolume:table(10_000_000),halted:table(false),corporateAction:table(false),...frame})),
+  participationBps:100,initialKrw:50_000_000,feeBps:0,slippageBps:0,sellTaxBps:table(0),...costs,
 },symbols,true);
 
 test('50M to 54M initial exposure remains +8% portfolio and +8% baseline but zero model effect',()=>{

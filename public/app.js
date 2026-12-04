@@ -75,6 +75,7 @@ function render() {
 }
 function renderAttribution(comparison,account) {
   const {baselineReturn,baselinePnl,aiDelta,aiDeltaPnl,appliedRounds}=performanceAttribution(comparison,account);
+  const missingInitial=!!comparison&&account===comparison.strategies.ai&&['pending','unfilled'].includes(comparison.initialStatus);
   get('baseline-pnl').textContent=baselinePnl===null?'—':moneyChange(baselinePnl);
   get('baseline-return').textContent=baselineReturn===null?'—':pct(baselineReturn*100);
   const deltaAmount=get('ai-delta-amount');
@@ -82,7 +83,7 @@ function renderAttribution(comparison,account) {
   get('ai-delta').textContent=aiDelta===null?'—':pctPoint(aiDelta);
   deltaAmount.className=aiDeltaPnl>0?'up':aiDeltaPnl<0?'down':'';
   get('ai-applied').textContent=appliedRounds===null?'—':appliedRounds.toLocaleString('ko-KR')+'회';
-  get('attribution-note').textContent=aiDelta===null
+  get('attribution-note').textContent=missingInitial?'검증된 초기 체결이 없습니다. 거래량 또는 거래 근거가 없는 구간은 모의 체결하지 않습니다.':aiDelta===null
     ? '같은 종목·시세·비용의 비교 기록이 있어야 기여도를 계산할 수 있습니다.'
     : appliedRounds===0
       ? 'AI 판단은 아직 반영되지 않았습니다. 위 전체 수익률은 초기 배분을 유지한 결과입니다.'
@@ -109,28 +110,41 @@ function renderDesk(state) {
 function renderComparison(comparison) {
   const container=get('comparison-results');
   container.replaceChildren();
-  for (const [key,label] of [['ai','AI 토론 전략'],['equal','10종목 동일비중 보유'],['noDebate','토론 생략 전략']]) {
+  for (const [key,label] of [['ai','AI 토론 전략'],['equal','초기 배분 유지'],['noDebate','토론 생략 전략']]) {
     const result=comparison?.strategies[key];
     const card=node('article','','comparison-card');
     card.append(node('h3',label),node('small','순수익률'),
-      node('strong',result?pct(result.netReturn*100):'—',result?(result.netReturn>=0?'up':'down'):null),
-      node('p','최대 낙폭 (30분봉 종가) '+(result?display(result.drawdown*100)+'%':'—')),
+      node('strong',Number.isFinite(result?.netReturn)?pct(result.netReturn*100):'—',Number.isFinite(result?.netReturn)?(result.netReturn>=0?'up':'down'):null),
+      node('p','최대 낙폭 (30분봉 종가) '+(Number.isFinite(result?.drawdown)?display(result.drawdown*100)+'%':'—')),
       node('p','누적 거래비용 '+(result?money.format(result.cost):'—')));
     container.append(card);
   }
   get('comparison-period').textContent=comparison
-    ? dateLabel(comparison.startedAt)+' ~ '+dateLabel(comparison.asOf)+' · 공통 30분봉 '+comparison.observations+'개'
-    : '동일한 10종목과 시작일, 거래비용으로 비교합니다.';
-  const unfilled=comparison && (comparison.pendingRounds || comparison.supersededRounds)
-    ? ' · 다음 공통 봉 대기 '+comparison.pendingRounds+'회 · 체결 전 대체 '+comparison.supersededRounds+'회' : '';
-  if (comparison?.appliedRounds) {
+    ? dateLabel(comparison.startedAt)+' ~ '+dateLabel(comparison.asOf)+' · 공통 30분봉 '+comparison.observations+'개'+
+      (comparison.market==='KRX'?' · '+(comparison.symbolCount?'비교 '+comparison.symbolCount+'종목':'전액 현금'):'')
+    : '같은 종목과 시작일, 거래비용으로 비교합니다.';
+  const limits=comparison?[
+    comparison.liquidityConfigured===false?'시가 체결량 참여율 미확인':null,
+    comparison.initialStatus==='pending'||comparison.initialStatus==='unfilled'?'검증된 초기 체결 없음':null,
+    comparison.initialStatus==='partial'?'초기 일부 체결':null,
+    comparison.initialStatus==='cash'?'초기 전액 현금':null,
+    comparison.pendingRounds?'다음 가능한 공통 봉 대기 '+comparison.pendingRounds+'회':null,
+    comparison.supersededRounds?'체결 전 대체 '+comparison.supersededRounds+'회':null,
+    comparison.expiredRounds?'기한 만료 '+comparison.expiredRounds+'회':null,
+    comparison.partialRounds?'일부 체결 '+comparison.partialRounds+'회':null,
+    comparison.unverifiedRounds?'체결 근거 미확인 '+comparison.unverifiedRounds+'구간':null,
+    comparison.unmarkedFrames?'종가 평가 보류 '+comparison.unmarkedFrames+'구간':null,
+    comparison.halted?'기업행사 확인으로 이후 성과 중지':null,
+  ].filter(Boolean):[];
+  const unfilled=limits.length?' · '+limits.join(' · '):'';
+  if (comparison?.appliedRounds && Number.isFinite(comparison.strategies.ai.netReturn) && Number.isFinite(comparison.strategies.equal.netReturn)) {
     const {ai,equal,noDebate}=comparison.strategies;
     get('comparison-note').textContent='모의 판단 '+comparison.appliedRounds+'회 반영 · 동일비중 보유 대비 순수익률 '+
       display((ai.netReturn-equal.netReturn)*100)+'%p'+
       (noDebate?' · 토론 생략 대비 '+display((ai.netReturn-noDebate.netReturn)*100)+'%p':' · 독립 비교 기록 부족')+unfilled;
   } else {
     get('comparison-note').textContent=comparison
-      ? '공통 초기 배분만 반영했습니다'+unfilled+'.'
+      ? (['pending','unfilled'].includes(comparison.initialStatus)?'검증된 체결을 보수적으로 계산합니다':'모의 판단을 반영한 체결이 없습니다')+unfilled+'.'
       : 'Claude 결과에 비교용 시세와 독립 판단 기록이 포함되면 계산을 시작합니다.';
   }
 }
@@ -226,19 +240,38 @@ function renderPortfolio(post,account){
   if (account) holdings.append(node('p','가상 현금 '+money.format(account.cash),'portfolio-meta'));
   const positions=Object.entries(account?.positions || {});
   for (const [symbol,position] of positions) {
-    const value=position.units*position.mark;
+    const value=Number.isFinite(position.mark)?position.units*position.mark:null;
     const row=node('div','','portfolio-row');
-    row.append(node('strong',symbol),node('span',money.format(value)+' · '+display(100*value/account.equity,1)+'%'),
+    row.append(node('strong',symbol),node('span',display(position.units,Number.isInteger(position.units)?0:4)+'주 · '+(value===null?'평가 보류':
+      money.format(value)+(account.valuationCurrent!==false&&account.equity>0?' · '+display(100*value/account.equity,1)+'%':''))),
       node('p','평가 기준 '+(position.at ? dateLabel(position.at) : '확인 중')));
     holdings.append(row);
   }
   if (!positions.length) holdings.append(node('p','모의 보유 종목이 없습니다.','portfolio-empty'));
   const fills=get('fills');
   fills.replaceChildren();
+  if(typeof account?.reconciled==='boolean') {
+    fills.append(node('p','전체 '+account.fills.length.toLocaleString('ko-KR')+'건 · '+
+      (account.reconciled?'모의 보유 수량과 현금 대조 완료':'모의 보유 수량 또는 현금 대조 불일치'),'portfolio-meta'));
+    if(account.fills.length) {
+      const download=node('button','전체 모의 체결 기록 내보내기','account-link');
+      download.type='button';
+      download.onclick=()=>{
+        const file=new Blob([JSON.stringify({market:'KRX',fills:account.fills,reconciled:account.reconciled},null,2)],{type:'application/json'});
+        const url=URL.createObjectURL(file), link=document.createElement('a');
+        link.href=url;link.download='market-desk-paper-fills.json';link.click();
+        setTimeout(()=>URL.revokeObjectURL(url),1000);
+      };
+      fills.append(download);
+    }
+  }
   for (const item of (account?.fills || []).slice(-8).reverse()) {
     const row=node('div','','portfolio-row');
     row.append(node('strong',item.symbol+' · '+(item.side==='buy'?'매수':'매도')),
-      node('span',dateLabel(item.at)),node('p',display(item.units,4)+'주 · 수수료 '+money.format(item.fee)));
+      node('span',dateLabel(item.at)),node('p',display(item.units,Number.isFinite(item.cost)?0:4)+'주'+(Number.isFinite(item.price)?' × '+money.format(item.price):'')+
+        ' · '+(Number.isFinite(item.cost)?'비용 '+money.format(item.cost):'수수료 '+money.format(item.fee))),
+      ...(Number.isFinite(item.cost)?[node('p',(item.reason==='initial'?'초기 배분':'모의 판단')+
+        ' · 수수료 '+money.format(item.fee)+' · 세금 '+money.format(item.tax)+' · 슬리피지 '+money.format(item.slippage))]:[]));
     fills.append(row);
   }
   if (!account?.fills?.length) fills.append(node('p','아직 모의 체결이 없습니다.','portfolio-empty'));
