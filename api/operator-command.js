@@ -1,6 +1,7 @@
 import {get,put,BlobPreconditionFailedError} from '@vercel/blob';
 import {commandSyncHandler} from '../lib/command-sync.js';
 import {parseOperatorCommand} from '../lib/krx-operator-command.js';
+import {githubOwnerConfig,legacyOwnerEnabled} from '../lib/owner-auth.js';
 
 const pathname='market-desk/operator-command-v1.json';
 const token=()=>process.env.BLOB_READ_WRITE_TOKEN;
@@ -26,6 +27,10 @@ const store={
     }
   },
 };
-export default commandSyncHandler({store,config:()=>({
-  owner:process.env.MARKET_DESK_OWNER_HASH,reader:process.env.MARKET_DESK_READER_HASH,storage:!!token(),
-})});
+export default commandSyncHandler({store,config:()=>{
+  const ownerAuth=githubOwnerConfig();
+  return {
+    owner:process.env.MARKET_DESK_OWNER_HASH,reader:process.env.MARKET_DESK_READER_HASH,
+    storage:!!token(),ownerAuth,allowLegacyOwner:legacyOwnerEnabled(process.env,ownerAuth),
+  };
+}});
