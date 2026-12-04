@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {krxFlowNodes,krxFlowRoutes,krxFlowLayout,krxFlowLinks,updateFlow} from '../public/flow.js';
+import {krxFlowNodes,krxFlowRoutes,krxFlowLayout,krxFlowLinks,krxFlowLinkConditions,updateFlow} from '../public/flow.js';
 import {dailyUsage,krxSlotCaps} from '../public/krx-budget.js';
 import {maxKrxDebates,maxKrxHoldings} from '../public/krx-sweep.js';
 import {parseFlowImport} from '../public/flow-observation.js';
@@ -60,7 +60,12 @@ test('network wires make branching, merges and conditional cross-links explicit'
     assert.ok(krxFlowNodes[from]&&krxFlowNodes[to]&&from!==to);
     assert.ok(!pairs.has(from+':'+to));
     pairs.add(from+':'+to);
+    assert.ok(krxFlowLinkConditions[from+':'+to]?.trim().length>5);
   }
+  assert.deepEqual(new Set(Object.keys(krxFlowLinkConditions)),pairs);
+  assert.match(krxFlowLinkConditions['opus:rules'],/일반 경로가 아닌 규칙/);
+  assert.match(krxFlowLinkConditions['hold:validate'],/수동 유지/);
+  assert.match(krxFlowLinkConditions['reserve:risk'],/시작을 기록/);
 });
 
 function mockElement(tag) {
@@ -159,6 +164,9 @@ test('desktop and portrait share every connection; selecting a role retains an h
   assert.equal(gate.attributes['aria-pressed'],'true');
   assert.equal(byClass(details,'krx-network-detail-title').textContent,krxFlowNodes.gate.label);
   assert.equal(byClass(details,'krx-network-detail-link').href,'/?view=commands');
+  assert.equal(byClass(details,'krx-network-neighbors').attributes['aria-label'],'연결 조건 · 실행 기록 아님');
+  assert.deepEqual(flatten(details).filter(n=>n.className==='krx-network-relation-condition').map(n=>n.textContent),
+    ['data:gate','gate:sonnet','gate:opus','gate:reserve','gate:rules'].map(pair=>krxFlowLinkConditions[pair]));
   const shortcuts=byClass(graph,'krx-network-jumps').children;
   assert.equal(shortcuts[0].attributes['aria-current'],'true');
   shortcuts[2].events.click();

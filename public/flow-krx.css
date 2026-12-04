@@ -207,7 +207,11 @@
 .krx-network-role p { margin: 0 0 8px; font-size: 13px; line-height: 1.6; }
 .krx-network-command { overflow-wrap: anywhere; color: #e5efdc; }
 .krx-network-command code { font: 12px var(--mono); }
-.krx-network-neighbors { display: flex; flex-wrap: wrap; gap: 14px 22px; align-content: start; }
+.krx-network-neighbors { display: grid; gap: 12px; align-content: start; min-width: 0; }
+.krx-network-relation-caption,
+.krx-network-relation-condition { margin: 0; color: #bfcbb9; font-size: 12px; line-height: 1.5; }
+.krx-network-relation li + li { margin-block-start: 6px; }
+.krx-network-relation .krx-network-detail-link { min-height: 44px; }
 .krx-network-relation h4 { font-size: 12px; margin: 0 0 4px; color: #d8e4d0; }
 .krx-network-relation ul { list-style: none; margin: 0; padding: 0; }
 .krx-network-detail-link {

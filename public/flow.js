@@ -99,6 +99,33 @@ export const krxFlowLinks=[
   ['validate','saved','manual'], ['validate','rejected','manual'],
   ['saved','report','manual',true,[1230,495,1109,104]],
 ];
+// These describe when a connection is available, not what occurred in an imported round.
+export const krxFlowLinkConditions={
+  'data:gate':'시세와 근거를 보유 전체 기준으로 대조',
+  'gate:sonnet':'일반 검토가 허용되고 예약 한도에 여유가 있을 때',
+  'gate:opus':'확인된 긴급 신호가 자동 검토권을 받을 때',
+  'gate:reserve':'수동 검토를 요청하고 비용·명령·한도를 충족할 때',
+  'gate:rules':'보유 자료가 빠졌거나 모델 검토가 허용되지 않을 때',
+  'sonnet:watch':'일반 검토에서 검증 가능한 관찰이 반환될 때',
+  'opus:watch':'긴급 검토에서 검증 가능한 관찰이 반환될 때',
+  'sonnet:rules':'모델 오류·미응답 시 해당 종목만 규칙으로 점검',
+  'opus:rules':'모델 오류·미응답 시 일반 경로가 아닌 규칙으로 점검',
+  'rules:rulesDoc':'원본 점검 파일이 있을 때만 저장',
+  'reserve:triage':'일반 검토권을 받은 뒤',
+  'reserve:risk':'긴급 검토권을 받고 실제 시작을 기록한 뒤',
+  'triage:debate':'선별 후보가 한 종목 이상일 때',
+  'debate:jury':'토론을 마친 종목을 별도 배심 세션에 전달',
+  'jury:fable':'필요한 독립 의견·비용 조건을 갖춰 변경 근거가 남을 때',
+  'risk:fable':'독립 위험 검토를 거쳐 변경 근거가 남을 때',
+  'triage:hold':'선별된 토론 후보가 없을 때',
+  'jury:hold':'독립 의견이나 비용 등 변경 조건이 부족할 때',
+  'risk:hold':'긴급 검토에서 비중 변경이 승인되지 않을 때',
+  'fable:validate':'모의 비중안 또는 유지 결과를 원본과 대조',
+  'hold:validate':'검토권이 있는 수동 유지 결과를 기록하려는 경우만',
+  'validate:saved':'검산을 통과한 결과만 기록',
+  'validate:rejected':'검산 실패 시 기존 원장을 그대로 유지',
+  'saved:report':'검산 결과에 대한 보고를 별도로 요청할 때',
+};
 const portraitPositions={
   data:[175,36], gate:[175,175], sonnet:[292,104], opus:[292,175], watch:[292,36],
   rules:[58,104], rulesDoc:[58,36], reserve:[175,252], triage:[292,252],
@@ -279,18 +306,19 @@ function mountKrxFlow(graph, details, legend) {
     canvas.append(button);
   }
 
-  function relation(label,keys) {
-    if (!keys.length) return null;
+  function relation(label,links,otherEnd) {
+    if (!links.length) return null;
     const group=el('div',null,'krx-network-relation');
     const heading=el('h4',label), list=el('ul');
-    for (const key of keys) {
+    for (const link of links) {
+      const key=link[otherEnd];
       const li=el('li'), button=el('button',krxFlowNodes[key].label,'krx-network-detail-link');
       button.type='button';
       button.addEventListener('click',()=>{
         select(key);
         revealDetails();
       });
-      li.append(button);
+      li.append(button,el('p',krxFlowLinkConditions[link.from+':'+link.to],'krx-network-relation-condition'));
       list.append(li);
     }
     group.append(heading,list);
@@ -329,10 +357,12 @@ function mountKrxFlow(graph, details, legend) {
       link.dataset.deskRoute=route;
       overview.append(link);
     }
-    const neighbors=el('div',null,'krx-network-neighbors');
+    const neighbors=el('section',null,'krx-network-neighbors');
+    neighbors.setAttribute('aria-label','연결 조건 · 실행 기록 아님');
+    neighbors.append(el('p','연결 조건 · 실행 기록 아님','krx-network-relation-caption'));
     for (const group of [
-      relation('받는 연결',wires.filter(w=>w.to===key).map(w=>w.from)),
-      relation('보내는 연결',wires.filter(w=>w.from===key).map(w=>w.to)),
+      relation('받는 연결',wires.filter(w=>w.to===key),'from'),
+      relation('보내는 연결',wires.filter(w=>w.from===key),'to'),
     ]) if(group) neighbors.append(group);
     body.append(overview,neighbors);
     details.replaceChildren(body);
@@ -402,7 +432,7 @@ function mountKrxFlow(graph, details, legend) {
     entry.style.setProperty('--key-tone',paint[role]);
     key.append(entry);
   }
-  legend.replaceChildren(key,el('span','실선: 처리 경로 · 점선: 조건부 전달'),el('span','선은 실행 구조입니다. 이중 테두리는 가져온 파일의 해당 기록 표시입니다.'));
+  legend.replaceChildren(key,el('span','실선: 기본 연결 · 점선: 대체 경로 또는 선택 단계'),el('span','선은 실행 구조입니다. 이중 테두리는 가져온 파일의 해당 기록 표시입니다.'));
   details.hidden=false;
   const initial=Object.keys(previousAnchors).find(key=>globalThis.location?.hash==='#krx-flow-'+previousAnchors[key])||'gate';
   select(initial);
