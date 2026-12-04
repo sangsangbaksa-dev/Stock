@@ -1,204 +1,161 @@
-import {stages as pipelineStages} from './teams.js';
-import {competition} from './competition.js';
+import {mountLegacyFlow} from './flow-legacy.js';
+import {krxBudgetCaps} from './krx-budget.js';
 
-const graph = document.getElementById('flow-map');
-const details = document.getElementById('flow-details');
-const badge = document.getElementById('flow-state');
-const stages = [
-  {id:'market',label:'시장 데이터',subtitle:'국내 시세',color:'#e2e6d4'},
-  ...pipelineStages.map(stage=>({...stage,subtitle:stage.name}))
-];
-const feeds = stages.slice(1).flatMap(stage=>
-  (stage.dependencies.length ? stage.dependencies : ['market']).map(from=>[from,stage.id])
-);
-const trunk = new Set(['market:quality','market:research','market:audit','quality:triage','research:strategy',
-  'market:news','news:triage','triage:debate','debate:jury','triage:risk','triage:strategy','strategy:judge','jury:judge','risk:judge','judge:report']);
-const payloads = {
-  market:'시세 입력',sentiment:'시장 심리 관측과 반례',news:'뉴스 근거',triage:'후보 선별 · 일반 토론 최대 5개',strategy:'전략 검토 및 모의 복기',quality:'시세 점검',research:'시장 가설 및 근거',audit:'독립 감사',
-  debate:'찬반 논거 및 반론',jury:'독립 투표 3표',risk:'위험 재검토 결과',judge:'모의 판정',report:'최종 보고'
+const item = (label, tag, summary, detail, action=null) => ({label,tag,summary,detail,action});
+export const krxFlowNodes = {
+  data:item('공개 시장 데이터 점검','로컬 터미널','상장주 목록 · 완료 시세 · 공시·뉴스',
+    '코스피·코스닥·코넥스 상장주 전체를 1차 선별합니다. 장중에는 보유종목과 제한된 신규 후보의 최신 완결 30분봉과 직전 거래일 일봉, 출처와 확인 시각을 확인합니다. 오래되거나 상충하는 시세는 검토 근거로 쓰지 않습니다.','npm run kr:check'),
+  gate:item('검토 가능 여부 확인','로컬 제한','시세 신선도 · 비용 · 구독 여유',
+    '로컬에서 시세 상태, 설정한 거래비용, 최근 기록한 Claude 사용률과 남은 검토 한도를 확인합니다. 사용량이 부족하면 일반 검토를 한 종목으로 줄이고, 긴급에도 여유가 없으면 모델 호출을 생략합니다.'),
+  sonnet:item('일반 자동 관찰','Sonnet','짧은 관찰 메모',
+    '일반 검토 조건과 예약 한도를 충족한 종목만 전달합니다. 사용량이 빠듯하면 한 종목만 확인합니다. 설정상 일반 자동 호출은 한국 거래일 하루 최대 '+krxBudgetCaps.full+'회입니다.'),
+  opus:item('긴급 자동 관찰','Opus','확인된 급변·주요 뉴스',
+    '새 급변이나 뉴스가 확인되고 긴급 검토권을 확보한 경우에만 먼저 검토합니다. 한국 거래일 하루 최대 '+krxBudgetCaps.urgent+'회, 일반과 합쳐 같은 슬롯에서 최대 한 번만 모델을 호출합니다.'),
+  watch:item('Claude 관찰 기록','읽기 전용','관찰 메모만 저장',
+    '자동 결과에는 근거, 반대 가능성과 무효화 조건을 담습니다. 목표 비중도, 독립 배심 표도, 주문도 만들지 않습니다.','.watch.json'),
+  rules:item('로컬 규칙 관찰','모델 미사용','시세 누락 · 긴급 신호 · 집중 점검',
+    '구독 여유가 없거나 모델이 실패해도 최신 시세 여부, 급변 신호, 보유 비중과 업종 집중을 로컬에서 확인합니다. 추가 결제나 API, 다른 계정으로 전환하지 않습니다.','npm run kr:fallback -- 점검파일.json'),
+  rulesDoc:item('규칙 관찰 기록','읽기 전용','비중 변경 없이 기록',
+    '규칙 관찰을 저장합니다. 수동 규칙 재검토에서 과거 시세를 현재 시세로 바꾸지 않습니다. 모의 비중 변경이나 배심을 만들지 않습니다.','.rules.json'),
+  reserve:item('수동 검토권 확보','사용자 요청','종목·비용·예산 확인',
+    '사용자가 일반 또는 긴급 검토를 선택합니다. 검토권을 확보한 회차만, 허용된 종목과 토론 범위에서 진행합니다. 필요 근거가 없으면 기존 모의 비중을 유지합니다.','npm run kr:claim -- full|urgent 점검파일.json'),
+  triage:item('일반 후보 선별','Opus','토론 후보 최대 2종목',
+    'Opus가 기존 유지 판단을 바꿀 만한 관측이 있는 후보만 선별합니다. 모두 유지라면 후속 모델을 부르지 않습니다.','debate-triage'),
+  jury:item('일반 독립 배심','별도 세션','증거 · 위험 · 반론',
+    '선별을 통과한 후보만 토론하고, 실제로 분리해 실행한 역할의 표만 남깁니다. 모의 비중을 바꾸려면 같은 방향의 독립 표 2개와 비용 기준이 필요합니다.'),
+  risk:item('긴급 독립 위험 검토','별도 확인','토론·배심 대신 위험 확인',
+    '확인된 긴급 신호 한 종목을 대상으로 반대 근거와 위험을 검토합니다. 토론·배심은 생략해도 별도 위험 검토, 최신 시세와 거래비용 기준은 적용합니다.'),
+  fable:item('모의 최종 판단','Fable','유지 또는 모의 비중안',
+    '비중을 변경할 근거가 남았을 때만 최종 판단을 맡깁니다. 검토권, 비용, 신선도나 필요한 의견이 부족하면 기존 비중을 유지합니다. 실주문을 만들지 않습니다.'),
+  validate:item('결과 검산과 저장','로컬 검증','시세·근거·비중·현금 확인',
+    '원래 점검 범위와 확정 시점 시세, 증거·비용, 집중 한도를 검증합니다. 통과한 모의 결과만 저장하고 사용자가 대시보드에서 불러올 수 있습니다.','npm run kr:validate -- 결과.json 점검파일.json'),
+  report:item('선택: 최종 보고','Opus','요청 시 검산한 근거 요약',
+    '기본 흐름에는 보고 모델 호출이 없습니다. 사용자가 원할 때 계좌 정보가 없는 검토 메모를 요약합니다. 비중·원장을 수정하거나 주문하지 않습니다.','closing-reporter')
 };
-const svgNS = 'http://www.w3.org/2000/svg';
-const svg = document.createElementNS(svgNS,'svg');
-svg.setAttribute('aria-hidden','true');
-svg.classList.add('flow-wires');
-graph.append(svg);
-const strengths = new Map();
-let selected = 'judge';
-let snapshot;
 
-function element(tag, text, className) {
-  const el = document.createElement(tag);
-  if (text) el.textContent = text;
-  if (className) el.className = className;
-  return el;
+export const krxFlowRoutes = {
+  shared:['data','gate'],
+  automatic:[['sonnet'],['opus']],
+  watch:['watch'],
+  rules:['rules','rulesDoc'],
+  reserve:['reserve'],
+  manual:[['triage','jury'],['risk']],
+  final:['fable','validate','report']
+};
+
+function el(tag, content, css) {
+  const result = document.createElement(tag);
+  if (content) result.textContent = content;
+  if (css) result.className = css;
+  return result;
 }
 
-for (const stage of stages) {
-  const button = element('button',null,'flow-node');
-  button.type = 'button';
-  button.dataset.stage = stage.id;
-  button.style.setProperty('--node-tone',stage.color);
-  button.setAttribute('aria-controls','flow-details');
-  button.append(
-    element('span',stage.subtitle,'flow-node-label'),
-    element('strong',stage.label),
-    element('span',stage.roles ? stage.roles.length+'개 역할' : '공통 입력','flow-node-meta')
-  );
-  button.onclick = ()=>{
-    selected = stage.id;
-    renderDetails();
-    drawEdges();
-  };
-  graph.append(button);
-  strengths.set(stage.id,button);
-}
+function mountKrxFlow(graph, details, legend) {
+  const buttons = new Map();
+  let active=null;
 
-function point(id, side, box) {
-  const rect = strengths.get(id).getBoundingClientRect();
-  const x = rect.left-box.left, y = rect.top-box.top;
-  return {
-    left:[x,y+rect.height/2], right:[x+rect.width,y+rect.height/2],
-    top:[x+rect.width/2,y], bottom:[x+rect.width/2,y+rect.height]
-  }[side];
-}
-
-function drawEdges() {
-  const box = graph.getBoundingClientRect();
-  if (!box.width) return;
-  const compact = getComputedStyle(graph).getPropertyValue('--flow-compact').trim()==='1';
-  svg.setAttribute('viewBox',`0 0 ${box.width} ${box.height}`);
-  svg.replaceChildren();
-  const defs = document.createElementNS(svgNS,'defs');
-  const arrow = document.createElementNS(svgNS,'marker');
-  Object.entries({id:'flow-arrow',viewBox:'0 0 8 8',refX:'7',refY:'4',markerWidth:'7',markerHeight:'7',orient:'auto'})
-    .forEach(([key,value])=>arrow.setAttribute(key,value));
-  const arrowTip = document.createElementNS(svgNS,'path');
-  arrowTip.setAttribute('d','M 0 0 L 8 4 L 0 8 Z');
-  arrowTip.setAttribute('fill','context-stroke');
-  arrow.append(arrowTip);
-  defs.append(arrow);
-  svg.append(defs);
-  const visible = feeds.filter(([from,to])=>trunk.has(from+':'+to) || from===selected || to===selected);
-  for (const [from,to] of visible) {
-    const bypass = !trunk.has(from+':'+to);
-    let shape;
-    if (bypass && compact) {
-      const [x1,y1] = point(from,'right',box);
-      const [x2,y2] = point(to,'right',box);
-      const rail = box.width - 7 - 4*pipelineStages.findIndex(stage=>stage.id===from)%16;
-      shape = `M ${x1},${y1} H ${rail} V ${y2} H ${x2}`;
-    } else if (bypass) {
-      const [x1,y1] = point(from,'top',box);
-      const [x2,y2] = point(to,'top',box);
-      const rail = 8 + 4*pipelineStages.findIndex(stage=>stage.id===from);
-      shape = `M ${x1},${y1} V ${rail} H ${x2} V ${y2}`;
-    } else if (compact) {
-      const [x1,y1] = point(from,'bottom',box);
-      const [x2,y2] = point(to,'top',box);
-      const middle = (y1+y2)/2;
-      shape = `M ${x1},${y1} C ${x1},${middle} ${x2},${middle} ${x2},${y2}`;
-    } else {
-      const [x1,y1] = point(from,'right',box);
-      const [x2,y2] = point(to,'left',box);
-      const middle = (x1+x2)/2;
-      shape = `M ${x1},${y1} C ${middle},${y1} ${middle},${y2} ${x2},${y2}`;
+  function select(key) {
+    for (const [other, button] of buttons) button.setAttribute('aria-expanded',String(key===other && key!==active));
+    if (active===key) {
+      active=null;
+      details.hidden=true;
+      return;
     }
-    const path = document.createElementNS(svgNS,'path');
-    path.setAttribute('d',shape);
-    path.setAttribute('marker-end','url(#flow-arrow)');
-    if (bypass) path.classList.add('bypass');
-    if (from===selected || to===selected) path.classList.add('selected');
-    svg.append(path);
+    active=key;
+    const data=krxFlowNodes[key];
+    const elements=[el('h3',data.label),el('p',data.detail)];
+    if (data.action) {
+      const command=el('p',null,'krx-flow-command');
+      command.append(el('code',data.action));
+      elements.push(command);
+    }
+    details.replaceChildren(...elements);
+    buttons.get(key).parentElement.append(details);
+    details.hidden=false;
   }
+
+  function steps(keys) {
+    const list=el('ol',null,'krx-flow-steps');
+    for (const key of keys) {
+      const data=krxFlowNodes[key], li=el('li',null,'krx-flow-step'), button=el('button',null,'krx-flow-node');
+      button.type='button';
+      button.dataset.flowNode=key;
+      button.setAttribute('aria-controls','flow-details');
+      button.setAttribute('aria-expanded','false');
+      button.append(el('span',data.tag,'krx-flow-tag'),el('strong',data.label),el('span',data.summary,'krx-flow-summary'));
+      button.addEventListener('click',()=>select(key));
+      buttons.set(key,button);
+      li.append(button);
+      list.append(li);
+    }
+    return list;
+  }
+
+  function forks(reviews, labels) {
+    const group=el('div',null,'krx-flow-forks');
+    reviews.forEach((review,index)=>{
+      const branch=el('div',null,'krx-flow-fork');
+      branch.append(el('h4',labels[index],'krx-flow-fork-label'),steps(review));
+      group.append(branch);
+    });
+    return group;
+  }
+
+  function lane(which, name, rule, children) {
+    const region=el('section',null,'krx-flow-lane');
+    region.dataset.lane=which;
+    const heading=el('h3',name);
+    heading.id='krx-flow-'+which;
+    region.setAttribute('aria-labelledby',heading.id);
+    region.append(heading,el('p',rule,'krx-flow-rule'),...children);
+    return region;
+  }
+
+  graph.replaceChildren();
+  graph.setAttribute('aria-label','한국장 자동·규칙·수동 분석 경로');
+  details.hidden=true;
+  const common=el('section',null,'krx-flow-common');
+  common.append(el('h3','공통 점검'),steps(krxFlowRoutes.shared));
+  const paths=el('div',null,'krx-flow-lanes');
+  paths.append(lane('auto','01  Claude 자동 관찰','일반 또는 긴급 중 한 경로만 · 슬롯당 모델 1회 이내',[
+    forks(krxFlowRoutes.automatic,['일반','긴급 신호 우선']),el('p','↓ 두 경로 모두 관찰 기록으로만 저장','krx-flow-merge'),steps(krxFlowRoutes.watch)
+  ]),lane('rules','02  모델 없이 계속','한도 부족 · 호출 실패 · 사용자가 규칙 모드 선택',[
+    steps(krxFlowRoutes.rules)
+  ]),lane('manual','03  수동 모의 검토','요청과 검토권이 있을 때만 · 검토 근거 없으면 유지',[
+    steps(krxFlowRoutes.reserve),
+    el('p','↓ 일반 또는 긴급 검토','krx-flow-merge'),
+    forks(krxFlowRoutes.manual,['일반 토론·배심','긴급 위험 확인']),
+    el('p','↓ 비중 변경 근거가 남으면','krx-flow-merge'),
+    steps(krxFlowRoutes.final)
+  ]));
+  const broker=el('aside',null,'krx-flow-broker');
+  broker.setAttribute('aria-label','실주문 안내');
+  broker.append(el('strong','실주문은 연결도 밖에서'),el('p','필요한 주문은 사용자가 증권사에서 직접 제출합니다. Claude와 이 대시보드는 주문을 전송하지 않습니다.'));
+  graph.append(common,el('p','↓ 점검 결과와 운영 방식에 따라 경로 선택','krx-flow-merge'),paths,broker);
+  legend.replaceChildren(el('span','단계를 누르면 세부 역할을 볼 수 있습니다.'),el('span','이 도식은 실행 구조이며, 이번 회차 실행 기록이 아닙니다.'));
+  return { destroy(){ graph.parentElement.append(details); graph.replaceChildren(); details.replaceChildren(); details.hidden=false; }};
 }
 
-function renderDetails() {
-  const stage = stages.find(item=>item.id===selected);
-  for (const [id,button] of strengths) button.setAttribute('aria-pressed',String(id===selected));
-  details.replaceChildren();
-  details.style.setProperty('--node-tone',stage.color);
-  const title = element('h3',stage.label);
-  const report = snapshot?.scans?.find(group=>group.id===stage.id);
-  const state = ({ok:'응답 완료',budget:'예산 한도',error:'응답 오류',skipped:'생략'})[report?.status];
-  if (state) title.append(element('span',state,'flow-result'));
-  const overview = element('div',null,'flow-overview');
-  overview.append(title);
-  if (snapshot?.panel && ['triage','jury','judge'].includes(selected)) {
-    const {debate,urgent,skip} = snapshot.panel;
-    overview.append(element('p',`토론 ${debate}/5 · 긴급 ${urgent} · 생략 ${skip}`,'flow-votes'));
-  }
-  const names = id=>stages.find(item=>item.id===id).label;
-  const inbound = feeds.filter(route=>route[1]===selected).map(([from])=>names(from)+' · '+payloads[from]);
-  const outbound = feeds.filter(route=>route[0]===selected).map(([,to])=>names(to)+' · '+payloads[selected]);
-  if (stage.roles) {
-    const sharedInput = selected==='news' ? '시장 데이터 · 최근 24시간 기사 제목과 출처' :
-      selected==='strategy' ? '시장 데이터 · 완료 일봉·주봉 및 대회 공개 전략' : '시장 데이터 · 공통 30분봉';
-    const inputIndex = inbound.indexOf('시장 데이터 · 시세 입력');
-    if (inputIndex>=0) inbound[inputIndex]=sharedInput;
-    else inbound.unshift(sharedInput);
-  }
-  if (!stage.roles) outbound.push('전략 분석·복기 · 완료 일봉 및 주봉');
-  if (!outbound.length) outbound.push('대시보드 · 최종 보고');
-  if (selected==='judge') outbound.push('대시보드 · 종목별 모의 매수·매도·유지');
-  for (const [label,items] of [['받는 정보',inbound],['보내는 정보',outbound]]) {
-    if (!items.length) continue;
-    const group = element('div',null,'flow-transfer');
-    group.append(element('h4',label));
-    const list = element('ul');
-    for (const item of items) list.append(element('li',item));
-    group.append(list);
-    overview.append(group);
-  }
-  details.append(overview);
-  const roles = element('ul',null,'flow-roles');
-  for (const [index,[name,task]] of (stage.roles || [['시장 데이터','확인된 종목의 30분봉, 일봉과 뉴스 출처를 각 분석 단계에 전달합니다.']]).entries()) {
-    const item = element('li');
-    item.append(element('strong',name),element('span',report?.rows?.[index]?.note || task));
-    roles.append(item);
-  }
-  const content = element('div',null,'flow-role-section');
-  content.append(roles);
-  if (selected==='strategy') content.append(renderCompetition());
-  details.append(content);
-}
-
-function renderCompetition() {
-  const section = element('section',null,'contest');
-  section.append(element('h4','공개 전략 참고 사례'));
-  const methods = element('ul',null,'contest-methods');
-  for (const method of competition.methods) {
-    const item = element('li');
-    const source = element('a',method.trader+' · '+method.result);
-    source.href = method.source;
-    item.append(element('strong',method.name),element('p',method.rule),source);
-    methods.append(item);
-  }
-  section.append(methods);
-  const ranking = element('details',null,'contest-ranking');
-  ranking.append(element('summary',competition.name+' 최종 1~10위'));
-  ranking.append(element('p',competition.division+' · 참가자 수익률 순위'));
-  const list = element('ol');
-  for (const [trader,percent] of competition.standings) {
-    const row = element('li');
-    const label = element('span',trader);
-    row.append(label,element('strong','+'+percent+'%'));
-    list.append(row);
-  }
-  ranking.append(list);
-  const source = element('a','대회 주최 측 공식 결과');
-  source.href = competition.source;
-  ranking.append(source);
-  section.append(ranking);
-  return section;
-}
-
+let mounted, display;
 export function updateFlow(mode, nextSnapshot, market) {
-  strengths.get('market').querySelector('.flow-node-label').textContent=market==='US'?'Alpaca IEX':'국내 시세';
-  snapshot = nextSnapshot;
-  badge.textContent = mode==='setup'?'연결 대기 · 전달 구조':nextSnapshot?.scans?'최근 분석 · 전달 구조':'분석 기록 대기';
-  renderDetails();
-  drawEdges();
+  const graph=document.getElementById('flow-map');
+  const details=document.getElementById('flow-details');
+  const badge=document.getElementById('flow-state');
+  const legend=graph?.parentElement.querySelector('.flow-legend');
+  if (!graph || !details || !badge || !legend) return;
+  const next=market==='US'?'US':'KRX';
+  if (display!==next) {
+    mounted?.destroy();
+    display=next;
+    graph.dataset.flowMarket=next;
+    if (next==='US') {
+      graph.setAttribute('aria-label','미국장 이전 모의 분석 전달 구조');
+      legend.replaceChildren(el('span','실선 · 입력 또는 검토 전달'),el('span','점선 · 선택 단계의 추가 전달 경로'));
+      mounted=mountLegacyFlow(graph,details,badge);
+    } else {
+      mounted=mountKrxFlow(graph,details,legend);
+    }
+  }
+  if (next==='US') mounted.update(mode,nextSnapshot);
+  else badge.textContent='한국장 · 실행 구조';
 }
-
-new ResizeObserver(drawEdges).observe(graph);
-renderDetails();
