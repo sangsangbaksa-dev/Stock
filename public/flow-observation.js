@@ -4,6 +4,7 @@ import {parseKrxHealth} from './krx-health.js';
 import {normaliseKrxModelReview} from './krx-watch-status.js';
 import {normaliseKrxDispatchRecord} from './krx-dispatch-record.js';
 import {krxBudgetCaps} from './krx-budget.js';
+import {krxSymbol} from './krx-result.js';
 
 const DAY=86400000, KST=9*3600000;
 const kstDay=ms=>new Date(ms+KST).toISOString().slice(0,10);
@@ -55,7 +56,18 @@ function watchReceipt(body) {
   const hinted=body.modelReview;
   const model=normaliseKrxModelReview(hinted,hinted?.requested===hinted?.responded?'watched':'partial-watch');
   if(!model||model.requested>body.rows.length||model.responded!==evidence.length) return null;
-  return {model,symbols:new Set(evidence.map(row=>row.symbol))};
+  const symbols=new Set(evidence.map(row=>row.symbol));
+  const snapshotSymbols=new Set(body.rows.map(row=>row.symbol));
+  const scope=body.reviewScope;
+  const scopedList=(list,length)=>Array.isArray(list)&&list.length===length&&new Set(list).size===length&&
+    list.every(symbol=>krxSymbol(symbol)&&snapshotSymbols.has(symbol));
+  // This is consistency within the imported watch, not verification of a provider
+  // request or the original packet. Legacy/mismatched scopes prove no membership.
+  const validScope=model.responded<model.requested&&typeof scope?.packetHash==='string'&&/^[a-f0-9]{64}$/.test(scope.packetHash)&&
+    scopedList(scope.symbols,model.requested)&&scopedList(scope.unansweredSymbols,model.requested-model.responded)&&
+    scope.unansweredSymbols.every(symbol=>!symbols.has(symbol)&&scope.symbols.includes(symbol))&&
+    [...symbols].every(symbol=>scope.symbols.includes(symbol));
+  return {model,symbols,requested:validScope?new Set(scope.symbols):null};
 }
 
 export function parseFlowImport(input,{now=Date.now()}={}) {
@@ -107,12 +119,14 @@ export function parseFlowImport(input,{now=Date.now()}={}) {
   const rows=report.routing.map(row=>{
     const quoteAt=row.quoteAt&&row.quoteAt<=at?row.quoteAt:null;
     const response=watch?.symbols.has(row.symbol)===true;
+    const requested=watch?.requested;
+    const requestStatus=response||requested?.has(row.symbol)?'requested':requested?'not-requested':null;
     const nodes=[...(quoteAt?['data']:[]),...(response?['watch']:[]),...(rules?['rulesDoc']:[]),...(ledgerAt?['saved']:[])];
     const stop=row.waiting?'시세 반응 대기 또는 시세 근거 불일치'
       :failed?'결과 파일에 점검 실패가 기록됨'
       :rules?.cause||null;
     return {symbol:row.symbol,name:row.name,route:row.route,notes:row.note,quoteAt,newsAt:row.newsAt,
-      sources:row.sources,conditions:row.invalidate,stop,response,nodes};
+      sources:row.sources,conditions:row.invalidate,stop,response,requestStatus,nodes};
   });
   return {state,record:freeze({kind,
     label:({ledger:'수동 판정 원장',rules:'규칙 관찰',watch:'자동 관찰',result:'가져온 분석 결과'})[kind],

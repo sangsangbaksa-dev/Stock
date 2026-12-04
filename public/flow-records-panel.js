@@ -1,6 +1,10 @@
 import {importedFreshness,noFlowRecords,recordedTime} from './flow-observation.js';
 
 const routes={debate:'일반 토론 배정',urgent:'긴급 경로 배정',skip:'토론 생략'};
+const responseSummary=row=>row.response?'응답 기록 있음':row.requestStatus==='requested'?'요청했으나 응답 없음':
+  row.requestStatus==='not-requested'?'요청 대상 아님':'응답 기록 없음';
+const responseDetail=row=>row.response?'응답이 파일에 기록됨':row.requestStatus==='requested'?'파일상 요청 대상이지만 응답 기록 없음':
+  row.requestStatus==='not-requested'?'파일상 요청 대상 아님':'확인할 수 있는 응답 기록 없음';
 export function createFlowRecordsPanel(doc,highlight) {
   const el=(tag,text,cls)=>{
     const node=doc.createElement(tag);
@@ -30,7 +34,7 @@ export function createFlowRecordsPanel(doc,highlight) {
     symbolLabel.hidden=!rows.length;
     symbol.replaceChildren(...rows.map(row=>{
       const name=row.name?row.name+' ('+row.symbol+')':row.symbol;
-      const evidence=entry.kind==='watch'?(row.response?' · 응답 기록 있음':' · 응답 기록 없음'):'';
+      const evidence=entry.kind==='watch'?' · '+responseSummary(row):'';
       return option(name+evidence,row.symbol);
     }));
     symbol.value=(rows.find(row=>row.symbol===preferred)||rows.find(row=>row.response)||rows[0])?.symbol||'';
@@ -67,10 +71,10 @@ export function createFlowRecordsPanel(doc,highlight) {
       field('정제 응답 해시 (SHA-256)',trace.replySha256);
     }
     if(row) {
-      if(entry.dispatch) field('회차와 종목의 구분',row.response?'요청 모델과 시간은 회차 전체 기록입니다.':
+      if(entry.dispatch) field('회차와 종목의 구분',row.requestStatus?'요청 모델과 시간은 회차 전체 기록입니다.':
         '요청 모델과 시간은 회차 전체 기록입니다. 이 종목이 요청에 포함됐는지는 확인할 수 없습니다.');
       field('종목 경로',routes[row.route]+' · 배정만으로는 실행을 증명하지 않음');
-      if(entry.kind==='watch') field('종목의 자동 응답',row.response?'응답이 파일에 기록됨':'확인할 수 있는 응답 기록 없음');
+      if(entry.kind==='watch') field('종목의 자동 응답',responseDetail(row));
       field('시세 시각',recordedTime(row.quoteAt));
       if(row.newsAt) field('뉴스 시각',recordedTime(row.newsAt));
       if(row.stop) field('정지·보류 이유',row.stop);
