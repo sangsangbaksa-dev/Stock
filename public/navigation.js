@@ -13,8 +13,7 @@ export function readDeskView(url, available) {
 
 export function deskViewUrl(url, view) {
   const next = new URL(url);
-  if (view === overview) next.searchParams.delete('view');
-  else next.searchParams.set('view', view);
+  next.searchParams.set('view', view);
   next.hash = '';
   return next;
 }
