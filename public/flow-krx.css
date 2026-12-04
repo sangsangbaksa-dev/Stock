@@ -21,7 +21,8 @@
   line-height: 1.55;
 }
 .krx-network-view { display: inline-flex; gap: 4px; }
-.krx-network-view-button, .krx-network-jump, .krx-network-import {
+.krx-network-view[hidden] { display: none; }
+.krx-network-view-button, .krx-network-jump, .krx-network-import, .krx-network-pane-button {
   min-height: 44px;
   padding: 0 11px;
   border: 1px solid #4b584a;
@@ -35,7 +36,7 @@
   color: #e5efcf;
   background: #344331;
 }
-.krx-network-view-button:hover, .krx-network-jump:hover, .krx-network-import:hover {
+.krx-network-view-button:hover, .krx-network-jump:hover, .krx-network-import:hover, .krx-network-pane-button:hover {
   border-color: var(--branch-tone,#b8c9a0);
   background: #2c362d;
 }
@@ -55,7 +56,37 @@
   border-radius: 50%;
   background: var(--branch-tone);
 }
+.krx-network-jump[aria-current="true"] {
+  border-color: var(--branch-tone);
+  background: color-mix(in srgb, var(--branch-tone) 13%, #202620);
+}
 .krx-network-import { display: inline-flex; align-items: center; margin-inline-start: auto; }
+.krx-network-selection, .krx-network-pane-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+}
+.krx-network-selection {
+  padding: 8px clamp(10px,2vw,24px);
+  border-top: 1px solid #3c473a;
+  background: #1d241d;
+}
+.krx-network-selected {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 3px 9px;
+  margin: 0;
+  font-size: 12px;
+  color: #b6c1af;
+}
+.krx-network-selected-title { color: #e9eddd; font-size: 13px; }
+.krx-network-pane-button:focus-visible {
+  outline: 2px solid var(--lime);
+  outline-offset: 2px;
+}
 
 .krx-network-viewport {
   isolation: isolate;
@@ -164,7 +195,15 @@
   padding: 16px clamp(10px,2vw,24px) 20px;
 }
 .krx-network-detail-tag { color: #bfd5a5; font-size: 11px; }
-.krx-network-detail-title { font-size: 18px; margin: 4px 0 8px; }
+.krx-network-detail-title {
+  font-size: 18px;
+  margin: 4px 0 8px;
+  scroll-margin-block-start: 132px;
+}
+.krx-network-detail-title:focus-visible { outline: 2px solid var(--lime); outline-offset: 3px; }
+@media(max-width:600px) {
+  .krx-network-detail-title { scroll-margin-block-start: 155px; }
+}
 .krx-network-role p { margin: 0 0 8px; font-size: 13px; line-height: 1.6; }
 .krx-network-command { overflow-wrap: anywhere; color: #e5efdc; }
 .krx-network-command code { font: 12px var(--mono); }

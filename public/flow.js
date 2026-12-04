@@ -22,7 +22,7 @@ export const krxFlowNodes = {
     '원본 점검 파일이 있을 때만 규칙 관찰을 저장합니다. 휴장·시세 오류로 점검 파일이 없으면 파일 대신 상태만 표시합니다. 수동 규칙 재검토에서 과거 시세를 현재 시세로 바꾸지 않습니다. 모의 비중 변경이나 배심을 만들지 않습니다.','.rules.json'),
   reserve:item('수동 검토권 확보','요청 시','종목·비용·예산 확인',
     '보유 전체 검증이 끝나고 일반 또는 긴급 검토권을 확보한 회차만 허용된 종목과 범위에서 진행합니다. 검토권이 없으면 수동 경로를 여기서 종료합니다. 긴급 검토권이 없으면 해당 신호를 일반 검토로 넘기지 않습니다. 수동 검토권은 하나씩 순차로 확보하며, 직전 검토 종료 뒤 실제 /usage를 갱신해야 다음 검토권을 확인할 수 있습니다. 같은 검토를 중복 실행하거나 지난 구간을 소급 실행하지 않습니다. '+slotLimit+'는 부여 상한이며 실제 부여 수는 더 적을 수 있습니다. '+dailyLimit,['npm run kr:claim -- full "점검파일.json"','npm run kr:claim -- urgent "점검파일.json"']),
-  triage:item('일반 후보 선별','Opus','토론 후보 0~'+maxKrxDebates+'종목',
+  triage:item('일반 후보 선별','Opus · High','토론 후보 0~'+maxKrxDebates+'종목',
     '보유 전체 확인 후 일반 검토권을 받은 종목 중, 유지 판단을 바꿀 만한 근거가 있는 후보만 최대 '+maxKrxDebates+'종목까지 선별합니다. 후보가 0종목이면 토론·배심과 후속 모델 호출을 생략합니다.','debate-triage'),
   debate:item('일반 토론','수동 검토','변경안과 기존 비중 유지 비교',
     '선별된 종목마다 비중 변경을 뒷받침하는 근거와 유지 쪽의 가장 강한 반론을 대조합니다. 두 판단을 가를 관측과 무효화 조건을 남깁니다. 한 기사나 공시를 여러 곳에서 인용해도 원출처는 하나입니다.'),
@@ -155,7 +155,7 @@ function vector(tag,attrs={}) {
 }
 
 function mountKrxFlow(graph, details, legend) {
-  const controls=new Map();
+  const controls=new Map(), jumpButtons=new Map();
   let active=null, actual=false, compact=null, scale=1;
   const scene=el('div',null,'krx-network-scene');
   const viewport=el('div',null,'krx-network-viewport');
@@ -207,11 +207,14 @@ function mountKrxFlow(graph, details, legend) {
   hint.id='krx-network-hint';
   const routes=el('nav',null,'krx-network-jumps');
   routes.setAttribute('aria-label','경로 바로가기');
-  function jump(key,focus=false) {
-    if (!compact && scale<.78) setZoom(true,key);
-    else if (actual) center(key);
+  function focusVisible(target) {
+    target.focus?.({preventScroll:true});
+    target.scrollIntoView?.({block:'nearest',inline:'nearest',behavior:'instant'});
+  }
+  function showOnMap(key) {
     if (active!==key) select(key);
-    if (focus) controls.get(key).focus?.({preventScroll:true});
+    if (actual) center(key);
+    focusVisible(controls.get(key));
   }
   for(const [key,label] of [
     ['gate','공통 점검'],['sonnet','일반 자동'],['opus','긴급 자동'],['rules','규칙 대체'],['reserve','수동 검토'],
@@ -220,7 +223,8 @@ function mountKrxFlow(graph, details, legend) {
     target.type='button';
     target.style.setProperty('--branch-tone',paint[krxFlowLayout[key][2]]);
     target.setAttribute('aria-controls',viewport.id);
-    target.addEventListener('click',()=>jump(key,true));
+    target.addEventListener('click',()=>showOnMap(key));
+    jumpButtons.set(key,target);
     routes.append(target);
   }
   const importLink=el('a','결과 불러오기','krx-network-import');
@@ -228,8 +232,22 @@ function mountKrxFlow(graph, details, legend) {
   importLink.dataset.deskRoute='latest-decision';
   routes.append(importLink);
 
+  const selection=el('div',null,'krx-network-selection');
+  const selectionStatus=el('p',null,'krx-network-selected');
+  selectionStatus.setAttribute('role','status');
+  const selectedTitle=el('strong',null,'krx-network-selected-title');
+  selectionStatus.append(el('span','선택한 역할'),selectedTitle);
+  const showDetail=el('button','역할 상세 보기','krx-network-pane-button');
+  showDetail.type='button';
+  showDetail.setAttribute('aria-controls','flow-details');
   const srTitle=el('h3',null,'krx-network-detail-title');
   srTitle.id='krx-network-detail-title';
+  srTitle.tabIndex=-1;
+  const revealDetails=()=>focusVisible(srTitle);
+  showDetail.addEventListener('click',revealDetails);
+  selection.append(selectionStatus,showDetail);
+  const detailsLive=details.getAttribute('aria-live');
+  details.removeAttribute('aria-live');
   details.setAttribute('aria-labelledby',srTitle.id);
   for(const key of Object.keys(krxFlowNodes)) {
     const data=krxFlowNodes[key], role=krxFlowLayout[key][2];
@@ -258,7 +276,10 @@ function mountKrxFlow(graph, details, legend) {
     for (const key of keys) {
       const li=el('li'), button=el('button',krxFlowNodes[key].label,'krx-network-detail-link');
       button.type='button';
-      button.addEventListener('click',()=>jump(key,true));
+      button.addEventListener('click',()=>{
+        select(key);
+        revealDetails();
+      });
       li.append(button);
       list.append(li);
     }
@@ -269,11 +290,23 @@ function mountKrxFlow(graph, details, legend) {
     active=key;
     const data=krxFlowNodes[key];
     for (const [id,button] of controls) button.setAttribute('aria-pressed',String(id===key));
+    for (const [id,button] of jumpButtons) {
+      if(id===key) button.setAttribute('aria-current','true');
+      else button.removeAttribute('aria-current');
+    }
     for (const {edge,from,to} of wires) edge.dataset.connected=String(from===key||to===key);
     const body=el('div',null,'krx-network-detail-body');
     const overview=el('div',null,'krx-network-role');
+    const tag=el('div',data.tag,'krx-network-detail-tag');
+    const paneHeader=el('div',null,'krx-network-pane-header');
+    const returnMap=el('button','지도에서 보기','krx-network-pane-button');
+    returnMap.type='button';
+    returnMap.setAttribute('aria-controls',viewport.id);
+    returnMap.addEventListener('click',()=>showOnMap(key));
+    selectedTitle.textContent=data.label;
     srTitle.textContent=data.label;
-    overview.append(el('div',data.tag,'krx-network-detail-tag'),srTitle,el('p',data.detail));
+    paneHeader.append(tag,returnMap);
+    overview.append(paneHeader,srTitle,el('p',data.detail));
     for(const line of [].concat(data.action||[])) {
       const command=el('p',null,'krx-network-command');
       command.append(el('code',line));
@@ -296,7 +329,13 @@ function mountKrxFlow(graph, details, legend) {
   }
   function size() {
     const available=viewport.clientWidth||world.width;
-    const nextCompact=!actual && available<640;
+    // Nested scrollbars in full-size mode must not toggle the control at the breakpoint.
+    const canZoom=(viewport.offsetWidth||available)<world.width;
+    if (!canZoom) actual=false;
+    view.hidden=!canZoom;
+    zoomButtons[1].disabled=!canZoom;
+    zoomButtons.forEach((button,i)=>button.setAttribute('aria-pressed',String(i===Number(actual))));
+    const nextCompact=!actual && available<860;
     const box=nextCompact?portrait:world;
     if(compact!==nextCompact) {
       compact=nextCompact;
@@ -314,7 +353,7 @@ function mountKrxFlow(graph, details, legend) {
       canvas.style.setProperty('--world-width',box.width+'px');
       canvas.style.setProperty('--world-height',box.height+'px');
     }
-    scale=actual?1:Math.min(1,available/box.width);
+    scale=actual?1:Math.min(compact?1.2:1,available/box.width);
     scene.style.setProperty('--map-width',box.width*scale+'px');
     scene.style.setProperty('--map-height',box.height*scale+'px');
     canvas.style.setProperty('--map-scale',String(scale));
@@ -327,14 +366,13 @@ function mountKrxFlow(graph, details, legend) {
   }
   function setZoom(zoom,key) {
     actual=zoom;
-    zoomButtons.forEach((button,i)=>button.setAttribute('aria-pressed',String(i===Number(actual))));
     size();
     center(key);
   }
   const broker=el('aside',null,'krx-network-broker');
   broker.setAttribute('aria-label','실주문 연결 상태');
   broker.append(el('strong','현재 실주문 미연결'),el('span','분석·모의 검토 전용. 증권사로 주문을 전송하지 않습니다.'));
-  graph.append(header,routes,viewport,hint,broker);
+  graph.append(header,routes,selection,viewport,hint,broker);
   const key=el('ul',null,'krx-network-key');
   for (const [role,label] of Object.entries({common:'공통',ordinary:'일반',urgent:'긴급',rules:'규칙 대체',manual:'수동·판정'})) {
     const entry=el('li',label);
@@ -353,6 +391,7 @@ function mountKrxFlow(graph, details, legend) {
     graph.replaceChildren();
     details.replaceChildren();
     details.removeAttribute('aria-labelledby');
+    if(detailsLive!==null) details.setAttribute('aria-live',detailsLive);
     details.hidden=false;
   }};
 }
