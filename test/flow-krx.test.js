@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {krxFlowNodes,krxFlowRoutes,updateFlow} from '../public/flow.js';
-import {krxBudgetCaps} from '../public/krx-budget.js';
+import {dailyUsage,krxSlotCaps} from '../public/krx-budget.js';
 import {maxKrxDebates,maxKrxHoldings} from '../public/krx-sweep.js';
 
 test('KRX graph keeps ordinary/urgent Claude and rules-only lanes separate from approved manual checks',()=>{
@@ -20,8 +20,15 @@ test('KRX graph keeps ordinary/urgent Claude and rules-only lanes separate from 
   ]);
   assert.equal(krxFlowNodes.sonnet.tag,'Sonnet');
   assert.equal(krxFlowNodes.opus.tag,'Opus');
-  assert.match(krxFlowNodes.sonnet.detail,new RegExp('최대 '+krxBudgetCaps.full+'회'));
-  assert.match(krxFlowNodes.opus.detail,new RegExp('최대 '+krxBudgetCaps.urgent+'회'));
+  const slotLimit='30분 구간 상한 일반 '+krxSlotCaps.full+'회 / 긴급 '+krxSlotCaps.urgent+'회';
+  assert.ok(krxFlowNodes.sonnet.detail.includes(slotLimit));
+  assert.ok(krxFlowNodes.opus.detail.includes(slotLimit));
+  assert.match(krxFlowNodes.sonnet.detail,/실제 부여 횟수는 .*더 적을 수 있습니다/);
+  assert.match(krxFlowNodes.opus.detail,/예약 자동 실행은 일반과 긴급을 합쳐 구간당 최대 한 번/);
+  assert.ok(krxFlowNodes.reserve.detail.includes(slotLimit));
+  assert.match(krxFlowNodes.reserve.detail,/하나씩 순차로.*종료 뒤 실제 \/usage를 갱신/);
+  assert.match(krxFlowNodes.reserve.detail,/중복 실행하거나 지난 구간을 소급 실행하지 않습니다/);
+  assert.ok(krxFlowNodes.reserve.detail.includes('주간 한도의 '+(dailyUsage.cap/100)+'% 보호 한도'));
   assert.match(krxFlowNodes.watch.detail,/목표 비중도, 독립 배심 표도, 주문도 만들지 않습니다/);
   assert.match(krxFlowNodes.rules.detail,/추가 결제나 API, 다른 계정으로 전환하지 않습니다/);
   assert.equal(krxFlowNodes.fable.tag,'Fable');
@@ -81,6 +88,8 @@ test('KRX graph renders all role buttons and expands nearby details without fabr
   assert.equal(laneGroup.attributes['aria-labelledby'],'krx-flow-route-switch');
   assert.equal(rendered.find(n=>n.id==='krx-flow-route-switch').textContent,'보유 전체 점검 후 경로 선택');
   assert.match(flatten(laneGroup.children[0]).find(n=>n.className==='krx-flow-stop').textContent,/일반 관찰로 넘기지 않고 모델 없이/);
+  assert.match(flatten(laneGroup.children[0]).find(n=>n.className==='krx-flow-rule').textContent,/예약 자동 실행은.*구간당 최대 1회/);
+  assert.match(flatten(laneGroup.children[2]).find(n=>n.className==='krx-flow-rule').textContent,/하나씩 순차 검토.*실제 사용량 갱신/);
   assert.deepEqual(laneGroup.children.map(n=>n.dataset.lane),['auto','rules','manual']);
   assert.deepEqual(flatten(common).filter(n=>n.dataset.flowNode).map(n=>n.dataset.flowNode),['data','gate']);
   assert.deepEqual(laneGroup.children.map(lane=>flatten(lane).filter(n=>n.dataset.flowNode).map(n=>n.dataset.flowNode)),[
