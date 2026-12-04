@@ -19,11 +19,11 @@
 .krx-flow-fork-label{color:var(--muted);font-size:12px;font-weight:600;margin:0 0 7px}
 .krx-flow-steps{display:grid;grid-template-columns:minmax(0,1fr);gap:20px 16px;margin:0;padding:0;list-style:none}
 .krx-flow-common > .krx-flow-steps{grid-template-columns:repeat(2,minmax(0,1fr))}
-.krx-flow-lane[data-lane="manual"] > .krx-flow-steps:last-child{grid-template-columns:repeat(3,minmax(0,1fr))}
+.krx-flow-lane[data-lane="manual"] > .krx-flow-steps:has([data-flow-node="fable"]){grid-template-columns:repeat(2,minmax(0,1fr))}
 .krx-flow-step{position:relative;min-width:0}
 .krx-flow-step + .krx-flow-step::before{content:"↓";position:absolute;top:-19px;left:10px;color:#a3b096;font:500 13px var(--mono)}
 .krx-flow-common > .krx-flow-steps > .krx-flow-step + .krx-flow-step::before,
-.krx-flow-lane[data-lane="manual"] > .krx-flow-steps:last-child > .krx-flow-step + .krx-flow-step::before{content:"→";left:-14px;top:31px}
+.krx-flow-lane[data-lane="manual"] > .krx-flow-steps:has([data-flow-node="fable"]) > .krx-flow-step + .krx-flow-step::before{content:"→";left:-14px;top:31px}
 .krx-flow-node{
   width:100%;min-height:78px;display:grid;gap:4px;text-align:left;padding:9px 11px;
   border:1px solid #515c46;border-radius:4px;background:#272f22;color:var(--text);
@@ -36,17 +36,21 @@
 .krx-flow-broker{margin-top:12px;border-style:dashed;display:grid;gap:4px}
 .krx-flow-broker strong{font-size:13px;color:var(--orange)}
 .krx-flow-broker p{font-size:12px}
-.flow-map[data-flow-market="KRX"] .flow-details[hidden]{display:none}
-.flow-map[data-flow-market="KRX"] .flow-details{display:block;padding:10px 3px 1px;border:0;background:none;overflow-wrap:anywhere}
-.flow-map[data-flow-market="KRX"] .flow-details h3{font-size:14px;margin:0 0 4px}
-.flow-map[data-flow-market="KRX"] .flow-details p{font-size:12px}
+.krx-flow-details[hidden]{display:none}
+.krx-flow-details{display:block;padding:10px 3px 1px;overflow-wrap:anywhere}
+.krx-flow-details p{font-size:12px;margin:0 0 7px}
+.krx-flow-jump{color:var(--lime);display:inline-block;font-size:12px;text-decoration:underline}
+.krx-flow-stop{margin:10px 0;color:#e4c49b;font-size:12px;line-height:1.5}
+.krx-flow-optional{margin-top:12px;padding:14px 18px;border:1px dashed #66735d;background:var(--panel);min-width:0}
+.krx-flow-optional h3{font-size:14px;margin:0 0 8px}
+.krx-flow-node:focus-visible,.krx-flow-jump:focus-visible{outline:2px solid var(--lime);outline-offset:3px}
 .krx-flow-command{margin-top:5px;color:var(--text);overflow-wrap:anywhere}
 .krx-flow-command code{font:inherit;font-family:var(--mono)}
 @media(max-width:730px){
   .flow-map[data-flow-market="KRX"]{padding:12px}
   .krx-flow-lanes{grid-template-columns:minmax(0,1fr)}
-  .krx-flow-lane[data-lane="manual"] > .krx-flow-steps:last-child{grid-template-columns:minmax(0,1fr)}
-  .krx-flow-lane[data-lane="manual"] > .krx-flow-steps:last-child > .krx-flow-step + .krx-flow-step::before{content:"↓";left:10px;top:-19px}
+  .krx-flow-lane[data-lane="manual"] > .krx-flow-steps:has([data-flow-node="fable"]){grid-template-columns:minmax(0,1fr)}
+  .krx-flow-lane[data-lane="manual"] > .krx-flow-steps:has([data-flow-node="fable"]) > .krx-flow-step + .krx-flow-step::before{content:"↓";left:10px;top:-19px}
 }
 @media(max-width:450px){
   .krx-flow-common,.krx-flow-lane,.krx-flow-broker{padding:12px}

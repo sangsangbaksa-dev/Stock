@@ -3,7 +3,7 @@ import {krxBudgetCaps} from './krx-budget.js';
 
 const item = (label, tag, summary, detail, action=null) => ({label,tag,summary,detail,action});
 export const krxFlowNodes = {
-  data:item('공개 시장 데이터 점검','로컬 터미널','상장주 목록 · 완료 시세 · 공시·뉴스',
+  data:item('공개 시장 데이터 점검','로컬 터미널','상장주 목록 · 완료 시세 · 관련 뉴스',
     '코스피·코스닥·코넥스 상장주 전체를 1차 선별합니다. 장중에는 보유종목과 제한된 신규 후보의 최신 완결 30분봉과 직전 거래일 일봉, 출처와 확인 시각을 확인합니다. 오래되거나 상충하는 시세는 검토 근거로 쓰지 않습니다.','npm run kr:check'),
   gate:item('검토 가능 여부 확인','로컬 제한','사용자 명령 · 시세 · 비용 · 구독',
     '로컬에서 적용한 사용자 명령, 시세 상태, 거래비용과 Claude 사용량을 함께 확인합니다. 긴급만 설정하면 확인된 긴급 신호만, 규칙 관찰만 설정하면 Claude를 부르지 않습니다. 사용량이 부족하면 일반 검토를 한 종목으로 줄이고, 긴급에도 여유가 없으면 모델 호출을 생략합니다.'),
@@ -16,9 +16,9 @@ export const krxFlowNodes = {
   rules:item('로컬 규칙 관찰','모델 미사용','시세 누락 · 긴급 신호 · 집중 점검',
     '구독 여유가 없거나 모델이 실패해도 최신 시세 여부, 급변 신호, 보유 비중과 업종 집중을 로컬에서 확인합니다. 추가 결제나 API, 다른 계정으로 전환하지 않습니다.','npm run kr:fallback -- 점검파일.json'),
   rulesDoc:item('규칙 관찰 기록','읽기 전용','비중 변경 없이 기록',
-    '규칙 관찰을 저장합니다. 수동 규칙 재검토에서 과거 시세를 현재 시세로 바꾸지 않습니다. 모의 비중 변경이나 배심을 만들지 않습니다.','.rules.json'),
+    '원본 점검 파일이 있을 때만 규칙 관찰을 저장합니다. 휴장·시세 오류로 점검 파일이 없으면 파일 대신 상태만 표시합니다. 수동 규칙 재검토에서 과거 시세를 현재 시세로 바꾸지 않습니다. 모의 비중 변경이나 배심을 만들지 않습니다.','.rules.json'),
   reserve:item('수동 검토권 확보','사용자 요청','종목·비용·예산 확인',
-    '사용자가 일반 또는 긴급 검토를 선택합니다. 검토권을 확보한 회차만, 허용된 종목과 토론 범위에서 진행합니다. 필요 근거가 없으면 기존 모의 비중을 유지합니다.','npm run kr:claim -- full|urgent 점검파일.json'),
+    '사용자가 일반 또는 긴급 검토를 선택합니다. 검토권을 확보한 회차만, 허용된 종목과 토론 범위에서 진행합니다. 필요 근거가 없으면 기존 모의 비중을 유지합니다.',['npm run kr:claim -- full "점검파일.json"','npm run kr:claim -- urgent "점검파일.json"']),
   triage:item('일반 후보 선별','Opus','토론 후보 최대 2종목',
     'Opus가 기존 유지 판단을 바꿀 만한 관측이 있는 후보만 선별합니다. 모두 유지라면 후속 모델을 부르지 않습니다.','debate-triage'),
   jury:item('일반 독립 배심','별도 세션','증거 · 위험 · 반론',
@@ -29,6 +29,8 @@ export const krxFlowNodes = {
     '비중을 변경할 근거가 남았을 때만 최종 판단을 맡깁니다. 검토권, 비용, 신선도나 필요한 의견이 부족하면 기존 비중을 유지합니다. 실주문을 만들지 않습니다.'),
   validate:item('결과 검산과 저장','로컬 검증','시세·근거·비중·현금 확인',
     '원래 점검 범위와 확정 시점 시세, 증거·비용, 집중 한도를 검증합니다. 통과한 모의 결과만 저장하고 사용자가 대시보드에서 불러올 수 있습니다.','npm run kr:validate -- 결과.json 점검파일.json'),
+  hold:item('유지 · 검토 종료','추가 호출 없음','근거 부족 또는 검산 불합격',
+    '검토권을 얻지 못하거나 새 근거, 독립 의견, 비용 검산 중 하나라도 부족하면 모의 비중을 그대로 두고 해당 변경안을 마칩니다.'),
   report:item('선택: 최종 보고','Opus','요청 시 검산한 근거 요약',
     '기본 흐름에는 보고 모델 호출이 없습니다. 사용자가 원할 때 계좌 정보가 없는 검토 메모를 요약합니다. 비중·원장을 수정하거나 주문하지 않습니다.','closing-reporter')
 };
@@ -40,7 +42,9 @@ export const krxFlowRoutes = {
   rules:['rules','rulesDoc'],
   reserve:['reserve'],
   manual:[['triage','jury'],['risk']],
-  final:['fable','validate','report']
+  final:['fable','validate'],
+  hold:['hold'],
+  optional:['report']
 };
 
 function el(tag, content, css) {
@@ -51,41 +55,58 @@ function el(tag, content, css) {
 }
 
 function mountKrxFlow(graph, details, legend) {
-  const buttons = new Map();
+  const controls = new Map();
   let active=null;
 
   function select(key) {
-    for (const [other, button] of buttons) button.setAttribute('aria-expanded',String(key===other && key!==active));
-    if (active===key) {
-      active=null;
-      details.hidden=true;
-      return;
+    const selected=controls.get(key);
+    const repeated=active===key;
+    if (active!==null) {
+      const previous=controls.get(active);
+      previous.button.setAttribute('aria-expanded','false');
+      previous.panel.hidden=true;
     }
-    active=key;
-    const data=krxFlowNodes[key];
-    const elements=[el('h3',data.label),el('p',data.detail)];
-    if (data.action) {
-      const command=el('p',null,'krx-flow-command');
-      command.append(el('code',data.action));
-      elements.push(command);
-    }
-    details.replaceChildren(...elements);
-    buttons.get(key).parentElement.append(details);
-    details.hidden=false;
+    active=repeated?null:key;
+    if (active===null) return;
+    selected.button.setAttribute('aria-expanded','true');
+    selected.panel.hidden=false;
   }
 
   function steps(keys) {
     const list=el('ol',null,'krx-flow-steps');
     for (const key of keys) {
       const data=krxFlowNodes[key], li=el('li',null,'krx-flow-step'), button=el('button',null,'krx-flow-node');
+      const panel=el('div',null,'krx-flow-details');
+      panel.id='krx-flow-panel-'+key;
+      panel.hidden=true;
       button.type='button';
+      button.id='krx-flow-button-'+key;
       button.dataset.flowNode=key;
-      button.setAttribute('aria-controls','flow-details');
+      button.setAttribute('aria-controls',panel.id);
       button.setAttribute('aria-expanded','false');
+      panel.setAttribute('aria-labelledby',button.id);
       button.append(el('span',data.tag,'krx-flow-tag'),el('strong',data.label),el('span',data.summary,'krx-flow-summary'));
       button.addEventListener('click',()=>select(key));
-      buttons.set(key,button);
-      li.append(button);
+      panel.append(el('p',data.detail));
+      for(const line of [].concat(data.action||[])) {
+        const command=el('p',null,'krx-flow-command');
+        command.append(el('code',line));
+        panel.append(command);
+      }
+      if (key==='gate') {
+        const link=el('a','사용자 명령 열기','krx-flow-jump');
+        link.href='/?view=commands';
+        link.dataset.deskRoute='commands';
+        panel.append(link);
+      }
+      if (key==='reserve') {
+        const link=el('a','운영 지침 열기','krx-flow-jump');
+        link.href='/?view=guide';
+        link.dataset.deskRoute='guide';
+        panel.append(link);
+      }
+      controls.set(key,{button,panel});
+      li.append(button,panel);
       list.append(li);
     }
     return list;
@@ -118,20 +139,26 @@ function mountKrxFlow(graph, details, legend) {
   common.append(el('h3','공통 점검'),steps(krxFlowRoutes.shared));
   const paths=el('div',null,'krx-flow-lanes');
   paths.append(lane('auto','01  Claude 자동 관찰','일반 또는 긴급 중 한 경로만 · 슬롯당 모델 1회 이내',[
-    forks(krxFlowRoutes.automatic,['일반','긴급 신호 우선']),el('p','↓ 두 경로 모두 관찰 기록으로만 저장','krx-flow-merge'),steps(krxFlowRoutes.watch)
+    forks(krxFlowRoutes.automatic,['일반 허용 슬롯','확인된 긴급 신호 우선']),
+    el('p','긴급 검토권이 없으면 허용된 일반 슬롯에서만 일반을 시도합니다. 둘 다 불가하면 모델 없이 계속합니다.','krx-flow-stop'),
+    el('p','↓ 성공한 모델 응답만 관찰 기록으로 저장','krx-flow-merge'),steps(krxFlowRoutes.watch)
   ]),lane('rules','02  모델 없이 계속','한도 부족 · 호출 실패 · 사용자가 규칙 모드 선택',[
     steps(krxFlowRoutes.rules)
   ]),lane('manual','03  수동 모의 검토','요청과 검토권이 있을 때만 · 검토 근거 없으면 유지',[
     steps(krxFlowRoutes.reserve),
     el('p','↓ 일반 또는 긴급 검토','krx-flow-merge'),
-    forks(krxFlowRoutes.manual,['일반 토론·배심','긴급 위험 확인']),
-    el('p','↓ 비중 변경 근거가 남으면','krx-flow-merge'),
-    steps(krxFlowRoutes.final)
+    forks(krxFlowRoutes.manual,['일반: 새 근거가 있어야 토론·배심','긴급: 별도 위험 확인']),
+    el('p','↓ 변경 근거가 남은 경우에만 최종 판단과 검산으로 진행','krx-flow-merge'),
+    steps(krxFlowRoutes.final),
+    el('p','검토권 없음 · 새 근거 부족 · 기준 불충족이면 여기서 종료합니다.','krx-flow-stop'),
+    steps(krxFlowRoutes.hold)
   ]));
   const broker=el('aside',null,'krx-flow-broker');
   broker.setAttribute('aria-label','실주문 안내');
   broker.append(el('strong','실주문은 연결도 밖에서'),el('p','필요한 주문은 사용자가 증권사에서 직접 제출합니다. Claude와 이 대시보드는 주문을 전송하지 않습니다.'));
-  graph.append(common,el('p','↓ 점검 결과와 운영 방식에 따라 경로 선택','krx-flow-merge'),paths,broker);
+  const optional=el('aside',null,'krx-flow-optional');
+  optional.append(el('h3','요청한 경우에만'),steps(krxFlowRoutes.optional));
+  graph.append(common,el('p','↓ 점검 결과와 운영 방식에 따라 경로 선택','krx-flow-merge'),paths,optional,broker);
   legend.replaceChildren(el('span','단계를 누르면 세부 역할을 볼 수 있습니다.'),el('span','이 도식은 실행 구조이며, 이번 회차 실행 기록이 아닙니다.'));
   return { destroy(){ graph.parentElement.append(details); graph.replaceChildren(); details.replaceChildren(); details.hidden=false; }};
 }
