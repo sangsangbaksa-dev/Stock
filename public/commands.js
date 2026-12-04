@@ -49,13 +49,15 @@ export function startCommandForm(doc,win) {
     unlock=el('unlock'), connected=el('connected'), sync=el('sync-status'), version=el('version');
   let session=null, syncing=false, dirty=false, staleDraft=false, reauthRevision=null, lastChecked=0;
   let draft=blank();
-  let healthyStorage=true;
+  let healthyStorage=true, hasLocalDraft=false;
   const setStatus=(message,error=false)=>{
     status.textContent=message;
     status.dataset.error=String(error);
   };
   try {
-    draft=restoreCommandDraft(win.localStorage.getItem(key));
+    const raw=win.localStorage.getItem(key);
+    draft=restoreCommandDraft(raw);
+    hasLocalDraft=raw!==null;
   } catch {
     healthyStorage=false;
     setStatus('저장된 명령을 열 수 없습니다. 새로 작성하거나 JSON으로 내려받으세요.',true);
@@ -98,6 +100,7 @@ export function startCommandForm(doc,win) {
     try {
       win.localStorage.setItem(key,JSON.stringify(record));
       draft=record;
+      hasLocalDraft=true;
       dirty=false;
       setStatus('이 브라우저에만 저장했습니다. 터미널에는 아직 적용되지 않았습니다.');
     } catch {
@@ -115,7 +118,7 @@ export function startCommandForm(doc,win) {
       note.value=record.note;
       dates();
     };
-    const summary=el('summary');
+    const summary=el('summary'), loadDraft=el('load-draft');
     function paint(){
       const reader=session?.role==='reader';
       const editing=session?.role==='owner';
@@ -128,6 +131,10 @@ export function startCommandForm(doc,win) {
       save.hidden=!!session;
       publish.hidden=!editing;
       publish.disabled=!editing||syncing||staleDraft;
+      if(loadDraft){
+        loadDraft.hidden=!editing||!hasLocalDraft;
+        loadDraft.disabled=!editing||syncing||staleDraft||!hasLocalDraft;
+      }
       unlock.disabled=syncing;
       el('refresh').disabled=syncing;
       el('lock').disabled=syncing;
@@ -213,6 +220,15 @@ export function startCommandForm(doc,win) {
         show(draft);
         updateSync('잠갔습니다. 공유 명령을 보려면 코드를 다시 입력하세요.');
       });
+    });
+    loadDraft?.addEventListener('click',()=>{
+      if(session?.role!=='owner'||syncing||staleDraft||!hasLocalDraft) return;
+      if(dirty&&!win.confirm('편집 중인 내용을 이 기기에 저장한 초안으로 바꿀까요?')) return;
+      show(draft);
+      dirty=true;
+      const expired=draft.untilDate&&draft.untilDate<koreanCommandDay();
+      setStatus(expired?'이 기기의 초안이 만료됐습니다. 종료일을 고친 뒤 공유 저장하세요.':
+        '이 기기의 초안을 편집기에 불러왔습니다. 공유 저장 전에는 다른 기기에 보이지 않습니다.',!!expired);
     });
     publish.addEventListener('click',()=>{
       const record=read();
