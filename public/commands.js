@@ -44,6 +44,9 @@ export function startCommandForm(doc,win) {
   if (!form) return;
   const el=name=>doc.getElementById('command-'+name);
   const mode=el('mode'), until=el('until'), note=el('note'), save=el('save'), download=el('download'),status=el('status');
+  const publish=el('publish'), unlockForm=el('unlock-form'), credential=el('access-code'),
+    unlock=el('unlock'), connected=el('connected'), sync=el('sync-status'), version=el('version');
+  let session=null, syncing=false, dirty=false;
   let draft=blank();
   let healthyStorage=true;
   const setStatus=(message,error=false)=>{
@@ -61,7 +64,7 @@ export function startCommandForm(doc,win) {
   note.value=draft.note;
   function dates() {
     const restricted=mode.value!=='normal';
-    until.disabled=!restricted;
+    until.disabled=!restricted || session?.role==='reader';
     until.required=restricted;
     until.min=koreanCommandDay();
   }
@@ -84,6 +87,7 @@ export function startCommandForm(doc,win) {
   form.addEventListener('submit',event=>event.preventDefault());
   form.addEventListener('input',()=>{
     dates();
+    dirty=true;
     setStatus('변경사항이 아직 저장되지 않았습니다.');
   });
   mode.addEventListener('change',dates);
@@ -92,11 +96,115 @@ export function startCommandForm(doc,win) {
     if (!record) return;
     try {
       win.localStorage.setItem(key,JSON.stringify(record));
+      draft=record;
+      dirty=false;
       setStatus('이 브라우저에만 저장했습니다. 터미널에는 아직 적용되지 않았습니다.');
     } catch {
       setStatus('이 브라우저에서 저장하지 못했습니다. JSON 다운로드는 사용할 수 있습니다.',true);
     }
   });
+  if (publish && unlockForm && credential && unlock && connected && sync && version) {
+    const updateSync=(message,error=false)=>{
+      sync.textContent=message;
+      sync.dataset.error=String(error);
+    };
+    const show=(record)=>{
+      mode.value=record.mode;
+      until.value=record.untilDate||'';
+      note.value=record.note;
+      dates();
+    };
+    function paint(){
+      const reader=session?.role==='reader';
+      const editing=session?.role==='owner';
+      unlockForm.hidden=!!session;
+      connected.hidden=!session;
+      mode.disabled=reader||syncing;
+      dates();
+      if (syncing) until.disabled=true;
+      note.readOnly=reader||syncing;
+      save.hidden=!!session;
+      publish.hidden=!editing;
+      publish.disabled=!editing||syncing;
+      unlock.disabled=syncing;
+      el('refresh').disabled=syncing;
+      el('lock').disabled=syncing;
+      version.textContent=!session?'':session.updatedAt?
+        (session.expired?'제한 기간이 끝나 현재 모드는 기본값입니다. ':'')+
+        '공유본 저장: '+new Intl.DateTimeFormat('ko-KR',{dateStyle:'medium',timeStyle:'short',
+          timeZone:'Asia/Seoul'}).format(new Date(session.updatedAt))+' KST':'아직 공유된 명령이 없습니다.';
+    }
+    async function query(method,body,etag) {
+      const response=await win.fetch('/api/operator-command',{
+        method,cache:'no-store',credentials:'same-origin',
+        headers:{...(body?{'Content-Type':'application/json'}:{}),...(etag?{'If-Match':etag}:{})},
+        ...(body?{body:JSON.stringify(body)}:{})
+      });
+      if(!response.ok) throw Object.assign(Error('sync'),{status:response.status});
+      return response.json();
+    }
+    const failure=(error)=>error.status===401?'유효한 접근 코드로 잠금을 해제하세요.':
+      error.status===409?'다른 기기에서 먼저 저장했습니다. 공유본을 다시 불러온 뒤 수정하세요.':
+      error.status===503?'공유 설정을 사용할 수 없습니다. 이 기기의 초안과 JSON은 사용할 수 있습니다.':
+      error.status===400?'명령 형식과 종료일을 확인하세요.':'공유 명령에 연결하지 못했습니다.';
+    async function busy(action){
+      if(syncing) return;
+      syncing=true;
+      paint();
+      try {await action();}
+      catch(error){updateSync(failure(error),true);}
+      finally {syncing=false;paint();}
+    }
+    async function refresh(){
+      session=await query('GET');
+      if (session.command || session.role==='reader') {
+        show(session.command??blank());
+        dirty=false;
+        setStatus('');
+      }
+      updateSync(session.role==='owner'?'관리 모드입니다. 공유 저장을 누르면 다른 기기에서 읽을 수 있습니다.':
+        '읽기 전용입니다. 공유 명령을 수정할 수 없습니다.');
+    }
+    unlockForm.addEventListener('submit',event=>{
+      event.preventDefault();
+      const token=credential.value.trim();
+      credential.value='';
+      if(!token) return;
+      busy(async()=>{
+        await query('POST',{token});
+        await refresh();
+      });
+    });
+    el('refresh').addEventListener('click',()=>{
+      if(dirty&&!win.confirm('이 기기에서 편집 중인 내용을 버리고 최신 공유본을 불러올까요?')) return;
+      busy(refresh);
+    });
+    el('lock').addEventListener('click',()=>busy(async()=>{
+      await query('DELETE');
+      session=null;
+      dirty=false;
+      show(draft);
+      updateSync('잠갔습니다. 공유 명령을 보려면 코드를 다시 입력하세요.');
+    }));
+    publish.addEventListener('click',()=>{
+      const record=read();
+      if(!record || session?.role!=='owner') return;
+      busy(async()=>{
+        session=await query('PUT',record,session.revision);
+        dirty=false;
+        show(session.command);
+        setStatus('공유 저장했습니다.');
+        updateSync('최신 명령이 다른 잠금 해제 기기에서 열립니다.');
+      });
+    });
+    busy(async()=>{
+      try {await refresh();}
+      catch(error) {
+        if(error.status!==401) throw error;
+        updateSync('기기 간 공유를 사용하려면 관리 코드 또는 읽기 코드를 입력하세요.');
+      }
+    });
+  }
   download.addEventListener('click',()=>{
     const record=read();
     if (!record) return;
