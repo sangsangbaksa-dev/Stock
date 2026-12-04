@@ -350,3 +350,29 @@ test('native subprocess receives no API or broker keys and has only one prompt t
   assert.equal(args[args.indexOf('--max-turns')+1],'1');
   assert.ok(!args.includes('--bare'));
 });
+
+test('actual automatic phase records only a sanitized request trace without leaking it to health',async t=>{
+  const {normaliseKrxDispatchRecord}=await import('../public/krx-dispatch-record.js');
+  const now=new Date(start+2*m);
+  for(const respond of [true,false]){
+    const folder=await mkdtemp(join(tmpdir(),'krx-private-dispatch-trace-'));
+    t.after(()=>rm(folder,{recursive:true,force:true}));
+    const input=join(folder,'source.json');
+    await writeFile(input,JSON.stringify(packet(now,true)));
+    await writeFile(join(folder,seoulDay(now)+'-usage.json'),JSON.stringify({checkedAt:now.toISOString(),
+      sessionPct:10,weeklyPct:10,fableWeeklyPct:10,observedBps:0}));
+    const execution=await runKrxAutoCycle({file:input,now:()=>now,
+      runClaude:file=>runKrxAutomatic(folder,file,{now,clientFactory:()=>({verify(){},
+        ask(){return respond?[{symbol:code,thesis:'근거',risk:'위험',invalidation:'조건'}]:[];}})}),
+      rulesOnly:(file,opts)=>saveRuleObservation(file,{...opts,now})});
+    const traceFile=join(folder,Math.floor(+now/(30*m))+(respond?'.watch.json':'.dispatch.json'));
+    const stored=JSON.parse(await readFile(traceFile,'utf8'));
+    const trace=normaliseKrxDispatchRecord(respond?stored.dispatchTrace:stored);
+    assert.ok(trace);
+    assert.equal(trace.requestedModel,'claude-opus-5-5');
+    assert.equal(trace.responseCount,respond?1:0);
+    assert.equal(execution.health.state,respond?'watched':'no-opinion');
+    assert.equal('dispatchTrace' in execution.health,false);
+    assert.equal(JSON.stringify(trace).includes(code),false);
+  }
+});

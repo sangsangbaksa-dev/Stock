@@ -102,12 +102,12 @@ export function planKrxPortfolio(packet,now=Date.parse(packet?.draft?.checkedAt)
   const move=symbol=>Math.abs(facts.get(symbol).move??0);
   const ordinary=packet.mode==='full' ? eligible.filter(row=>classify(row,facts.get(row.symbol),checkedAt)==='ordinary')
     .sort((a,b)=>Number(focus.has(b.symbol))-Number(focus.has(a.symbol))||move(b.symbol)-move(a.symbol)||a.symbol.localeCompare(b.symbol)) : [];
-  // A small deterministic queue, not a trade recommendation. Stable/no-evidence names need no debate.
+  // Full eligible screening pool, not selected debates or a trade recommendation.
   const debate=ordinary.filter(row=>{
     const fact=facts.get(row.symbol);
     return Number.isFinite(fact.move)&&Math.abs(fact.move)>=.01 ||
       Number.isFinite(fact.volume?.percent)&&fact.volume.samples>=3&&fact.volume.percent>=50;
-  }).slice(0,maxKrxDebates);
+  });
   const paperWeights=new Map((source==='paper'?packet.paperBasket.holdings:[]).map(row=>[row.symbol,row.paperBps]));
   const urgent=['full','urgent'].includes(packet.mode) ? eligible
     .filter(row=>classify(row,facts.get(row.symbol),checkedAt)==='urgent')

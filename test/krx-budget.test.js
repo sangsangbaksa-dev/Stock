@@ -44,10 +44,10 @@ test('Fable-only limits do not suppress funded confirmed Opus or Sonnet reviews'
     assert.deepEqual(budgetPlan(packet(),value,now,'urgent',{automatic:true}).symbols,[]);
   }
 });
-test('shortlist uses real cost/price data, caps urgent, then prioritizes holdings',()=>{
+test('full manual screening uses real cost/price data and the urgent shortlist stays capped',()=>{
   const p=packet();
   delete p.roundTripCostBps['100000'];
-  assert.deepEqual(budgetPlan(p,observed,now,'full').symbols,['100007','100008','100009','100010','100011']);
+  assert.deepEqual(budgetPlan(p,observed,now,'full').symbols,['100007','100008','100009','100010','100011','100003','100004','100005','100006']);
   assert.deepEqual(budgetPlan(p,observed,now,'urgent').symbols,['100001']);
 });
 test('precise cutoffs leave an urgent reserve; urgent cannot bypass the 4.5% guard',()=>{

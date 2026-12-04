@@ -30,7 +30,13 @@ function render() {
   const account=stored?.performance || state.comparison?.strategies.ai;
   const mode=get('mode');mode.dataset.mode=state.mode;
   mode.textContent=({desktop:'한국 주식 · 터미널 기록',setup:'한국장 · 터미널',live:'모의 운용',offline:'연결 오류',loading:'연결 확인'})[state.mode];
-  get('heartbeat').textContent=state.check ? format(new Date(state.check.checkedAt),'Asia/Seoul',true)+' · '+(statusText[state.check.state] || '확인') : state.mode==='setup'?'분석 시작 전':'확인 기록 대기';
+  const heroAge=state.mode==='desktop'?importedFreshness(state.check?.checkedAt):null;
+  const readState=heroAge?.status==='historical'?heroAge.text:heroAge?.status==='future'?heroAge.text:
+    statusText[state.check?.state]||'확인';
+  const heartbeat=get('heartbeat');
+  heartbeat.textContent=state.check?format(new Date(state.check.checkedAt),'Asia/Seoul',true)+' · '+readState:
+    state.mode==='setup'?'분석 시작 전':'확인 기록 대기';
+  heartbeat.dataset.freshness=heroAge?.status??'unknown';
   const history = account?.history || [];
   const latest = history.at(-1);
   const cutoff = range && latest ? Date.parse(latest.t)-(range-1)*86400000 : 0;
@@ -43,7 +49,8 @@ function render() {
   get('drawdown').textContent=hasEquity?display(account.drawdown*100)+'%':'—';
   for (const id of ['pnl','return']) get(id).className=hasEquity?(pnl>=0?'up':'down'):'';
   renderAttribution(state.comparison,account);
-  get('source').textContent=latest?'모의 운용 기록 · '+shortDate.format(new Date(latest.t)):'모의 운용 기록 대기';
+  get('source').textContent=latest?(heroAge?.status==='historical'?'과거 모의 운용 기록 · ':'모의 운용 기록 · ')+
+    shortDate.format(new Date(latest.t)):'모의 운용 기록 대기';
   const reviewed=state.mode==='desktop' ? state.check?.state==='complete' : snapshot?.scans?.some(report=>report.id==='quality');
   get('decision').textContent=state.observationOnly?(state.ruleBased?'규칙 기반 관찰 · 비중 변경 없음':'Claude 자동 관찰 · 비중 변경 없음'):reviewed && snapshot?.decision==='watch'?'모의 거래안 확정':reviewed && snapshot?.decision==='hold'?'보유 유지':'판정 대기';
   const budgetLabel=get('budget');

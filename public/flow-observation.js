@@ -2,6 +2,7 @@ import {koreanDesktopState} from './desktop.js';
 import {time} from './comparison.js';
 import {parseKrxHealth} from './krx-health.js';
 import {normaliseKrxModelReview} from './krx-watch-status.js';
+import {normaliseKrxDispatchRecord} from './krx-dispatch-record.js';
 
 const DAY=86400000, KST=9*3600000;
 const kstDay=ms=>new Date(ms+KST).toISOString().slice(0,10);
@@ -57,6 +58,14 @@ function watchReceipt(body) {
 }
 
 export function parseFlowImport(input,{now=Date.now()}={}) {
+  if (input?.kind==='krx-auto-dispatch') {
+    const dispatch=normaliseKrxDispatchRecord(input);
+    if(!dispatch||Date.parse(dispatch.finishedAt)>now+300000) throw Error('자동 모델 요청 기록 JSON 형식이 아닙니다.');
+    return {state:null,record:freeze({
+      kind:'dispatch',label:'자동 모델 요청 기록',at:dispatch.finishedAt,rows:[],nodes:[],dispatch,
+      status:dispatch.responseCount?'로컬 CLI 응답이 기록됨':'응답 항목 없음 · 분석 결과를 생성하지 않음',
+    })};
+  }
   if (input?.kind==='krx-auto-health') {
     const health=parseKrxHealth(input,{now});
     // No time- or filename-based joins: the status file carries no reliable symbol/result identity.
@@ -78,6 +87,9 @@ export function parseFlowImport(input,{now=Date.now()}={}) {
   const failed=state.check.state==='error';
   const rules=state.ruleBased?ruleReceipt(body,at,failed):null;
   const watch=state.observationOnly&&!state.ruleBased&&!failed?watchReceipt(body):null;
+  const trace=watch?normaliseKrxDispatchRecord(body.dispatchTrace):null;
+  const passed=Date.parse(trace?.startedAt)-Date.parse(at);
+  const dispatch=trace&&trace.responseCount===watch.model.responded&&passed>=0&&passed<1800000?trace:null;
   const kind=ledgerAt?'ledger':state.ruleBased?'rules':state.observationOnly?'watch':'result';
   const status=failed?'결과 파일에 점검 실패가 기록됨'
     :ledgerAt?'수동 판정 원장 기록 있음'
@@ -96,6 +108,6 @@ export function parseFlowImport(input,{now=Date.now()}={}) {
   });
   return {state,record:freeze({kind,
     label:({ledger:'수동 판정 원장',rules:'규칙 관찰',watch:'자동 관찰',result:'가져온 분석 결과'})[kind],
-    at,rows,nodes:[],status,ledgerAt,generatedAt:rules?.generatedAt||null,model:watch?.model||null,
+    at,rows,nodes:[],status,ledgerAt,generatedAt:rules?.generatedAt||null,model:watch?.model||null,dispatch,
   })};
 }

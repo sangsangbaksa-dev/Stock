@@ -1,0 +1,57 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
+import {checkKrxScaleApprovals,pinKrxIndependentEvidence,prepareKrxScaleApproval,
+  validateKrxIndependentBasis} from '../lib/krx-manual-proof.js';
+import {priceOrigin} from '../public/trade-case.js';
+
+const symbol='005930', another='000660', day='2026-12-04';
+const checkedAt=day+'T00:32:00Z', quoteAt=day+'T00:30:00Z', now=new Date(day+'T00:36:00Z');
+const filingId='20261204000001', claimId='100-1', independentId='krx:opendart:'+filingId;
+const priceId=priceOrigin(symbol);
+const filing={symbol,filingId,corpCode:'00000100',publishedDate:day,title:'주요 사업 공시',
+  url:'https://dart.fss.or.kr/dsaf001/main.do?rcpNo='+filingId};
+const snapshot={version:1,source:'OpenDART',day,checkedAt:day+'T00:29:00Z',complete:true,currentMaterial:[filing]};
+const rawRows=[{symbol,route:'skip',currentBps:800,quoteAt}];
+const pinned=()=>pinKrxIndependentEvidence(rawRows,[snapshot],checkedAt);
+const packet={draft:{checkedAt,rows:rawRows},priceEvidenceIds:{[symbol]:priceId},independentEvidence:pinned()};
+const raw=JSON.stringify(packet);
+const receipt={claimId,packetHash:createHash('sha256').update(raw).digest('hex'),claimedSymbols:[symbol]};
+const votes=['증거','위험'].map(voter=>({voter,action:'buy',origins:[priceId]}));
+const changed={...rawRows[0],route:'debate',targetBps:900,votes,
+  evidenceBasis:{priceId,independentId,support:'공시의 확인 사항을 시세와 별도로 확인'}};
+const result={checkedAt,rows:[changed]};
+const requested={claimId,symbol,minTargetBps:875,maxTargetBps:925,reviewNote:'위험 검토 결과를 범위로 확인'};
+
+test('different votes citing only one quote or a syndicated URL cannot provide independent official evidence',()=>{
+  assert.throws(()=>validateKrxIndependentBasis({...packet,independentEvidence:{}},result),/별도로/);
+  assert.throws(()=>validateKrxIndependentBasis(packet,{checkedAt,rows:[{...changed,evidenceBasis:{...changed.evidenceBasis,independentId:priceId}}]}),/별도로/);
+  assert.throws(()=>validateKrxIndependentBasis(packet,{checkedAt,rows:[{...changed,evidenceBasis:{...changed.evidenceBasis,independentId:'https://n.news.naver.com/example'}}]}),/공식 공시/);
+  assert.doesNotThrow(()=>validateKrxIndependentBasis(packet,result));
+});
+test('pin only issuer-linked disclosures observed before the decision, without conflicting or duplicate entries',()=>{
+  assert.equal(pinned()[symbol][0].id,independentId);
+  for (const bad of [
+    {...snapshot,checkedAt:day+'T00:33:00Z'},
+    {...snapshot,source:'news'},
+    {...snapshot,conflicts:[symbol]},
+    {...snapshot,currentMaterial:[filing,filing]},
+    {...snapshot,currentMaterial:[{...filing,symbol:another}]},
+    {...snapshot,currentMaterial:[{...filing,url:'https://n.news.naver.com/fake'}]},
+  ]) assert.deepEqual(pinKrxIndependentEvidence(rawRows,[bad],checkedAt),{});
+});
+test('ordinary upsize cannot pass on risk hold or exceed a separately pinned local range',async()=>{
+  const proof=prepareKrxScaleApproval(raw,requested,receipt,now);
+  await checkKrxScaleApprovals('/local',result,receipt,now,async()=>proof);
+  for (const fake of [
+    {checkedAt,rows:[{...changed,targetBps:3000}]},
+    {checkedAt,rows:[{...changed,targetBps:850}]},
+  ]) await assert.rejects(checkKrxScaleApprovals('/local',fake,receipt,now,async()=>proof),/범위를 벗어났거나/);
+  const riskHold={checkedAt,rows:[{...changed,votes:[
+    votes[0],{voter:'반론',action:'buy',origins:[priceId]},{...votes[1],action:'hold'},
+  ]}]};
+  await assert.rejects(checkKrxScaleApprovals('/local',riskHold,receipt,now,async()=>proof),/위험 의견이 유지/);
+  await assert.rejects(checkKrxScaleApprovals('/local',result,receipt,now,async()=>({...proof,packetHash:'b'.repeat(64)})),/범위를 벗어났거나/);
+  await assert.rejects(checkKrxScaleApprovals('/local',result,receipt,new Date(day+'T01:07:00Z'),async()=>proof),/범위를 벗어났거나/);
+  assert.throws(()=>prepareKrxScaleApproval(raw,{...requested,maxTargetBps:3001},receipt,now),/30% 이하/);
+});
