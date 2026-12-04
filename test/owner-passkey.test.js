@@ -67,6 +67,9 @@ test('registration requires an old owner session and does not disable the manage
   const [can,tx]=await f.options('register',oldOwner);
   assert.equal(can.status,200);
   assert.equal(f.logged[0].authenticatorSelection.userVerification,'required');
+  assert.equal(f.logged[0].userName,'Waldo');
+  assert.equal(f.logged[0].userDisplayName,'Waldo');
+  assert.deepEqual(f.logged[0].userID,ownerHandle);
   const registered=await request(f.handler,{method:'POST',cookie:tx,body:{action:'register-verify',response:{id:'mock-passkey'}}});
   assert.deepEqual(registered.data,{registered:true,active:false});
   assert.equal((await f.store.read()).activatedAt,null);
@@ -92,7 +95,7 @@ test('failed verification never retires old management access; successful sign-i
   assert.deepEqual(signedIn.data,{loggedIn:true,activated:true});
   const account=signedIn.headers['Set-Cookie'].find(value=>value.startsWith(passkeySession+'='));
   assert.match(account,/Secure; HttpOnly; SameSite=Strict/);
-  assert.equal(getPasskeyOwner(cookie(account),secret,f.fixed).name,'운영자');
+  assert.equal(getPasskeyOwner(cookie(account),secret,f.fixed).name,'Waldo');
   assert.equal((await request(f.commands,{cookie:managementCookie})).status,401);
   assert.equal((await request(f.commands,{authorization:'Bearer '+owner})).status,401);
   assert.equal((await request(f.commands,{method:'POST',body:{token:owner}})).status,401);

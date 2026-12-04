@@ -17,6 +17,7 @@ export function startAccountPage(doc,win){
     logout.hidden=!data?.account;
     details.hidden=!data?.account;
     for(const button of [register,login,logout])button.disabled=busy;
+    get('name').textContent=data?.account?.name??'';
     get('expiry').textContent=data?.account?seoulTime.format(new Date(data.account.expiresAt)):'';
     get('keys').textContent=data?.account?data.count+'개':'';
   }
