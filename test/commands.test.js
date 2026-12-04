@@ -136,3 +136,169 @@ test('an expired local draft can be revised, but cannot be published as is',asyn
   f.inputs('publish').click();
   assert.deepEqual(f.apiCalls.map(c=>c.method),['GET']);
 });
+
+function accountUi({owner=false,allowPending=false,pending=false,authenticate=true,sharedState}={}){
+  const ids=['desk-command-form','command-mode','command-until','command-note','command-save','command-download',
+    'command-status','command-publish','command-unlock-form','command-access-code','command-unlock',
+    'command-connected','command-sync-status','command-version','command-refresh','command-lock','command-load-draft',
+    'command-summary','command-live-mode','command-live-until','command-live-note','command-account-entry',
+    'command-account-help','command-passkey','command-code','command-code-title','command-credential-label',
+    'command-credential-help'];
+  class Node extends EventTarget {
+    dataset={};
+    open=false;
+    reportValidity(){return true;}
+    click(){this.dispatchEvent(new Event('click'));}
+    focus(){this.focused=true;}
+  }
+  class FakePublicKey {
+    static parseRequestOptionsFromJSON(value){return {...value,parsed:true};}
+    toJSON(){return {id:'authenticator-assertion'};}
+  }
+  const controls=new Map(ids.map(id=>[id,new Node()]));
+  const doc=new EventTarget();
+  doc.getElementById=id=>controls.get(id);
+  doc.visibilityState='visible';
+  const form=doc.getElementById('desk-command-form');
+  const panel={hidden:false};
+  form.closest=()=>panel;
+  const calls=[];
+  const command=(note)=>({version:1,mode:'normal',untilDate:null,note});
+  const state=sharedState??{revision:1,record:command('이미 기기 간에 공유한 메모')};
+  let timer, signedIn=owner, confirmation=0;
+  const win={
+    localStorage:{getItem:()=>null},PublicKeyCredential:FakePublicKey,
+    setInterval(fn,ms){assert.equal(ms,30000);timer=fn;},
+    confirm(){confirmation++;return allowPending;},
+    navigator:{credentials:{async get({publicKey}){
+      assert.equal(publicKey.parsed,true);
+      if(!authenticate)throw new DOMException('cancelled','NotAllowedError');
+      return new FakePublicKey();
+    }}},
+    async fetch(url,{method,body,headers,cache,credentials}){
+      assert.equal(cache,'no-store');
+      assert.equal(credentials,'same-origin');
+      const payload=body?JSON.parse(body):null;
+      calls.push({url,method,payload});
+      if (url==='/api/owner-passkey') {
+        if(method==='GET')return Response.json({enabled:true,active:!pending,pending});
+        if(payload.action==='login-options')return Response.json({challenge:'fixture'});
+        assert.deepEqual(payload,{action:'login-verify',response:{id:'authenticator-assertion'}});
+        signedIn=true;
+        return Response.json({loggedIn:true});
+      }
+      assert.equal(url,'/api/operator-command');
+      if(!signedIn)return Response.json({error:'unauthorized'},{status:401});
+      if(method==='PUT'){
+        if(headers['If-Match']!=='"rev'+state.revision+'"')return Response.json({error:'conflict'},{status:409});
+        state.record=payload;
+        state.revision++;
+      }
+      if(method==='DELETE'){
+        signedIn=false;
+        return Response.json({ok:true});
+      }
+      return Response.json({role:'owner',command:state.record,revision:'"rev'+state.revision+'"',
+        effectiveMode:state.record.mode,updatedAt:'2026-12-04T05:55:00Z'});
+    },
+  };
+  startCommandForm(doc,win);
+  return {get:name=>controls.get('command-'+name),calls,confirmation:()=>confirmation,form,doc,panel,poll:()=>timer(),expire:()=>{signedIn=false;}};
+}
+
+test('a new device signs in on the command page and receives the latest shared record without code entry',async()=>{
+  const f=accountUi();
+  await rendered();
+  assert.equal(f.get('passkey').hidden,false);
+  assert.equal(f.get('code').open,false);
+  assert.equal(f.get('publish').hidden,true);
+  assert.equal(f.get('summary').hidden,true);
+  f.get('passkey').click();
+  await rendered();
+  assert.equal(f.get('passkey').hidden,true);
+  assert.equal(f.get('code').hidden,true);
+  assert.equal(f.get('publish').hidden,false);
+  assert.equal(f.get('note').value,'이미 기기 간에 공유한 메모');
+  assert.equal(f.get('refresh').focused,true);
+  assert.deepEqual(f.calls.map(e=>[e.url,e.method,e.payload?.action]),[
+    ['/api/operator-command','GET',undefined],['/api/owner-passkey','GET',undefined],
+    ['/api/owner-passkey','POST','login-options'],['/api/owner-passkey','POST','login-verify'],['/api/operator-command','GET',undefined],
+  ]);
+});
+
+test('passkey cancellation and the first-activation confirmation never unlock records',async()=>{
+  const pending=accountUi({pending:true});
+  await rendered();
+  assert.match(pending.get('code-title').textContent,/초기 계정 설정/);
+  pending.get('passkey').click();
+  await rendered();
+  assert.equal(pending.confirmation(),1);
+  assert.deepEqual(pending.calls.map(e=>e.method),['GET','GET']);
+  const cancelled=accountUi({authenticate:false});
+  await rendered();
+  cancelled.get('passkey').click();
+  await rendered();
+  assert.match(cancelled.get('sync-status').textContent,/인증을 완료하지 않았습니다/);
+  assert.equal(cancelled.get('summary').hidden,true);
+  assert.equal(cancelled.get('publish').hidden,true);
+  assert.equal(cancelled.calls.length,3);
+});
+
+test('two account sessions sync the complete record; a dirty or hidden editor is not overwritten',async(t)=>{
+  let now=Date.now();
+  t.mock.method(Date,'now',()=>now);
+  const sharedState={revision:1,record:{version:1,mode:'normal',untilDate:null,note:'변경 전'}};
+  const desktop=accountUi({owner:true,sharedState});
+  const mobile=accountUi({owner:true,sharedState});
+  await rendered();
+  assert.deepEqual(desktop.calls.map(e=>e.method),['GET']);
+  assert.deepEqual(mobile.calls.map(e=>e.method),['GET']);
+  desktop.get('mode').value='urgent-only';
+  desktop.get('until').value='2099-12-10';
+  desktop.get('note').value='첫 번째 줄\n두 번째 줄';
+  desktop.get('publish').click();
+  await rendered();
+
+  now+=30000;
+  await mobile.poll();
+  assert.equal(mobile.get('mode').value,'urgent-only');
+  assert.equal(mobile.get('until').value,'2099-12-10');
+  assert.equal(mobile.get('note').value,'첫 번째 줄\n두 번째 줄');
+  assert.match(mobile.get('sync-status').textContent,/반영/);
+
+  mobile.get('note').value='다른 기기에서 쓰는 중';
+  mobile.form.dispatchEvent(new Event('input'));
+  desktop.get('note').value='데스크톱에서 다시 저장';
+  desktop.get('publish').click();
+  await rendered();
+
+  now+=30000;
+  await mobile.poll();
+  assert.equal(mobile.get('note').value,'다른 기기에서 쓰는 중');
+  assert.equal(mobile.calls.length,2);
+  mobile.get('publish').click();
+  await rendered();
+  assert.equal(mobile.get('publish').disabled,true);
+  assert.match(mobile.get('sync-status').textContent,/다른 기기에서 먼저 저장/);
+  mobile.get('refresh').click(); // confirmation denies discarding unsaved changes.
+  await rendered();
+  assert.equal(mobile.calls.length,3);
+  desktop.panel.hidden=true;
+  await desktop.poll();
+  assert.deepEqual(desktop.calls.map(e=>e.method),['GET','PUT','PUT']);
+});
+
+test('session expiry stops displaying a previously shared command and restores the account entry',async(t)=>{
+  let now=Date.now();
+  t.mock.method(Date,'now',()=>now);
+  const f=accountUi({owner:true});
+  await rendered();
+  f.expire();
+  now+=30000;
+  await f.poll();
+  assert.equal(f.get('passkey').hidden,false);
+  assert.equal(f.get('publish').hidden,true);
+  assert.equal(f.get('summary').hidden,true);
+  assert.equal(f.get('note').value,'');
+  assert.match(f.get('sync-status').textContent,/연결이 끝났습니다/);
+});

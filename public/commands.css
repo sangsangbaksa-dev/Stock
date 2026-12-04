@@ -34,3 +34,8 @@
 .command-shared-summary dt{color:var(--muted);font-size:.85rem}
 .command-shared-summary dd{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
 @media(max-width:520px){.command-shared-summary div{grid-template-columns:minmax(0,1fr)}}
+
+.command-sync #command-code{border-top:1px solid var(--line);padding-top:3px}
+.command-sync #command-code summary{min-height:44px;padding:11px 0;color:var(--muted);font-size:.875rem;cursor:pointer}
+.command-sync #command-code summary:focus-visible{outline:2px solid var(--lime);outline-offset:3px}
+.command-sync #command-code form{margin-top:9px}

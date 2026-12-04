@@ -171,17 +171,22 @@ npm run kr:check</pre><p>full 또는 urgent이면 <code>claude</code>를 열고 
       </header>
       <section class="commands-handoff command-sync" aria-labelledby="command-sync-title">
         <h3 id="command-sync-title">기기 간 명령 공유</h3>
-        <p id="command-credential-help">운영자는 계정으로 로그인하고, 에이전트는 읽기 코드로 엽니다.</p>
+        <p id="command-account-help">계정으로 로그인하면 이 기기에서도 최신 공유 명령을 읽고 수정할 수 있습니다.</p>
         <div class="commands-actions" id="command-account-entry">
-          <a class="account-link" href="/?view=account" data-desk-route="account">운영자 계정</a>
+          <button type="button" id="command-passkey" hidden>패스키로 로그인</button>
+          <a class="account-link" href="/?view=account" data-desk-route="account">계정과 패스키 설정</a>
         </div>
-        <form id="command-unlock-form" autocomplete="off">
-          <div class="commands-field">
-            <label for="command-access-code" id="command-credential-label">에이전트 읽기 코드</label>
-            <input id="command-access-code" type="password" maxlength="100" spellcheck="false" required>
-          </div>
-          <div class="commands-actions"><button type="submit" id="command-unlock">읽기 전용 열기</button></div>
-        </form>
+        <details id="command-code">
+          <summary id="command-code-title">에이전트 읽기 코드</summary>
+          <p id="command-credential-help">별도 기기의 읽기 전용 에이전트용입니다.</p>
+          <form id="command-unlock-form" autocomplete="off">
+            <div class="commands-field">
+              <label for="command-access-code" id="command-credential-label">에이전트 읽기 코드</label>
+              <input id="command-access-code" type="password" maxlength="100" spellcheck="false" required>
+            </div>
+            <div class="commands-actions"><button type="submit" id="command-unlock">읽기 전용 열기</button></div>
+          </form>
+        </details>
         <div class="commands-actions" id="command-connected" hidden>
           <button id="command-refresh" type="button">공유본 다시 불러오기</button>
           <button id="command-lock" type="button">이 기기 잠그기</button>
@@ -196,7 +201,7 @@ npm run kr:check</pre><p>full 또는 urgent이면 <code>claude</code>를 열고 
       </section>
       <form id="desk-command-form" class="commands-form" aria-describedby="commands-privacy" autocomplete="off">
         <p id="commands-privacy" class="commands-privacy">
-          ‘공유 저장’은 잠금 해제한 기기와 에이전트에 동기화됩니다. 이 기기에 저장한 초안은 공유되지 않습니다.
+          공유 저장하면 같은 계정으로 로그인한 기기에서 별도 코드 없이 자동으로 불러옵니다. 이 기기에 저장한 초안은 공유되지 않습니다.
           계좌번호, API 키, 비밀번호는 메모에 쓰지 마세요.
         </p>
         <div class="commands-grid">

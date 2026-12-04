@@ -1,3 +1,5 @@
+import {confirmPasskeyTransition,passkeyError,requestOwner,runOwnerPasskey,supportsPasskeys} from './owner-passkey-client.js';
+
 const key='market-desk-command-draft-v1';
 const modes=new Set(['normal','urgent-only','observe-only']);
 const modeText={normal:'기본 정책대로','urgent-only':'긴급만 허용','observe-only':'시세 관찰만'};
@@ -47,7 +49,7 @@ export function startCommandForm(doc,win) {
   const mode=el('mode'), until=el('until'), note=el('note'), save=el('save'), download=el('download'),status=el('status');
   const publish=el('publish'), unlockForm=el('unlock-form'), credential=el('access-code'),
     unlock=el('unlock'), connected=el('connected'), sync=el('sync-status'), version=el('version');
-  let session=null, syncing=false, dirty=false, staleDraft=false, reauthRevision=null, lastChecked=0;
+  let session=null, syncing=false, dirty=false, staleDraft=false, reauthRevision=null, lastChecked=0, polling=false;
   let draft=blank();
   let healthyStorage=true, hasLocalDraft=false;
   const setStatus=(message,error=false)=>{
@@ -119,15 +121,15 @@ export function startCommandForm(doc,win) {
       dates();
     };
     const summary=el('summary'), loadDraft=el('load-draft'), accountEntry=el('account-entry'),
+      accountHelp=el('account-help'), passkey=el('passkey'), code=el('code'), codeTitle=el('code-title'),
       credentialLabel=el('credential-label'), credentialHelp=el('credential-help');
     let accountInfo;
     async function loadAccount(){
       if (!accountEntry) return;
-      try {
-        const response=await win.fetch('/api/owner-passkey',{cache:'no-store',credentials:'same-origin'});
-        if(response.ok) accountInfo=await response.json();
-      } catch {/* Reader access still works separately. */}
+      try {accountInfo=await requestOwner(win,'GET');}
+      catch {/* The existing account settings and reader paths remain available. */}
     }
+    const canSignIn=()=>!!(accountInfo?.enabled&&(accountInfo.active||accountInfo.pending)&&supportsPasskeys(win));
     function paint(){
       const reader=session?.role==='reader';
       const editing=session?.role==='owner';
@@ -135,11 +137,25 @@ export function startCommandForm(doc,win) {
       connected.hidden=!session;
       if(accountEntry){
         const transition=accountInfo?.enabled ? !accountInfo.active : accountInfo?.enabled===false;
-        accountEntry.hidden=!!session;
-        credentialLabel.textContent=transition?'공유 접근 코드':'에이전트 읽기 코드';
-        credentialHelp.textContent=transition?'계정 전환 전에는 기존 접근 코드를 사용할 수 있습니다. 에이전트는 읽기 전용입니다.':
-          '운영자는 계정으로 로그인하고, 에이전트는 읽기 코드로 엽니다.';
+        const codeName=transition?'초기 계정 설정 또는 에이전트 읽기 코드':'에이전트 읽기 코드';
+        accountEntry.hidden=editing;
+        if (code) {
+          code.hidden=!!session;
+          if(session) code.open=false;
+        }
+        if (codeTitle) codeTitle.textContent=codeName;
+        if (credentialLabel) credentialLabel.textContent=transition?'공유 접근 코드':'에이전트 읽기 코드';
+        if (credentialHelp) credentialHelp.textContent=transition?'첫 패스키를 등록할 때만 기존 운영 코드를 사용합니다. 에이전트 코드는 읽기 전용입니다.':
+          '별도 브라우저에서 읽기 전용으로 열 때만 입력합니다.';
         unlock.textContent=transition?'코드로 열기':'읽기 전용 열기';
+        if (accountHelp) accountHelp.textContent=editing?'이 계정으로 로그인한 기기에서 최신 공유 명령을 자동으로 불러옵니다.':
+          reader?'읽기 전용입니다. 수정하려면 계정에 로그인하세요.':
+          '같은 계정으로 로그인하면 별도 코드 없이 공유 명령을 바로 열 수 있습니다.';
+        if (passkey) {
+          passkey.hidden=editing||!canSignIn();
+          passkey.disabled=syncing;
+          passkey.textContent=accountInfo?.pending?'패스키로 로그인해 계정 전환 완료':'패스키로 로그인';
+        }
       }
       mode.disabled=reader||syncing;
       dates();
@@ -175,10 +191,19 @@ export function startCommandForm(doc,win) {
       if(!response.ok) throw Object.assign(Error('sync'),{status:response.status});
       return response.json();
     }
-    const failure=(error)=>error.status===401?'운영자 계정이나 올바른 읽기 코드가 필요합니다.':
+    const failure=(error)=>error.status===401?'계정으로 로그인하세요. 입력한 읽기 코드가 있다면 다시 확인하세요.':
       error.status===409?'다른 기기에서 먼저 저장했습니다. 공유본을 다시 불러온 뒤 수정하세요.':
       error.status===503?'공유 설정을 사용할 수 없습니다. 이 기기의 초안과 JSON은 사용할 수 있습니다.':
       error.status===400?'명령 형식과 종료일을 확인하세요.':'공유 명령에 연결하지 못했습니다.';
+    function loseSession(){
+      if(session?.role==='owner'&&dirty) reauthRevision=session.revision;
+      session=null;
+      if(!reauthRevision) {
+        show(draft);
+        dirty=false;
+      }
+      updateSync('이 기기의 연결이 끝났습니다. 계정에 다시 로그인하면 공유본을 열 수 있습니다.',true);
+    }
     async function busy(action){
       if(syncing) return;
       syncing=true;
@@ -186,10 +211,8 @@ export function startCommandForm(doc,win) {
       try {await action();}
       catch(error){
         if(error.status===401&&session){
-          if(session.role==='owner'&&dirty) reauthRevision=session.revision;
-          session=null;
-          if(!reauthRevision) show(draft);
-          updateSync('로그인 시간이 끝났습니다. 계정에 다시 로그인하거나 읽기 코드를 입력하세요.',true);
+          loseSession();
+          await loadAccount();
         } else {
           if(error.status===409) staleDraft=true;
           updateSync(failure(error),true);
@@ -197,21 +220,37 @@ export function startCommandForm(doc,win) {
       }
       finally {syncing=false;paint();}
     }
-    async function refresh({keepDraft=false}={}){
-      lastChecked=Date.now();
-      session=await query('GET');
-      const keep=keepDraft&&reauthRevision&&dirty&&session.role==='owner';
-      staleDraft=!!keep&&reauthRevision!==session.revision;
+    function applySession(next,{keepDraft=false}={}){
+      session=next;
+      const keep=keepDraft&&dirty&&session.role==='owner';
+      staleDraft=!!keep&&reauthRevision!==null&&reauthRevision!==session.revision;
       reauthRevision=null;
-      if (!keep && (session.command || session.role==='reader')) {
+      if (!keep) {
         show(session.command??blank());
         dirty=false;
         setStatus('');
+      } else if (!staleDraft) {
+        setStatus('이 기기에서 편집 중인 내용은 아직 공유되지 않았습니다.');
       }
-      if (staleDraft) updateSync('접근이 끝난 사이 다른 기기에서 바뀌었습니다. 편집본을 따로 복사한 뒤 공유본을 다시 불러오세요.',true);
-      else updateSync(session.role==='owner'?'관리 모드입니다. 공유 저장을 누르면 다른 기기에서 읽을 수 있습니다.':
+      if (staleDraft) updateSync('연결이 끝난 사이 다른 기기에서 바뀌었습니다. 편집본을 따로 복사한 뒤 공유본을 다시 불러오세요.',true);
+      else updateSync(session.role==='owner'?'계정이 연결되었습니다. 공유 저장을 누르면 다른 기기에서 읽을 수 있습니다.':
         '읽기 전용입니다. 공유 명령을 수정할 수 없습니다.');
     }
+    async function refresh(options){
+      lastChecked=Date.now();
+      applySession(await query('GET'),options);
+      if (session.role==='reader') await loadAccount();
+    }
+    passkey?.addEventListener('click',()=>{
+      if(!canSignIn()||!confirmPasskeyTransition(win,accountInfo)) return;
+      busy(async()=>{
+        updateSync('패스키 로그인 중');
+        try {await runOwnerPasskey(win,'login');}
+        catch(error){updateSync(passkeyError(error),true);return;}
+        // Load the shared record with the new session cookie. Keep unsubmitted local changes, if any.
+        await refresh({keepDraft:true});
+      }).then(()=>{if(session?.role==='owner') el('refresh').focus?.();});
+    });
     unlockForm.addEventListener('submit',event=>{
       event.preventDefault();
       const token=credential.value.trim();
@@ -235,7 +274,8 @@ export function startCommandForm(doc,win) {
         staleDraft=false;
         reauthRevision=null;
         show(draft);
-        updateSync('잠갔습니다. 다시 로그인하거나 읽기 코드를 입력하세요.');
+        await loadAccount();
+        updateSync('이 기기를 잠갔습니다. 공유본을 열려면 다시 로그인하세요.');
       });
     });
     loadDraft?.addEventListener('click',()=>{
@@ -255,25 +295,46 @@ export function startCommandForm(doc,win) {
         dirty=false;
         show(session.command);
         setStatus('공유 저장했습니다.');
-        updateSync('최신 명령이 다른 잠금 해제 기기에서 열립니다.');
+        updateSync('같은 계정으로 로그인한 다른 기기에도 반영됩니다.');
       });
     });
     const panel=form.closest?.('[data-desk-view="commands"]');
+    const visible=()=>!panel?.hidden&&doc.visibilityState!=='hidden';
     function checkVisible(){
-      if(panel?.hidden||doc.visibilityState==='hidden'||dirty||Date.now()-lastChecked<15000) return;
+      if(!visible()||dirty||Date.now()-lastChecked<15000) return;
       busy(async()=>{
-        await loadAccount();
         try {await refresh();}
         catch(error) {
           if(error.status!==401||session) throw error;
-          updateSync('운영자 계정에 로그인하거나 읽기 코드를 입력하세요.');
+          await loadAccount();
+          updateSync(canSignIn()?'패스키로 로그인하면 최신 공유본이 열립니다.':'공유 명령을 열려면 운영자 계정에 로그인하세요.');
         }
       });
+    }
+    async function poll(){
+      if(!visible()||!session||dirty||staleDraft||syncing||polling||Date.now()-lastChecked<25000) return;
+      const previous=session;
+      const stillCurrent=()=>session===previous&&!dirty&&!staleDraft&&!syncing&&visible();
+      polling=true;
+      lastChecked=Date.now();
+      try {
+        const next=await query('GET');
+        if(!stillCurrent()) return;
+        if(next.revision!==previous.revision||next.role!==previous.role||next.effectiveMode!==previous.effectiveMode||next.expired!==previous.expired){
+          applySession(next);
+          updateSync('다른 기기의 변경사항 또는 만료 상태를 반영했습니다.');
+          paint();
+        }
+      }catch(error) {
+        if(error.status===401&&stillCurrent()) await busy(async()=>{loseSession();await loadAccount();});
+        // Preserve the last verified record on a transient connection failure.
+      }finally{polling=false;}
     }
     paint();
     checkVisible();
     if(panel&&win.MutationObserver) new win.MutationObserver(checkVisible).observe(panel,{attributes:true,attributeFilter:['hidden']});
     doc.addEventListener('visibilitychange',checkVisible);
+    win.setInterval?.(poll,30000);
   }
   download.addEventListener('click',()=>{
     const record=read();
