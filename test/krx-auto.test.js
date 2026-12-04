@@ -4,6 +4,8 @@ import {mkdtemp,readFile,readdir,rm,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {runKrxAutomatic} from '../lib/krx-auto.js';
+import {runKrxAutoCycle} from '../lib/krx-auto-cycle.js';
+import {saveRuleObservation} from '../lib/krx-fallback.js';
 import {candidateRotation,seoulDay,selectCoverage} from '../lib/krx-universe.js';
 import {ordinarySlots,reviewWindows} from '../lib/krx-feed.js';
 import {paperBasket} from '../lib/krx-basket.js';
@@ -107,7 +109,8 @@ test('changed usage after authentication fails closed without spending the reser
 
       await meter(+now,10,failure==='raised'?40:0);
       const retried=await runKrxAutomatic(folder,file,{now,clientFactory});
-      assert.equal(retried.mode,'watched');
+      assert.equal(retried.mode,'no-opinion');
+      assert.deepEqual(retried.modelReview,{requested:1,responded:0});
       assert.equal(retried.role,urgent?'urgent':'full');
       assert.equal(asks,1);
       const claims=join(folder,day,'claims'),files=await readdir(claims);
@@ -118,6 +121,76 @@ test('changed usage after authentication fails closed without spending the reser
       }
     } finally { await rm(folder,{recursive:true,force:true}); }
   }
+});
+
+test('an empty reply keeps the urgent claim, records no opinion and runs rules without a fake watch file',async t=>{
+  const folder=await mkdtemp(join(tmpdir(),'krx-empty-watch-'));
+  t.after(()=>rm(folder,{recursive:true,force:true}));
+  const now=new Date(start+2*m),day=seoulDay(now),file=join(folder,'packet.json');
+  const value=packet(now,true),signal=code+':price:'+value.draft.rows[0].quoteAt;
+  value.eventKeys=[signal];
+  await Promise.all([
+    writeFile(file,JSON.stringify(value)),
+    writeFile(join(folder,day+'-usage.json'),JSON.stringify({checkedAt:now.toISOString(),
+      sessionPct:10,weeklyPct:10,fableWeeklyPct:10,usedToday:0})),
+  ]);
+  let calls=0,ruleCalls=0;
+  const ask=()=>runKrxAutomatic(folder,file,{now,clientFactory:()=>({verify(){},ask(){calls++;return [];}})});
+  const cycle=await runKrxAutoCycle({file,now:()=>now,runClaude:ask,rulesOnly:(file,opts)=>{
+    ruleCalls++;
+    assert.match(opts.cause,/의견을 남기지 않/);
+    return saveRuleObservation(file,{...opts,now});
+  }});
+  assert.equal(cycle.failed,false);
+  assert.equal(cycle.result.mode,'no-opinion');
+  assert.deepEqual(cycle.health.modelReview,{requested:1,responded:0});
+  assert.equal(cycle.health.state,'no-opinion');
+  assert.equal(cycle.result.fallback.counts.urgent,1);
+  assert.equal(ruleCalls,1);
+  assert.deepEqual((await readdir(folder)).filter(f=>f.endsWith('.watch.json')),[]);
+  const claims=join(folder,day,'claims'),names=await readdir(claims);
+  assert.equal(names.length,1);
+  assert.deepEqual(JSON.parse(await readFile(join(claims,names[0]),'utf8')).signalKeys,[signal]);
+  assert.equal((await ask()).mode,'observe');
+  assert.equal(calls,1);
+  await assert.rejects(readFile(join(folder,day+'-auto-stop.json')),{code:'ENOENT'});
+});
+
+test('a partial reply publishes only the actual notes and is distinct from all names observed',async t=>{
+  const folder=await mkdtemp(join(tmpdir(),'krx-partial-watch-'));
+  t.after(()=>rm(folder,{recursive:true,force:true}));
+  const now=new Date(start+2*m),day=seoulDay(now),file=join(folder,'packet.json'),other='000660';
+  const value=packet(now);
+  value.draft.rows.push({...value.draft.rows[0],symbol:other,reason:'완료 시세 확인'});
+  value.daily.push({symbol:other,sessions:22});
+  value.facts.push({symbol:other,fresh:true});
+  value.roundTripCostBps[other]=30;
+  await Promise.all([
+    writeFile(file,JSON.stringify(value)),
+    writeFile(join(folder,day+'-usage.json'),JSON.stringify({checkedAt:now.toISOString(),
+      sessionPct:10,weeklyPct:10,fableWeeklyPct:10,usedToday:0})),
+  ]);
+  let calls=0;
+  const cycle=await runKrxAutoCycle({file,now:()=>now,runClaude:()=>runKrxAutomatic(folder,file,{
+    now,clientFactory:()=>({verify(){},ask(_model,prompt){
+      calls++;
+      assert.deepEqual(new Set(prompt.rows.map(row=>row.symbol)),new Set([code,other]));
+      return [{symbol:other,thesis:'확인된 관측',risk:'반례',invalidation:'조건'}];
+    }})
+  }),rulesOnly:()=>assert.fail('partial model result must not be relabeled as rules')});
+  assert.equal(calls,1);
+  assert.equal(cycle.failed,false);
+  assert.equal(cycle.health.state,'partial-watch');
+  assert.deepEqual(cycle.health.modelReview,{requested:2,responded:1});
+  const stored=JSON.parse(await readFile(cycle.result.file,'utf8'));
+  assert.equal(stored.observationOnly,true);
+  assert.deepEqual(stored.modelReview,cycle.health.modelReview);
+  const [missed,answered]=stored.rows;
+  assert.equal(missed.symbol,code);
+  assert.equal(missed.arguments,undefined);
+  assert.equal(answered.symbol,other);
+  assert.equal(answered.reason,'확인된 관측');
+  assert.equal(answered.targetBps,undefined);
 });
 
 test('a failed dispatch with unknown usage keeps its claim counted',async()=>{
