@@ -1,7 +1,7 @@
 import {mkdir,readFile,readdir,rename,rm,writeFile} from 'node:fs/promises';
 import {join,resolve} from 'node:path';
 import {randomUUID} from 'node:crypto';
-import {fetchUniverse,markets,seoulDay,selectCoverage} from '../lib/krx-universe.js';
+import {candidateRotation,fetchUniverse,markets,seoulDay,selectCoverage} from '../lib/krx-universe.js';
 import {loadStock,sessionTiming,ordinarySlots,verifyStockHistory} from '../lib/krx-feed.js';
 import {buildDesktopCheck} from '../lib/desktop-check.js';
 import {krxSymbol} from '../public/krx-result.js';
@@ -92,8 +92,7 @@ async function scan() {
     if (positions!==null && (typeof positions!=='object' || Array.isArray(positions) ||
         Object.entries(positions).some(([s,b])=>!krxSymbol(s)||!Number.isInteger(b)||b<0||b>10000) ||
         Object.values(positions).reduce((sum,b)=>sum+b,0)>10000 || Object.values(positions).filter(b=>b>0).length>10)) throw Error('positions.json 보유 비중 오류');
-    const rotation=Math.floor(Date.parse(timing.day)/86400000)*13
-      +Math.round((timing.slot-timing.session.start)/1800000)-1;
+    const rotation=candidateRotation(timing);
     const coverage=selectCoverage(listings,positions,rotation);
     if (!coverage.length) return {mode:'data',counts,review:[]};
     const series=[];

@@ -4,7 +4,7 @@ import {mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {runKrxAutomatic} from '../lib/krx-auto.js';
-import {seoulDay,selectCoverage} from '../lib/krx-universe.js';
+import {candidateRotation,seoulDay,selectCoverage} from '../lib/krx-universe.js';
 import {ordinarySlots,reviewWindows} from '../lib/krx-feed.js';
 import {paperBasket} from '../lib/krx-basket.js';
 import {cliPromptArgs,subscriptionEnv} from '../lib/claude-subscription.js';
@@ -90,6 +90,31 @@ test('one rotating pool covers all sources without quotas, blocked stocks or dup
   const union=new Set(Array.from({length:12},(_,i)=>selected(i)).flat().map(r=>r.symbol));
   assert.equal(union.size,equities.filter(e=>!e.blocked).length);
 });
+test('weekends do not leave permanent blind spots in a 273-stock rotating pool',()=>{
+  const names=Array.from({length:280},(_,i)=>({
+    symbol:String(100000+i),market:'KOSDAQ',basePrice:1000,previousVolume:10000-i,blocked:null,
+  }));
+  const friday=Date.parse('2026-12-04T09:00:00+09:00');
+  const monday=Date.parse('2026-12-07T09:00:00+09:00');
+  const formatSlot=(start,slot)=>({day:seoulDay(new Date(start)),session:{start},slot:start+slot*30*m});
+  assert.equal(candidateRotation(formatSlot(friday,13))+1,candidateRotation(formatSlot(monday,1)));
+  assert.throws(()=>candidateRotation(formatSlot(friday+86400000,1)),/슬롯/);
+  assert.throws(()=>candidateRotation(formatSlot(friday,0)),/슬롯/);
+  const seen=new Set(), legacy=new Set();
+  for(let offset=0;offset<14;offset++){
+    const open=monday+offset*86400000;
+    if(offset%7>=5) continue;
+    for(let slot=1;slot<=13;slot++){
+      const current=formatSlot(open,slot);
+      const oldIndex=Math.floor(Date.parse(current.day)/86400000)*13+slot-1;
+      for(const row of selectCoverage(names,{},candidateRotation(current)).slice(7)) seen.add(row.symbol);
+      for(const row of selectCoverage(names,{},oldIndex).slice(7)) legacy.add(row.symbol);
+    }
+  }
+  assert.equal(seen.size,273);
+  assert.equal(legacy.size,195);
+});
+
 test('paper basket holds near ten without inventing unknown sectors or forcing cash deployment',()=>{
   const rows=Array.from({length:16},(_,i)=>({symbol:String(i+100000),quoteAt:'2026-12-03T00:30:00Z',
     sector:i<8?' 업종A ':i<11?'업종B':i<14?'업종C':i===14?'업종D':null}));
