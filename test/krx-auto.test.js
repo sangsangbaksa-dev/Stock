@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
+import {mkdtemp,readFile,readdir,rm,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {runKrxAutomatic} from '../lib/krx-auto.js';
@@ -66,6 +66,76 @@ test('error latches automatic analysis for the rest of the trading day',async()=
       assert.equal(r.mode,'observe');
     }
     assert.equal(verifies,1);
+  } finally { await rm(folder,{recursive:true,force:true}); }
+});
+
+test('an expired or newly high usage meter after authentication blocks dispatch without spending the reservation',async t=>{
+  const now=new Date(start+2*m),day=seoulDay(now);
+  let elapsed=0;
+  t.mock.method(Date,'now',()=>+now+elapsed);
+  for (const failure of ['expired','hot','reduced']) {
+    const folder=await mkdtemp(join(tmpdir(),'krx-auto-meter-'));
+    try {
+      elapsed=0;
+      const file=join(folder,'packet.json'),meterFile=join(folder,day+'-usage.json');
+      const meter=async (checked,weeklyPct,observedBps=0)=>writeFile(meterFile,JSON.stringify({checkedAt:new Date(checked).toISOString(),
+        sessionPct:10,weeklyPct,fableWeeklyPct:10,observedBps}));
+      const urgent=failure==='hot';
+      await Promise.all([writeFile(file,JSON.stringify(packet(now,urgent))),
+        meter(failure==='expired'?+now-20*m:+now,10)]);
+      let verifies=0,asks=0;
+      const clientFactory=()=>({
+        async verify() {
+          verifies++;
+          if (verifies===1) {
+            elapsed=1000;
+            if (failure==='hot') await meter(+now,85);
+            if (failure==='reduced') await meter(+now,10,200);
+          }
+        },
+        ask(){asks++;return [];}
+      });
+      const blocked=await runKrxAutomatic(folder,file,{now,clientFactory});
+      assert.equal(blocked.mode,'observe');
+      assert.match(blocked.reason,failure==='expired'?/20분 이내/:failure==='hot'?/구독 여유/:/뒤 구간 또는 긴급 예산/);
+      assert.equal(verifies,1);
+      assert.equal(asks,0);
+      assert.deepEqual(await readdir(join(folder,day,'claims')),[]);
+      await assert.rejects(readFile(join(folder,day+'-auto-stop.json')),{code:'ENOENT'});
+
+      await meter(+now,10);
+      const retried=await runKrxAutomatic(folder,file,{now,clientFactory});
+      assert.equal(retried.mode,'watched');
+      assert.equal(retried.role,urgent?'urgent':'full');
+      assert.equal(asks,1);
+      assert.equal((await readdir(join(folder,day,'claims'))).length,1);
+    } finally { await rm(folder,{recursive:true,force:true}); }
+  }
+});
+
+test('a failed dispatch with unknown usage keeps its claim counted',async()=>{
+  const folder=await mkdtemp(join(tmpdir(),'krx-auto-invoked-'));
+  try {
+    const now=new Date(start+2*m),day=seoulDay(now),file=join(folder,'packet.json');
+    const value=packet(now,true),signal=code+':price:'+value.draft.rows[0].quoteAt;
+    value.eventKeys=[signal];
+    await Promise.all([
+      writeFile(file,JSON.stringify(value)),
+      writeFile(join(folder,day+'-usage.json'),JSON.stringify({checkedAt:now.toISOString(),
+        sessionPct:10,weeklyPct:10,fableWeeklyPct:10,usedToday:0}))
+    ]);
+    let asks=0;
+    const result=await runKrxAutomatic(folder,file,{now,clientFactory:()=>({verify(){},
+      ask(){asks++;throw Error('timeout after invocation');}})});
+    assert.equal(result.mode,'observe');
+    assert.equal(asks,1);
+    const claims=join(folder,day,'claims'),files=await readdir(claims);
+    assert.equal(files.length,1);
+    assert.match(files[0],/^\d+-\d+\.json$/);
+    const saved=JSON.parse(await readFile(join(claims,files[0]),'utf8'));
+    assert.equal(saved.role,'urgent');
+    assert.deepEqual(saved.signalKeys,[signal]);
+    assert.ok(await readFile(join(folder,day+'-auto-stop.json')));
   } finally { await rm(folder,{recursive:true,force:true}); }
 });
 
