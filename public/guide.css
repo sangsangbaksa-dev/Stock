@@ -1,0 +1,33 @@
+.guide-shell{width:min(860px,calc(100% - 48px));padding:64px 0 56px}
+.guide-back{color:var(--muted);font-size:13px}
+.guide-back:hover,.guide-back:focus-visible{color:var(--lime)}
+.guide-intro{padding:0 0 32px;border-bottom:1px solid var(--line)}
+.guide-intro h1{font-size:clamp(46px,8vw,82px);line-height:1.08;margin:10px 0 14px}
+.guide-intro .eyebrow{line-height:1.2}
+.guide-actions{display:flex;flex-wrap:wrap;gap:10px;margin:24px 0 0}
+.guide-actions a{padding:10px 13px;border:1px solid var(--line);color:var(--text);border-radius:6px;font-size:13px;line-height:1.45}
+.guide-actions a:first-child{background:var(--lime);color:var(--bg);border-color:var(--lime);font-weight:700}
+.guide-actions a:hover{filter:brightness(1.08)}
+.guide-shell a:focus-visible,.guide-back:focus-visible,.guide-text pre:focus-visible{outline:2px solid var(--lime);outline-offset:4px}
+.guide-state:not([hidden]){padding:22px 0}
+.guide-text{font-size:15px;line-height:1.8;overflow-wrap:anywhere}
+.guide-text :where(h2,h3,h4,h5,h6){line-height:1.3;margin:30px 0 8px;letter-spacing:-.025em}
+.guide-text h2{padding:14px 0 0;border-top:1px solid var(--line);font-size:29px}
+.guide-text h2:first-child{border:0;padding:0}
+.guide-text h3{font-size:20px}
+.guide-text p,.guide-text ul,.guide-text ol,.guide-text pre,.guide-text blockquote,.guide-text .guide-table{margin:13px 0}
+.guide-text p,.guide-text li,.guide-text blockquote{color:var(--muted)}
+.guide-text ol,.guide-text ul{padding-inline-start:26px}
+.guide-text li{padding:2px 0}
+.guide-text :where(strong,code){color:var(--text)}
+.guide-text a{color:var(--lime);text-decoration:underline;text-underline-offset:3px}
+.guide-text :not(pre)>code{border:1px solid var(--line);border-radius:4px;padding:.05em .3em}
+.guide-text :where(code,pre){font:inherit;font-family:var(--mono)}
+.guide-text pre,.guide-text .guide-table{max-width:100%;overflow:auto}
+.guide-text pre{padding:16px;border:1px solid var(--line);border-radius:7px;background:var(--panel);font-size:13px;white-space:pre}
+.guide-text table{min-width:100%;border-collapse:collapse}
+.guide-text :where(th,td){border:1px solid var(--line);padding:8px 12px;text-align:left}
+.guide-text th{background:var(--panel)}
+.guide-text blockquote{border-inline-start:2px solid var(--line);padding:0 0 0 16px}
+.guide-text hr{border:0;border-top:1px solid var(--line);margin:24px 0}
+@media(max-width:620px){.guide-shell{width:calc(100% - 28px);padding:39px 0 42px}.guide-intro{padding-bottom:23px}.guide-text h2{font-size:24px}}

@@ -68,7 +68,8 @@ export function desktopState(input) {
   const desktopUsage=iso(usage?.checkedAt) && time(usage.checkedAt)<=time(checkedAt)
     ? {checkedAt:iso(usage.checkedAt),sessionPct:percent(usage.sessionPct),weeklyPct:percent(usage.weeklyPct),fableWeeklyPct:percent(usage.fableWeeklyPct)} : null;
   return {
-    market:korean?'KRX':'US',observationOnly:korean&&input.observationOnly===true,usage:desktopUsage,mode:'desktop',check:{state:input.state,checkedAt},nextAt:iso(input.nextAt),comparison,
+    market:korean?'KRX':'US',observationOnly:korean&&input.observationOnly===true,
+    ruleBased:korean&&input.observationOnly===true&&input.engine==='local-rules',usage:desktopUsage,mode:'desktop',check:{state:input.state,checkedAt},nextAt:iso(input.nextAt),comparison,
     snapshot:{lastSuccessAt:success,lastChange,decision,publication:{at:checkedAt,routing,coverage,news:[]}}
   };
 }
