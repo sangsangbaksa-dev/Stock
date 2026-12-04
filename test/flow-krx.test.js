@@ -140,7 +140,7 @@ test('desktop and portrait share every connection; selecting a role retains an h
   action.events.click();
   const heading=byClass(details,'krx-network-detail-title');
   assert.equal(heading.focused.preventScroll,true);
-  assert.equal(heading.scrolled.block,'nearest');
+  assert.equal(heading.scrolled.block,'start');
   const roles=flatten(details).filter(n=>n.className==='krx-network-detail-link');
   roles.find(n=>n.textContent===krxFlowNodes.rules.label).events.click();
   assert.equal(heading.textContent,krxFlowNodes.rules.label);

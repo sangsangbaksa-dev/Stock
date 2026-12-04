@@ -209,9 +209,9 @@ function mountKrxFlow(graph, details, legend) {
   hint.id='krx-network-hint';
   const routes=el('nav',null,'krx-network-jumps');
   routes.setAttribute('aria-label','경로 바로가기');
-  function focusVisible(target) {
+  function focusVisible(target,block='nearest') {
     target.focus?.({preventScroll:true});
-    target.scrollIntoView?.({block:'nearest',inline:'nearest',behavior:'instant'});
+    target.scrollIntoView?.({block,inline:'nearest',behavior:'instant'});
   }
   function showOnMap(key) {
     if (active!==key) select(key);
@@ -245,7 +245,7 @@ function mountKrxFlow(graph, details, legend) {
   const srTitle=el('h3',null,'krx-network-detail-title');
   srTitle.id='krx-network-detail-title';
   srTitle.tabIndex=-1;
-  const revealDetails=()=>focusVisible(srTitle);
+  const revealDetails=()=>focusVisible(srTitle,'start');
   showDetail.addEventListener('click',revealDetails);
   selection.append(selectionStatus,showDetail);
   const detailsLive=details.getAttribute('aria-live');
