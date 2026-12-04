@@ -1,3 +1,4 @@
+import {krxSlotCaps} from './krx-budget.js';
 import './universe.js';
 import {teams} from './teams.js';
 import {updateFlow} from './flow.js';
@@ -44,7 +45,9 @@ function render() {
   get('source').textContent=latest?'모의 운용 기록 · '+shortDate.format(new Date(latest.t)):'모의 운용 기록 대기';
   const reviewed=state.mode==='desktop' ? state.check?.state==='complete' : snapshot?.scans?.some(report=>report.id==='quality');
   get('decision').textContent=state.observationOnly?(state.ruleBased?'규칙 기반 관찰 · 비중 변경 없음':'Claude 자동 관찰 · 비중 변경 없음'):reviewed && snapshot?.decision==='watch'?'모의 거래안 확정':reviewed && snapshot?.decision==='hold'?'보유 유지':'판정 대기';
-  get('budget').textContent=state.mode==='live'?'$'+display(state.reservedUsd)+' / $'+display(state.capUsd):korean?'Claude 구독 · 일반 최대 5회 · 긴급 최대 2회/일':'Claude Code 구독';
+  const budgetLabel=get('budget');
+  budgetLabel.textContent=state.mode==='live'?'$'+display(state.reservedUsd)+' / $'+display(state.capUsd):korean?('Claude 구독 · 30분 상한 일반 '+krxSlotCaps.full+'회 · 긴급 '+krxSlotCaps.urgent+'회 (4.5% 예산 우선)'):'Claude Code 구독';
+  budgetLabel.title=korean?'자동 실행은 30분당 한 번입니다. 일반은 비용 여유상 자동과 수동을 합쳐 실제 한 슬롯 두 번 이하이며, 추가 수동 실행에는 새 사용량 기록과 다른 종목이 필요합니다.':'';
   const groups=get('groups');
   const opened=[...groups.querySelectorAll('details')].map(detail=>detail.open);
   groups.replaceChildren();

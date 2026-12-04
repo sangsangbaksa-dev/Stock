@@ -57,7 +57,7 @@ test('a weekly meter reset does not refund the daily allowance; stale measuremen
   assert.equal(budgetTier({...observed,observedBps:100},now,{lastClaimAt:'2026-12-03T00:32:00Z'}).tier,'observe');
   assert.equal(budgetTier({...observed,observedBps:100},now,{reservedBps:251}).tier,'observe');
 });
-test('claims are packet-bound, disallow repeated slots, and reserve one urgent plus one regular',async()=>{
+test('claims are packet-bound and require fresh usage before the next claim in a slot',async()=>{
   const folder=await mkdtemp(join(tmpdir(),'stock-budget-'));
   const usage=join(folder,'2026-12-03-usage.json');
   await install(folder);
@@ -72,12 +72,12 @@ test('claims are packet-bound, disallow repeated slots, and reserve one urgent p
     assert.equal((await claimKrxBudget(folder,raw,'urgent',now)).mode,'observe');
     await checkKrxBudgetClaim(folder,raw,changed);
     await assert.rejects(checkKrxBudgetClaim(folder,raw+' ',changed),/검토권/);
-    await assert.rejects(checkKrxBudgetClaim(folder,raw,{...changed,rows:[{...p.draft.rows[2],route:'debate'}]}),/범위를|벗어났습니다/);
+    await assert.rejects(checkKrxBudgetClaim(folder,raw,{...changed,rows:[{...p.draft.rows[2],route:'debate'}]}),/토론 수를|벗어났습니다/);
     const later=new Date('2026-12-03T01:03:00Z');
     const p2=packet('2026-12-03T01:02:00Z'),r2=JSON.stringify(p2);
     await writeFile(usage,JSON.stringify({...observed,checkedAt:p2.draft.checkedAt}));
     assert.equal((await claimKrxBudget(folder,r2,'urgent',later)).mode,'claimed');
-    await assert.rejects(checkKrxBudgetClaim(folder,r2,{...p2.draft,rows:[{...p2.draft.rows[0],route:'debate'}]}),/벗어났습니다/);
+    await assert.rejects(checkKrxBudgetClaim(folder,r2,{...p2.draft,rows:[{...p2.draft.rows[0],route:'debate'}]}),/벗어/);
   } finally { await rm(folder,{recursive:true,force:true}); }
 });
 test('reserves on top of observed usage even when a rounded counter does not move after a call',async()=>{

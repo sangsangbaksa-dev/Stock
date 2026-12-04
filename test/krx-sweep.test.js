@@ -93,8 +93,8 @@ test('automatic runner records no second route when urgent capacity is exhausted
     await Promise.all([
       writeFile(packetFile,JSON.stringify(packet)),writeFile(join(folder,'positions.json'),JSON.stringify(positions)),
       writeFile(join(folder,day+'-usage.json'),JSON.stringify(usage)),
-      ...[880001,880002].map(slot=>writeFile(join(claims,slot+'.json'),JSON.stringify({
-        role:'urgent',automatic:true,reserveBps:100,claimedAt:'2026-12-04T00:00:00Z',symbols:[],
+      ...[1,2].map(ordinal=>writeFile(join(claims,Math.floor(+now/krxBarMs)+'-'+ordinal+'.json'),JSON.stringify({
+        slot:Math.floor(+now/krxBarMs),role:'urgent',automatic:false,reserveBps:140,claimedAt:'2026-12-04T00:00:00Z',symbols:[],
       })))
     ]);
     assert.ok(budgetPlan(packet,usage,now,'full',{automatic:true,reservedBps:200,protectedUrgentBps:0}).symbols.length>0);
@@ -103,7 +103,7 @@ test('automatic runner records no second route when urgent capacity is exhausted
     assert.equal(result.mode,'observe');
     assert.match(result.reason,/긴급|검토권/);
     assert.equal(calls,0);
-    await assert.rejects(()=>readFile(join(claims,Math.floor(+now/krxBarMs)+'.json')), {code:'ENOENT'});
+    await assert.rejects(()=>readFile(join(claims,Math.floor(+now/krxBarMs)+'-3.json')), {code:'ENOENT'});
   } finally {await rm(folder,{recursive:true,force:true});}
 });
 
