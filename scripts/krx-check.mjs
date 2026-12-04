@@ -11,6 +11,7 @@ import {paperBasket} from '../lib/krx-basket.js';
 import {fetchKindIndustries,listingIndustry} from '../lib/krx-industries.js';
 import {claimedKrxSignals,readKrxBudgetStatus} from '../lib/krx-budget-store.js';
 import {krxCoverage} from '../lib/krx-coverage.js';
+import {buildSearchUniverse} from '../lib/krx-market-catalog.js';
 
 const root=resolve(process.env.MARKET_DESK_DIR || '.market-desk','kr');
 const read=async path=>JSON.parse(await readFile(path,'utf8'));
@@ -58,7 +59,13 @@ async function scan() {
   const counts=Object.fromEntries(markets.map(m=>[m,listings.filter(row=>row.market===m).length]));
   const file=join(root,'universe.json');
   await save(file,{source:'한국투자증권 종목 마스터',dates,counts,listings});
-  if (op==='universe') return {mode:'universe',dates,counts,total:listings.length,file};
+  if (op==='universe') {
+    const {scope,referenceListings}=buildSearchUniverse({dates,listings},process.env.MARKET_DESK_KOTC_CATALOG_JSON,now);
+    const catalogFile=join(root,'market-catalog.json');
+    await save(catalogFile,{scope,referenceListings});
+    return {mode:'universe',dates,counts,total:listings.length,scope,
+      referenceCount:referenceListings.length,file,catalogFile};
+  }
   if (Object.values(dates).some(date=>date!==timing.day)) throw Error('당일 3개 시장 종목 마스터가 필요합니다.');
   const folder=join(root,timing.day), slotFile=join(folder,new Date(timing.slot).toISOString().slice(11,16).replace(':','')+'Z.json');
   await mkdir(folder,{recursive:true,mode:0o700});
