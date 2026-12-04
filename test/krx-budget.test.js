@@ -8,13 +8,17 @@ import {claimKrxBudget,checkKrxBudgetClaim} from '../lib/krx-budget-store.js';
 
 const now=new Date('2026-12-03T00:33:00Z');
 const observed={checkedAt:'2026-12-03T00:32:00Z',sessionPct:10,weeklyPct:30,fableWeeklyPct:40,usedToday:0};
+const positions=Object.fromEntries(Array.from({length:5},(_,i)=>[String(100007+i),700]));
+const install=folder=>writeFile(join(folder,'positions.json'),JSON.stringify(positions));
 function packet(at='2026-12-03T00:32:00Z') {
   const symbols=Array.from({length:12},(_,i)=>String(i+100000));
+  const quoteAt=new Date(Math.floor(Date.parse(at)/1800000)*1800000).toISOString();
   return {mode:'full',reviewPolicy:4,budgetPolicy:'subscription-local-v4',review:symbols,
+    portfolioBaseline:{version:1,source:'configured',symbols:Object.keys(positions)},
     roundTripCostBps:Object.fromEntries(symbols.map(s=>[s,30])),
-    facts:symbols.map(symbol=>({symbol,fresh:true})),
+    facts:symbols.map(symbol=>({symbol,fresh:true,move:.02})),
     daily:symbols.map(symbol=>({symbol,sessions:20})),
-    draft:{market:'KRX',checkedAt:at,rows:symbols.map((symbol,i)=>({symbol,route:i<3?'urgent':'skip',trigger:i<3?'price':null,currentBps:i>6?700:0}))}};
+    draft:{market:'KRX',state:'complete',checkedAt:at,rows:symbols.map((symbol,i)=>({symbol,route:i<3?'urgent':'skip',trigger:i<3?'price':null,currentBps:i>6?700:0,quoteAt}))}};
 }
 
 test('unknown, stale and near-exhausted usage do not start a full review',()=>{
@@ -29,7 +33,7 @@ test('unknown, stale and near-exhausted usage do not start a full review',()=>{
 test('shortlist uses real cost/price data, caps urgent, then prioritizes holdings',()=>{
   const p=packet();
   delete p.roundTripCostBps['100000'];
-  assert.deepEqual(budgetPlan(p,observed,now,'full').symbols,['100007','100008','100009','100010','100011','100003']);
+  assert.deepEqual(budgetPlan(p,observed,now,'full').symbols,['100007','100008','100009','100010','100011']);
   assert.deepEqual(budgetPlan(p,observed,now,'urgent').symbols,['100001']);
 });
 test('precise cutoffs leave an urgent reserve; urgent cannot bypass the 4.5% guard',()=>{
@@ -56,6 +60,7 @@ test('a weekly meter reset does not refund the daily allowance; stale measuremen
 test('claims are packet-bound, disallow repeated slots, and reserve one urgent plus one regular',async()=>{
   const folder=await mkdtemp(join(tmpdir(),'stock-budget-'));
   const usage=join(folder,'2026-12-03-usage.json');
+  await install(folder);
   const p=packet(),raw=JSON.stringify(p);
   const changed={...p.draft,rows:[{...p.draft.rows[7],route:'debate',targetBps:100}]};
   try {
@@ -78,6 +83,7 @@ test('claims are packet-bound, disallow repeated slots, and reserve one urgent p
 test('reserves on top of observed usage even when a rounded counter does not move after a call',async()=>{
   const folder=await mkdtemp(join(tmpdir(),'stock-budget-meter-'));
   const usage=join(folder,'2026-12-03-usage.json');
+  await install(folder);
   try {
     await writeFile(usage,JSON.stringify({...observed,observedBps:171}));
     const first=await claimKrxBudget(folder,JSON.stringify(packet()),'full',now,{automatic:true});
@@ -99,6 +105,7 @@ test('four balanced windows keep two later compact reviews and one urgent within
   for(const {earlyUrgent,expected,usedBps} of cases){
     const dir=await mkdtemp(join(tmpdir(),'stock-window-replay-'));
     try {
+      await install(dir);
       const at=i=>new Date(Date.parse('2026-12-03T00:32:00Z')+i*60000);
       async function claim(minute,role,remaining) {
         const t=at(minute), p=packet(t.toISOString());p.remainingOrdinaryWindows=remaining;

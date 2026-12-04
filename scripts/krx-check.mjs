@@ -12,6 +12,7 @@ import {fetchKindIndustries,listingIndustry} from '../lib/krx-industries.js';
 import {claimedKrxSignals,readKrxBudgetStatus} from '../lib/krx-budget-store.js';
 import {krxCoverage} from '../lib/krx-coverage.js';
 import {buildSearchUniverse} from '../lib/krx-market-catalog.js';
+import {krxPortfolioBaseline,planKrxPortfolio} from '../public/krx-sweep.js';
 
 const root=resolve(process.env.MARKET_DESK_DIR || '.market-desk','kr');
 const read=async path=>JSON.parse(await readFile(path,'utf8'));
@@ -101,10 +102,6 @@ async function scan() {
     }
     const weights=Object.fromEntries(coverage.map(({symbol})=>[symbol,positions===null?null:positions[symbol]??0]));
     const packet=buildDesktopCheck({now,timing,series,feed:{items:series.flatMap(r=>r.news)},positions:weights,seen,korean:true});
-    if (packet.mode==='full') {
-      packet.review=packet.facts.filter(f=>f.fresh).map(f=>f.symbol);
-      packet.facts=packet.facts.filter(f=>f.fresh);
-    }
     const usage=await optional(usageFile,null);
     if (usage) packet.draft.usage=usage;
     packet.budgetPolicy=krxBudgetId;
@@ -137,13 +134,15 @@ async function scan() {
       observedAt:new Date().toISOString(),universeAsOf:universeCapturedAt,
       holdings:packet.paperBasket.holdings.map(({symbol,sector,paperBps})=>({symbol,sector,paperBps}))
     };
-    if (timing.slot===timing.session.end && packet.mode==='urgent') {
-      packet.mode='data'; packet.review=[]; packet.facts=[];
-    }
     // Keep failed slots retryable. Atomic rename publishes a complete packet only.
     if (packet.mode==='error') throw Error('현재 슬롯의 완결 시세를 확인하지 못했습니다.');
+    if (timing.slot===timing.session.end) packet.mode='data';
+    packet.portfolioBaseline=krxPortfolioBaseline(positions,packet.paperBasket);
+    packet.routePlan=planKrxPortfolio(packet,now);
+    packet.review=[...packet.routePlan.urgent,...packet.routePlan.ordinary];
+    if (!packet.review.length) packet.mode='data';
     await save(slotFile,packet);
-    return {mode:packet.mode,file:slotFile,total:listings.length,review:packet.review,issues:packet.issues,usage:usage??null,budget:packet.budget,coverage:packet.draft.coverage,sectorCoverage:packet.sectorCoverage,reviewWindow:packet.reviewWindow,remainingOrdinaryWindows:packet.remainingOrdinaryWindows,historyQuality:packet.historyQuality,basketSummary:{
+    return {mode:packet.mode,file:slotFile,total:listings.length,review:packet.review,routePlan:packet.routePlan,issues:packet.issues,usage:usage??null,budget:packet.budget,coverage:packet.draft.coverage,sectorCoverage:packet.sectorCoverage,reviewWindow:packet.reviewWindow,remainingOrdinaryWindows:packet.remainingOrdinaryWindows,historyQuality:packet.historyQuality,basketSummary:{
       holdings:packet.paperBasket.holdings.length,cashBps:packet.paperBasket.cashBps,...packet.paperBasket.capacity
     },nextAt:null};
   } finally { await rm(lock,{recursive:true,force:true}); }

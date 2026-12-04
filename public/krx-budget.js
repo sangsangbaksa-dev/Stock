@@ -1,10 +1,10 @@
-import {validKrxCost} from './trade-case.js';
+import {maxKrxDebates,planKrxPortfolio} from './krx-sweep.js';
 
 // All daily figures below are basis points of the account's weekly allowance.
 // Reservations are local guardrails, not measured Anthropic request costs.
 export const krxBudgetId='subscription-local-v4';
 export const usageMaxAgeMs=20*60000;
-export const krxBudgetCaps=Object.freeze({full:4,urgent:2,fullSymbols:6,urgentSymbols:1,maxDebates:2});
+export const krxBudgetCaps=Object.freeze({full:4,urgent:2,fullSymbols:6,urgentSymbols:1,maxDebates:maxKrxDebates});
 export const dailyUsage=Object.freeze({cap:450,meterBuffer:100,full:80,reduced:40,urgent:100,manualFull:180,manualUrgent:140});
 const percent=n=>Number.isFinite(n) && n>=0 && n<=100;
 
@@ -62,17 +62,13 @@ export function budgetPlan(packet,usage,now,role,options={}) {
     return {...none,reason:'뒤 구간 또는 긴급에 쓸 예산을 남겨야 해 Claude를 부르지 않습니다.',symbols:[],
       futureCompactBps,protectedUrgentBps:guard};
   }
-  const fresh=new Set((packet.facts || []).filter(f=>f.fresh).map(f=>f.symbol));
-  const daily=new Set((packet.daily || []).filter(f=>f.sessions>=20).map(f=>f.symbol));
-  const issues=new Set((packet.issues || []).map(f=>f.symbol));
-  const rows=(packet.draft?.rows || []).filter(row=>packet.review?.includes(row.symbol) && fresh.has(row.symbol)
-    && daily.has(row.symbol) && !issues.has(row.symbol) && Number.isInteger(row.currentBps)
-    && validKrxCost(packet.roundTripCostBps?.[row.symbol]));
-  const urgent=rows.filter(row=>row.route==='urgent' && ['news','price'].includes(row.trigger)).slice(0,krxBudgetCaps.urgentSymbols);
-  const ordinary=rows.filter(row=>row.route!=='urgent').sort((a,b)=>(b.currentBps>0)-(a.currentBps>0));
-  const selected=role==='urgent'?urgent:ordinary.slice(0,compact?1:krxBudgetCaps.fullSymbols);
+  const routing=planKrxPortfolio(packet,now);
+  if (!routing.sweep.complete) return {...none,reason:routing.sweep.reason};
+  const shortlisted=role==='urgent'?routing.urgent:options.automatic?routing.ordinary:routing.debate;
+  const selected=shortlisted.slice(0,role==='urgent'?krxBudgetCaps.urgentSymbols:compact?1:krxBudgetCaps.fullSymbols);
   return {...status,
-    reason:!selected.length?'최신 시세·일봉·비용을 충족한 검토 종목이 없습니다.':
+    reason:!selected.length?(role==='full'&&!options.automatic?'일반 토론 기준을 충족한 종목이 없어 유지합니다.':
+      '최신 시세·일봉·비용을 충족한 검토 종목이 없습니다.'):
       role==='full'&&compact?'뒤 구간과 긴급 여유를 남기기 위해 1종목만 검토':status.reason,
-    profile:compact?'compact':'standard',reserveBps,futureCompactBps,protectedUrgentBps:guard,symbols:selected.map(row=>row.symbol)};
+    profile:compact?'compact':'standard',reserveBps,futureCompactBps,protectedUrgentBps:guard,symbols:selected};
 }

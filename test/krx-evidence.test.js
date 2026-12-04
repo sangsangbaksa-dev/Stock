@@ -40,6 +40,8 @@ test('observed, budget-denied, and confirmed urgent claims are distinct signal s
     snapshot.draft.market='KRX';
     snapshot.reviewPolicy=krxReviewPolicy;
     snapshot.budgetPolicy=krxBudgetId;
+    snapshot.portfolioBaseline={version:1,source:'configured',symbols:[b]};
+    await writeFile(join(dir,'positions.json'),JSON.stringify({[b]:500}));
     snapshot.daily=[a,b].map(symbol=>({symbol,sessions:30}));
     snapshot.roundTripCostBps={[a]:20,[b]:20};
     const raw=JSON.stringify(snapshot), now=new Date(Date.parse(snapshot.draft.checkedAt)+1000);
