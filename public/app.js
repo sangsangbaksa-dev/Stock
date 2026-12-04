@@ -95,12 +95,12 @@ function renderComparison(comparison) {
     const card=node('article','','comparison-card');
     card.append(node('h3',label),node('small','순수익률'),
       node('strong',result?pct(result.netReturn*100):'—',result?(result.netReturn>=0?'up':'down'):null),
-      node('p','최대 낙폭 '+(result?display(result.drawdown*100)+'%':'—')),
+      node('p','최대 낙폭 (30분봉 종가) '+(result?display(result.drawdown*100)+'%':'—')),
       node('p','누적 거래비용 '+(result?money.format(result.cost):'—')));
     container.append(card);
   }
   get('comparison-period').textContent=comparison
-    ? dateLabel(comparison.startedAt)+' ~ '+dateLabel(comparison.asOf)+' · 공통 봉 '+comparison.observations+'개'
+    ? dateLabel(comparison.startedAt)+' ~ '+dateLabel(comparison.asOf)+' · 공통 30분봉 '+comparison.observations+'개'
     : '동일한 10종목과 시작일, 거래비용으로 비교합니다.';
   const unfilled=comparison && (comparison.pendingRounds || comparison.supersededRounds)
     ? ' · 다음 공통 봉 대기 '+comparison.pendingRounds+'회 · 체결 전 대체 '+comparison.supersededRounds+'회' : '';

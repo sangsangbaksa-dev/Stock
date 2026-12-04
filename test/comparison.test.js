@@ -86,3 +86,14 @@ test('comparison reports pending and superseded decisions without claiming both 
   assert.equal(result.pendingRounds,1);
   assert.equal(result.strategies.ai.equity,result.strategies.equal.equity);
 });
+
+test('comparison drawdown is a 30-minute close measure and excludes within-bar lows',()=>{
+  const frames=[
+    {at:at('14:00'),open:table(100),close:table(100),low:table(10)},
+    {at:at('14:30'),open:table(100),close:table(100),low:table(50)},
+  ];
+  const quiet=frames.map(({low,...frame})=>frame);
+  const result=runComparison({symbols,frames},symbols);
+  assert.deepEqual(result,runComparison({symbols,frames:quiet},symbols));
+  assert.ok(result.strategies.equal.drawdown<0.01);
+});
