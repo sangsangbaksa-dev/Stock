@@ -47,7 +47,7 @@ function ruleReceipt(body,at,failed) {
   const report=body.ruleReport, generatedAt=iso(report?.generatedAt);
   if(!generatedAt||generatedAt<at||report.mode!==(failed?'stale':'observe')||
      !Number.isSafeInteger(report.counts?.fresh)||report.counts.fresh<0||report.counts.fresh>body.rows.length) return null;
-  return {generatedAt,cause:text(report.cause)};
+  return {generatedAt,cause:text(report.cause),scope:report.scope==='unanswered-model-symbols'?'unanswered':null};
 }
 
 function watchReceipt(body) {
@@ -113,6 +113,7 @@ export function parseFlowImport(input,{now=Date.now()}={}) {
   const kind=ledgerAt?'ledger':state.ruleBased?'rules':state.observationOnly?'watch':'result';
   const status=failed?'결과 파일에 점검 실패가 기록됨'
     :ledgerAt?'수동 판정 원장 기록 있음'
+    :rules?.scope==='unanswered'?'미응답 종목만 규칙으로 보완'
     :rules?'규칙 관찰 기록 있음'
     :watch?'자동 관찰 응답 기록 있음'
     :'결과 파일의 경로와 메모만 표시 · 단계 실행은 확인되지 않음';
@@ -129,7 +130,8 @@ export function parseFlowImport(input,{now=Date.now()}={}) {
       sources:row.sources,conditions:row.invalidate,stop,response,requestStatus,nodes};
   });
   return {state,record:freeze({kind,
-    label:({ledger:'수동 판정 원장',rules:'규칙 관찰',watch:'자동 관찰',result:'가져온 분석 결과'})[kind],
-    at,rows,nodes:[],status,ledgerAt,generatedAt:rules?.generatedAt||null,model:watch?.model||null,dispatch,
+    label:rules?.scope==='unanswered'?'미응답 규칙 보완':
+      ({ledger:'수동 판정 원장',rules:'규칙 관찰',watch:'자동 관찰',result:'가져온 분석 결과'})[kind],
+    at,rows,nodes:[],status,ledgerAt,generatedAt:rules?.generatedAt||null,ruleScope:rules?.scope||null,model:watch?.model||null,dispatch,
   })};
 }

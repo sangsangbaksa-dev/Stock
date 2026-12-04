@@ -96,3 +96,37 @@ test('scope mismatch preserves actual observations but never invents request mem
     assert.deepEqual(record.rows.map(row=>row.nodes),[['data'],['data','watch'],['data']]);
   }
 });
+
+test('same-time partial watch, scoped fallback, health and ledger do not mark another record’s stages',()=>{
+  const partial=parseFlowImport(partialArtifact,{now}).record;
+  const base={version:1,market:'KRX',state:'complete',checkedAt:at,
+    rows:[{symbol:first,route:'skip',quoteAt:at}]};
+  const fallback={...base,observationOnly:true,engine:'local-rules',
+    ruleReport:{generatedAt:at,mode:'observe',counts:{fresh:1},scope:'unanswered-model-symbols',cause:'미응답 보완'}};
+  const scoped=parseFlowImport(fallback,{now}).record;
+  const whole=parseFlowImport({...fallback,ruleReport:{...fallback.ruleReport,scope:undefined}},{now}).record;
+  const manual=parseFlowImport({recordedAt:at,result:base},{now}).record;
+  const bad=parseFlowImport({...fallback,ruleReport:{...fallback.ruleReport,counts:{fresh:2}}},{now}).record;
+  assert.equal(bad.ruleScope,null);
+  assert.deepEqual(bad.rows[0].nodes,['data']);
+  assert.equal(whole.ruleScope,null);
+  assert.equal(scoped.ruleScope,'unanswered');
+  let marked;
+  const view=createFlowRecordsPanel(doc,nodes=>{marked=nodes;});
+  view.update([partial,scoped,empty,manual,whole],now);
+  const [round,symbol]=walk(view.panel).filter(node=>node.tag==='select');
+  const expected=[
+    [returned,['data','watch'],/종목의 자동 응답/],
+    [first,['data','rulesDoc'],/보유 전체 점검이나 원래 요청과의 연결을 증명하지 않습니다/],
+    ['',[],/Claude가 관찰 의견을 남기지 않음/],
+    [first,['data','saved'],/원장 저장 시각/],
+    [first,['data','rulesDoc'],/규칙 관찰 기록 있음/],
+  ];
+  for(const [i,[selected,nodes,caption]] of expected.entries()){
+    round.value=String(i);
+    round.events.change();
+    assert.equal(symbol.value,selected);
+    assert.deepEqual(marked,nodes);
+    assert.match(text(view.panel),caption);
+  }
+});
