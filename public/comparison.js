@@ -1,5 +1,6 @@
 import {krxPaperPrice,krxPaperRate,krxPaperObject,krxOrderWindow,krxReplaySession,krxCanTry,
   krxPaperCanMark,rebalanceKrxPaper,reconcileKrxPaper} from './krx-paper-execution.js';
+import {krxSubintervalTracker} from './krx-subinterval-drawdown.js';
 
 export const comparisonCapital = 10000;
 const fee = 0.001;
@@ -79,6 +80,7 @@ function runKoreanComparison(input,expectedSymbols) {
   if(plans.some((r,i)=>i>0&&r.at===plans[i-1].at)) throw Error('비교 판정 시각이 중복됐습니다.');
   const books=Object.fromEntries(names.map(name=>[name,{cash:capital,positions:new Map(),marks:new Map(),cost:0,notional:0,
     fills:[],history:[],peak:capital,drawdown:0,markedPositions:new Map(),markedCash:capital}]));
+  const intrabarTracker=krxSubintervalTracker(input.intrabar,records,names,capital);
   const initialWindow=krxOrderWindow(records[0].open,calendar);
   let initialStatus=[...initial.values()].some(n=>n>0)?'pending':'cash';
   let next=0,pending=null,pairedRounds=0,appliedRounds=0,supersededRounds=0,expiredRounds=0,unverifiedRounds=0,
@@ -89,7 +91,7 @@ function runKoreanComparison(input,expectedSymbols) {
   for(const frame of records){
     const activeBooks=names.filter(name=>name!=='noDebate'||completeComparison);
     const session=krxReplaySession(frame.open,calendar);
-    if(!session||frame.open<session.open||frame.close>session.close) {expire(frame.close);unmarkedFrames++;continue;}
+    if(!session||frame.open<session.open||frame.close>session.close) {expire(frame.close);intrabarTracker.skip();unmarkedFrames++;continue;}
     expire(frame.open);
     while(next<plans.length&&plans[next].at<frame.open){
       const plan=plans[next++];
@@ -125,8 +127,9 @@ function runKoreanComparison(input,expectedSymbols) {
     }
     expire(frame.close);
     if(initialStatus==='pending'&&initialWindow&&frame.close>=initialWindow.expires) initialStatus='unfilled';
-    if(halted||activeBooks.some(name=>!krxPaperCanMark(books[name],frame.quotes))) {unmarkedFrames++;continue;}
-    for(const name of names.filter(n=>n!=='noDebate'||completeComparison)){
+    if(halted||activeBooks.some(name=>!krxPaperCanMark(books[name],frame.quotes))) {intrabarTracker.skip();unmarkedFrames++;continue;}
+    const markedNames=names.filter(n=>n!=='noDebate'||completeComparison);
+    for(const name of markedNames){
       const book=books[name];
       book.markedPositions=new Map([...book.positions].map(([s,n])=>[s,{units:n,mark:frame.quotes[s].close,at:new Date(frame.close).toISOString()}]));
       const equity=book.cash+[...book.markedPositions.values()].reduce((sum,p)=>sum+p.units*p.mark,0);
@@ -136,11 +139,13 @@ function runKoreanComparison(input,expectedSymbols) {
       book.drawdown=Math.max(book.drawdown,1-equity/book.peak);
       book.history.push({t:new Date(frame.close).toISOString(),value:equity});
     }
+    intrabarTracker.mark(frame,markedNames,books);
   }
   // A plan emitted on the final frame never silently extends beyond session close.
   const cutoff=records.at(-1).close;
   while(next<plans.length&&(!plans[next].window||plans[next].window.expires<=cutoff)){expiredRounds++;next++;}
   const asOf=books.ai.history.at(-1)?.t??null;
+  const {drawdowns,...intrabar}=intrabarTracker.result();
   const strategies=Object.fromEntries(names.filter(n=>n!=='noDebate'||completeComparison&&pairedRounds>0).map(name=>{
     const b=books[name],equity=b.history.at(-1)?.value??null;
     const positions=Object.fromEntries([...b.positions].map(([s,n])=>{
@@ -148,13 +153,13 @@ function runKoreanComparison(input,expectedSymbols) {
       return [s,current?.units===n&&b.fills.every(f=>f.symbol!==s||time(f.at)<=time(asOf))?current:{units:n,mark:null,at:null}];
     }));
     return [name,{equity,cash:b.cash,positions,markedCash:b.markedCash,netReturn:equity===null?null:equity/capital-1,
-      drawdown:equity===null?null:b.drawdown,cost:b.cost,history:b.history,fills:b.fills,notional:b.notional,
+      drawdown:equity===null?null:b.drawdown,intrabarDrawdown:drawdowns?.[name]??null,cost:b.cost,history:b.history,fills:b.fills,notional:b.notional,
       valuationCurrent:asOf===new Date(cutoff).toISOString(),reconciled:reconcileKrxPaper(b,capital)}];
   }));
   return {market:'KRX',initialCapital:capital,startedAt:new Date(records[0].open).toISOString(),asOf,
     symbolCount:symbols.length,initialStatus,observations:books.ai.history.length,pairedRounds,appliedRounds,supersededRounds,
     pendingRounds:plans.length-next+(pending?1:0),expiredRounds,unverifiedRounds,partialRounds,unmarkedFrames,
-    liquidityConfigured:participationBps>0,halted,strategies};
+    liquidityConfigured:participationBps>0,halted,intrabar,strategies};
 }
 
 export function runComparison(input,expectedSymbols,korean=false) {

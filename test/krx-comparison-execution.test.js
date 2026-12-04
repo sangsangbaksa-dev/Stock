@@ -99,3 +99,20 @@ test('local replay accepts an explicitly empty recorded allocation without marki
   assert.equal(replay.baseline.cashKrw,50_000_000);
   assert.equal(replay.latestAligned.differenceKrw,0);
 });
+
+test('auditable synchronized intrabar marks expose a sampled drop hidden from all closes',()=>{
+  const bars=[frame('04','09:00',{[a]:quote()}),frame('04','09:30',{[a]:quote()})];
+  const simple=input([a],bars,{feeBps:0});
+  const samples=[{at:stamp('04','09:15'),close:{[a]:5000}},{at:stamp('04','09:45'),close:{[a]:10000}}];
+  const r=run({...simple,intrabar:{source:'synthetic supervised sample',intervalMinutes:15,samples}});
+  assert.equal(r.strategies.ai.drawdown,0);
+  assert.ok(Math.abs(r.strategies.ai.intrabarDrawdown-.04)<1e-10);
+  assert.deepEqual(r.intrabar,{status:'observed',intervalMinutes:15,observed:2,expected:2});
+  assert.equal(run(simple).strategies.ai.intrabarDrawdown,null);
+  for(const invalid of [samples.slice(0,1),[samples[0],samples[0]], [samples[0],{...samples[1],close:{}}], [samples[0],{...samples[1],at:stamp('04','09:46')}]]){
+    const fail=run({...simple,intrabar:{source:'synthetic',intervalMinutes:15,samples:invalid}});
+    assert.equal(fail.intrabar.status,'incomplete');
+    assert.equal(fail.strategies.ai.intrabarDrawdown,null);
+    assert.equal(fail.strategies.ai.drawdown,0);
+  }
+});
