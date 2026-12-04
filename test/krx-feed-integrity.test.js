@@ -123,3 +123,18 @@ test('an invalid date that rolls into the current session is not an urgent news 
   assert.equal(loaded.news[0].url,'https://n.news.naver.com/valid');
   assert.equal(loaded.news[0].material,true);
 });
+
+test('weekend and explicitly closed receipts cannot be used as the prior completed trading day',async t=>{
+  const at=new Date('2026-12-07T10:00:00+09:00');
+  mock(t,{KOSPI:{minute30:[
+    {...first,localDateTime:'202612070900'},{...near,localDateTime:'202612070930'},
+    {...first,localDateTime:'202612060900'}, // Sunday receipt
+    {...first,localDateTime:'202612050900'}, // Saturday receipt
+    {...first,localDateTime:'202612040900'}, // explicit local closure
+    {...first,localDateTime:'202612030900'},
+  ]}});
+  const result=await sessionTiming(at,{'2026-12-04':null});
+  assert.equal(result.previousTradingDay,'2026-12-03');
+  assert.notEqual(verifyStockHistory({daily:{bars:[{date:'20261203'}]}},result.previousTradingDay).historyStale,true);
+  assert.equal(verifyStockHistory({daily:{bars:[{date:'20261206'}]}},result.previousTradingDay).historyStale,true);
+});
