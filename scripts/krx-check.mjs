@@ -6,7 +6,7 @@ import {loadStock,sessionTiming} from '../lib/krx-feed.js';
 import {buildDesktopCheck} from '../lib/desktop-check.js';
 import {krxSymbol} from '../public/krx-result.js';
 import {krxReviewPolicy,priceOrigin,validKrxCost} from '../public/trade-case.js';
-import {budgetTier,krxBudgetId} from '../public/krx-budget.js';
+import {budgetTier,krxBudgetId,observedUsage} from '../public/krx-budget.js';
 import {paperBasket} from '../lib/krx-basket.js';
 import {fetchKindIndustries,listingIndustry} from '../lib/krx-industries.js';
 import {krxCoverage} from '../lib/krx-coverage.js';
@@ -36,8 +36,9 @@ async function scan() {
     try {
       const previous=await optional(usageFile,null);
       const [sessionPct,weeklyPct,fableWeeklyPct]=rest.map(Number);
-      const usedToday=(previous?.usedToday || 0)+Math.max(0,weeklyPct-(previous?.weeklyPct??weeklyPct));
-      const usage={checkedAt:now.toISOString(),sessionPct,weeklyPct,fableWeeklyPct:fableWeeklyPct??null,usedToday};
+      const observedBps=observedUsage(previous,weeklyPct);
+      const usage={checkedAt:now.toISOString(),sessionPct,weeklyPct,fableWeeklyPct:fableWeeklyPct??null,
+        observedBps,usedToday:observedBps/100};
       await save(join(root,usageFile),usage);
       return {mode:'usage',...usage,budget:budgetTier(usage,now)};
     } finally { await rm(lock,{recursive:true,force:true}); }
@@ -99,6 +100,7 @@ async function scan() {
     const usage=await optional(usageFile,null);
     if (usage) packet.draft.usage=usage;
     packet.budgetPolicy=krxBudgetId;
+    packet.reviewWindow=timing.reviewWindow;
     packet.budget=budgetTier(usage,now);
     packet.daily=series.map(r=>r.daily).filter(Boolean);
     packet.issues=series.filter(r=>r.issue).map(({symbol,issue})=>({symbol,issue}));
@@ -131,7 +133,7 @@ async function scan() {
     // Keep failed slots retryable. Atomic rename publishes a complete packet only.
     if (packet.mode==='error') throw Error('현재 슬롯의 완결 시세를 확인하지 못했습니다.');
     await save(slotFile,packet);
-    return {mode:packet.mode,file:slotFile,total:listings.length,review:packet.review,issues:packet.issues,usage:usage??null,budget:packet.budget,coverage:packet.draft.coverage,sectorCoverage:packet.sectorCoverage,basketSummary:{
+    return {mode:packet.mode,file:slotFile,total:listings.length,review:packet.review,issues:packet.issues,usage:usage??null,budget:packet.budget,coverage:packet.draft.coverage,sectorCoverage:packet.sectorCoverage,reviewWindow:packet.reviewWindow,basketSummary:{
       holdings:packet.paperBasket.holdings.length,cashBps:packet.paperBasket.cashBps,...packet.paperBasket.capacity
     },nextAt:null};
   } finally { await rm(lock,{recursive:true,force:true}); }

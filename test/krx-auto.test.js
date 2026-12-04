@@ -5,19 +5,19 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {runKrxAutomatic} from '../lib/krx-auto.js';
 import {seoulDay,selectCoverage} from '../lib/krx-universe.js';
-import {ordinarySlots} from '../lib/krx-feed.js';
+import {ordinarySlots,reviewWindows} from '../lib/krx-feed.js';
 import {paperBasket} from '../lib/krx-basket.js';
 import {cliPromptArgs,subscriptionEnv} from '../lib/claude-subscription.js';
 
 const m=60000, start=Date.parse('2026-12-03T09:30:00+09:00'), code='005930';
 function packet(now,urgent=false) {
-  return {mode:urgent?'urgent':'full',reviewPolicy:4,budgetPolicy:'subscription-local-v2',
+  return {mode:urgent?'urgent':'full',reviewPolicy:4,budgetPolicy:'subscription-local-v3',
     review:[code],roundTripCostBps:{[code]:30},facts:[{symbol:code,fresh:true}],daily:[{symbol:code,sessions:22}],
     draft:{market:'KRX',version:1,reviewPolicy:4,state:'complete',checkedAt:new Date(now).toISOString(),
       rows:[{symbol:code,currentBps:0,route:urgent?'urgent':'skip',quoteAt:new Date(now-2*m).toISOString(),
         ...(urgent?{trigger:'price'}:{})}]}};
 }
-test('exact automatic prompt limits, duplicate runs and read-only artifact',async()=>{
+test('daily reservations stop automatic prompts before count caps and preserve read-only artifacts',async()=>{
   const folder=await mkdtemp(join(tmpdir(),'krx-auto-'));
   const calls=[];
   const factory=()=>({verify(){},ask(model) {
@@ -38,18 +38,17 @@ test('exact automatic prompt limits, duplicate runs and read-only artifact',asyn
     assert.equal(first.result.mode,'watched');
     const duplicates=await Promise.all([1,2,3].map(()=>runKrxAutomatic(folder,first.file,{now:first.now,clientFactory:factory})));
     assert.ok(duplicates.every(r=>r.mode==='observe'));
-    for (let i=1;i<5;i++) assert.equal((await run(i)).result.mode,'watched');
-    assert.equal((await run(5)).result.mode,'observe');
-    for (let i=6;i<8;i++) {
-      const result=(await run(i,true)).result;
-      assert.equal(result.mode,'watched');
-      const json=JSON.parse(await readFile(result.file,'utf8'));
-      assert.equal(json.rows[0].targetBps,undefined);
-      assert.equal(json.rows[0].votes,undefined);
-      assert.equal(json.rows[0].arguments[0].note,'반대');
-    }
-    assert.equal((await run(8,true)).result.mode,'observe');
-    assert.deepEqual(calls,Array(5).fill('claude-sonnet-5-5').concat(Array(2).fill('claude-opus-5-5')));
+    for (let i=1;i<3;i++) assert.equal((await run(i)).result.mode,'watched');
+    assert.equal((await run(3)).result.mode,'observe');
+    const urgent=(await run(4,true)).result;
+    assert.equal(urgent.mode,'watched');
+    assert.equal(urgent.profile,'compact');
+    const json=JSON.parse(await readFile(urgent.file,'utf8'));
+    assert.equal(json.rows[0].targetBps,undefined);
+    assert.equal(json.rows[0].votes,undefined);
+    assert.equal(json.rows[0].arguments[0].note,'반대');
+    assert.equal((await run(5,true)).result.mode,'observe');
+    assert.deepEqual(calls,Array(3).fill('claude-sonnet-5-5').concat('claude-opus-5-5'));
   } finally { await rm(folder,{recursive:true,force:true}); }
 });
 
@@ -69,14 +68,12 @@ test('error latches automatic analysis for the rest of the trading day',async()=
   } finally { await rm(folder,{recursive:true,force:true}); }
 });
 
-test('schedule supports five separate slots and fewer on very short sessions',()=>{
-  const open=start-30*m;
-  const schedule=ordinarySlots(open,open+390*m);
-  assert.equal(schedule.length,5);
-  assert.equal(schedule[0],open+30*m);
-  assert.equal(schedule.at(-1),open+360*m);
-  assert.equal(new Set(schedule).size,5);
-  assert.deepEqual(ordinarySlots(open,open+90*m),[open+30*m,open+60*m]);
+test('four two-hour windows, shorter final interval, and no closing-only normal prompt',()=>{
+  const open=start-30*m,end=open+390*m;
+  assert.deepEqual(reviewWindows(open,end).map(w=>[(w.start-open)/m,(w.end-open)/m]),[[0,120],[120,240],[240,360],[360,390]]);
+  assert.deepEqual(ordinarySlots(open,end).map(slot=>(slot-open)/m),[30,120,240,360]);
+  assert.deepEqual(ordinarySlots(open,open+90*m),[open+30*m]);
+  assert.deepEqual(ordinarySlots(open,open+30*m),[]);
 });
 test('market coverage rotates lower-ranked eligible securities from all markets',()=>{
   const equities=['KOSPI','KOSDAQ','KONEX'].flatMap((market,i)=>Array.from({length:15},(_,j)=>({
