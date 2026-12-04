@@ -194,7 +194,7 @@ test('kr:validate binds an urgent trade to the packet cost and records only a su
     const begun=spawnSync(process.execPath,['scripts/desktop-check.mjs','--start-urgent',JSON.parse(claim.stdout).claimId,source],
       {env:{...process.env,MARKET_DESK_DIR:folder},encoding:'utf8'});
     assert.equal(begun.status,0,begun.stderr);
-    const ledger=join(folder,'kr','decisions',draft.checkedAt.replaceAll(':','-')+'.json');
+    const ledger=join(folder,'kr','decisions',draft.checkedAt.replaceAll(':','-')+'.claim-'+JSON.parse(claim.stdout).claimId+'.json');
     const {targetBps:approvedTarget,...legacyReview}=riskReview;
     for (const invalid of [
       {...draft,observationOnly:true},

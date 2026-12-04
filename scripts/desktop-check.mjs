@@ -139,7 +139,7 @@ async function validate(file,packetFile,symbolCap) {
     if (packet.budgetPolicy!==krxBudgetId) throw Error('새 한국장 점검으로 구독 검토권을 확보하세요.');
     const now=new Date();
     ledger=await recordDecision(join(root,'kr','decisions'),result,now,{
-      freshOnly:true,
+      freshOnly:true,claimScoped:true,
       beforeRecord:()=>checkKrxBudgetClaim(join(root,'kr'),packetRaw,result,now)
     });
   }
