@@ -122,11 +122,16 @@ function mountKrxFlow(graph, details, legend) {
     return group;
   }
 
+  function identify(heading, section) {
+    heading.id='krx-flow-'+section;
+    heading.tabIndex=-1;
+    return heading;
+  }
+
   function lane(which, name, rule, children) {
     const region=el('section',null,'krx-flow-lane');
     region.dataset.lane=which;
-    const heading=el('h3',name);
-    heading.id='krx-flow-'+which;
+    const heading=identify(el('h3',name),which);
     region.setAttribute('aria-labelledby',heading.id);
     region.append(heading,el('p',rule,'krx-flow-rule'),...children);
     return region;
@@ -136,7 +141,9 @@ function mountKrxFlow(graph, details, legend) {
   graph.setAttribute('aria-label','한국장 자동·규칙·수동 분석 경로');
   details.hidden=true;
   const common=el('section',null,'krx-flow-common');
-  common.append(el('h3','공통 점검'),steps(krxFlowRoutes.shared));
+  const commonHeading=identify(el('h3','공통 점검'),'common');
+  common.setAttribute('aria-labelledby',commonHeading.id);
+  common.append(commonHeading,steps(krxFlowRoutes.shared));
   const paths=el('div',null,'krx-flow-lanes');
   paths.append(lane('auto','01  Claude 자동 관찰','일반 또는 긴급 중 한 경로만 · 슬롯당 모델 1회 이내',[
     forks(krxFlowRoutes.automatic,['일반 허용 슬롯','확인된 긴급 신호 우선']),
@@ -158,7 +165,16 @@ function mountKrxFlow(graph, details, legend) {
   broker.append(el('strong','실주문은 연결도 밖에서'),el('p','필요한 주문은 사용자가 증권사에서 직접 제출합니다. Claude와 이 대시보드는 주문을 전송하지 않습니다.'));
   const optional=el('aside',null,'krx-flow-optional');
   optional.append(el('h3','요청한 경우에만'),steps(krxFlowRoutes.optional));
-  graph.append(common,el('p','↓ 점검 결과와 운영 방식에 따라 경로 선택','krx-flow-merge'),paths,optional,broker);
+  const jumpNav=el('nav',null,'krx-flow-shortcuts');
+  jumpNav.setAttribute('aria-label','연결도 구간 바로가기');
+  for (const [id,label] of [
+    ['common','공통 점검'],['auto','Claude 자동 관찰'],['rules','모델 없는 관찰'],['manual','수동 모의 검토'],
+  ]) {
+    const link=el('a',label,'krx-flow-jump');
+    link.href='#krx-flow-'+id;
+    jumpNav.append(link);
+  }
+  graph.append(jumpNav,common,el('p','↓ 점검 결과와 운영 방식에 따라 경로 선택','krx-flow-merge'),paths,optional,broker);
   legend.replaceChildren(el('span','단계를 누르면 세부 역할을 볼 수 있습니다.'),el('span','이 도식은 실행 구조이며, 이번 회차 실행 기록이 아닙니다.'));
   return { destroy(){ graph.parentElement.append(details); graph.replaceChildren(); details.replaceChildren(); details.hidden=false; }};
 }
