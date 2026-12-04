@@ -75,7 +75,9 @@ test('Korean won comparison uses caller capital, integer shares and explicit cos
   const prices=Object.fromEntries(rows.map(r=>[r.symbol,100000]));
   const comparison={symbols:rows.map(r=>r.symbol),initialKrw:10000000,feeBps:1,slippageBps:2,
     sellTaxBps:Object.fromEntries(rows.map(r=>[r.symbol,10])),
-    frames:[{at:'2026-12-03T09:00:00+09:00',open:prices,close:prices}]};
+    participationBps:100,
+    frames:[{at:'2026-12-03T09:00:00+09:00',quotes:Object.fromEntries(rows.map(({symbol})=>
+      [symbol,{open:prices[symbol],close:prices[symbol],openVolume:100000,halted:false,corporateAction:false}]))}]};
   const {strategies}=desktopState({...result(rows),comparison}).comparison;
   assert.ok(strategies.ai.cash>=2000000);
   assert.ok(strategies.ai.cost>0);
