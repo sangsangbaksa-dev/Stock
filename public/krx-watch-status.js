@@ -10,3 +10,10 @@ export function normaliseKrxModelReview(value,state) {
     ['no-opinion','rules-error'].includes(state)&&responded===0;
   return consistent?{requested,responded}:null;
 }
+
+const hasText=value=>typeof value==='string'&&!!value.trim();
+export function krxObservationResponseSymbols(rows) {
+  return new Set(rows.filter(row=>hasText(row.reason)&&hasText(row.invalidate)&&
+    Array.isArray(row.arguments)&&row.arguments.some(item=>
+      item?.side==='자동 관찰의 반대 근거'&&hasText(item.note))).map(row=>row.symbol));
+}

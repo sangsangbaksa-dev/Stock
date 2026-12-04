@@ -13,6 +13,7 @@ const checkedAt='2026-12-04T01:02:00.000Z',now=new Date('2026-12-04T01:03:00Z');
 const stamp=Math.floor(+now/krxBarMs);
 const snapshot={version:1,reviewPolicy:krxReviewPolicy,market:'KRX',state:'complete',checkedAt,
   rows:[{symbol:'005930',route:'skip',currentBps:0,quoteAt:'2026-12-04T01:00:00Z'}]};
+const answered=row=>({...row,reason:'모의 응답',invalidate:'조건',arguments:[{side:'자동 관찰의 반대 근거',note:'반대'}]});
 const packet={reviewPolicy:krxReviewPolicy,budgetPolicy:krxBudgetId,draft:snapshot};
 const save=(path,value)=>writeFile(path,JSON.stringify(value));
 async function fixture(t){
@@ -37,7 +38,7 @@ test('a crashed scanner that only persisted its packet resumes the model phase i
   assert.deepEqual(f.counts(),{model:1,fallback:0});
   assert.equal(result.result.recovered,'model');
   assert.equal(result.health.state,'watched');
-  await save(join(f.dir,stamp+'.watch.json'),{...snapshot,observationOnly:true});
+  await save(join(f.dir,stamp+'.watch.json'),{...snapshot,observationOnly:true,rows:[answered(snapshot.rows[0])],modelReview:{requested:1,responded:1}});
   const duplicate=await f.run();
   assert.equal(duplicate.health.state,'duplicate');
   assert.deepEqual(f.counts(),{model:1,fallback:0});
@@ -75,7 +76,7 @@ test('a crash after partial watch resumes only the bound unanswered rules step',
   await writeFile(f.file,raw);
   const packetHash=createHash('sha256').update(raw).digest('hex');
   await save(join(f.claims,stamp+'-1.json'),{automatic:true,packetHash,checkedAt,symbols});
-  await save(join(f.dir,stamp+'.watch.json'),{...fresh,observationOnly:true,modelReview:{requested:2,responded:1},
+  await save(join(f.dir,stamp+'.watch.json'),{...fresh,rows:[answered(fresh.rows[0]),fresh.rows[1]],observationOnly:true,modelReview:{requested:2,responded:1},
     reviewScope:{packetHash,symbols,unansweredSymbols}});
   const recovered=await f.run();
   assert.equal(recovered.health.state,'partial-watch');
@@ -129,4 +130,29 @@ test('empty-response recovery replaces scopes unrelated to the verified claim',a
   assert.deepEqual(f.counts(),{model:0,fallback:1});
   assert.equal((await f.run()).health.state,'duplicate');
   assert.deepEqual(f.counts(),{model:0,fallback:1});
+});
+
+test('a present empty or oversized watch/dispatch artifact is never permission to resend',async t=>{
+  for(const [suffix,raw] of [['watch',''],['dispatch',' '.repeat(1024*1024+1)]]){
+    const f=await fixture(t);
+    await writeFile(join(f.dir,stamp+'.'+suffix+'.json'),raw);
+    assert.equal((await f.run()).result.recovered,'rules');
+    assert.deepEqual(f.counts(),{model:0,fallback:1});
+  }
+});
+test('conflicting partial receipts preserve the watch and rerun only full local rules',async t=>{
+  const f=await fixture(t);
+  const a='005930',b='000660',symbols=[a,b];
+  const fresh={...snapshot,rows:[snapshot.rows[0],{...snapshot.rows[0],symbol:b}]};
+  const raw=JSON.stringify({...packet,draft:fresh});
+  await writeFile(f.file,raw);
+  const packetHash=createHash('sha256').update(raw).digest('hex');
+  await save(join(f.claims,stamp+'-1.json'),{automatic:true,packetHash,checkedAt,symbols});
+  const bad={...fresh,rows:[answered(fresh.rows[0]),fresh.rows[1]],observationOnly:true,modelReview:{requested:2,responded:1},
+    reviewScope:{packetHash,symbols,unansweredSymbols:[a]}};
+  const watchFile=join(f.dir,stamp+'.watch.json');
+  await save(watchFile,bad);
+  assert.equal((await f.run()).result.recovered,'rules');
+  assert.deepEqual(f.counts(),{model:0,fallback:1});
+  assert.equal(await import('node:fs/promises').then(fs=>fs.readFile(watchFile,'utf8')),JSON.stringify(bad));
 });
