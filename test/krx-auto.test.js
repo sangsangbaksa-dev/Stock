@@ -39,6 +39,7 @@ test('daily reservations stop automatic prompts before count caps and preserve r
   try {
     const first=await run(0);
     assert.equal(first.result.mode,'watched');
+    assert.equal(Object.hasOwn(first.result,'deferredUrgent'),false);
     const duplicates=await Promise.all([1,2,3].map(()=>runKrxAutomatic(folder,first.file,{now:first.now,clientFactory:factory})));
     assert.ok(duplicates.every(r=>r.mode==='observe'));
     for (let i=1;i<3;i++) assert.equal((await run(i)).result.mode,'watched');
@@ -154,6 +155,37 @@ test('an empty reply keeps the urgent claim, records no opinion and runs rules w
   assert.equal((await ask()).mode,'observe');
   assert.equal(calls,1);
   await assert.rejects(readFile(join(folder,day+'-auto-stop.json')),{code:'ENOENT'});
+});
+
+test('urgent alternatives stay on the local receipt, not health or the watch evidence',async t=>{
+  const folder=await mkdtemp(join(tmpdir(),'krx-deferred-'));
+  t.after(()=>rm(folder,{recursive:true,force:true}));
+  const now=new Date(start+2*m),day=seoulDay(now);
+  const value=packet(now,true);
+  for(const other of ['000660','005380']){
+    value.draft.rows.push({...value.draft.rows[0],symbol:other});
+    value.facts.push({symbol:other,fresh:true});
+    value.daily.push({symbol:other,sessions:22});
+    value.roundTripCostBps[other]=30;
+  }
+  await writeFile(join(folder,day+'-usage.json'),JSON.stringify({checkedAt:now.toISOString(),
+    sessionPct:10,weeklyPct:10,fableWeeklyPct:10,usedToday:0}));
+  const file=join(folder,'urgent.json');
+  await writeFile(file,JSON.stringify(value));
+  let calls=0,asked;
+  const cycle=await runKrxAutoCycle({file,now:()=>now,runClaude:()=>runKrxAutomatic(folder,file,{
+    now,clientFactory:()=>({verify(){},ask(_model,prompt){
+      calls++;
+      asked=prompt.rows.map(row=>row.symbol);
+      return [{symbol:asked[0],thesis:'관측',risk:'반례',invalidation:'조건'}];
+    }})
+  }),rulesOnly:()=>assert.fail('successful urgent ask should not be relabeled')});
+  assert.equal(calls,1);
+  assert.equal(asked.length,1);
+  assert.deepEqual(cycle.result.symbols,asked);
+  assert.deepEqual(new Set(cycle.result.deferredUrgent),new Set(value.draft.rows.map(r=>r.symbol).filter(s=>!asked.includes(s))));
+  assert.equal(Object.hasOwn(cycle.health,'deferredUrgent'),false);
+  assert.equal(Object.hasOwn(JSON.parse(await readFile(cycle.result.file,'utf8')),'deferredUrgent'),false);
 });
 
 test('a partial reply publishes only the actual notes and is distinct from all names observed',async t=>{
