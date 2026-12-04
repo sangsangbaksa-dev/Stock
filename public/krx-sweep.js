@@ -14,11 +14,22 @@ const keyed=rows=>{
   return index;
 };
 
+export function validKrxPositions(positions) {
+  if (!positions || typeof positions!=='object' || ![Object.prototype,null].includes(Object.getPrototypeOf(positions))) return false;
+  const entries=Object.entries(positions);
+  return entries.every(([symbol,bps])=>ticker(symbol)&&weight(bps)) &&
+    entries.reduce((sum,[,bps])=>sum+bps,0)<=10000 &&
+    entries.filter(([,bps])=>bps>0).length<=maxKrxHoldings;
+}
+
 // Retain the known holding list before looking at available quotes. An omitted holding cannot count as checked.
+// A present, validated all-zero book is explicit cash; only an absent book falls back to reference holdings.
 export function krxPortfolioBaseline(positions,basket) {
-  const held=Object.keys(positions??{}).filter(symbol=>positions[symbol]>0).sort();
-  return held.length ? {version:1,source:'configured',symbols:held} :
-    {version:1,source:'paper',symbols:(basket?.holdings??[]).map(row=>row.symbol).sort()};
+  if (positions!=null) {
+    if (!validKrxPositions(positions)) throw Error('positions.json 보유 비중 오류');
+    return {version:1,source:'configured',symbols:Object.keys(positions).filter(symbol=>positions[symbol]>0).sort()};
+  }
+  return {version:1,source:'paper',symbols:(basket?.holdings??[]).map(row=>row.symbol).sort()};
 }
 
 function classify(row,fact,checkedAt) {
@@ -51,11 +62,14 @@ export function planKrxPortfolio(packet,now=Date.parse(packet?.draft?.checkedAt)
   const base=packet?.portfolioBaseline;
   const configured=[...rows.values()].filter(row=>row?.currentBps>0).map(row=>row.symbol);
   const paper=(Array.isArray(packet?.paperBasket?.holdings)?packet.paperBasket.holdings:[]).map(row=>row?.symbol);
-  const symbols=roster(base?.symbols)?base.symbols:[];
+  const validRoster=roster(base?.symbols);
+  const symbols=validRoster?base.symbols:[];
   const source=['configured','paper'].includes(base?.source)?base.source:null;
-  const hasRoster=base?.version===1&&source&&symbols.length>0&&symbols.length<=maxKrxHoldings
-    && (source==='configured'?sameRoster(symbols,configured):
-      configured.length===0 && sameRoster(symbols,paper));
+  const allCash=source==='configured'&&symbols.length===0;
+  const hasRoster=base?.version===1&&validRoster&&symbols.length<=maxKrxHoldings
+    && (source==='configured'?sameRoster(symbols,configured)&&
+      (!allCash||[...rows.values()].every(row=>row?.currentBps===0)):
+      source==='paper'&&symbols.length>0&&configured.length===0&&sameRoster(symbols,paper));
   const age=+now-checkedAt;
   function verify(symbol,{needsWeight=false}={}){
     const row=rows.get(symbol),fact=facts.get(symbol),day=days.get(symbol);
@@ -71,10 +85,13 @@ export function planKrxPortfolio(packet,now=Date.parse(packet?.draft?.checkedAt)
     return {symbol,state:reason?'unverified':'checked',route:reason?null:classify(rows.get(symbol),facts.get(symbol),checkedAt),...(reason?{reason}:{})};
   });
   const verified=positions.filter(row=>row.state==='checked').length;
-  const complete=Boolean(hasRoster&&draft?.state==='complete'&&verified===symbols.length&&rows.size===draft.rows.length
+  const complete=Boolean(hasRoster&&draft?.state==='complete'&&age>=0&&age<krxBarMs&&
+    Array.isArray(draft.rows)&&draft.rows.length>0&&verified===symbols.length&&rows.size===draft.rows.length
     && [...rows.values()].every(Boolean));
   const sweep={source,targetHoldings:maxKrxHoldings,expected:symbols.length,verified,complete,positions,
-    reason:complete?null:!symbols.length?'확인할 보유 종목이나 모의 바스켓이 없습니다.':
+    ...(complete&&allCash?{allCash:true}:{}),
+    reason:complete?null:allCash?'현금 100% 설정과 현재 점검 자료를 다시 확인하세요.':
+      !symbols.length?'확인할 보유 종목이나 모의 바스켓이 없습니다.':
       '보유·모의 바스켓 전 종목의 자료를 확인할 때까지 모델 검토를 보류합니다.'};
   if (!complete) return {sweep,urgent:[],ordinary:[],debate:[]};
 
