@@ -14,7 +14,7 @@ const filing={symbol,filingId,corpCode:'00000100',publishedDate:day,title:'주�
 const snapshot={version:1,source:'OpenDART',day,checkedAt:day+'T00:29:00Z',complete:true,currentMaterial:[filing]};
 const rawRows=[{symbol,route:'skip',currentBps:800,quoteAt,listingMarket:'KOSPI'}];
 const pinned=()=>pinKrxIndependentEvidence(rawRows,[snapshot],checkedAt);
-const packet={universe:{dates:{KOSPI:day}},entryEligibility:{[symbol]:{market:'KOSPI',group:'ST',day,block:null}},draft:{checkedAt,rows:rawRows},priceEvidenceIds:{[symbol]:priceId},independentEvidence:pinned()};
+const packet={universe:{dates:{KOSPI:day}},entryEligibility:{[symbol]:{policy:2,market:'KOSPI',group:'ST',day,block:null}},draft:{checkedAt,rows:rawRows},priceEvidenceIds:{[symbol]:priceId},independentEvidence:pinned()};
 const raw=JSON.stringify(packet);
 const receipt={claimId,packetHash:createHash('sha256').update(raw).digest('hex'),claimedSymbols:[symbol]};
 const votes=['증거','위험'].map(voter=>({voter,action:'buy',origins:[priceId]}));

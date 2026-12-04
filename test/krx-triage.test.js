@@ -20,7 +20,7 @@ const usage={checkedAt:day+'T00:31:00.000Z',sessionPct:10,weeklyPct:10,fableWeek
 function packet() {
   const restricted=new Map([[holdings[0],'시장경보 지정'],[holdings[1],null],[volumeOnly,null]]);
   return {mode:'full',universe:{dates:{KOSPI:day}},entryEligibility:Object.fromEntries([...restricted].map(
-    ([symbol,block])=>[symbol,{market:'KOSPI',group:'ST',day,block}])),reviewPolicy:krxReviewPolicy,budgetPolicy:krxBudgetId,
+    ([symbol,block])=>[symbol,{policy:2,market:'KOSPI',group:'ST',day,block}])),reviewPolicy:krxReviewPolicy,budgetPolicy:krxBudgetId,
     portfolioBaseline:krxPortfolioBaseline(positions,null),review:symbols,
     roundTripCostBps:Object.fromEntries(symbols.map(symbol=>[symbol,30])),
     facts:symbols.map((symbol,i)=>({symbol,fresh:true,move:i<8?.037-i*.001:symbol===volumeOnly?.001:0,

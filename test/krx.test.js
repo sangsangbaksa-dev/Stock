@@ -6,12 +6,20 @@ import {sessionTiming} from '../lib/krx-feed.js';
 import {buildDesktopCheck} from '../lib/desktop-check.js';
 import {desktopState,koreanDesktopState} from '../public/desktop.js';
 
-function fixtureArchive({group='KN',flags='NNN00NN'}={}) {
-  const row=Buffer.alloc(245,32);
-  row.write('0061P0'); row.write('COMPANY',21); row.write(group+'000001000',61);
-  row.write(flags,82); row.write('000000000010',103);
+function fixtureArchive({market='KONEX',group=market==='KONEX'?'KN':'ST',flags='NNN00NN',etp=' ',overheat='0'}={}) {
+  const [length,price,halt,volume,etpOffset,heatOffset,spaceOffset,cautionOffset]={
+    KOSPI:[288,41,60,81,22,32,29],KOSDAQ:[282,36,55,76,18,27,24,30],KONEX:[245,2,21,42],
+  }[market];
+  const row=Buffer.alloc(length,32);
+  row.write('0061P0'); row.write('COMPANY',21); row.write(group,61); row.write('000001000',61+price);
+  row.write(flags,61+halt); row.write('000000000010',61+volume);
+  if(market!=='KONEX'){
+    row.write('N',61+16);row.write('N',61+spaceOffset);row.write(etp,61+etpOffset);
+    row.write(overheat,61+heatOffset);
+    if(cautionOffset!=null)row.write('N',61+cautionOffset);
+  }
   const bytes=Buffer.concat([row,Buffer.from('\r\n')]),compressed=deflateRawSync(bytes);
-  const name=Buffer.from('konex_code.mst'),header=Buffer.alloc(30);
+  const name=Buffer.from(market.toLowerCase()+'_code.mst'),header=Buffer.alloc(30);
   header.writeUInt32LE(0x04034b50); header.writeUInt16LE(8,8); header.writeUInt16LE((46<<9)|(12<<5)|3,12);
   header.writeUInt32LE(crc32(bytes),14); header.writeUInt32LE(compressed.length,18); header.writeUInt32LE(bytes.length,22);
   header.writeUInt16LE(name.length,26);
@@ -241,12 +249,24 @@ test('allow only KIS direct-equity with known no-warning evidence for Korean pap
   assert.equal(fund.entryBlock,'직접 주권 대상 아님');
   const dates={KONEX:'2026-12-03'},symbol='0061P0',row={symbol,currentBps:800,listingMarket:'KONEX'};
   const original={draft:{checkedAt:stamp,rows:[row]},universe:{dates}};
-  const entry={market:'KONEX',group:'KN',day:dates.KONEX,block:null};
+  const entry={policy:2,market:'KONEX',group:'KN',day:dates.KONEX,block:null};
   const growth={rows:[{...row,targetBps:900}]};
   const check=(e,r=growth)=>validateKrxEntryEligibility({...original,entryEligibility:{[symbol]:e}},r);
   assert.doesNotThrow(()=>check(entry));
-  for(const e of [undefined,{...entry,group:'EF'},{...entry,market:'KOSPI'},
+  for(const e of [undefined,{...entry,policy:1},{...entry,group:'EF'},{...entry,market:'KOSPI'},
       {...entry,day:'2026-12-02'},{...entry,block:undefined},{...entry,block:'시장경보 지정'}])
     assert.throws(()=>check(e),/위험 상태 확인/);
   assert.doesNotThrow(()=>check(undefined,{rows:[{...row,targetBps:400}]}));
+});
+
+test('both KIS board formats exclude overlapping ETP and overheat codes without rejecting normal blank ETP',()=>{
+  for(const market of ['KOSPI','KOSDAQ']){
+    const read=(fields={})=>readMaster(market,fixtureArchive({market,...fields})).listings[0];
+    assert.equal(read({etp:' '}).entryBlock,null);
+    assert.equal(read({etp:'0'}).entryBlock,null);
+    for(const etp of ['1','2','3','4'])assert.match(read({etp}).entryBlock,/상장지수상품/);
+    for(const overheat of ['1','2','3'])assert.match(read({overheat}).entryBlock,/단기과열/);
+    for(const fields of [{etp:'?'},{overheat:' '},{overheat:'4'}])assert.match(read(fields).entryBlock,/미확인/);
+    assert.throws(()=>read({group:'EF'}),/목록 없음/);
+  }
 });
