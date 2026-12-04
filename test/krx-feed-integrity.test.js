@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {loadStock} from '../lib/krx-feed.js';
+import {loadStock,sessionTiming,verifyStockHistory} from '../lib/krx-feed.js';
 import {buildDesktopCheck} from '../lib/desktop-check.js';
 
 const halfHour=30*60000;
@@ -72,4 +72,54 @@ test('malformed news payload cannot abort price checks or leave a bogus urgent n
   assert.deepEqual(bad.news,[]);
   assert.equal(bad.bars.length,1);
   assert.equal(good.issue,null);
+});
+
+test('a live unfinished benchmark bar cannot confirm the session, even with a valid prior opening bar',async t=>{
+  mock(t,{KOSPI:{minute30:[first,tomorrow,d1]}});
+  await assert.rejects(sessionTiming(new Date(slot)),/완결 봉 미확인/);
+});
+
+test('contradictory completed benchmark values stop the session and equal duplicates are safe',async t=>{
+  const fetch=mock(t,{KOSPI:{minute30:[first,near,{...near,currentPrice:105}]}});
+  await assert.rejects(sessionTiming(new Date(slot)),/서로 다릅니다/);
+  fetch.mock.mockImplementation(async()=>Response.json([
+    first,near,{...near,localDateTime:'20261204093000'},
+    tomorrow,{...tomorrow,currentPrice:109},
+  ]));
+  const checked=await sessionTiming(new Date(slot));
+  assert.equal(checked.slot,slot);
+});
+
+test('contradictory most recent past benchmark cannot silently fall back to an older trading date',async t=>{
+  mock(t,{KOSPI:{minute30:[first,near,
+    {...first,localDateTime:'202612030900'},
+    {...first,localDateTime:'202612030900',currentPrice:107},
+    {...first,localDateTime:'202612020900'},
+  ]}});
+  const checked=await sessionTiming(new Date(slot));
+  assert.equal(checked.previousTradingDay,null);
+  assert.equal(verifyStockHistory({daily:{bars:[{date:'20261203'}]}},checked.previousTradingDay).historyStale,true);
+});
+
+test('calendar rollover dates and non-slot timestamps cannot inflate completed price history',async t=>{
+  const bogusNews={datetime:'202611310910',title:'삼성전자 잠정실적',officeName:'테스트 매체',mobileNewsUrl:'https://n.news.naver.com/test'};
+  mock(t,{[a.symbol]:{
+    minute30:[near,{...near,localDateTime:'202611310930'},{...near,localDateTime:'202612040929'},{...near,localDateTime:'20261204093001'}],
+    day:[d1,{...d1,localDate:'20261131'},{...d1,localDate:'20260230'},{...d1,localDate:'20261301'}],
+    news:[{items:[bogusNews]}],
+  }});
+  const loaded=await loadStock(a,timing);
+  assert.equal(loaded.bars.length,1);
+  assert.equal(loaded.daily.sessions,1);
+  assert.deepEqual(loaded.news,[]);
+});
+
+test('an invalid date that rolls into the current session is not an urgent news item',async t=>{
+  const item={datetime:'202611310910',title:'삼성전자 잠정실적',officeName:'테스트 매체',mobileNewsUrl:'https://n.news.naver.com/test'};
+  mock(t,{[a.symbol]:{news:[{items:[item,{...item,datetime:'202612010910',mobileNewsUrl:'https://n.news.naver.com/valid'}]}]}});
+  const time=Date.parse('2026-12-01T10:00:00+09:00');
+  const loaded=await loadStock(a,{day:'2026-12-01',slot:time});
+  assert.equal(loaded.news.length,1);
+  assert.equal(loaded.news[0].url,'https://n.news.naver.com/valid');
+  assert.equal(loaded.news[0].material,true);
 });
