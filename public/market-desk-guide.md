@@ -100,7 +100,7 @@ CLAUDE.md와 이번 점검 파일을 읽고 2부의 첫 실행과 같은 기준�
 
 종목마다 기존 비중 → 목표 비중, 판단 이유, 판단을 뒤집을 관측 조건을 한 줄씩 준비한다. 자세한 뉴스 출처와 찬반 논거는 펼쳐볼 수 있는 항목으로 전달한다. 근거가 없으면 비워 둔다.
 
-긴급 직행은 뉴스 최초 발표 시각과 마지막 확인 시세를 각각 기록한다. 해당 뉴스보다 뒤의 시세가 확인될 때까지 기존 비중을 유지한다. 가격 급변 자체가 직행 근거인 경우에는 가격 근거라고 명시한다.
+긴급 직행은 뉴스 최초 발표 시각과 마지막 확인 시세를 각각 기록한다. 해당 뉴스보다 뒤의 시세가 확인될 때까지 기존 비중을 유지한다. 가격 급변 자체가 직행 근거인 경우에는 가격 근거라고 명시한다. 자동 긴급 뉴스 검토에는 신호를 일으킨 기사만 사용하고 같은 기사 식별·출처를 관찰 기록에 남긴다. 기사 연결을 검증할 수 없으면 모델을 부르지 않고 규칙으로 관찰한다.
 
 일반 비중 변경에는 같은 방향의 독립 표 2개가 필요하다. 증거·위험·반론 중 실제 별도 세션에서 실행한 역할만 넣고 각 표의 origins에는 해당 종목의 priceEvidenceIds 값 하나를 넣는다. 동일 시세는 여러 표가 인용해도 근거 1개다. 이 ID는 점검 자료를 가리킬 뿐 배심 세션의 독립성을 자동 증명하지 않는다.
 
@@ -130,7 +130,7 @@ usage = {sessionPct, weeklyPct, fableWeeklyPct, checkedAt}
 
 comparison = {symbols, frames, initialKrw, feeBps, slippageBps, sellTaxBps}. 공통 10종목과 원화 가상 원금을 지정하고, 편도 수수료·슬리피지 및 종목코드별 매도세율을 bp로 입력한다.
 
-각 frame에는 시작 시각 at, 10종목의 시가 맵 open과 종가 맵 close를 넣는다. 가격은 양수이며 프레임은 겹치지 않게 시간순으로 정렬한다. 실제 AI 판단을 기록했으면 decidedAt과 ai를 붙인다. 토론 생략 전략을 별도로 실행한 경우에만 isolated:true와 noDebate를 추가한다. ai와 noDebate는 10종목 목표 bp 맵이며 실제 유지 판정은 null이다. 독립 판단을 실행하지 않은 회차에는 noDebate 키를 생략한다. 이때도 AI와 동일비중 보유의 순수익률은 비교할 수 있다.
+각 frame에는 시작 시각 at, 10종목의 시가 맵 open과 종가 맵 close를 넣는다. 가격은 양수이며 프레임은 겹치지 않게 시간순으로 정렬한다. 실제 AI 판단을 기록했으면 decidedAt과 ai를 붙인다. 토론 생략 전략을 별도로 실행한 경우에만 isolated:true와 noDebate를 추가한다. ai와 noDebate는 10종목 목표 bp 맵이며 실제 유지 판정은 null이다. 독립 판단을 실행하지 않은 회차에는 noDebate 키를 생략한다. 이때도 AI와 동일비중 보유의 순수익률은 비교할 수 있다. 운용 현황은 전체 모의 수익, 초기 보유를 유지했을 때의 수익, 초기 보유 대비 판단 반영 차이, 반영 횟수를 구분한다. 차이는 같은 비교 시세와 비용을 쓴 추정치로, 실제 계좌 손익이 아니다.
 
 [결과를 확인할 Market Desk](https://stock-market-desk-phi.vercel.app/)
 
@@ -150,7 +150,7 @@ claude
 
 ### 시세 점검과 모델 실행
 
-npm run kr:universe는 한국투자증권의 국내 상장주 목록과 총종목 수을 확인한다. npm run kr:sectors는 KRX KIND에서 업종을 불러온다. kr:check는 이를 자동 대조하고 국내 주식 후보별 30분봉·완료 일봉·최근 기사 목록을 확인한다. 직접 지정한 업종 예외는 .market-desk/kr/sectors.json, 현재 모의 비중은 positions.json에 적는다. 업종 누락은 임의 보완하지 않는다. 당시 바스켓이 있으면 점검 JSON의 paperReplaySnapshot을 보존한다.
+npm run kr:universe는 한국투자증권의 국내 상장주 목록과 총종목 수을 확인한다. npm run kr:sectors는 KRX KIND에서 업종을 불러온다. kr:check는 이를 자동 대조하고 국내 주식 후보별 30분봉·완료 일봉·최근 기사 목록을 확인한다. 직접 지정한 업종 예외는 .market-desk/kr/sectors.json, 현재 모의 비중은 positions.json에 적는다. 파일이 없으면 참고 바스켓만 사용한다. 빈 객체({}) 또는 전 종목 비중 0은 확인한 전액 현금으로 처리한다. 첫 모의 편입은 일반 수동 검토권과 기존 비용·독립 검증을 통과한 경우에만 가능하다. 업종 누락은 임의 보완하지 않는다. 당시 바스켓이 있으면 점검 JSON의 paperReplaySnapshot을 보존한다.
 
 시세만 예약할 때는 Stock 폴더에서 node scripts/krx-check.mjs check를 매시 02분·32분에 실행한다. Windows 개인 PC 자동 관찰은 .env에 KRX_AUTO_ENABLED=true, MARKET_DESK_CLAUDE에 claude.exe의 실제 전체 경로를 지정하고, 동일한 Claude 구독 계정으로 로그인한다. 같은 시간에 Node.js를 --env-file-if-exists=.env scripts/krx-auto.mjs 인수로 등록하면 된다. 실행을 중복 등록하지 않는다. 추가 사용량 결제는 끄며 API로 전환하지 않는다.
 
