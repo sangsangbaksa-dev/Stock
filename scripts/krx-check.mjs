@@ -116,6 +116,8 @@ async function scan() {
     packet.historyQuality={previousTradingDay:timing.previousTradingDay,stale:series.filter(r=>r.historyStale).length};
     packet.issues=series.filter(r=>r.issue).map(({symbol,issue})=>({symbol,issue}));
     packet.universe={dates,counts,total:listings.length};
+    packet.entryEligibility=Object.fromEntries(coverage.map(({symbol,market,group,entryBlock})=>
+      [symbol,{market,group,day:dates[market],block:entryBlock}]));
     packet.reviewPolicy=krxReviewPolicy;
     packet.draft.reviewPolicy=krxReviewPolicy;
     const costs=await optional('costs.json',{});

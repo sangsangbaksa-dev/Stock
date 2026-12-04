@@ -18,10 +18,11 @@ function packet(positions){
   const paperBasket={holdings:[{symbol,paperBps:800}]};
   return {mode:'full',budgetPolicy:krxBudgetId,reviewPolicy:krxReviewPolicy,
     portfolioBaseline:krxPortfolioBaseline(positions,paperBasket),paperBasket,review:[symbol],
+    universe:{dates:{KOSPI:day}},entryEligibility:{[symbol]:{market:'KOSPI',group:'ST',day,block:null}},
     facts:[{symbol,fresh:true,move:.02}],daily:[{symbol,sessions:25}],
     roundTripCostBps:{[symbol]:20},priceEvidenceIds:{[symbol]:priceOrigin(symbol)},
     draft:{market:'KRX',version:1,reviewPolicy:krxReviewPolicy,state:'complete',checkedAt,
-      nextAt:null,rows:[{symbol,currentBps:positions==null?null:0,route:'skip',quoteAt:day+'T00:30:00.000Z',sector:'대표 업종',sources:[]}]},
+      nextAt:null,rows:[{symbol,currentBps:positions==null?null:0,route:'skip',quoteAt:day+'T00:30:00.000Z',sector:'대표 업종',listingMarket:'KOSPI',sources:[]}]},
   };
 }
 test('empty or all-zero configured positions are checked cash, not unknown reference holdings',()=>{

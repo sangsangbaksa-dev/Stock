@@ -1,15 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {crc32,deflateRawSync} from 'node:zlib';
-import {readMaster,selectCoverage,fetchSearchUniverse,fetchUniverse} from '../lib/krx-universe.js';
+import {readMaster,selectCoverage,fetchSearchUniverse,fetchUniverse,validateKrxEntryEligibility} from '../lib/krx-universe.js';
 import {sessionTiming} from '../lib/krx-feed.js';
 import {buildDesktopCheck} from '../lib/desktop-check.js';
 import {desktopState,koreanDesktopState} from '../public/desktop.js';
 
-function fixtureArchive() {
+function fixtureArchive({group='KN',flags='NNN00NN'}={}) {
   const row=Buffer.alloc(245,32);
-  row.write('0061P0'); row.write('COMPANY',21); row.write('ST000001000',61);
-  row.write('NNN',82); row.write('000000000010',103);
+  row.write('0061P0'); row.write('COMPANY',21); row.write(group+'000001000',61);
+  row.write(flags,82); row.write('000000000010',103);
   const bytes=Buffer.concat([row,Buffer.from('\r\n')]),compressed=deflateRawSync(bytes);
   const name=Buffer.from('konex_code.mst'),header=Buffer.alloc(30);
   header.writeUInt32LE(0x04034b50); header.writeUInt16LE(8,8); header.writeUInt16LE((46<<9)|(12<<5)|3,12);
@@ -21,7 +21,7 @@ test('KIS master retains alphanumeric short code and checks archive integrity',(
   const zip=fixtureArchive();
   const {date,listings}=readMaster('KONEX',zip);
   assert.equal(date,'2026-12-03');
-  assert.deepEqual(listings,[{market:'KONEX',symbol:'0061P0',name:'COMPANY',basePrice:1000,previousVolume:10,blocked:null}]);
+  assert.deepEqual(listings,[{market:'KONEX',symbol:'0061P0',name:'COMPANY',basePrice:1000,previousVolume:10,blocked:null,group:'KN',entryBlock:null}]);
   zip.writeUInt32LE(0,14);
   assert.throws(()=>readMaster('KONEX',zip),/손상/);
 });
@@ -36,7 +36,7 @@ test('one failed listing supply keeps web search but blocks the real analysis in
   await assert.rejects(fetchSearchUniverse(async()=>new Response(null,{status:503})),/목록 조회 실패/);
 });
 test('screening includes holdings and independent new candidates without padding',()=>{
-  const stocks=['005930','0061P0','123450'].map((symbol,i)=>({market:'KONEX',symbol,basePrice:100,previousVolume:10-i,blocked:i===0?'정지':null}));
+  const stocks=['005930','0061P0','123450'].map((symbol,i)=>({market:'KONEX',symbol,basePrice:100,previousVolume:10-i,blocked:i===0?'정지':null,group:'KN',entryBlock:i===0?'정지':null}));
   assert.deepEqual(selectCoverage(stocks,{'005930':800}).map(s=>s.symbol),stocks.map(s=>s.symbol));
   assert.deepEqual(selectCoverage(stocks,{}).map(s=>s.symbol),['0061P0','123450']);
 });
@@ -227,4 +227,26 @@ test('kr:validate binds an urgent trade to the packet cost and records only a su
     await writeFile(join(folder,'kr','positions.json'),JSON.stringify({[symbol]:500}));
     assert.match(validate().stderr,/이미 다른 판정/);
   } finally { await rm(folder,{recursive:true,force:true}); }
+});
+
+test('allow only KIS direct-equity with known no-warning evidence for Korean paper increases',()=>{
+  for(const [flags,reason] of [['NNN02NN','시장경보 지정'],['NNN00YN','시장경보 예고'],
+      ['NNN00NY','불성실공시'],['NNN  NN','당일 상품 또는 위험 상태 미확인']]){
+    const [row]=readMaster('KONEX',fixtureArchive({flags})).listings;
+    assert.equal(row.entryBlock,reason);
+    assert.deepEqual(selectCoverage([row],{}),[]);
+    assert.deepEqual(selectCoverage([row],{[row.symbol]:100}),[row]);
+  }
+  const [fund]=readMaster('KONEX',fixtureArchive({group:'MF'})).listings;
+  assert.equal(fund.entryBlock,'직접 주권 대상 아님');
+  const dates={KONEX:'2026-12-03'},symbol='0061P0',row={symbol,currentBps:800,listingMarket:'KONEX'};
+  const original={draft:{checkedAt:stamp,rows:[row]},universe:{dates}};
+  const entry={market:'KONEX',group:'KN',day:dates.KONEX,block:null};
+  const growth={rows:[{...row,targetBps:900}]};
+  const check=(e,r=growth)=>validateKrxEntryEligibility({...original,entryEligibility:{[symbol]:e}},r);
+  assert.doesNotThrow(()=>check(entry));
+  for(const e of [undefined,{...entry,group:'EF'},{...entry,market:'KOSPI'},
+      {...entry,day:'2026-12-02'},{...entry,block:undefined},{...entry,block:'시장경보 지정'}])
+    assert.throws(()=>check(e),/위험 상태 확인/);
+  assert.doesNotThrow(()=>check(undefined,{rows:[{...row,targetBps:400}]}));
 });
