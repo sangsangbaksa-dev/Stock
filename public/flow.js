@@ -92,12 +92,12 @@ export const krxFlowLinks=[
   ['reserve','triage','ordinary'], ['reserve','risk','urgent'],
   ['triage','debate','ordinary'], ['debate','jury','ordinary'], ['jury','fable','ordinary'],
   ['risk','fable','urgent',false,[662,179,687,393]],
-  ['triage','hold','manual',true,[856,350,674,275]],
+  ['triage','hold','manual',true,[900,373,650,365]],
   ['jury','hold','manual',true,[882,509,710,493]],
-  ['risk','hold','manual',true,[619,174,625,337]],
+  ['risk','hold','manual',true,[650,168,662,393]],
   ['fable','validate','manual'], ['hold','validate','manual'],
   ['validate','saved','manual'], ['validate','rejected','manual'],
-  ['saved','report','manual',true,[1138,598,1142,72]],
+  ['saved','report','manual',true,[1230,495,1109,104]],
 ];
 const portraitPositions={
   data:[175,36], gate:[175,175], sonnet:[292,104], opus:[292,175], watch:[292,36],
@@ -111,16 +111,17 @@ const portraitTitles={
   jury:'독립 배심', risk:'긴급 위험', fable:'모의 최종 판단', hold:'비중 유지', validate:'수동 검산',
   saved:'모의 기록', rejected:'원장 보존', report:'선택 보고',
 };
+// Guide fallback and reporting curves through gaps rather than behind unrelated roles.
 const portraitCurves={
   'gate:sonnet':[211,124,224,121],
   'sonnet:rules':[250,74,100,74],
   'opus:watch':[347,146,346,63],
-  'opus:rules':[239,143,72,174],
+  'opus:rules':[188,109,124,135],
   'risk:hold':[70,304,111,332],
   'jury:hold':[264,375,239,361],
   'triage:hold':[206,277,232,293],
   'jury:fable':[271,451,78,364],
-  'saved:report':[163,581,7,560],
+  'saved:report':[166,491,142,510],
 };
 
 const nodeRadius=(key,compact)=>compact?(key==='gate'?57:46):(key==='gate'?101:78);
