@@ -4,7 +4,7 @@ import {readFile} from 'node:fs/promises';
 import {deskViewUrl,readDeskView,startDeskNavigation} from '../public/navigation.js';
 
 const origin = 'https://market-desk.test';
-const names = ['overview','universe','latest-decision','comparison','portfolio','flow','team','ops','guide'];
+const names = ['overview','universe','latest-decision','comparison','portfolio','flow','team','ops','guide','commands'];
 
 function fixture(url) {
   const focused = [], views = [], clicks = {}, events = {}, entries = [];
@@ -62,6 +62,12 @@ test('separate top menu routes, active indicator, keyboard focus and Back preser
   assert.equal(f.nodes[2].localImport,'retained');
   assert.equal(f.click('guide'),true);
   assert.equal(guides,1);
+  assert.equal(f.click('commands'),true);
+  assert.deepEqual(active(f.nodes),['commands']);
+  assert.deepEqual(f.focused.at(-1),['commands',{preventScroll:true}]);
+  f.win.location.href=f.entries.at(-2);
+  f.events.popstate();
+  assert.deepEqual(active(f.nodes),['guide']);
 });
 
 test('dashboard keeps one matching link per view and actual import and guide elements', async()=>{

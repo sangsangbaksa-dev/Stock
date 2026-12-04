@@ -1,7 +1,7 @@
 const overview = 'overview';
 const legacy = new Map([['performance', overview], ['latest-decision', 'latest-decision'],
   ['universe', 'universe'], ['comparison', 'comparison'], ['portfolio', 'portfolio'],
-  ['flow', 'flow'], ['team', 'team'], ['ops', 'ops'], ['guide', 'guide']]);
+  ['flow', 'flow'], ['team', 'team'], ['ops', 'ops'], ['guide', 'guide'], ['commands', 'commands']]);
 
 export function readDeskView(url, available) {
   const query = url.searchParams.get('view');
