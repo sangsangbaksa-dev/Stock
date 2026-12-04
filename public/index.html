@@ -6,14 +6,17 @@
 <meta name="theme-color" content="#171915">
 <title>Market Desk · 한국 주식 분석실</title>
 <link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="/flow-krx.css">
 <link rel="stylesheet" href="/guide.css">
+<link rel="stylesheet" href="/commands.css">
 <script type="module" src="/navigation.js"></script>
 <script type="module" src="/app.js"></script>
+<script type="module" src="/commands.js"></script>
 </head>
 <body class="desk-page">
 <a class="desk-skip" href="#desk-main">본문으로 건너뛰기</a>
 <header class="mast desk-mast"><a href="/" class="brand" data-desk-route="overview"><span class="mark" aria-hidden="true"><i></i><i></i><i></i></span> MARKET DESK</a>
-  <nav class="desk-nav" aria-label="Market Desk 화면"><a data-desk-route="overview" href="/" aria-current="page">운용 현황</a><a data-desk-route="universe" href="/?view=universe">종목 검색</a><a data-desk-route="latest-decision" href="/?view=latest-decision">최근 판단</a><a data-desk-route="comparison" href="/?view=comparison">전략 비교</a><a data-desk-route="portfolio" href="/?view=portfolio">투자 기록</a><a data-desk-route="flow" href="/?view=flow">연결도</a><a data-desk-route="team" href="/?view=team">분석팀</a><a data-desk-route="ops" href="/?view=ops">운영</a><a data-desk-route="guide" href="/?view=guide">운영 지침</a></nav>
+  <nav class="desk-nav" aria-label="Market Desk 화면"><a data-desk-route="overview" href="/" aria-current="page">운용 현황</a><a data-desk-route="universe" href="/?view=universe">종목 검색</a><a data-desk-route="latest-decision" href="/?view=latest-decision">최근 판단</a><a data-desk-route="comparison" href="/?view=comparison">전략 비교</a><a data-desk-route="portfolio" href="/?view=portfolio">투자 기록</a><a data-desk-route="flow" href="/?view=flow">연결도</a><a data-desk-route="team" href="/?view=team">분석팀</a><a data-desk-route="ops" href="/?view=ops">운영</a><a data-desk-route="guide" href="/?view=guide">운영 지침</a><a data-desk-route="commands" href="/?view=commands">사용자 명령</a></nav>
   <span id="mode" class="mode">연결 확인</span>
 </header>
 <main id="desk-main" tabindex="-1">
@@ -138,6 +141,53 @@ npm run kr:check</pre><p>full 또는 urgent이면 <code>claude</code>를 열고 
   </header>
   <p id="guide-state" class="guide-state" role="status">운영 지침을 불러오는 중…</p>
   <article id="guide-text" class="guide-text" aria-label="운영 지침 본문"></article>
+    </section>
+  </div>
+  <div class="desk-view" data-desk-view="commands" hidden>
+    <section class="commands-shell" aria-labelledby="commands-title">
+      <header class="commands-intro">
+        <p class="eyebrow">LOCAL CONTROL / KRX</p>
+        <h2 id="commands-title" data-view-heading tabindex="-1">사용자 명령<span>.</span></h2>
+        <p>한국장 점검의 운용 모드를 정하고, Windows 터미널로 가져갈 파일을 만드세요.</p>
+      </header>
+      <form id="desk-command-form" class="commands-form" aria-describedby="commands-privacy" autocomplete="off">
+        <p id="commands-privacy" class="commands-privacy">
+          이 브라우저에만 저장됩니다. 웹에서 저장해도 다른 기기나 터미널에 적용되지 않습니다.
+          계좌번호, API 키, 비밀번호는 메모에 쓰지 마세요.
+        </p>
+        <div class="commands-grid">
+          <div class="commands-field">
+            <label for="command-mode">운용 모드</label>
+            <select id="command-mode" aria-describedby="command-mode-help">
+              <option value="normal">기본 정책대로</option>
+              <option value="urgent-only">긴급만 허용</option>
+              <option value="observe-only">시세 관찰만</option>
+            </select>
+            <small id="command-mode-help">선택과 무관하게 사용량·안전 한도는 항상 유지됩니다.</small>
+          </div>
+          <div class="commands-field">
+            <label for="command-until">제한 종료일 (한국시간)</label>
+            <input id="command-until" type="date" aria-describedby="command-until-help" disabled>
+            <small id="command-until-help">제한 모드에 필요합니다. 선택한 날짜의 마지막까지 적용됩니다.</small>
+          </div>
+        </div>
+        <div class="commands-field">
+          <label for="command-note">검토 메모 <span>선택</span></label>
+          <textarea id="command-note" spellcheck="false" autocorrect="off" autocapitalize="off" rows="5" maxlength="600" aria-describedby="command-note-help" placeholder="예: 오늘은 신규 후보보다 기존 모의 보유 종목을 먼저 검토해줘."></textarea>
+          <small id="command-note-help">최대 600자. 허용된 모델 호출이 있을 때만 터미널이 Claude에 참고로 전달합니다. 도구 권한이나 주문 권한을 부여하지 않습니다.</small>
+        </div>
+        <div class="commands-actions">
+          <button id="command-save" type="button" disabled>이 브라우저에 저장</button>
+          <button id="command-download" type="button" disabled>명령 JSON 다운로드</button>
+        </div>
+        <p id="command-status" role="status" class="command-status"></p>
+      </form>
+      <aside class="commands-handoff" aria-labelledby="commands-handoff-title">
+        <h3 id="commands-handoff-title">Windows 터미널에 적용</h3>
+        <p>내려받은 <code>market-desk-command.json</code>을 확인하고 Stock 폴더에서 실행하세요.</p>
+        <pre><code>npm run kr:command -- "C:\Users\이름\Downloads\market-desk-command.json"</code></pre>
+        <p>웹은 파일을 만들 뿐, Windows나 Claude를 원격으로 실행하지 않습니다.</p>
+      </aside>
     </section>
   </div>
   <noscript><p class="desk-no-script">화면 전환과 분석 결과를 보려면 JavaScript를 켜세요. <a href="/guide.html">운영 지침 원본 열기</a></p></noscript>

@@ -15,6 +15,7 @@
     "kr:budget": "node scripts/krx-check.mjs budget",
     "kr:audit": "node scripts/krx-audit.mjs",
     "kr:auto": "node --env-file-if-exists=.env scripts/krx-auto.mjs",
+    "kr:command": "node --env-file-if-exists=.env scripts/krx-command.mjs",
     "kr:broker": "node scripts/krx-broker.mjs",
     "kr:fallback": "node scripts/krx-fallback.mjs",
     "kr:replay": "node scripts/krx-replay.mjs",

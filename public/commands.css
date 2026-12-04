@@ -1,0 +1,28 @@
+.commands-shell{width:min(860px,100%);margin-inline:auto;padding:clamp(32px,6vw,70px) 0;display:grid;gap:22px;color:var(--text)}
+.commands-intro{border-bottom:1px solid var(--line);padding:0 0 22px}
+.commands-intro .eyebrow{margin:0 0 12px}
+.commands-intro h2{font-size:clamp(36px,7vw,70px);letter-spacing:-.06em;line-height:1.12;margin:0 0 12px}
+.commands-intro h2 span{color:var(--lime)}
+.commands-intro>p:not(.eyebrow),.commands-handoff p{color:var(--muted);line-height:1.6;margin:0}
+.commands-form,.commands-handoff{border:1px solid var(--line);border-radius:12px;background:var(--panel);padding:clamp(15px,3vw,26px)}
+.commands-form{display:grid;gap:20px}
+.commands-privacy{margin:0;padding:10px 12px;background:var(--bg);border-left:3px solid var(--lime);font-size:.875rem;color:var(--muted);line-height:1.6}
+.commands-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}
+.commands-field{display:grid;align-content:start;gap:7px;min-width:0}
+.commands-field label{font-size:.94rem;font-weight:650}
+.commands-field label span,.commands-field small{font-size:.81rem;color:var(--muted);line-height:1.55}
+.commands-field :is(input,select,textarea){font:inherit;color:var(--text);border:1px solid #676d59;background:var(--bg);border-radius:7px;min-height:44px;width:100%;padding:9px 12px}
+.commands-field textarea{resize:vertical;min-height:115px}
+.commands-field :disabled{border-color:var(--line);opacity:.65;cursor:not-allowed}
+.commands-actions{display:flex;flex-wrap:wrap;gap:8px}
+.commands-actions button{font:inherit;font-size:.875rem;font-weight:600;line-height:1.3;min-height:44px;border:1px solid #676d59;color:var(--text);background:var(--bg);border-radius:7px;padding:9px 13px}
+.commands-actions button:first-child{border-color:var(--lime);background:var(--lime);color:var(--bg)}
+.commands-shell :is(input,select,textarea,button):focus-visible{outline:2px solid var(--lime);outline-offset:3px}
+.commands-actions button:hover:not(:disabled){filter:brightness(1.12)}
+.command-status{color:var(--muted);font-size:.875rem;line-height:1.6;margin:0}
+.command-status:empty{display:none}
+.command-status[data-error="true"]{color:var(--orange)}
+.commands-handoff h3{margin:0 0 8px}
+.commands-handoff pre{padding:12px;border:1px solid var(--line);margin:12px 0;background:var(--bg);border-radius:7px;white-space:pre-wrap;overflow-wrap:anywhere}
+.commands-handoff code{font-family:var(--mono);font-size:.83rem;color:var(--text)}
+@media(max-width:520px){.commands-grid{grid-template-columns:minmax(0,1fr);gap:15px}.commands-actions button{flex:1 1 148px}}
