@@ -57,3 +57,42 @@ test('partial watch prefers symbol evidence and a new receipt does not discard t
   assert.equal(symbol.value,returned);
   assert.ok(marked.includes('watch'));
 });
+
+const partialArtifact={
+  version:1,market:'KRX',state:'complete',checkedAt:at,observationOnly:true,
+  modelReview:{requested:2,responded:1},
+  rows:[
+    {symbol:first,route:'skip',quoteAt:at},
+    {symbol:returned,route:'skip',quoteAt:at,reason:'응답',invalidate:'반례',arguments:[{side:'자동 관찰의 반대 근거',note:'반대'}]},
+    {symbol:'035420',route:'skip',quoteAt:at},
+  ],
+  reviewScope:{packetHash:'a'.repeat(64),symbols:[first,returned],unansweredSymbols:[first]},
+};
+test('a consistent local scope distinguishes requested but unanswered from never requested',()=>{
+  const {record}=parseFlowImport(partialArtifact,{now});
+  assert.deepEqual(record.rows.map(row=>[row.symbol,row.requestStatus,row.response]),[
+    [first,'requested',false],[returned,'requested',true],['035420','not-requested',false],
+  ]);
+  const view=createFlowRecordsPanel(doc,()=>{});
+  view.update([record],now);
+  const [,symbol]=walk(view.panel).filter(node=>node.tag==='select');
+  assert.match(text(symbol),/005930 · 요청했으나 응답 없음/);
+  assert.match(text(symbol),/035420 · 요청 대상 아님/);
+  symbol.value=first;
+  symbol.events.change();
+  assert.match(text(view.panel),/파일상 요청 대상이지만 응답 기록 없음/);
+});
+
+test('scope mismatch preserves actual observations but never invents request membership',()=>{
+  for(const scope of [
+    undefined,
+    {...partialArtifact.reviewScope,packetHash:'invalid'},
+    {...partialArtifact.reviewScope,symbols:[first,first]},
+    {...partialArtifact.reviewScope,symbols:[first,'111111']},
+    {...partialArtifact.reviewScope,unansweredSymbols:[returned]},
+  ]){
+    const {record}=parseFlowImport({...partialArtifact,reviewScope:scope},{now});
+    assert.deepEqual(record.rows.map(row=>row.requestStatus),[null,'requested',null]);
+    assert.deepEqual(record.rows.map(row=>row.nodes),[['data'],['data','watch'],['data']]);
+  }
+});

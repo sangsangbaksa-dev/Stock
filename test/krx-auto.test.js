@@ -8,6 +8,7 @@ import {runKrxAutoCycle} from '../lib/krx-auto-cycle.js';
 import {saveRuleObservation} from '../lib/krx-fallback.js';
 import {candidateRotation,seoulDay,selectCoverage} from '../lib/krx-universe.js';
 import {ordinarySlots,reviewWindows} from '../lib/krx-feed.js';
+import {parseFlowImport} from '../public/flow-observation.js';
 import {paperBasket} from '../lib/krx-basket.js';
 import {cliPromptArgs,subscriptionEnv} from '../lib/claude-subscription.js';
 
@@ -238,6 +239,10 @@ test('a partial reply publishes only the actual notes and is distinct from all n
   assert.equal(answered.symbol,other);
   assert.equal(answered.reason,'확인된 관측');
   assert.equal(answered.targetBps,undefined);
+  const imported=parseFlowImport(stored,{now:+now+10000}).record;
+  assert.deepEqual(imported.rows.map(row=>[row.symbol,row.requestStatus,row.response]),[
+    [code,'requested',false],[other,'requested',true],[notRequested,'not-requested',false],
+  ]);
 });
 
 test('a failed dispatch with unknown usage keeps its claim counted',async()=>{
