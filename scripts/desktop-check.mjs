@@ -6,7 +6,7 @@ import {desktopState} from '../public/desktop.js';
 import {recordDecision} from '../lib/decision-audit.js';
 import {krxReviewPolicy,priceOrigin} from '../public/trade-case.js';
 import {jurySummary} from '../public/comparison.js';
-import {claimKrxBudget,checkKrxBudgetClaim} from '../lib/krx-budget-store.js';
+import {claimKrxBudget,checkKrxBudgetClaim,startKrxManualUrgent} from '../lib/krx-budget-store.js';
 import {krxBudgetId} from '../public/krx-budget.js';
 import {matchingKrxCoverage} from '../public/krx-coverage.js';
 
@@ -174,7 +174,8 @@ try {
   else if (args.length===3 && args[0]==='--validate') output(await validate(args[1],args[2]));
   else if (args.length===3 && args[0]==='--validate-execution') output(await validate(args[1],args[2],3000));
   else if (args.length===3 && args[0]==='--claim-daily') output(await claimDailyRole(args[1],args[2]));
-  else throw Error('사용법: node scripts/desktop-check.mjs [--validate 결과.json 점검.json | --claim-daily 역할 점검.json]');
+  else if (args.length===3 && args[0]==='--start-urgent') output(await startKrxManualUrgent(join(root,'kr'),await readFile(args[2],'utf8'),args[1]));
+  else throw Error('사용법: node scripts/desktop-check.mjs [--validate 결과.json 점검.json | --claim-daily 역할 점검.json | --start-urgent 검토권ID 점검.json]');
 } catch(error) {
   console.error(error.message);
   process.exitCode=1;

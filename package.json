@@ -11,6 +11,7 @@
     "kr:check": "node scripts/krx-check.mjs check",
     "kr:validate": "node scripts/desktop-check.mjs --validate",
     "kr:claim": "node scripts/desktop-check.mjs --claim-daily",
+    "kr:start": "node scripts/desktop-check.mjs --start-urgent",
     "kr:usage": "node scripts/krx-check.mjs usage",
     "kr:budget": "node scripts/krx-check.mjs budget",
     "kr:audit": "node scripts/krx-audit.mjs",

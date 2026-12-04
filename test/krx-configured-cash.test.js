@@ -130,6 +130,7 @@ test('urgent review remains observation-only for a fully cash configured paper p
   const claim=run('--claim-daily','urgent',source);
   assert.equal(claim.status,0,claim.stderr);
   assert.deepEqual(JSON.parse(claim.stdout).symbols,[symbol]);
+  assert.equal(run('--start-urgent',JSON.parse(claim.stdout).claimId,source).status,0);
   const target={...row,targetBps:500,reason:'모의 근거',invalidate:'새 자료',
     tradeCase:{horizonSessions:5,roundTripCostBps:20,grossEdgeBps:40,basis:'사전 비교'},
     riskReview:{role:'독립 위험',verdict:'allow',origin:priceOrigin(symbol),targetBps:500,note:'확인'}};
