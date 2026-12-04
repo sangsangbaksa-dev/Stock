@@ -99,10 +99,11 @@ test('an in-flight automatic run blocks an overlapping manual claim even after a
   })});
   try {
     await verifying;
-    await usage(35);
+    await usage(32);
     assert.match((await claimKrxBudget(folder,raw,'urgent',t(36))).reason,/실행 중/);
   } finally {complete();}
   assert.equal((await run).mode,'watched');
+  await usage(35);
   assert.deepEqual((await claimKrxBudget(folder,raw,'urgent',t(36))).symbols,[symbols[1]]);
 });
 
