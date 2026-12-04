@@ -63,9 +63,9 @@ test('KRX graph renders all role buttons and expands nearby details without fabr
   assert.equal(rendered.filter(n=>n.tag==='button').length,Object.keys(krxFlowNodes).length);
   const shortcuts=rendered.find(n=>n.className==='krx-flow-shortcuts');
   assert.equal(shortcuts.attributes['aria-label'],'연결도 구간 바로가기');
-  assert.deepEqual(shortcuts.children.map(link=>link.href),
+  assert.deepEqual(shortcuts.children.slice(0,4).map(link=>link.href),
     ['#krx-flow-common','#krx-flow-auto','#krx-flow-rules','#krx-flow-manual']);
-  for(const {href} of shortcuts.children) {
+  for(const {href} of shortcuts.children.slice(0,4)) {
     assert.equal(rendered.filter(n=>n.id===href.slice(1)).length,1);
     assert.equal(rendered.find(n=>n.id===href.slice(1)).tabIndex,-1);
   }
@@ -96,6 +96,8 @@ test('KRX graph renders all role buttons and expands nearby details without fabr
   updateFlow('setup',null,'KRX');
   assert.equal(badge.textContent,'한국장 · 실행 구조');
   assert.match(legend.children[1].textContent,/실행 기록이 아닙니다/);
+  assert.equal(shortcuts.children[4].href,'/?view=latest-decision');
+  assert.equal(shortcuts.children[4].dataset.deskRoute,'latest-decision');
   activate(gate);
   assert.equal(riskPanel.hidden,true);
   assert.equal(risk.attributes['aria-expanded'],'false');
