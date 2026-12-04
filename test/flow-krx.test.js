@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {krxFlowNodes,krxFlowRoutes,krxFlowLayout,krxFlowLinks,updateFlow} from '../public/flow.js';
 import {dailyUsage,krxSlotCaps} from '../public/krx-budget.js';
 import {maxKrxDebates,maxKrxHoldings} from '../public/krx-sweep.js';
+import {parseFlowImport} from '../public/flow-observation.js';
 
 test('KRX graph keeps ordinary/urgent Claude and rules-only lanes separate from approved manual checks',()=>{
   assert.deepEqual(krxFlowRoutes.shared,['data','gate']);
@@ -204,9 +205,27 @@ test('desktop and portrait share every connection; selecting a role retains an h
     assert.equal(risk.attributes['aria-pressed'],'true');
     assert.equal(flatten(graph).find(n=>n.dataset.flowNode==='risk'),risk);
   }
+  const at='2026-12-04T00:30:00.000Z';
+  const baseRow={symbol:'005930',route:'debate',quoteAt:at};
+  const artifact={version:1,market:'KRX',state:'complete',checkedAt:at,rows:[baseRow,{symbol:'000660',route:'skip'}]};
+  const plain=parseFlowImport(artifact).record;
+  const ledger=parseFlowImport({recordedAt:at,result:artifact}).record;
+  updateFlow('desktop',{},'KRX',{state:'complete',records:[ledger,plain]});
+  assert.equal(nodes.find(n=>n.dataset.flowNode==='saved').dataset.recorded,'true');
+  assert.equal(nodes.find(n=>n.dataset.flowNode==='data').dataset.recorded,'true');
+  assert.equal(nodes.find(n=>n.dataset.flowNode==='fable').dataset.recorded,'false');
+  assert.equal(nodes.find(n=>n.dataset.flowNode==='jury').dataset.recorded,'false');
+  const [recordSelect,symbolSelect]=flatten(byClass(graph,'krx-records')).filter(n=>n.tag==='select');
+  symbolSelect.value='000660';
+  symbolSelect.events.change();
+  assert.equal(nodes.find(n=>n.dataset.flowNode==='data').dataset.recorded,'false');
+  recordSelect.value='1';
+  recordSelect.events.change();
+  assert.equal(nodes.find(n=>n.dataset.flowNode==='data').dataset.recorded,'true');
+  assert.equal(nodes.find(n=>n.dataset.flowNode==='saved').dataset.recorded,'false');
   updateFlow('setup',null,'KRX');
   assert.equal(badge.textContent,'한국장 · 실행 구조');
-  assert.match(legend.children[2].textContent,/실행 기록이 아닙니다/);
+  assert.match(legend.children[2].textContent,/선은 실행 구조/);
   const importLink=byClass(graph,'krx-network-import');
   assert.equal(importLink.href,'/?view=latest-decision');
   assert.equal(importLink.dataset.deskRoute,'latest-decision');

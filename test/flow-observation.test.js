@@ -1,0 +1,78 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {annotateWatch} from '../lib/krx-auto.js';
+import {runKrxAutoCycle} from '../lib/krx-auto-cycle.js';
+import {importedFreshness,keepFlowRecord,noFlowRecords,parseFlowImport} from '../public/flow-observation.js';
+
+const checkedAt='2026-12-04T00:30:00.000Z', quoteAt='2026-12-04T00:00:00.000Z';
+const rows=[
+  {symbol:'005930',name:'삼성전자',route:'skip',quoteAt,currentBps:800,reason:'초기 판정'},
+  {symbol:'000660',name:'SK하이닉스',route:'skip',quoteAt,currentBps:800},
+];
+const result={version:1,market:'KRX',state:'complete',checkedAt,rows};
+test('stored plan and free-form agent claims never activate graph execution stages',()=>{
+  const data={...result,timings:[{name:'Fable',elapsedMs:40}],model:'Fable',rows:[
+    {...rows[0],route:'debate',arguments:[{side:'Fable',note:'실행했다는 자유형 메모'}],
+      votes:[{voter:'Fable',action:'hold',origins:[]}]},
+    {...rows[1],route:'urgent',trigger:'news',newsAt:checkedAt},
+  ]};
+  const {record}=parseFlowImport(data);
+  assert.deepEqual(record.rows.map(row=>row.nodes),[['data'],['data']]);
+  assert.equal(record.rows[0].route,'debate');
+  assert.match(record.rows[1].stop,/시세.*대기/);
+  assert.equal(Object.hasOwn(record,'modelId'),false);
+  assert.equal(Object.hasOwn(record,'cycleSeconds'),false);
+});
+
+test('actual runtime watch evidence marks only a responding symbol and keeps agent identity unproven',()=>{
+  const observed=annotateWatch({draft:result},{symbols:rows.map(row=>row.symbol)},[
+    {symbol:rows[0].symbol,thesis:'제품 수요',risk:'확인 필요',invalidation:'실적 반전'},
+  ]);
+  const artifact={...observed,modelReview:{requested:2,responded:1}};
+  const {state,record}=parseFlowImport(artifact);
+  assert.equal(state.observationOnly,true);
+  assert.deepEqual(record.rows.map(row=>row.nodes),[['data','watch'],['data']]);
+  assert.deepEqual(record.model,{requested:2,responded:1});
+  assert.equal(record.rows[0].conditions,'실적 반전');
+  assert.equal(parseFlowImport({...artifact,modelReview:{requested:2,responded:2}}).record.model,null);
+  assert.ok(Object.isFrozen(record.rows[0].nodes));
+  assert.ok(Object.isFrozen(record.rows[0].sources));
+});
+
+test('local rules cause, saved manual ledger time and automatic-cycle duration are distinct receipts',async()=>{
+  const report={generatedAt:'2026-12-04T00:30:20.000Z',mode:'observe',counts:{fresh:2},cause:'예산 보호로 모델 검토를 중단'};
+  const rules=parseFlowImport({...result,observationOnly:true,engine:'local-rules',ruleReport:report}).record;
+  assert.deepEqual(rules.rows[0].nodes,['data','rulesDoc']);
+  assert.equal(rules.rows[0].stop,report.cause);
+  assert.equal(rules.generatedAt,report.generatedAt);
+  const ledger=parseFlowImport({recordedAt:report.generatedAt,result}).record;
+  assert.deepEqual(ledger.rows[0].nodes,['data','saved']);
+  assert.equal(ledger.ledgerAt,report.generatedAt);
+  assert.throws(()=>parseFlowImport({recordedAt:quoteAt,result}),/원장/);
+  let tick=0;
+  const {health}=await runKrxAutoCycle({
+    checkMarket:()=>({mode:'closed'}),now:()=>new Date(Date.parse(checkedAt)+(tick++?12000:0)),
+  });
+  const parsed=parseFlowImport(health,{now:Date.parse(health.finishedAt)});
+  assert.equal(parsed.state,null);
+  assert.equal(parsed.record.cycleSeconds,12);
+  assert.deepEqual(parsed.record.rows,[]);
+  assert.deepEqual(parsed.record.nodes,[]);
+  assert.match(parsed.record.status,/휴장/);
+});
+
+test('past KST dates stay importable with calendar age; same-time conflicts are not overwritten',()=>{
+  const at='2026-12-04T14:59:59.000Z', now=Date.parse('2026-12-05T15:00:00Z');
+  assert.equal(importedFreshness(at,now).status,'historical');
+  assert.equal(importedFreshness(at,now).days,2);
+  assert.match(importedFreshness(at,now).text,/지금 검증된 자료가 아닙니다/);
+  assert.equal(importedFreshness(at,Date.parse(at)).status,'today');
+  assert.equal(importedFreshness(at,Date.parse(at)-300).status,'future');
+  const first=parseFlowImport(result).record;
+  const second=parseFlowImport({...result,rows:[{...rows[0],reason:'다른 기록'},rows[1]]}).record;
+  assert.equal(first.at,second.at);
+  const stored=keepFlowRecord(keepFlowRecord(noFlowRecords,first),second);
+  assert.deepEqual(stored,[second,first]);
+  assert.equal(keepFlowRecord(stored,first),stored);
+  assert.ok(Object.isFrozen(stored));
+});

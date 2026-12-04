@@ -1,0 +1,106 @@
+import {importedFreshness,noFlowRecords,recordedTime} from './flow-observation.js';
+
+const routes={debate:'일반 토론 배정',urgent:'긴급 경로 배정',skip:'토론 생략'};
+export function createFlowRecordsPanel(doc,highlight) {
+  const el=(tag,text,cls)=>{
+    const node=doc.createElement(tag);
+    if(text) node.textContent=text;
+    if(cls) node.className=cls;
+    return node;
+  };
+  const panel=el('details',null,'krx-records');
+  const intro=el('p','이 탭에서 가져온 최대 12개 파일 기록입니다. 직접 관측하거나 서명 검증한 실행 이력은 아닙니다.','krx-records-meta');
+  const empty=el('p','최근 판단에서 결과 JSON, 수동 판정 원장 또는 자동 점검 상태 JSON을 불러오세요.','krx-records-meta');
+  const selectors=el('div',null,'krx-records-selectors');
+  const round=el('select'),symbol=el('select');
+  const roundLabel=el('label','회차'),symbolLabel=el('label','종목');
+  roundLabel.append(round);
+  symbolLabel.append(symbol);
+  selectors.append(roundLabel,symbolLabel);
+  const age=el('p',null,'krx-records-meta'), body=el('dl',null,'krx-records-body');
+  const view=el('div',null,'krx-records-content');
+  view.hidden=true;
+  view.append(selectors,age,body);
+  panel.append(el('summary','불러온 실행 기록'),intro,empty,view);
+  let records=noFlowRecords, lastDay, index=0;
+  const option=(label,value)=>{const node=el('option',label);node.value=String(value);return node;};
+  function fillSymbols() {
+    const entry=records[index];
+    const rows=entry?.rows||[];
+    symbolLabel.hidden=!rows.length;
+    symbol.replaceChildren(...rows.map(row=>option(row.name?row.name+' ('+row.symbol+')':row.symbol,row.symbol)));
+    symbol.value=rows[0]?.symbol||'';
+  }
+  function field(label,value) {
+    const entry=el('div');
+    const description=el('dd',typeof value==='string'?value:null);
+    if(typeof value!=='string') description.append(value);
+    entry.append(el('dt',label),description);
+    body.append(entry);
+  }
+  function draw(now=Date.now()) {
+    const entry=records[index];
+    const row=entry?.rows.find(item=>item.symbol===symbol.value);
+    empty.hidden=!!entry;
+    view.hidden=!entry;
+    body.replaceChildren();
+    highlight(row?.nodes||entry?.nodes||[]);
+    if(!entry) return;
+    const freshness=importedFreshness(entry.at,now);
+    age.textContent=recordedTime(entry.at)+' · '+(freshness?.text||'시각 확인 불가');
+    age.dataset.freshness=freshness?.status||'unknown';
+    field('파일에 기록된 결과',entry.status);
+    if(entry.model) field('자동 검토 수',entry.model.requested+'종목 요청 · '+entry.model.responded+'종목 응답 기록');
+    if(entry.startedAt) field('자동 점검 전체 소요',entry.cycleSeconds+'초 · '+recordedTime(entry.startedAt)+' 시작');
+    if(entry.generatedAt) field('규칙 기록 생성',recordedTime(entry.generatedAt));
+    if(entry.ledgerAt) field('원장 저장 시각',recordedTime(entry.ledgerAt));
+    if(row) {
+      field('종목 경로',routes[row.route]+' · 배정만으로는 실행을 증명하지 않음');
+      if(entry.kind==='watch') field('종목의 자동 응답',row.response?'응답이 파일에 기록됨':'확인할 수 있는 응답 기록 없음');
+      field('시세 시각',recordedTime(row.quoteAt));
+      if(row.newsAt) field('뉴스 시각',recordedTime(row.newsAt));
+      if(row.stop) field('정지·보류 이유',row.stop);
+      else if(entry.kind==='watch'&&!row.response) field('정지·보류 이유','파일에 기록되지 않음');
+      if(row.notes) field('결과 메모',row.notes);
+      if(row.conditions) field('판단을 뒤집을 조건',row.conditions);
+      if(row.sources.length) {
+        const list=el('ul',null,'krx-records-sources');
+        for(const source of row.sources) {
+          const li=el('li');
+          const label=(source.source||'기록 출처')+(source.at?' · '+recordedTime(source.at):'');
+          if(source.url) {
+            const link=el('a',label);
+            link.href=source.url;
+            link.target='_blank';
+            link.rel='noopener noreferrer';
+            li.append(link);
+          } else li.textContent=label;
+          list.append(li);
+        }
+        field('파일에 적힌 근거',list);
+      } else field('파일에 적힌 근거','출처 기록 없음');
+    }
+    field('모델 이름·단계별 실행/소요', '이 파일로는 확인할 수 없습니다. Fable·배심 등은 배정이나 메모만으로 실행 표시하지 않습니다.');
+  }
+  round.addEventListener('change',()=>{
+    index=Number(round.value);
+    fillSymbols();
+    draw();
+  });
+  symbol.addEventListener('change',()=>draw());
+  return {panel,update(next=noFlowRecords,now=Date.now()){
+    const today=importedFreshness(new Date(now).toISOString(),now)?.day;
+    const activeAge=importedFreshness(records[index]?.at,now)?.status||'unknown';
+    if(records===next&&today===lastDay&&activeAge===(age.dataset.freshness||'unknown')) return;
+    lastDay=today;
+    if(records!==next) {
+      if(!records.length&&next.length) panel.open=true;
+      records=next;
+      index=0;
+      round.replaceChildren(...records.map((entry,i)=>option((i+1)+'. '+recordedTime(entry.at)+' · '+entry.label,i)));
+      round.value='0';
+      fillSymbols();
+    }
+    draw(now);
+  }};
+}
