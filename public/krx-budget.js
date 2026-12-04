@@ -4,6 +4,7 @@ import {maxKrxDebates,planKrxPortfolio} from './krx-sweep.js';
 // Reservations are local guardrails, not measured Anthropic request costs.
 export const krxBudgetId='subscription-local-v4';
 export const usageMaxAgeMs=20*60000;
+export const krxSlotCaps=Object.freeze({full:5,urgent:2});
 export const krxBudgetCaps=Object.freeze({full:4,urgent:2,fullSymbols:6,urgentSymbols:1,maxDebates:maxKrxDebates});
 export const dailyUsage=Object.freeze({cap:450,meterBuffer:100,full:80,reduced:40,urgent:100,manualFull:180,manualUrgent:140});
 const percent=n=>Number.isFinite(n) && n>=0 && n<=100;
@@ -65,7 +66,8 @@ export function budgetPlan(packet,usage,now,role,options={}) {
   const routing=planKrxPortfolio(packet,now);
   if (!routing.sweep.complete) return {...none,reason:routing.sweep.reason};
   const shortlisted=role==='urgent'?routing.urgent:options.automatic?routing.ordinary:routing.debate;
-  const selected=shortlisted.slice(0,role==='urgent'?krxBudgetCaps.urgentSymbols:compact?1:krxBudgetCaps.fullSymbols);
+  const excluded=new Set(options.excludedSymbols??[]);
+  const selected=shortlisted.filter(symbol=>!excluded.has(symbol)).slice(0,role==='urgent'?krxBudgetCaps.urgentSymbols:compact?1:krxBudgetCaps.fullSymbols);
   return {...status,
     reason:!selected.length?(role==='full'&&!options.automatic?'일반 토론 기준을 충족한 종목이 없어 유지합니다.':
       '최신 시세·일봉·비용을 충족한 검토 종목이 없습니다.'):
