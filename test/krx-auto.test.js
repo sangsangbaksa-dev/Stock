@@ -11,7 +11,7 @@ import {cliPromptArgs,subscriptionEnv} from '../lib/claude-subscription.js';
 
 const m=60000, start=Date.parse('2026-12-03T09:30:00+09:00'), code='005930';
 function packet(now,urgent=false) {
-  return {mode:urgent?'urgent':'full',reviewPolicy:4,budgetPolicy:'subscription-local-v3',
+  return {mode:urgent?'urgent':'full',reviewPolicy:4,budgetPolicy:'subscription-local-v4',
     review:[code],roundTripCostBps:{[code]:30},facts:[{symbol:code,fresh:true}],daily:[{symbol:code,sessions:22}],
     draft:{market:'KRX',version:1,reviewPolicy:4,state:'complete',checkedAt:new Date(now).toISOString(),
       rows:[{symbol:code,currentBps:0,route:urgent?'urgent':'skip',quoteAt:new Date(now-2*m).toISOString(),
