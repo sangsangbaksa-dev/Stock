@@ -94,7 +94,7 @@ test('paper basket holds near ten without inventing unknown sectors or forcing c
   const rows=Array.from({length:16},(_,i)=>({symbol:String(i+100000),quoteAt:'2026-12-03T00:30:00Z',
     sector:i<8?' 업종A ':i<11?'업종B':i<14?'업종C':i===14?'업종D':null}));
   const daily=rows.map(row=>({symbol:row.symbol,bars:Array.from({length:20},(_,i)=>({
-    date:'202611'+String(i+1).padStart(2,'0'),c:100+i,v:100
+    date:'202611'+String(i+1).padStart(2,'0'),c:100+i,v:4_000_000
   }))}));
   const full=paperBasket({draft:{rows},daily});
   assert.equal(full.holdings.length,10);
@@ -103,6 +103,24 @@ test('paper basket holds near ten without inventing unknown sectors or forcing c
   const tight=paperBasket({draft:{rows:rows.slice(0,8)},daily});
   assert.equal(tight.holdings.length,3);
   assert.equal(tight.cashBps,7600);
+});
+test('thin paper names remain observable but cannot consume the fixed 8% allocation',()=>{
+  const setup=[
+    ['136660',235,100], // live probe estimate: about KRW 23,500 traded per day
+    ['222222',1_000,399_999],
+    ['333333',1_000,400_000],
+    ['444444',1_000,400_001],
+  ];
+  const rows=setup.map(([symbol],i)=>({symbol,quoteAt:'2026-12-04T00:30:00Z',sector:'sector'+i}));
+  const daily=setup.map(([symbol,c,v])=>({symbol,bars:Array.from({length:20},(_,i)=>({
+    date:'202611'+String(i+1).padStart(2,'0'),c,v
+  }))}));
+  const result=paperBasket({draft:{rows},daily});
+  assert.deepEqual(result.holdings.map(row=>row.symbol),['444444','333333']);
+  assert.equal(result.capacity.minimumDailyTurnoverKrw,400_000_000);
+  assert.equal(result.capacity.liquidityExcluded,2);
+  assert.equal(result.cashBps,8400);
+  assert.equal(rows.length,4);
 });
 test('native subprocess receives no API or broker keys and has only one prompt turn',()=>{
   assert.deepEqual(subscriptionEnv({PATH:'path',ANTHROPIC_API_KEY:'key',KIS_SECRET:'key'}),{PATH:'path'});

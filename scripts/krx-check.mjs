@@ -131,7 +131,9 @@ async function scan() {
     // Keep failed slots retryable. Atomic rename publishes a complete packet only.
     if (packet.mode==='error') throw Error('현재 슬롯의 완결 시세를 확인하지 못했습니다.');
     await save(slotFile,packet);
-    return {mode:packet.mode,file:slotFile,total:listings.length,review:packet.review,issues:packet.issues,usage:usage??null,budget:packet.budget,coverage:packet.draft.coverage,sectorCoverage:packet.sectorCoverage,nextAt:null};
+    return {mode:packet.mode,file:slotFile,total:listings.length,review:packet.review,issues:packet.issues,usage:usage??null,budget:packet.budget,coverage:packet.draft.coverage,sectorCoverage:packet.sectorCoverage,basketSummary:{
+      holdings:packet.paperBasket.holdings.length,cashBps:packet.paperBasket.cashBps,...packet.paperBasket.capacity
+    },nextAt:null};
   } finally { await rm(lock,{recursive:true,force:true}); }
 }
 try { console.log(JSON.stringify(await scan())); } catch(e) { console.error(JSON.stringify({mode:'error',message:e.message})); process.exitCode=1; }
