@@ -70,6 +70,7 @@ function mockElement(tag) {
     getBoundingClientRect(){return {width:0}},
     focus(options){this.focused=options},
     scrollIntoView(options){this.scrolled=options},
+    scrollTo(options){this.panned=options},
     append(...nodes){for (const node of nodes) {
       if (node.parentElement) node.parentElement.children=node.parentElement.children.filter(x=>x!==node);
       node.parentElement=this; this.children.push(node);
@@ -154,6 +155,7 @@ test('desktop and portrait share every connection; selecting a role retains an h
     ['reserve:risk','risk:fable','risk:hold']);
 
   assert.equal(svg.attributes.viewBox,'0 0 1160 664');
+  assert.match(byClass(graph,'krx-network-intro').children.at(-1).textContent,/자동은 관찰 전용.*모의 판단은 수동/);
   const viewport=byClass(graph,'krx-network-viewport');
   const left=wires[0].attributes.d;
   const view=byClass(graph,'krx-network-view');
@@ -174,13 +176,23 @@ test('desktop and portrait share every connection; selecting a role retains an h
   assert.notEqual(wires[0].attributes.d,left);
   assert.equal(byClass(graph,'krx-network-canvas').dataset.compact,'true');
   const zoom=byClass(graph,'krx-network-view').children;
+  const canvas=byClass(graph,'krx-network-canvas');
+  const fitScale=Number(canvas.styleProps['--map-scale']);
+  const portraitWire=wires[0].attributes.d;
+  viewport.clientHeight=300;
   zoom[1].events.click();
   assert.equal(viewport.dataset.mode,'actual');
   assert.equal(zoom[1].attributes['aria-pressed'],'true');
-  assert.equal(svg.attributes.viewBox,'0 0 1160 664');
+  assert.equal(svg.attributes.viewBox,'0 0 350 580');
+  assert.equal(wires[0].attributes.d,portraitWire);
+  assert.equal(canvas.dataset.compact,'true');
+  assert.equal(Number(canvas.styleProps['--map-scale']),fitScale*1.55);
+  assert.ok(viewport.panned.top>0);
+  assert.equal(risk.attributes['aria-pressed'],'true');
   zoom[0].events.click();
   assert.equal(viewport.dataset.mode,'fit');
   assert.equal(svg.attributes.viewBox,'0 0 350 580');
+  assert.equal(Number(canvas.styleProps['--map-scale']),fitScale);
   for (const [imported,label] of [
     [{state:'complete',observationOnly:true,ruleBased:true},'규칙 관찰'],
     [{state:'complete',observationOnly:true},'비중 변경 없는 관찰'],

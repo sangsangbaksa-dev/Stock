@@ -191,7 +191,8 @@ function mountKrxFlow(graph, details, legend) {
   graph.setAttribute('aria-label','한국장 자동·규칙·수동 분석 경로');
   const header=el('div',null,'krx-network-tools');
   const intro=el('div',null,'krx-network-intro');
-  intro.append(el('strong','한국 주식 분석 맵'),el('span','보유 전 종목을 점검한 뒤 목적에 맞는 경로로 나뉩니다.'));
+  intro.append(el('strong','한국 주식 분석 맵'),el('span','보유 전 종목을 점검한 뒤 목적에 맞는 경로로 나뉩니다.'),
+    el('span','자동은 관찰 전용입니다. 모의 판단은 수동 검토 경로에서만 합니다.'));
   const view=el('div',null,'krx-network-view');
   view.setAttribute('role','group');
   view.setAttribute('aria-label','마인드맵 크기');
@@ -333,14 +334,14 @@ function mountKrxFlow(graph, details, legend) {
       const clearance=Math.ceil(mast.getBoundingClientRect().height)+12;
       graph.parentElement.style.setProperty('--network-scroll-clearance',clearance+'px');
     }
-    const available=viewport.clientWidth||world.width;
-    // Nested scrollbars in full-size mode must not toggle the control at the breakpoint.
-    const canZoom=(viewport.offsetWidth||available)<world.width;
+    // Use outer width so zoom and its own scrollbars don't change the layout.
+    const available=viewport.offsetWidth||viewport.clientWidth||world.width;
+    const canZoom=available<world.width;
     if (!canZoom) actual=false;
     view.hidden=!canZoom;
     zoomButtons[1].disabled=!canZoom;
     zoomButtons.forEach((button,i)=>button.setAttribute('aria-pressed',String(i===Number(actual))));
-    const nextCompact=!actual && available<860;
+    const nextCompact=available<860;
     const box=nextCompact?portrait:world;
     if(compact!==nextCompact) {
       compact=nextCompact;
@@ -358,7 +359,8 @@ function mountKrxFlow(graph, details, legend) {
       canvas.style.setProperty('--world-width',box.width+'px');
       canvas.style.setProperty('--world-height',box.height+'px');
     }
-    scale=actual?1:Math.min(compact?1.2:1,available/box.width);
+    const fitScale=Math.min(compact?1.2:1,available/box.width);
+    scale=actual?fitScale*1.55:fitScale;
     scene.style.setProperty('--map-width',box.width*scale+'px');
     scene.style.setProperty('--map-height',box.height*scale+'px');
     canvas.style.setProperty('--map-scale',String(scale));
@@ -389,7 +391,11 @@ function mountKrxFlow(graph, details, legend) {
   const initial=Object.keys(previousAnchors).find(key=>globalThis.location?.hash==='#krx-flow-'+previousAnchors[key])||'gate';
   select(initial);
   setZoom(false,initial);
-  const observer=typeof ResizeObserver==='function'?new ResizeObserver(size):null;
+  const observer=typeof ResizeObserver==='function'?new ResizeObserver(()=>{
+    const previous=compact;
+    size();
+    if(actual&&compact!==previous) center(active||'gate');
+  }):null;
   observer?.observe(viewport);
   if(mast) observer?.observe(mast);
   return {destroy(){
