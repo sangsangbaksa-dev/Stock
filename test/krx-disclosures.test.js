@@ -142,3 +142,15 @@ test('local CLI schedules a stand-alone, no-model receipt state without contacti
   assert.equal(data.hasPublicationTime,false);
   assert.ok(data.file.startsWith(join(dir,'kr','disclosures')));
 });
+
+test('mixed receipt day and provider date cannot replace the last verified filing snapshot',async t=>{
+  const dir=await isolated(t);
+  const saveAt=(time,payload)=>pollKrxDisclosures(dir,key,{clock:clock(time),load:d=>fetchKrxDisclosures(d,key,{get:provider(payload)})});
+  const initial=await saveAt('2026-12-04T15:01:00+09:00',page([original]));
+  const previous=await readFile(initial.file,'utf8');
+  const mixed={...disc,rcept_no:'20261203000002'};
+  await assert.rejects(saveAt('2026-12-04T15:03:00+09:00',page([mixed,original])),/공시 기본 정보/);
+  assert.equal(await readFile(initial.file,'utf8'),previous);
+  const recovered=await saveAt('2026-12-04T15:05:00+09:00',page([disc,original]));
+  assert.deepEqual(recovered.newAlerts.map(x=>x.filingId),[disc.rcept_no]);
+});
