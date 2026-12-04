@@ -1,7 +1,7 @@
 import {koreanDesktopState} from './desktop.js';
 import {time} from './comparison.js';
 import {parseKrxHealth} from './krx-health.js';
-import {normaliseKrxModelReview} from './krx-watch-status.js';
+import {krxObservationResponseSymbols,normaliseKrxModelReview} from './krx-watch-status.js';
 import {normaliseKrxDispatchRecord} from './krx-dispatch-record.js';
 import {krxBudgetCaps} from './krx-budget.js';
 import {krxSymbol} from './krx-result.js';
@@ -51,12 +51,10 @@ function ruleReceipt(body,at,failed) {
 }
 
 function watchReceipt(body) {
-  const evidence=body.rows.filter(row=>text(row.reason)&&text(row.invalidate)&&Array.isArray(row.arguments)&&
-    row.arguments.some(item=>item?.side==='자동 관찰의 반대 근거'&&text(item.note)));
+  const symbols=krxObservationResponseSymbols(body.rows);
   const hinted=body.modelReview;
   const model=normaliseKrxModelReview(hinted,hinted?.requested===hinted?.responded?'watched':'partial-watch');
-  if(!model||model.requested>body.rows.length||model.responded!==evidence.length) return null;
-  const symbols=new Set(evidence.map(row=>row.symbol));
+  if(!model||model.requested>body.rows.length||model.responded!==symbols.size) return null;
   const snapshotSymbols=new Set(body.rows.map(row=>row.symbol));
   const scope=body.reviewScope;
   const scopedList=(list,length)=>Array.isArray(list)&&list.length===length&&new Set(list).size===length&&
