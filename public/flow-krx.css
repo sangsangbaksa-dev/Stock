@@ -57,3 +57,11 @@
   .krx-flow-common > .krx-flow-steps,.krx-flow-forks{grid-template-columns:minmax(0,1fr)}
   .krx-flow-common > .krx-flow-steps > .krx-flow-step + .krx-flow-step::before{content:"↓";left:10px;top:-19px}
 }
+
+.krx-flow-shortcuts{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 14px}
+.krx-flow-shortcuts a{min-height:44px;display:inline-flex;align-items:center;padding:0 10px;border:1px solid #515c46;border-radius:4px;background:var(--panel)}
+.krx-flow-shortcuts a:hover{border-color:var(--lime)}
+.flow-map [tabindex="-1"]{scroll-margin-top:96px}
+.flow-map [tabindex="-1"]:focus-visible{outline:2px solid var(--lime);outline-offset:3px}
+@media(max-width:1000px){.flow-map [tabindex="-1"]{scroll-margin-top:128px}}
+@media(max-width:650px){.flow-map [tabindex="-1"]{scroll-margin-top:170px}}

@@ -7,13 +7,14 @@ const origin = 'https://market-desk.test';
 const names = ['overview','universe','latest-decision','comparison','portfolio','flow','team','ops','guide','commands'];
 
 function fixture(url) {
-  const focused = [], views = [], clicks = {}, events = {}, entries = [];
+  const focused = [], views = [], clicks = {}, events = {}, entries = [], anchors = new Map();
   const nodes = names.map(name=>({dataset:{deskView:name},hidden:false,
     querySelector(selector){return selector==='[data-view-heading]'?{focus(options){focused.push([name,options])}}:null}}));
   const links = names.map(name=>({dataset:{deskRoute:name}, textContent:name,
     setAttribute(name,value){this[name]=value}, removeAttribute(name){delete this[name]},
     hasAttribute(name){return Boolean(this[name])}, closest(){return this}}));
   const doc = {title:'Market Desk', querySelectorAll(selector){return selector==='.desk-nav a[data-desk-route]'?links:nodes},
+    getElementById(id){return anchors.get(id)},
     addEventListener(type,fn){clicks[type]=fn}};
   const win = {
     location:{href:origin+url}, scrollTo(options){views.push(options)},
@@ -27,7 +28,7 @@ function fixture(url) {
     clicks.click({button:0,target:links.find(node=>node.dataset.deskRoute===name),preventDefault(){handled=true},...overrides});
     return handled;
   };
-  return {doc,win,nodes,links,focused,views,events,entries,click};
+  return {doc,win,nodes,links,focused,views,events,entries,click,anchors};
 }
 const active = nodes => nodes.filter(node=>!node.hidden).map(node=>node.dataset.deskView);
 
@@ -79,4 +80,29 @@ test('dashboard keeps one matching link per view and actual import and guide ele
   assert.equal((html.match(/id="guide-text"/g)||[]).length,1);
   const ids=[...html.matchAll(/\bid="([^"]+)"/g)].map(x=>x[1]);
   assert.equal(new Set(ids).size,ids.length);
+});
+
+test('flow lane anchors restore after graph mount, support Back and reset via the top menu',()=>{
+  const f=fixture('/?keep=1&view=flow#krx-flow-rules');
+  startDeskNavigation(f.doc,f.win);
+  const events=[];
+  f.anchors.set('krx-flow-rules',{
+    focus(options){events.push(['focus',options.preventScroll])},
+    scrollIntoView(options){events.push(['scroll',options.block])},
+  });
+  f.events.load();
+  assert.deepEqual(events,[['scroll','start']]);
+  f.win.location.href=origin+'/?keep=1&view=flow';
+  f.events.popstate();
+  assert.equal(f.focused.at(-1)[0],'flow');
+  assert.equal(f.views.at(-1).top,0);
+  f.win.location.href=origin+'/?keep=1&view=flow#krx-flow-rules';
+  f.events.popstate();
+  assert.deepEqual(events.slice(-2),[['focus',true],['scroll','start']]);
+  assert.equal(f.click('flow'),true);
+  assert.equal(f.win.location.href,origin+'/?keep=1&view=flow');
+  f.win.location.href=origin+'/?view=commands#krx-flow-rules';
+  f.events.popstate();
+  assert.deepEqual(active(f.nodes),['commands']);
+  assert.equal(events.length,3);
 });
