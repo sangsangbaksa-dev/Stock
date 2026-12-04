@@ -1,7 +1,7 @@
 import {mkdir,readFile,readdir,rename,rm,writeFile} from 'node:fs/promises';
 import {join,resolve} from 'node:path';
 import {randomUUID} from 'node:crypto';
-import {candidateRotation,fetchUniverse,markets,seoulDay,selectCoverage} from '../lib/krx-universe.js';
+import {candidateRotation,fetchUniverse,krxEntryPolicy,markets,seoulDay,selectCoverage} from '../lib/krx-universe.js';
 import {loadStock,sessionTiming,ordinarySlots,verifyStockHistory} from '../lib/krx-feed.js';
 import {buildDesktopCheck} from '../lib/desktop-check.js';
 import {loadKrxIndependentEvidence} from '../lib/krx-manual-proof.js';
@@ -117,7 +117,7 @@ async function scan() {
     packet.issues=series.filter(r=>r.issue).map(({symbol,issue})=>({symbol,issue}));
     packet.universe={dates,counts,total:listings.length};
     packet.entryEligibility=Object.fromEntries(coverage.map(({symbol,market,group,entryBlock})=>
-      [symbol,{market,group,day:dates[market],block:entryBlock}]));
+      [symbol,{policy:krxEntryPolicy,market,group,day:dates[market],block:entryBlock}]));
     packet.reviewPolicy=krxReviewPolicy;
     packet.draft.reviewPolicy=krxReviewPolicy;
     const costs=await optional('costs.json',{});

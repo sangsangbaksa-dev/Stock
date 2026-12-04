@@ -396,7 +396,7 @@ test('terminal auto screen keeps legacy or excluded new entries local before res
     }
     if(kind!=='legacy'){
       value.universe={dates:{KOSPI:day}};
-      value.entryEligibility={[code]:{market:'KOSPI',group:'ST',day,block:kind==='clear'?null:'시장경보 지정'}};
+      value.entryEligibility={[code]:{policy:2,market:'KOSPI',group:'ST',day,block:kind==='clear'?null:'시장경보 지정'}};
     }
     await writeFile(file,JSON.stringify(value));
     await writeFile(join(folder,day+'-usage.json'),JSON.stringify({checkedAt:now.toISOString(),
