@@ -1,4 +1,5 @@
 import {mountLegacyFlow} from './flow-legacy.js';
+import {createFlowRecordsPanel} from './flow-records-panel.js';
 import {dailyUsage,krxSlotCaps} from './krx-budget.js';
 import {maxKrxDebates,maxKrxHoldings} from './krx-sweep.js';
 
@@ -379,14 +380,21 @@ function mountKrxFlow(graph, details, legend) {
   const broker=el('aside',null,'krx-network-broker');
   broker.setAttribute('aria-label','실주문 연결 상태');
   broker.append(el('strong','현재 실주문 미연결'),el('span','분석·모의 검토 전용. 증권사로 주문을 전송하지 않습니다.'));
-  graph.append(header,routes,selection,viewport,hint,broker);
+  const recorded=createFlowRecordsPanel(document,nodes=>{
+    for(const [id,button] of controls) {
+      const present=nodes.includes(id);
+      button.dataset.recorded=String(present);
+      button.setAttribute('aria-label',krxFlowNodes[id].label+(present?' · 가져온 파일에 기록 있음':''));
+    }
+  });
+  graph.append(header,routes,selection,recorded.panel,viewport,hint,broker);
   const key=el('ul',null,'krx-network-key');
   for (const [role,label] of Object.entries({common:'공통',ordinary:'일반',urgent:'긴급',rules:'규칙 대체',manual:'수동·판정'})) {
     const entry=el('li',label);
     entry.style.setProperty('--key-tone',paint[role]);
     key.append(entry);
   }
-  legend.replaceChildren(key,el('span','실선: 처리 경로 · 점선: 조건부 전달'),el('span','실행 구조이며 이번 회차 실행 기록이 아닙니다.'));
+  legend.replaceChildren(key,el('span','실선: 처리 경로 · 점선: 조건부 전달'),el('span','선은 실행 구조입니다. 이중 테두리는 가져온 파일의 해당 기록 표시입니다.'));
   details.hidden=false;
   const initial=Object.keys(previousAnchors).find(key=>globalThis.location?.hash==='#krx-flow-'+previousAnchors[key])||'gate';
   select(initial);
@@ -398,7 +406,7 @@ function mountKrxFlow(graph, details, legend) {
   }):null;
   observer?.observe(viewport);
   if(mast) observer?.observe(mast);
-  return {destroy(){
+  return {updateRecords:recorded.update,destroy(){
     observer?.disconnect();
     graph.parentElement.style.removeProperty('--network-scroll-clearance');
     graph.replaceChildren();
@@ -431,6 +439,7 @@ export function updateFlow(mode, nextSnapshot, market, imported) {
   }
   if (next==='US') mounted.update(mode,nextSnapshot);
   else {
+    mounted.updateRecords(imported?.records);
     const kind=mode!=='desktop' || !nextSnapshot ? null :
       imported?.state==='error' ? '불러온 기록: 점검 실패' :
       imported?.state!=='complete' ? null :

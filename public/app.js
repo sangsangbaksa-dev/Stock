@@ -1,7 +1,8 @@
 import {krxSlotCaps} from './krx-budget.js';
 import {teams} from './teams.js';
 import {updateFlow} from './flow.js';
-import {koreanDesktopState,sourceUrl} from './desktop.js';
+import {sourceUrl} from './desktop.js';
+import {importedFreshness,keepFlowRecord,noFlowRecords,parseFlowImport,recordedTime} from './flow-observation.js';
 import {performanceAttribution} from './performance-attribution.js';
 const get=id=>document.getElementById(id);
 const node=(tag,text,cls)=>{const result=document.createElement(tag);result.textContent=text;if(cls)result.className=cls;return result};
@@ -14,7 +15,7 @@ const money=won;
 const moneyChange=n=>(Math.abs(n)<.5?'':n<0?'-':'+')+money.format(Math.abs(n));
 const shortDate = new Intl.DateTimeFormat('ko-KR',{month:'numeric',day:'numeric',timeZone:'Asia/Seoul'});
 const statusText={complete:'모의 분석 기록',stale:'새 시세 대기',unchanged:'변경 없음',error:'시세 확인 오류'};
-let server={mode:'loading'}, imported=null, range=30, active=-1, chartData=[];
+let server={mode:'loading'}, imported=null, flowRecords=noFlowRecords, range=30, active=-1, chartData=[];
 const canvas=get('chart'), ctx=canvas.getContext('2d');
 const dateLabel = t => t && Number.isFinite(Date.parse(t)) ? format(new Date(t),'Asia/Seoul',true)+' KST' : '—';
 const weight = bps => Number.isFinite(bps)?display(bps/100,1)+'%':'—';
@@ -69,7 +70,7 @@ function render() {
   renderUsage(state);
   renderPortfolio(snapshot?.publication, account);
   updateFlow(state.mode, snapshot, state.market, {
-    state:state.check?.state, observationOnly:state.observationOnly, ruleBased:state.ruleBased,
+    state:state.check?.state, observationOnly:state.observationOnly, ruleBased:state.ruleBased, records:flowRecords,
   });
   draw();
 }
@@ -90,12 +91,19 @@ function renderAttribution(comparison,account) {
 }
 function renderDesk(state) {
   const snapshot=state.snapshot;
+  const age=state.mode==='desktop'?importedFreshness(snapshot?.publication?.at):null;
   const status=state.mode==='loading'?'연결 상태 확인 중':
-    state.mode==='setup'?'터미널에서 검증한 결과 JSON을 불러오세요.':
+    state.mode==='setup'?'터미널 결과나 점검 상태 JSON을 불러오세요.':
+    age?.status==='historical'?(state.check?.state==='error'?'과거 점검 실패 기록':'과거 분석 기록'):
+    age?.status==='future'?'파일 시각 확인 필요':
     state.mode==='offline'||state.check?.state==='error'?'데이터 연결 또는 분석 실패':
     !snapshot?'첫 정상 분석 대기':state.check?.state==='stale'?'새 시세 대기':'최근 분석 기록';
   get('desk-status').textContent=status;
-  get('last-ok').textContent=dateLabel(snapshot?.lastSuccessAt);
+  const freshness=get('import-freshness');
+  freshness.hidden=!age;
+  freshness.dataset.freshness=age?.status||'unknown';
+  freshness.textContent=age?recordedTime(snapshot.publication.at)+' · '+age.text:'';
+  get('last-ok').textContent=age&&snapshot?.lastSuccessAt?recordedTime(snapshot.lastSuccessAt):dateLabel(snapshot?.lastSuccessAt);
   get('next-scan').textContent=state.nextAt?dateLabel(state.nextAt)+(Date.parse(state.nextAt)<Date.now()?' · 확인 필요':''):state.mode==='desktop'?'수동 실행':'예약 미확인';
   const inferred=snapshot?.publication?.routing?.find(item=>item.verdict&&item.verdict.action!=='hold');
   const change=snapshot?.lastChange || (inferred?{...inferred,note:inferred.verdict.note}:null);
@@ -103,7 +111,7 @@ function renderDesk(state) {
     ? change.symbol+' '+weight(change.currentBps)+' → '+weight(change.targetBps)+(change.count>1?' 외 '+(change.count-1)+'종목':'')
     : snapshot?.publication?'비중 변경 기록 없음':'판단 기록 대기';
   get('last-reason').textContent=change?.note || '';
-  get('desktop-clear').hidden=!imported;
+  get('desktop-clear').hidden=!imported&&!flowRecords.length;
 }
 
 function renderComparison(comparison) {
@@ -320,7 +328,11 @@ try {
   desktopHistory=JSON.parse(localStorage.getItem(logKey)||'[]') || [];
   if(!Array.isArray(desktopHistory)) desktopHistory=[];
   const saved=localStorage.getItem(importKey);
-  if(saved) imported=koreanDesktopState(JSON.parse(saved));
+  if(saved) {
+    const parsed=parseFlowImport(JSON.parse(saved));
+    if(parsed.state) imported=parsed.state;
+    flowRecords=keepFlowRecord(flowRecords,parsed.record);
+  }
 } catch { /* The dashboard can still load its server view. */ }
 get('desktop-file').addEventListener('change',async event=>{
   const file=event.target.files[0];
@@ -328,20 +340,28 @@ get('desktop-file').addEventListener('change',async event=>{
   try {
     if(file.size>4*1024*1024) throw Error('4MB 이하의 결과 파일을 선택하세요.');
     const content=await file.text();
-    imported=koreanDesktopState(JSON.parse(content));
+    const parsed=parseFlowImport(JSON.parse(content));
+    flowRecords=keepFlowRecord(flowRecords,parsed.record);
+    if(!parsed.state) {
+      feedback('이 탭의 연결도에 자동 점검 상태를 추가했습니다. 투자 현황은 그대로입니다.');
+      render();
+      return;
+    }
+    imported=parsed.state;
     const {publication}=imported.snapshot;
     desktopHistory=[...desktopHistory.filter(entry=>entry.at!==publication.at || entry.market!==imported.market),{at:publication.at,market:imported.market,
       debate:publication.routing.filter(row=>row.route==='debate').length,
       urgent:publication.routing.filter(row=>row.route==='urgent'&&!row.waiting).length}]
       .sort((a,b)=>a.at.localeCompare(b.at)).slice(-20);
-    try{localStorage.setItem(importKey,content);localStorage.setItem(logKey,JSON.stringify(desktopHistory));feedback('이 브라우저에 Claude 결과를 불러왔습니다.');}
-    catch{feedback('Claude 결과를 불러왔습니다. 브라우저 저장 공간 부족으로 새로고침하면 사라질 수 있습니다.');}
+    try{localStorage.setItem(importKey,content);localStorage.setItem(logKey,JSON.stringify(desktopHistory));feedback('이 브라우저에 터미널 기록을 불러왔습니다. 연결도에서 회차별 기록을 볼 수 있습니다.');}
+    catch{feedback('터미널 기록을 불러왔습니다. 브라우저 저장 공간 부족으로 새로고침하면 사라질 수 있습니다.');}
     render();
   } catch(error){feedback('결과를 불러오지 못했습니다. '+error.message);}
-  event.target.value='';
+  finally {event.target.value='';}
 });
 get('desktop-clear').onclick=()=>{
   imported=null;
+  flowRecords=noFlowRecords;
   try{localStorage.removeItem(importKey);}catch{}
   feedback('');
   render();

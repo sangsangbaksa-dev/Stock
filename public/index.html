@@ -63,9 +63,10 @@
   <div class="desk-view" data-desk-view="latest-decision" hidden>
   <section id="latest-decision" class="decision-desk" aria-labelledby="desk-title">
     <div class="desk-head"><div><h2 data-view-heading tabindex="-1" id="desk-title">최근 판단</h2><p id="desk-status" role="status">연결 상태 확인 중</p></div>
-      <div class="import-actions"><label class="import-button" for="desktop-file">Claude 결과 불러오기</label><input id="desktop-file" type="file" accept=".json,application/json"><button id="desktop-clear" type="button" hidden>불러온 결과 닫기</button></div>
+      <div class="import-actions"><label class="import-button" for="desktop-file">터미널 기록 불러오기</label><input id="desktop-file" type="file" accept=".json,application/json"><button id="desktop-clear" type="button" hidden>불러온 기록 닫기</button></div>
     </div>
     <p id="import-feedback" role="status" hidden></p>
+    <p id="import-freshness" aria-live="polite" hidden></p>
     <dl class="desk-grid">
       <div><dt>마지막 정상 분석</dt><dd id="last-ok">—</dd></div>
       <div><dt>다음 분석 예정</dt><dd id="next-scan">—</dd></div>

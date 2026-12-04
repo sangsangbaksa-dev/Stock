@@ -1,0 +1,101 @@
+import {koreanDesktopState} from './desktop.js';
+import {time} from './comparison.js';
+import {parseKrxHealth} from './krx-health.js';
+import {normaliseKrxModelReview} from './krx-watch-status.js';
+
+const DAY=86400000, KST=9*3600000;
+const kstDay=ms=>new Date(ms+KST).toISOString().slice(0,10);
+const iso=value=>Number.isFinite(time(value))?new Date(time(value)).toISOString():null;
+const text=(value,max=200)=>typeof value==='string'?value.trim().slice(0,max):'';
+const clock=new Intl.DateTimeFormat('ko-KR',{year:'numeric',month:'2-digit',day:'2-digit',
+  hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23',timeZone:'Asia/Seoul'});
+export const recordedTime=value=>value?clock.format(new Date(value))+' KST':'기록 없음';
+
+export function importedFreshness(value,now=Date.now()) {
+  const at=time(value), current=Number(now);
+  if (!Number.isFinite(at)||!Number.isFinite(current)) return null;
+  const day=kstDay(at), today=kstDay(current);
+  const days=(Date.parse(today)-Date.parse(day))/DAY;
+  if(at>current) return {status:'future',day,days,text:'현재보다 뒤의 시각입니다. 현재 검증으로 사용할 수 없습니다.'};
+  if(days>0) return {status:'historical',day,days,text:'과거 기록 · '+days.toLocaleString('ko-KR')+'일 전 (한국시간 달력 기준). 지금 검증된 자료가 아닙니다.'};
+  return {status:'today',day,days:0,text:'오늘의 파일 기록입니다. 현재 시세나 서버 실행을 실시간 검증한 것은 아닙니다.'};
+}
+
+const healthOutcomes={
+  closed:'거래 시간 외 또는 휴장으로 점검하지 않음',busy:'다른 점검 진행 중',duplicate:'이미 확인한 구간',
+  'no-data':'새 점검 자료 없음','check-error':'시세 점검 실패','rules-error':'규칙 관찰 파일 생성 실패',
+  stale:'과거 자료로 규칙 관찰',rules:'규칙 관찰 파일 저장',watched:'자동 관찰 파일 저장',
+  'partial-watch':'일부 요청에만 자동 관찰 응답','no-opinion':'Claude가 관찰 의견을 남기지 않음',
+};
+
+const freeze=value=>{
+  if(value&&typeof value==='object'){Object.values(value).forEach(freeze);Object.freeze(value);}
+  return value;
+};
+
+export const noFlowRecords=Object.freeze([]);
+export function keepFlowRecord(records,record) {
+  const same=JSON.stringify(record);
+  if(records.some(item=>JSON.stringify(item)===same)) return records;
+  return Object.freeze([record,...records].slice(0,12));
+}
+
+function ruleReceipt(body,at,failed) {
+  const report=body.ruleReport, generatedAt=iso(report?.generatedAt);
+  if(!generatedAt||generatedAt<at||report.mode!==(failed?'stale':'observe')||
+     !Number.isSafeInteger(report.counts?.fresh)||report.counts.fresh<0||report.counts.fresh>body.rows.length) return null;
+  return {generatedAt,cause:text(report.cause)};
+}
+
+function watchReceipt(body) {
+  const evidence=body.rows.filter(row=>text(row.reason)&&text(row.invalidate)&&Array.isArray(row.arguments)&&
+    row.arguments.some(item=>item?.side==='자동 관찰의 반대 근거'&&text(item.note)));
+  const hinted=body.modelReview;
+  const model=normaliseKrxModelReview(hinted,hinted?.requested===hinted?.responded?'watched':'partial-watch');
+  if(!model||model.requested>body.rows.length||model.responded!==evidence.length) return null;
+  return {model,symbols:new Set(evidence.map(row=>row.symbol))};
+}
+
+export function parseFlowImport(input,{now=Date.now()}={}) {
+  if (input?.kind==='krx-auto-health') {
+    const health=parseKrxHealth(input,{now});
+    // No time- or filename-based joins: the status file carries no reliable symbol/result identity.
+    return {state:null,record:freeze({
+      kind:'health',label:'자동 점검 상태',at:health.finishedAt,rows:[],nodes:[],
+      status:healthOutcomes[health.state],model:health.modelReview||null,
+      startedAt:health.startedAt,finishedAt:health.finishedAt,
+      cycleSeconds:Math.floor((Date.parse(health.finishedAt)-Date.parse(health.startedAt))/1000),
+    })};
+  }
+  const wrapped=input&&Object.hasOwn(input,'recordedAt')&&Object.hasOwn(input,'result');
+  if(wrapped&&Object.keys(input).length!==2) throw Error('수동 판정 원장 JSON 형식을 확인하세요.');
+  const body=wrapped?input.result:input;
+  const state=koreanDesktopState(body), report=state.snapshot.publication, at=report.at;
+  const ledgerAt=wrapped?iso(input.recordedAt):null;
+  if(wrapped&&(!ledgerAt||ledgerAt<at||state.check.state!=='complete'||state.observationOnly)) {
+    throw Error('수동 판정 원장의 기록 시각과 결과 유형을 확인하세요.');
+  }
+  const failed=state.check.state==='error';
+  const rules=state.ruleBased?ruleReceipt(body,at,failed):null;
+  const watch=state.observationOnly&&!state.ruleBased&&!failed?watchReceipt(body):null;
+  const kind=ledgerAt?'ledger':state.ruleBased?'rules':state.observationOnly?'watch':'result';
+  const status=failed?'결과 파일에 점검 실패가 기록됨'
+    :ledgerAt?'수동 판정 원장 기록 있음'
+    :rules?'규칙 관찰 기록 있음'
+    :watch?'자동 관찰 응답 기록 있음'
+    :'결과 파일의 경로와 메모만 표시 · 단계 실행은 확인되지 않음';
+  const rows=report.routing.map(row=>{
+    const quoteAt=row.quoteAt&&row.quoteAt<=at?row.quoteAt:null;
+    const response=watch?.symbols.has(row.symbol)===true;
+    const nodes=[...(quoteAt?['data']:[]),...(response?['watch']:[]),...(rules?['rulesDoc']:[]),...(ledgerAt?['saved']:[])];
+    const stop=row.waiting?'시세 반응 대기 또는 시세 근거 불일치'
+      :failed?'결과 파일에 점검 실패가 기록됨'
+      :rules?.cause||null;
+    return {symbol:row.symbol,name:row.name,route:row.route,notes:row.note,quoteAt,newsAt:row.newsAt,
+      sources:row.sources,conditions:row.invalidate,stop,response,nodes};
+  });
+  return {state,record:freeze({kind,
+    label:({ledger:'수동 판정 원장',rules:'규칙 관찰',watch:'자동 관찰',result:'가져온 분석 결과'})[kind],
+    at,rows,nodes:[],status,ledgerAt,generatedAt:rules?.generatedAt||null,model:watch?.model||null,
+  })};
+}
