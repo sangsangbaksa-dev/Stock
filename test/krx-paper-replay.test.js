@@ -1,5 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {mkdtemp,rm,writeFile} from 'node:fs/promises';
+import {execFileSync} from 'node:child_process';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {fileURLToPath} from 'node:url';
 import {replayKrxBasket} from '../lib/krx-paper-replay.js';
 
 const a='005930', b='000660';
@@ -100,4 +105,58 @@ test('seeded market stress conserves cash/whole shares and preserves the holding
       assert.ok(Number.isFinite(book.returnPct));
     }
   }
+});
+
+test('shared close risk does not compare different cuts or hide omitted frames',()=>{
+  const f=fixture();
+  f.frames=[
+    q('01',{[a]:quote()}),
+    q('02',{[a]:quote(10000,4000),[b]:quote(10000,null)}),
+    q('02',{[a]:quote(),[b]:quote()},'09:30','10:00'),
+    q('02',{[a]:quote(10000,15000),[b]:quote(10000,null)},'10:00','10:30'),
+  ];
+  const out=replayKrxBasket(f);
+  const {alignedRisk,latestAligned}=out;
+  assert.equal(alignedRisk.coverage,'incomplete');
+  assert.equal(alignedRisk.commonFrames,2);
+  assert.equal(alignedRisk.missedCommonFrames,2);
+  assert.equal(alignedRisk.latestEligibleAt,'2026-12-02T01:30:00.000Z');
+  assert.equal(latestAligned.at,'2026-12-02T01:00:00.000Z');
+  assert.ok(out.baseline.maxDrawdownPct>4);
+  assert.ok(alignedRisk.baselineDrawdownPct<0.1);
+  assert.ok(alignedRisk.strategyDrawdownPct>alignedRisk.baselineDrawdownPct);
+  assert.equal(latestAligned.differenceKrw,-4780);
+  assert.equal(latestAligned.strategyCostKrw-latestAligned.baselineCostKrw,4780);
+  const prefix=replayKrxBasket({...f,frames:f.frames.slice(0,1)});
+  const samePrefix=replayKrxBasket({...f,frames:f.frames.slice(0,1),snapshots:f.snapshots.slice(0,1)});
+  assert.deepEqual(prefix.latestAligned,samePrefix.latestAligned);
+  assert.deepEqual(prefix.strategy.fillRecords,samePrefix.strategy.fillRecords);
+  assert.equal(prefix.alignedRisk.strategyDrawdownPct,null);
+  assert.equal(prefix.alignedRisk.coverage,'insufficient');
+});
+
+test('flat-price rotation reduces net value and worsens shared drawdown after costs',()=>{
+  const f=fixture();
+  f.frames[1]=q('02',{[a]:quote(),[b]:quote()});
+  const result=replayKrxBasket(f);
+  assert.equal(result.alignedRisk.coverage,'complete-input');
+  assert.equal(result.alignedRisk.missedCommonFrames,0);
+  assert.equal(result.latestAligned.differenceKrw,-4780);
+  assert.ok(result.alignedRisk.strategyDrawdownPct>result.alignedRisk.baselineDrawdownPct);
+});
+
+test('terminal emits aligned risk and net-of-cost figures under base and adverse fills',async t=>{
+  const f=fixture();
+  f.frames[1]=q('02',{[a]:quote(),[b]:quote()});
+  const folder=await mkdtemp(join(tmpdir(),'krx-replay-flat-'));
+  t.after(()=>rm(folder,{force:true,recursive:true}));
+  const file=join(folder,'synthetic.json');
+  await writeFile(file,JSON.stringify(f));
+  const cli=fileURLToPath(new URL('../scripts/krx-replay.mjs',import.meta.url));
+  const {base,stress}=JSON.parse(execFileSync(process.execPath,[cli,file],{encoding:'utf8'}));
+  assert.equal(base.latestAligned.differenceKrw,-4780);
+  assert.equal(base.alignedRisk.commonFrames,2);
+  assert.equal(stress.result.alignedRisk.coverage,'complete-input');
+  assert.ok(stress.result.latestAligned.differenceKrw<base.latestAligned.differenceKrw);
+  assert.ok(stress.result.alignedRisk.strategyDrawdownPct>base.alignedRisk.strategyDrawdownPct);
 });
