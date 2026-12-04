@@ -65,7 +65,9 @@ function render() {
   renderComparison(state.comparison);
   renderUsage(state);
   renderPortfolio(snapshot?.publication, account);
-  updateFlow(state.mode, snapshot, state.market);
+  updateFlow(state.mode, snapshot, state.market, {
+    state:state.check?.state, observationOnly:state.observationOnly, ruleBased:state.ruleBased,
+  });
   draw();
 }
 function renderDesk(state) {

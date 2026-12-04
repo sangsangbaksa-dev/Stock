@@ -74,6 +74,20 @@ test('KRX graph renders all role buttons and expands nearby details without fabr
   updateFlow('desktop',{scans:[{id:'risk',status:'ok'}]},'KRX');
   assert.equal(badge.textContent,'한국장 · 실행 구조');
   assert.equal(risk.attributes['aria-expanded'],'true');
+  for (const [imported,label] of [
+    [{state:'complete',observationOnly:true,ruleBased:true},'규칙 관찰'],
+    [{state:'complete',observationOnly:true},'비중 변경 없는 관찰'],
+    [{state:'complete'},'모의 분석'],
+    [{state:'error',observationOnly:true,ruleBased:true},'점검 실패'],
+  ]) {
+    updateFlow('desktop',{},'KRX',imported);
+    assert.equal(badge.textContent,'불러온 기록: '+label);
+    assert.equal(risk.attributes['aria-expanded'],'true');
+    assert.equal(flatten(graph).find(n=>n.dataset.flowNode==='risk'),risk);
+  }
+  updateFlow('setup',null,'KRX');
+  assert.equal(badge.textContent,'한국장 · 실행 구조');
+  assert.match(legend.children[1].textContent,/실행 기록이 아닙니다/);
   activate(gate);
   assert.equal(riskPanel.hidden,true);
   assert.equal(risk.attributes['aria-expanded'],'false');
