@@ -39,7 +39,7 @@ npm run kr:validate -- market-desk-result.json 점검파일.json
 
 점검 draft의 market은 KRX, version은 1입니다. rows에는 보유와 신규 후보를 합쳐 최대 20개, 각 종목을 한 번씩 넣습니다. 비교 전략은 동일한 10종목과 공통 30분봉을 사용합니다. comparison에 initialKrw(원화 가상 원금), feeBps(편도 수수료), slippageBps, sellTaxBps(종목코드별 적용 매도세율 bp)를 직접 입력합니다. 비용과 세금은 계좌·시장·날짜에 맞게 확인하세요. 시뮬레이션은 정수 주로 매매하고 첫 공통 시가에 종목별 8% 배분을 시도합니다. 1주 가격이 배정액보다 높으면 미편입될 수 있습니다. 판정 다음 공통 봉, 비용 차감 후의 현금·평가액·낙폭을 비교합니다.
 
-국내 실계좌 주문, 체결 동기화 및 사용자 PC의 자동 예약 등록은 이 배포에 포함되지 않습니다. 로컬 모델 역할, 사용량 집계와 마감 보고는 [터미널 지침](CLAUDE.md)을 따릅니다. 기존 미국장 코드와 별도 과금 API 설정은 [미국장 운영 문서](docs/us-market.md)에 있습니다.
+국내 실계좌 주문, 체결 동기화 및 로컬 PC의 자동 예약 등록은 이 배포에 포함되지 않습니다. 로컬 모델 역할, 사용량 집계와 마감 보고는 [터미널 지침](CLAUDE.md)을 따릅니다. 기존 미국장 코드와 별도 과금 API 설정은 [미국장 운영 문서](docs/us-market.md)에 있습니다.
 
 ## 개발 확인
 
@@ -77,7 +77,7 @@ Claude Code는 구독 계정으로 로그인하고 추가 사용량 결제를 �
 
 ### Windows 개인 PC의 Claude 자동 관찰
 
-1. 최신 공식 Claude Code 네이티브 버전을 설치하고 같은 Windows 사용자로 `claude auth login`을 실행합니다. Claude 웹의 추가 사용량 결제는 꺼 둡니다. 토큰이나 API 키를 입력하지 않습니다.
+1. 최신 공식 Claude Code 네이티브 버전을 설치하고 같은 Windows 계정으로 `claude auth login`을 실행합니다. Claude 웹의 추가 사용량 결제는 꺼 둡니다. 토큰이나 API 키를 입력하지 않습니다.
 2. 저장소의 로컬 `.env`에 `KRX_AUTO_ENABLED=true`와 `MARKET_DESK_CLAUDE="C:/Users/USER/.local/bin/claude.exe"`를 설정합니다. 실제 경로는 PowerShell의 `(Get-Command claude.exe).Source`로 확인합니다.
 3. `/usage`의 세션·주간·Fable 주간 사용률을 `npm run kr:usage -- 세션 주간 Fable주간`으로 실제 값만 기록합니다. 자동·수동 모두 당일 최근 20분 이내 기록만 쓰고, 각 검토가 끝난 뒤 새로 기록하기 전에는 다음 호출을 막습니다. 관측 증가와 예약을 비교해 사용량을 계산하고 1%p 여유를 둡니다. 주간 카운터가 재설정돼도 그날 사용분은 되돌리지 않습니다. Claude의 계정 전체 실사용량을 이 프로그램이 실시간으로 차단할 수는 없습니다. 추가 과금은 Claude 설정에서 끄며, 스크립트는 API 키나 외부 인증으로 전환하지 않습니다.
 4. `npm run kr:auto`를 먼저 테스트합니다. Windows 작업 스케줄러에서 프로그램을 Node.js 24 실행 파일로, 인수를 `--env-file-if-exists=.env scripts/krx-auto.mjs`로, 시작 위치를 Stock 폴더로 두고 매시 02분·32분에 실행합니다. 이미 실행 중이면 새 인스턴스를 시작하지 않습니다. 수동 점검과 자동 실행은 같은 저장 폴더를 공유하며 설치마다 한 경로만 운영합니다.
@@ -127,7 +127,7 @@ GitHub의 예전 Claude 앱 코드 검토와 미국장 스캔은 수동 실행�
 대시보드 상단 **운용 명령**에서 운영 모드와 종료일(KST, 그날 포함)을 지정하거나 Claude가 읽을 메모를 작성합니다. 로컬 초안은 현재 브라우저에만 남습니다. **명령 파일 다운로드** 후 Windows Stock 폴더에서 아래처럼 로컬에 적용할 수 있습니다.
 
 ```powershell
-npm run kr:command -- "C:\Users\사용자\Downloads\market-desk-command.json"
+npm run kr:command -- "C:\Users\계정이름\Downloads\market-desk-command.json"
 npm run kr:command -- --show
 npm run kr:command -- --clear
 ```

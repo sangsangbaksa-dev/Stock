@@ -32,7 +32,7 @@ KRX 정규장을 KST 09:00–11:00, 11:00–13:00, 13:00–15:00, 15:00–15:30 
 
 종목 검색의 **시장별 제공 범위와 공식 목록**에서 [K-OTC 기업목록](https://www.k-otc.or.kr/public/corp/corpList)과 [K-OTCBB 자료](https://new.k-otc.or.kr/public/ui/stat/tradeList)를 열 수 있다. K-OTC는 한국금융투자협회의 장외시장이다. 재배포 권한을 확인한 최신 목록을 관리자가 넣은 경우에만 K-OTC 종목이 참고 검색에 나온다. 미연동·오류·오래된 목록은 그 상태를 표시하고 0종목으로 세지 않는다. 장외 종목은 시세 등의 독립 검증 경로가 마련되기 전까지 자동 분석·모의 비중 검토에 사용하지 않는다. K-OTCBB와 그 밖의 비상장 주식은 앱에서 전체 목록 또는 시세를 확인할 수 없다. [넥스트레이드](https://www.nextrade.co.kr/marketOverview/content.do)는 KRX 상장주를 거래하는 별도 거래처이며 종목 수에 중복 합산하거나 별도 체결 시세를 사용하지 않는다.
 
-모의 포트폴리오는 약 10종목을 목표로 한다. 참고 바스켓은 최신 시세·완료 일봉과 KRX KIND 업종(또는 명시적 사용자 분류)이 있는 종목 중 최대 10개를 각 8%로 담고, 같은 업종은 최대 3개다. 가상 원금 5,000만 원의 8%인 400만 원이 최근 완료 일봉 20개의 종가×거래량 중앙값의 1%를 넘으면 바스켓에서만 제외한다. 전체 후보군과 장중 조회 범위는 바꾸지 않는다. 이 기준은 체결 가능성을 보장하지 않는다. 업종·시세·유동성 조건을 만족하는 종목이 부족하면 현금으로 남긴다. 자동 관찰이 실제 보유를 바꾸지는 않는다.
+모의 포트폴리오는 약 10종목을 목표로 한다. 참고 바스켓은 최신 시세·완료 일봉과 KRX KIND 업종(또는 직접 지정한 분류)이 있는 종목 중 최대 10개를 각 8%로 담고, 같은 업종은 최대 3개다. 가상 원금 5,000만 원의 8%인 400만 원이 최근 완료 일봉 20개의 종가×거래량 중앙값의 1%를 넘으면 바스켓에서만 제외한다. 전체 후보군과 장중 조회 범위는 바꾸지 않는다. 이 기준은 체결 가능성을 보장하지 않는다. 업종·시세·유동성 조건을 만족하는 종목이 부족하면 현금으로 남긴다. 자동 관찰이 실제 보유를 바꾸지는 않는다.
 
 최종 모의안은 보유 최대 10종목, 종목당 최대 30%, 업종별 최대 30%, 현금 최소 20%이며 현금을 포함해 합계 100%다. 비교 원장은 원화와 정수 주를 사용한다. 국내 주문 연동 요건은 4부에 있다.
 
@@ -126,7 +126,7 @@ route는 debate·urgent·skip 중 하나다. 비중은 정수 bp로 쓴다(8%=80
 
 usage = {sessionPct, weeklyPct, fableWeeklyPct, checkedAt}
 
-사용자가 확인한 경우에만 숫자 퍼센트(0~100)와 확인 시각을 넣는다. 미확인은 null로 둔다.
+직접 확인한 경우에만 숫자 퍼센트(0~100)와 확인 시각을 넣는다. 미확인은 null로 둔다.
 
 comparison = {symbols, frames, initialKrw, feeBps, slippageBps, sellTaxBps}. 공통 10종목과 원화 가상 원금을 지정하고, 편도 수수료·슬리피지 및 종목코드별 매도세율을 bp로 입력한다.
 
@@ -150,9 +150,9 @@ claude
 
 ### 시세 점검과 모델 실행
 
-npm run kr:universe는 한국투자증권의 세 시장 종목 수와 목록을 확인한다. npm run kr:sectors는 KRX KIND에서 업종을 불러온다. kr:check는 이를 자동 대조하고 코스피·코스닥·코넥스의 후보별 30분봉·완료 일봉·최근 기사 목록을 확인한다. 사용자 업종 예외는 .market-desk/kr/sectors.json, 현재 모의 비중은 positions.json에 적는다. 업종 누락은 임의 보완하지 않는다. 당시 바스켓이 있으면 점검 JSON의 paperReplaySnapshot을 보존한다.
+npm run kr:universe는 한국투자증권의 세 시장 종목 수와 목록을 확인한다. npm run kr:sectors는 KRX KIND에서 업종을 불러온다. kr:check는 이를 자동 대조하고 코스피·코스닥·코넥스의 후보별 30분봉·완료 일봉·최근 기사 목록을 확인한다. 직접 지정한 업종 예외는 .market-desk/kr/sectors.json, 현재 모의 비중은 positions.json에 적는다. 업종 누락은 임의 보완하지 않는다. 당시 바스켓이 있으면 점검 JSON의 paperReplaySnapshot을 보존한다.
 
-시세만 예약할 때는 Stock 폴더에서 node scripts/krx-check.mjs check를 매시 02분·32분에 실행한다. Windows 개인 PC 자동 관찰은 .env에 KRX_AUTO_ENABLED=true, MARKET_DESK_CLAUDE에 claude.exe의 실제 전체 경로를 지정하고, 같은 사용자의 Claude 구독으로 로그인한다. 같은 시간에 Node.js를 --env-file-if-exists=.env scripts/krx-auto.mjs 인수로 등록하면 된다. 실행을 중복 등록하지 않는다. 추가 사용량 결제는 끄며 API로 전환하지 않는다.
+시세만 예약할 때는 Stock 폴더에서 node scripts/krx-check.mjs check를 매시 02분·32분에 실행한다. Windows 개인 PC 자동 관찰은 .env에 KRX_AUTO_ENABLED=true, MARKET_DESK_CLAUDE에 claude.exe의 실제 전체 경로를 지정하고, 동일한 Claude 구독 계정으로 로그인한다. 같은 시간에 Node.js를 --env-file-if-exists=.env scripts/krx-auto.mjs 인수로 등록하면 된다. 실행을 중복 등록하지 않는다. 추가 사용량 결제는 끄며 API로 전환하지 않는다.
 
 일반은 npm run kr:claim -- full 점검파일.json, 긴급은 npm run kr:claim -- urgent 점검파일.json을 실행한다. claimed일 때만 반환된 symbols를 모델에 보낸다.
 
@@ -204,7 +204,7 @@ npm run kr:broker -- balance "C:\private\kis.env"
 npm run kr:broker -- tickets "검증 원장 파일명.json"
 ```
 
-[KIS Developers](https://apiportal.koreainvestment.com/) 모의 계좌를 먼저 사용하세요. 실계좌는 로컬 설정에서 실전임을 지정하고 `--real`을 붙여야 **조회만** 가능합니다. 최종 보고 Opus에는 사용자가 고른 계좌 정보 없는 검토 메모만 전달합니다. 증권사 키, 토큰, 계좌번호, 계좌 원본은 로컬에 유지합니다. 실제 주문은 본인이 증권사 앱에서 현재 호가·가능 수량·미체결을 확인한 뒤 직접 제출합니다.
+[KIS Developers](https://apiportal.koreainvestment.com/) 모의 계좌를 먼저 사용하세요. 실계좌는 로컬 설정에서 실전임을 지정하고 `--real`을 붙여야 **조회만** 가능합니다. 최종 보고 Opus에는 선택한 계좌 정보 없는 검토 메모만 전달합니다. 증권사 키, 토큰, 계좌번호, 계좌 원본은 로컬에 유지합니다. 현재 Market Desk에는 증권사 주문 전송 기능이 연결되지 않았습니다.
 
 개인 운영을 넘어 타인 대상 자문이나 자금 운용을 영업으로 제공하기 전에는 [자본시장법 제18조](https://www.law.go.kr/lsLinkCommonInfo.do?lsJoLnkSeq=1033304671)의 등록 요건과 시세·뉴스의 재배포 권한을 확인하세요.
 
@@ -227,7 +227,7 @@ npm run kr:broker -- tickets "검증 원장 파일명.json"
 상단 **운용 명령**에서 ‘긴급만’ 또는 ‘규칙 관찰만’을 선택하고 종료일을 지정한다. 예를 들어 `2026-12-10`을 선택하면 12월 10일 한국 시간 자정 직전까지 적용된다. 공개적으로 노출되지 않으며, 공유 저장과 터미널 적용은 별개다. 기존 로컬 설치에서는 명령 파일을 내려받고 Stock 폴더에서 직접 적용한다.
 
 ```powershell
-npm run kr:command -- "C:\Users\사용자\Downloads\market-desk-command.json"
+npm run kr:command -- "C:\Users\계정이름\Downloads\market-desk-command.json"
 npm run kr:command -- --show
 npm run kr:command -- --clear
 ```
