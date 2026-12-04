@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {mkdtemp,readFile,readdir,rm,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {runKrxAutomatic} from '../lib/krx-auto.js';
+import {runKrxAutomatic,runKrxScreenedAutomatic} from '../lib/krx-auto.js';
 import {runKrxAutoCycle} from '../lib/krx-auto-cycle.js';
 import {saveRuleObservation} from '../lib/krx-fallback.js';
 import {candidateRotation,seoulDay,selectCoverage} from '../lib/krx-universe.js';
@@ -379,5 +379,43 @@ test('actual automatic phase records only a sanitized request trace without leak
     assert.equal(execution.health.state,respond?'watched':'no-opinion');
     assert.equal('dispatchTrace' in execution.health,false);
     assert.equal(JSON.stringify(trace).includes(code),false);
+  }
+});
+
+test('terminal auto screen keeps legacy or excluded new entries local before reserving Claude',async t=>{
+  const now=new Date(start+2*m),day=seoulDay(now);
+  for(const kind of ['legacy','excluded','held-warning','clear']){
+    const folder=await mkdtemp(join(tmpdir(),'krx-screened-'));
+    t.after(()=>rm(folder,{recursive:true,force:true}));
+    const value=packet(now), file=join(folder,'packet.json');
+    value.draft.rows[0].listingMarket='KOSPI';
+    if(kind==='held-warning'){
+      value.portfolioBaseline={version:1,source:'configured',symbols:[code]};
+      value.draft.rows[0].currentBps=800;
+      await writeFile(join(folder,'positions.json'),JSON.stringify({[code]:800}));
+    }
+    if(kind!=='legacy'){
+      value.universe={dates:{KOSPI:day}};
+      value.entryEligibility={[code]:{market:'KOSPI',group:'ST',day,block:kind==='clear'?null:'시장경보 지정'}};
+    }
+    await writeFile(file,JSON.stringify(value));
+    await writeFile(join(folder,day+'-usage.json'),JSON.stringify({checkedAt:now.toISOString(),
+      sessionPct:10,weeklyPct:10,fableWeeklyPct:10,usedToday:0}));
+    let calls=0;
+    const cycle=await runKrxAutoCycle({file,now:()=>now,rulesOnly:(path,options)=>saveRuleObservation(path,{...options,now}),
+      runClaude:path=>runKrxScreenedAutomatic(folder,path,{now,clientFactory:()=>({verify(){},ask(_model,prompt){
+        calls++;
+        if(kind==='held-warning') assert.equal(prompt.rows[0].holdingReviewOnly,true);
+        return [{symbol:code,thesis:'관측',risk:'반대',invalidation:'조건'}];
+      }})})});
+    if(kind==='legacy'||kind==='excluded'){
+      assert.equal(calls,0);
+      assert.equal(cycle.health.state,'rules');
+      assert.match(cycle.result.reason,/당일 증권 유형/);
+      assert.ok(!(await readdir(folder)).includes(day));
+    } else {
+      assert.equal(calls,1);
+      assert.equal(cycle.health.state,'watched');
+    }
   }
 });

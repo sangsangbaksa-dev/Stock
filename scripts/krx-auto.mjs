@@ -2,7 +2,7 @@ import {execFileSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {resolve} from 'node:path';
 import {saveRuleObservation} from '../lib/krx-fallback.js';
-import {runKrxAutomatic} from '../lib/krx-auto.js';
+import {runKrxScreenedAutomatic} from '../lib/krx-auto.js';
 import {recoverKrxSlot} from '../lib/krx-auto-recovery.js';
 import {runKrxAutoCycle,saveKrxAutoHealth} from '../lib/krx-auto-cycle.js';
 import {readKrxAutoReadiness} from '../lib/krx-auto-readiness.js';
@@ -18,7 +18,7 @@ if (extra.length) {
     file,
     checkMarket:()=>JSON.parse(execFileSync(process.execPath,[fileURLToPath(new URL('./krx-check.mjs',import.meta.url)),'check'],
       {encoding:'utf8',timeout:240000,stdio:['ignore','pipe','inherit']})),
-    runClaude:enabled ? packet=>runKrxAutomatic(root,packet) : null,
+    runClaude:enabled ? packet=>runKrxScreenedAutomatic(root,packet) : null,
     getReadiness:input=>readKrxAutoReadiness(root,{...input,enabled}),
     rulesOnly:saveRuleObservation,
     recoverDuplicate:(packet,current)=>recoverKrxSlot(root,packet,current),
