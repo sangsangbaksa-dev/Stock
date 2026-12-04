@@ -117,6 +117,13 @@ test('desktop and portrait share every connection; selecting a role retains an h
   assert.equal(details.hidden,false);
   const rendered=flatten(graph);
   const nodes=rendered.filter(n=>n.dataset.flowNode);
+  const assertNames=(visibleClass)=>{
+    for(const node of nodes){
+      const caption=byClass(node,visibleClass).textContent;
+      assert.ok(node.attributes['aria-label'].startsWith(caption),node.dataset.flowNode+': '+caption);
+    }
+  };
+  assertNames('krx-network-node-title');
   const svg=rendered.find(n=>n.tag==='svg');
   const wires=svg.children.filter(n=>n.classes.has('krx-network-wire'));
   const dashed=wires.filter(n=>n.classes.has('krx-network-conditional'));
@@ -176,6 +183,8 @@ test('desktop and portrait share every connection; selecting a role retains an h
   assert.equal(svg.attributes.viewBox,'0 0 350 580');
   assert.notEqual(wires[0].attributes.d,left);
   assert.equal(byClass(graph,'krx-network-canvas').dataset.compact,'true');
+  assertNames('krx-network-node-brief');
+  assert.equal(risk.attributes['aria-label'],'긴급 위험 · '+krxFlowNodes.risk.label);
   const zoom=byClass(graph,'krx-network-view').children;
   const canvas=byClass(graph,'krx-network-canvas');
   const fitScale=Number(canvas.styleProps['--map-scale']);
@@ -223,7 +232,15 @@ test('desktop and portrait share every connection; selecting a role retains an h
   recordSelect.events.change();
   assert.equal(nodes.find(n=>n.dataset.flowNode==='data').dataset.recorded,'true');
   assert.equal(nodes.find(n=>n.dataset.flowNode==='saved').dataset.recorded,'false');
+  const importedData=nodes.find(n=>n.dataset.flowNode==='data');
+  assertNames('krx-network-node-brief');
+  assert.equal(importedData.attributes['aria-label'],'시장 점검 · '+krxFlowNodes.data.label+' · 가져온 파일에 기록 있음');
+  viewport.clientWidth=1160;
+  resized();
+  assertNames('krx-network-node-title');
+  assert.equal(importedData.attributes['aria-label'],krxFlowNodes.data.label+' · 가져온 파일에 기록 있음');
   updateFlow('setup',null,'KRX');
+  assert.equal(importedData.attributes['aria-label'],krxFlowNodes.data.label);
   assert.equal(badge.textContent,'한국장 · 실행 구조');
   assert.match(legend.children[2].textContent,/선은 실행 구조/);
   const importLink=byClass(graph,'krx-network-import');

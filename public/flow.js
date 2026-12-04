@@ -159,6 +159,12 @@ function mountKrxFlow(graph, details, legend) {
   const controls=new Map(), jumpButtons=new Map();
   const mast=document.querySelector?.('.desk-mast');
   let active=null, actual=false, compact=null, scale=1;
+  function paintNodeName(key,button) {
+    const full=krxFlowNodes[key].label, visible=compact?portraitTitles[key]:full;
+    // Mobile speech input needs the on-screen caption at the start of the name.
+    const name=full.startsWith(visible)?full:visible+' · '+full;
+    button.setAttribute('aria-label',name+(button.dataset.recorded==='true'?' · 가져온 파일에 기록 있음':''));
+  }
   const scene=el('div',null,'krx-network-scene');
   const viewport=el('div',null,'krx-network-viewport');
   viewport.id='krx-network-viewport';
@@ -259,7 +265,7 @@ function mountKrxFlow(graph, details, legend) {
     button.id='krx-flow-'+(previousAnchors[key]||'button-'+key);
     button.dataset.flowNode=key;
     button.style.setProperty('--node-tone',paint[role]);
-    button.setAttribute('aria-label',data.label);
+    paintNodeName(key,button);
     button.setAttribute('aria-controls','flow-details');
     button.setAttribute('aria-pressed','false');
     button.append(el('span',data.tag,'krx-network-tag'),el('strong',data.label,'krx-network-node-title'),el('strong',portraitTitles[key],'krx-network-node-brief'),
@@ -352,6 +358,7 @@ function mountKrxFlow(graph, details, legend) {
         edge.setAttribute('d',wirePath(from,to,compact?portraitCurves[from+':'+to]:curve,compact));
       }
       for(const [key,button] of controls) {
+        paintNodeName(key,button);
         const [x,y]=(compact?portraitPositions:krxFlowLayout)[key];
         button.style.setProperty('--node-x',x+'px');
         button.style.setProperty('--node-y',y+'px');
@@ -384,7 +391,7 @@ function mountKrxFlow(graph, details, legend) {
     for(const [id,button] of controls) {
       const present=nodes.includes(id);
       button.dataset.recorded=String(present);
-      button.setAttribute('aria-label',krxFlowNodes[id].label+(present?' · 가져온 파일에 기록 있음':''));
+      paintNodeName(id,button);
     }
   });
   graph.append(header,routes,selection,recorded.panel,viewport,hint,broker);
