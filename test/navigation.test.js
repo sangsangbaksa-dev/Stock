@@ -37,7 +37,7 @@ test('view URLs preserve unrelated parameters and migrate known legacy anchors',
   assert.equal(readDeskView(new URL(origin+'/#latest-decision'),routes),'latest-decision');
   assert.equal(readDeskView(new URL(origin+'/?view=flow#universe'),routes),'flow');
   assert.equal(readDeskView(new URL(origin+'/?view=<script>'),routes),'overview');
-  assert.equal(deskViewUrl(origin+'/?keep=1&view=team#old','overview').href,origin+'/?keep=1');
+  assert.equal(deskViewUrl(origin+'/?keep=1&view=team#old','overview').href,origin+'/?keep=1&view=overview');
   assert.equal(deskViewUrl(origin+'/?keep=1#old','universe').href,origin+'/?keep=1&view=universe');
 });
 
@@ -105,4 +105,15 @@ test('flow lane anchors restore after graph mount, support Back and reset via th
   f.events.popstate();
   assert.deepEqual(active(f.nodes),['commands']);
   assert.equal(events.length,3);
+});
+
+
+test('bare root can serve the landing page while every dashboard view has an explicit entry',async()=>{
+  const config=JSON.parse(await readFile(new URL('../vercel.json',import.meta.url),'utf8'));
+  assert.deepEqual(config.rewrites?.find(r=>r.source==='/'),{
+    source:'/',missing:[{type:'query',key:'view'}],destination:'/landing.html',
+  });
+  const html=await readFile(new URL('../public/index.html',import.meta.url),'utf8');
+  assert.match(html,/<a href="\/" class="brand">/);
+  assert.match(html,/data-desk-route="overview" href="\/\?view=overview"/);
 });

@@ -20,5 +20,17 @@
         }
       ]
     }
+  ],
+  "rewrites": [
+    {
+      "source": "/",
+      "missing": [
+        {
+          "type": "query",
+          "key": "view"
+        }
+      ],
+      "destination": "/landing.html"
+    }
   ]
 }
