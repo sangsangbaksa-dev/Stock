@@ -23,12 +23,26 @@ function packet(at='2026-12-03T00:32:00Z') {
 
 test('unknown, stale and near-exhausted usage do not start a full review',()=>{
   assert.equal(budgetTier(null,now).tier,'observe');
-  assert.equal(budgetTier({...observed,fableWeeklyPct:null},now).tier,'observe');
+  assert.deepEqual(budgetTier({...observed,fableWeeklyPct:null},now).fableStage,{allowed:false,state:'unverified'});
   assert.equal(budgetTier(observed,new Date('2026-12-03T00:52:01Z')).tier,'observe');
   assert.equal(budgetTier({...observed,weeklyPct:85},now).tier,'observe');
-  assert.equal(budgetTier({...observed,fableWeeklyPct:60},now).tier,'urgent');
+  assert.equal(budgetTier({...observed,fableWeeklyPct:60},now).tier,'normal');
   assert.deepEqual(budgetPlan(packet(),{...observed,usedToday:10},now,'full').symbols,[]);
   assert.equal(budgetPlan(packet(),{...observed,usedToday:10},now,'urgent').symbols.length,0);
+});
+test('Fable-only limits do not suppress funded confirmed Opus or Sonnet reviews',()=>{
+  for (const fableWeeklyPct of [null,80,99]) {
+    const value={...observed,fableWeeklyPct};
+    assert.equal(budgetTier(value,now).fableStage.allowed,false);
+    assert.equal(budgetPlan(packet(),value,now,'urgent',{automatic:true}).symbols.length,1);
+    assert.ok(budgetPlan(packet(),value,now,'full',{automatic:true}).symbols.length>0);
+  }
+  assert.equal(budgetTier(observed,now).fableStage.allowed,true);
+  for (const limits of [{weeklyPct:85},{sessionPct:85},{observedBps:300}]) {
+    const value={...observed,fableWeeklyPct:99,...limits};
+    assert.equal(budgetTier(value,now).fableStage.allowed,false);
+    assert.deepEqual(budgetPlan(packet(),value,now,'urgent',{automatic:true}).symbols,[]);
+  }
 });
 test('shortlist uses real cost/price data, caps urgent, then prioritizes holdings',()=>{
   const p=packet();

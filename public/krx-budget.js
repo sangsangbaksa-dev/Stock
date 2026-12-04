@@ -23,18 +23,22 @@ export function budgetTier(usage,now,{reservedBps=0,lastClaimAt=null,protectedUr
     ? usage.observedBps : percent(usage?.usedToday)?Math.ceil(usage.usedToday*100):null;
   const usedBps=observed===null?null:Math.max(observed,reservedBps);
   const roomBps=usedBps===null?null:Math.max(0,dailyUsage.cap-dailyUsage.meterBuffer-usedBps);
-  const status=(tier,reason)=>({tier,reason,usedBps,roomBps,dailyCapBps:dailyUsage.cap});
+  const {sessionPct:s,weeklyPct:w,fableWeeklyPct:f} = usage??{};
+  const fableState= !percent(f) ? 'unverified' : f>=80 ? 'limited' : 'available';
+  const status=(tier,reason)=>({tier,reason,usedBps,roomBps,dailyCapBps:dailyUsage.cap,
+    fableStage:{allowed:tier!=='observe'&&fableState==='available',
+      state:tier==='observe'?'blocked-by-global-guard':fableState},
+  });
   if (!(age>=0 && age<=usageMaxAgeMs) ||
-      ![usage?.sessionPct,usage?.weeklyPct,usage?.fableWeeklyPct].every(percent) || observed===null) {
-    return status('observe','20분 이내 세션·주간·Fable 사용률 기록 필요');
+      ![s,w].every(percent) || observed===null) {
+    return status('observe','20분 이내 세션·주간 사용률 기록 필요');
   }
   if (lastClaimAt && !(checked>=Date.parse(lastClaimAt)+2*60000)) return status('observe','직전 검토가 끝난 뒤 /usage 갱신 필요');
-  const {sessionPct:s,weeklyPct:w,fableWeeklyPct:f}=usage;
-  if (s>=85 || w>=85 || f>=80) return status('observe','구독 여유 확보를 위해 모델 검토 중지');
+  if (s>=85 || w>=85) return status('observe','구독 여유 확보를 위해 모델 검토 중지');
   if (roomBps<Math.min(dailyUsage.urgent,dailyUsage.reduced+protectedUrgentBps)) {
     return status('observe','거래일 사용량 4.5% 보호 한도 · 규칙 관찰만');
   }
-  if (s>=65 || w>=70 || f>=60 || roomBps<dailyUsage.reduced+protectedUrgentBps) {
+  if (s>=65 || w>=70 || roomBps<dailyUsage.reduced+protectedUrgentBps) {
     return roomBps>=dailyUsage.urgent
       ? status('urgent','거래일 사용량 여유 부족 · 확인된 긴급 신호만 검토')
       : status('observe','거래일 사용량 4.5% 보호 한도 · 규칙 관찰만');
