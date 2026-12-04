@@ -26,7 +26,7 @@ test('KIS master retains alphanumeric short code and checks archive integrity',(
   assert.throws(()=>readMaster('KONEX',zip),/손상/);
 });
 test('screening includes holdings and independent new candidates without padding',()=>{
-  const stocks=['005930','0061P0','123450'].map((symbol,i)=>({symbol,basePrice:100,previousVolume:10-i,blocked:i===0?'정지':null}));
+  const stocks=['005930','0061P0','123450'].map((symbol,i)=>({market:'KONEX',symbol,basePrice:100,previousVolume:10-i,blocked:i===0?'정지':null}));
   assert.deepEqual(selectCoverage(stocks,{'005930':800}).map(s=>s.symbol),stocks.map(s=>s.symbol));
   assert.deepEqual(selectCoverage(stocks,{}).map(s=>s.symbol),['0061P0','123450']);
 });

@@ -1,5 +1,6 @@
 import {time} from './comparison.js';
-export const krxMarkets=['KOSPI','KOSDAQ','KONEX'];
+import {exchangeBoards} from './market-scope.js';
+export const krxMarkets=exchangeBoards;
 const types=['listed','requested','fresh','ready','industryKnown'];
 const integer=value=>Number.isSafeInteger(value)&&value>=0;
 
