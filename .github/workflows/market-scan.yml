@@ -1,12 +1,10 @@
 name: Market scan
 on:
-  schedule:
-    - cron: '0,30 * * * *'
   workflow_dispatch:
 permissions: {}
 jobs:
   scan:
-    if: ${{ vars.SCAN_URL != '' }}
+    if: ${{ github.event_name == 'workflow_dispatch' && vars.SCAN_URL != '' }}
     runs-on: ubuntu-latest
     timeout-minutes: 3
     env:
