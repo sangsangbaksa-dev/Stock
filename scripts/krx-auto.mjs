@@ -3,25 +3,32 @@ import {fileURLToPath} from 'node:url';
 import {resolve} from 'node:path';
 import {saveRuleObservation} from '../lib/krx-fallback.js';
 import {runKrxAutomatic} from '../lib/krx-auto.js';
+import {runKrxAutoCycle,saveKrxAutoHealth} from '../lib/krx-auto-cycle.js';
 
-try {
-  const [file,...extra]=process.argv.slice(2);
-  if (extra.length) throw Error('사용법: npm run kr:auto -- [점검파일.json]');
-  const check=file?{file}:JSON.parse(execFileSync(process.execPath,[fileURLToPath(new URL('./krx-check.mjs',import.meta.url)),'check'],
-    {encoding:'utf8',timeout:240000,stdio:['ignore','pipe','inherit']}));
-  if (!check.file) console.log(JSON.stringify(check));
-  else if (check.mode==='duplicate') console.log(JSON.stringify(check));
-  else {
-    let observation={...check,reason:'Claude 자동 호출 꺼짐'};
-    if (process.env.KRX_AUTO_ENABLED==='true') {
-      try { observation=await runKrxAutomatic(resolve(process.env.MARKET_DESK_DIR||'.market-desk','kr'),check.file); }
-      catch { observation={mode:'observe',reason:'Claude 검토권 또는 로컬 자료 점검 실패 · 규칙 관찰만 유지'}; }
-    }
-    if (observation.mode==='watched') console.log(JSON.stringify(observation));
-    else console.log(JSON.stringify({...observation,
-      fallback:await saveRuleObservation(check.file,{cause:observation.reason})}));
-  }
-} catch (error) {
-  console.error(error.message);
+const root=resolve(process.env.MARKET_DESK_DIR||'.market-desk','kr');
+const [file,...extra]=process.argv.slice(2);
+if (extra.length) {
+  console.error('사용법: npm run kr:auto -- [점검파일.json]');
   process.exitCode=1;
+} else {
+  const {result,failed,health}=await runKrxAutoCycle({
+    file,
+    checkMarket:()=>JSON.parse(execFileSync(process.execPath,[fileURLToPath(new URL('./krx-check.mjs',import.meta.url)),'check'],
+      {encoding:'utf8',timeout:240000,stdio:['ignore','pipe','inherit']})),
+    runClaude:process.env.KRX_AUTO_ENABLED==='true' ? packet=>runKrxAutomatic(root,packet) : null,
+    rulesOnly:saveRuleObservation,
+  });
+  let statusSaved=false;
+  try {
+    await saveKrxAutoHealth(root,health);
+    statusSaved=true;
+  } catch {
+    console.error('자동 점검 상태를 저장하지 못했습니다. 로컬 저장 폴더의 쓰기 권한을 확인하세요.');
+  }
+  if (failed) {
+    console.error(health.state==='check-error'?'시세 점검이 실패했습니다. 같은 슬롯은 재시도할 수 있습니다.':
+      '규칙 관찰 파일을 만들지 못했습니다. 입력한 점검 파일과 로컬 저장 권한을 확인하세요.');
+    process.exitCode=1;
+  }
+  console.log(JSON.stringify({...result,health,statusSaved}));
 }
