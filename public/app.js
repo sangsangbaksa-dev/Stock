@@ -2,13 +2,16 @@ import {krxSlotCaps} from './krx-budget.js';
 import {teams} from './teams.js';
 import {updateFlow} from './flow.js';
 import {koreanDesktopState,sourceUrl} from './desktop.js';
+import {performanceAttribution} from './performance-attribution.js';
 const get=id=>document.getElementById(id);
 const node=(tag,text,cls)=>{const result=document.createElement(tag);result.textContent=text;if(cls)result.className=cls;return result};
 const display=(n,d=2)=>Number.isFinite(n)?n.toLocaleString('en-US',{minimumFractionDigits:d,maximumFractionDigits:d}):'—';
 const pct=n=>(n>=0?'+':'')+display(n)+'%';
+const pctPoint=n=>{const magnitude=display(Math.abs(n)*100);return (magnitude==='0.00'?'':n<0?'-':'+')+magnitude+'%p';};
 const format=(date,zone,full=false)=>new Intl.DateTimeFormat('ko',{timeZone:zone,hour:'2-digit',minute:'2-digit',...(full?{month:'numeric',day:'numeric'}:{second:'2-digit'}),hourCycle:'h23'}).format(date);
 const won=new Intl.NumberFormat('ko-KR',{style:'currency',currency:'KRW'});
 const money=won;
+const moneyChange=n=>(Math.abs(n)<.5?'':n<0?'-':'+')+money.format(Math.abs(n));
 const shortDate = new Intl.DateTimeFormat('ko-KR',{month:'numeric',day:'numeric',timeZone:'Asia/Seoul'});
 const statusText={complete:'모의 분석 기록',stale:'새 시세 대기',unchanged:'변경 없음',error:'시세 확인 오류'};
 let server={mode:'loading'}, imported=null, range=30, active=-1, chartData=[];
@@ -38,6 +41,7 @@ function render() {
   get('return').textContent=hasEquity?pct(pnl/capital*100):'—';
   get('drawdown').textContent=hasEquity?display(account.drawdown*100)+'%':'—';
   for (const id of ['pnl','return']) get(id).className=hasEquity?(pnl>=0?'up':'down'):'';
+  renderAttribution(state.comparison,account);
   get('source').textContent=latest?'모의 운용 기록 · '+shortDate.format(new Date(latest.t)):'모의 운용 기록 대기';
   const reviewed=state.mode==='desktop' ? state.check?.state==='complete' : snapshot?.scans?.some(report=>report.id==='quality');
   get('decision').textContent=state.observationOnly?(state.ruleBased?'규칙 기반 관찰 · 비중 변경 없음':'Claude 자동 관찰 · 비중 변경 없음'):reviewed && snapshot?.decision==='watch'?'모의 거래안 확정':reviewed && snapshot?.decision==='hold'?'보유 유지':'판정 대기';
@@ -68,6 +72,21 @@ function render() {
     state:state.check?.state, observationOnly:state.observationOnly, ruleBased:state.ruleBased,
   });
   draw();
+}
+function renderAttribution(comparison,account) {
+  const {baselineReturn,baselinePnl,aiDelta,aiDeltaPnl,appliedRounds}=performanceAttribution(comparison,account);
+  get('baseline-pnl').textContent=baselinePnl===null?'—':moneyChange(baselinePnl);
+  get('baseline-return').textContent=baselineReturn===null?'—':pct(baselineReturn*100);
+  const deltaAmount=get('ai-delta-amount');
+  deltaAmount.textContent=aiDeltaPnl===null?'—':moneyChange(aiDeltaPnl);
+  get('ai-delta').textContent=aiDelta===null?'—':pctPoint(aiDelta);
+  deltaAmount.className=aiDeltaPnl>0?'up':aiDeltaPnl<0?'down':'';
+  get('ai-applied').textContent=appliedRounds===null?'—':appliedRounds.toLocaleString('ko-KR')+'회';
+  get('attribution-note').textContent=aiDelta===null
+    ? '같은 종목·시세·비용의 비교 기록이 있어야 기여도를 계산할 수 있습니다.'
+    : appliedRounds===0
+      ? 'AI 판단은 아직 반영되지 않았습니다. 위 전체 수익률은 초기 배분을 유지한 결과입니다.'
+      : '같은 초기 배분·종목·시세·비용에서, 이후 AI 판단을 반영한 경우와 초기 배분을 유지한 경우의 순손익과 수익률 차이입니다.';
 }
 function renderDesk(state) {
   const snapshot=state.snapshot;

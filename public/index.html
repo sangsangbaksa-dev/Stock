@@ -33,11 +33,19 @@
     <div class="metrics">
       <div class="metric"><small>현재 평가액</small><strong id="equity">—</strong></div>
       <div class="metric"><small>누적 손익</small><strong id="pnl">—</strong></div>
-      <div class="metric"><small>누적 수익률</small><strong id="return">—</strong></div>
+      <div class="metric"><small>포트폴리오 전체 수익률</small><strong id="return">—</strong></div>
       <div class="metric"><small>최대 낙폭</small><strong id="drawdown">—</strong></div>
     </div>
+    <section class="chart-panel" aria-labelledby="attribution-title">
+      <div class="chart-head"><div><h2 id="attribution-title">AI 판단 성과 분리</h2><p id="attribution-note">같은 종목·시세·비용의 비교 기록이 있어야 기여도를 계산할 수 있습니다.</p></div></div>
+      <dl class="desk-grid">
+        <div><dt>초기 배분 유지 손익</dt><dd><span id="baseline-pnl">—</span> <small id="baseline-return">—</small></dd></div>
+        <div><dt>AI 판단 추가 손익</dt><dd><span id="ai-delta-amount">—</span> <small id="ai-delta">—</small></dd></div>
+        <div><dt>AI 판단 반영 회차</dt><dd id="ai-applied">—</dd></div>
+      </dl>
+    </section>
     <div class="chart-panel">
-      <div class="chart-head"><div><h2>자산 추이</h2><p id="source">연결 확인 중</p></div><div class="switch" aria-label="조회 기간"><button data-range="7" aria-pressed="false">7일</button><button data-range="30" aria-pressed="true">30일</button><button data-range="0" aria-pressed="false">전체</button></div></div>
+      <div class="chart-head"><div><h2>포트폴리오 자산 추이</h2><p id="source">연결 확인 중</p></div><div class="switch" aria-label="조회 기간"><button data-range="7" aria-pressed="false">7일</button><button data-range="30" aria-pressed="true">30일</button><button data-range="0" aria-pressed="false">전체</button></div></div>
       <div class="plot"><canvas id="chart" aria-label="모의 계좌 평가액 추이" role="img"></canvas><output id="tooltip" hidden></output></div>
       <footer class="chart-footer"><span id="capital-label">가상 원금 미입력 · KRW</span><span id="cost-label">모의 운용</span></footer>
     </div>
