@@ -1,4 +1,5 @@
 import {normaliseKrxModelReview} from './krx-watch-status.js';
+import {krxReadinessLabel,normaliseKrxAutoReadiness} from './krx-auto-readiness.js';
 
 const fields=['version','kind','market','source','state','startedAt','finishedAt'];
 const states=new Map([
@@ -13,7 +14,7 @@ const kst=new Intl.DateTimeFormat('ko-KR',{timeZone:'Asia/Seoul',dateStyle:'shor
 
 export function parseKrxHealth(value,{now=Date.now()}={}) {
   if (!value || typeof value!=='object' || Array.isArray(value) ||
-      !fields.every(key=>Object.hasOwn(value,key)) || Object.keys(value).some(key=>key!=='modelReview'&&!fields.includes(key)) ||
+      !fields.every(key=>Object.hasOwn(value,key)) || Object.keys(value).some(key=>!['modelReview','readiness'].includes(key)&&!fields.includes(key)) ||
       value.version!==1 || value.kind!=='krx-auto-health' || value.market!=='KRX' ||
       !sources.has(value.source) || !states.has(value.state)) throw Error('자동 점검 상태 JSON 형식이 아닙니다.');
   for (const field of ['startedAt','finishedAt']) {
@@ -27,7 +28,9 @@ export function parseKrxHealth(value,{now=Date.now()}={}) {
     throw Error('모델 검토 종목 수가 올바르지 않습니다.');
   }
   const record=Object.fromEntries(fields.map(key=>[key,value[key]]));
-  return modelReview?{...record,modelReview}:record;
+  const readiness=normaliseKrxAutoReadiness(value.readiness);
+  if(Object.hasOwn(value,'readiness')&&!readiness) throw Error('다음 슬롯과 사용량 기록 형식이 올바르지 않습니다.');
+  return {...record,...(modelReview?{modelReview}:{}),...(readiness?{readiness}:{})};
 }
 
 export function acceptKrxHealth(records,next) {
@@ -57,8 +60,9 @@ export function startKrxHealthPanel(doc, win) {
       const status=records[source];
       const model=status?.modelReview;
       const counts=model?' · 요청 '+model.requested+'종목 / 의견 '+model.responded+'종목':'';
+      const readiness=status?.readiness?' · '+krxReadinessLabel(status.readiness):'';
       get('ops-health-'+source).textContent=status?
-        title+': '+states.get(status.state)+counts+' · '+kst.format(new Date(status.finishedAt))+' KST':
+        title+': '+states.get(status.state)+counts+' · '+kst.format(new Date(status.finishedAt))+' KST'+readiness:
         title+': 불러온 기록 없음';
       get('ops-health-'+source).dataset.healthState=status?.state??'';
     }
