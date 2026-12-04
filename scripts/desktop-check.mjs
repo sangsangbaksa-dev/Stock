@@ -100,8 +100,9 @@ async function validate(file,packetFile,symbolCap) {
     if (!evidence || ['quoteAt','newsAt','trigger','currentBps',...(korean?['sector','name','listingMarket','sectorSource']:[])].some(key=>row[key]!==evidence[key])) {
       throw Error('점검 기록의 종목·시각·긴급 조건·현재 비중을 유지하세요.');
     }
-    if (!packet.review.includes(row.symbol) && row.route!=='skip' || evidence.route==='urgent' && row.route!=='urgent'
-      || row.route==='urgent' && evidence.route!=='urgent' || row.route==='debate' && !evidence.quoteAt) {
+    if ((!korean || row.route==='debate') && !packet.review.includes(row.symbol) && row.route!=='skip' ||
+      evidence.route==='urgent' && row.route!=='urgent' ||
+      row.route==='urgent' && evidence.route!=='urgent' || row.route==='debate' && !evidence.quoteAt) {
       throw Error('점검에서 허용된 종목으로 토론과 긴급 검토를 제한하세요.');
     }
     if (Object.hasOwn(row,'targetBps') && row.targetBps!==row.currentBps) {
@@ -135,7 +136,7 @@ async function validate(file,packetFile,symbolCap) {
   if (!korean) validateDesktopAllocation(result.rows,symbolCap);
   if (korean) {
     if (packet.budgetPolicy!==krxBudgetId) throw Error('새 한국장 점검으로 구독 검토권을 확보하세요.');
-    await checkKrxBudgetClaim(join(root,'kr'),packetRaw,result);
+    await checkKrxBudgetClaim(join(root,'kr'),packetRaw,result,new Date());
   }
   const ledger=korean && packet.reviewPolicy>=3?await recordDecision(join(root,'kr','decisions'),result,new Date(),{freshOnly:true}):null;
   return {mode:'valid',file,...(ledger?{ledger}:{})};

@@ -12,6 +12,7 @@ import {krxReviewPolicy} from '../public/trade-case.js';
 const date='2026-12-04', symbol='005930', start=Date.parse(date+'T09:32:00+09:00'), m=60000;
 const json=(mode,untilDate,note='')=>JSON.stringify({version:1,mode,untilDate,note});
 const packet=(now,urgent)=>({mode:urgent?'urgent':'full',reviewPolicy:krxReviewPolicy,budgetPolicy:krxBudgetId,
+  portfolioBaseline:{version:1,source:'paper',symbols:[symbol]},paperBasket:{holdings:[{symbol}]},
   review:[symbol],roundTripCostBps:{[symbol]:30},facts:[{symbol,fresh:true}],daily:[{symbol,sessions:22}],
   draft:{market:'KRX',version:1,reviewPolicy:krxReviewPolicy,state:'complete',checkedAt:now.toISOString(),
     rows:[{symbol,currentBps:0,route:urgent?'urgent':'skip',quoteAt:new Date(+now-2*m).toISOString(),...(urgent?{trigger:'price'}:{})}]}});

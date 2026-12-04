@@ -11,11 +11,24 @@ function hasKrxJury(row,action) {
   return votes.filter(v=>v.action===action).length>=2;
 }
 
+function validUrgentRiskReview(row) {
+  const review=row.riskReview;
+  return review?.role==='독립 위험' && review.verdict==='allow' && review.origin===priceOrigin(row.symbol)
+    && typeof review.note==='string' && !!review.note.trim() && review.note.length<=600;
+}
+
 export function validateKrxTargets(rows,checkedAt,state,policy) {
   let invested=0,holdings=0,changed=false;
   const sectors=new Map();
   const valid=bps=>Number.isInteger(bps) && bps>=0 && bps<=10000;
   for (const row of rows) {
+    if (row.route==='urgent' && row.votes!=null && (!Array.isArray(row.votes)||row.votes.length)) {
+      throw Error('긴급 경로에는 토론이나 배심을 기록할 수 없습니다.');
+    }
+    if (row.route==='debate' && (row.trigger!=null||row.newsAt!=null||row.riskReview!=null)) {
+      throw Error('긴급 신호 또는 독립 위험 기록을 일반 토론에 사용할 수 없습니다.');
+    }
+    if (row.route!=='urgent'&&row.riskReview!=null) throw Error('독립 위험 검토는 긴급 경로에만 기록할 수 있습니다.');
     const current=row.currentBps;
     if (current!=null && !valid(current)) throw Error('현재 비중은 정수 bp로 입력하세요.');
     const target=Object.hasOwn(row,'targetBps')?row.targetBps:current;
@@ -26,8 +39,11 @@ export function validateKrxTargets(rows,checkedAt,state,policy) {
       const action=target>current?'buy':'sell';
       if (state!=='complete' || current==null || row.route==='skip' || !(age>=0 && age<krxBarMs)
           || typeof row.reason!=='string' || !row.reason.trim() || typeof row.invalidate!=='string' || !row.invalidate.trim()) throw Error('비중 변경에는 최신 시세와 판단 근거·무효화 조건이 필요합니다.');
-      if (row.route==='urgent' && (row.newsAt!=null ? !(time(row.quoteAt)>time(row.newsAt) &&
-          time(row.quoteAt)-time(row.newsAt)<=5400000) : row.trigger!=='price')) throw Error('긴급 근거와 시세 시각을 확인하세요.');
+      if (row.route==='urgent' && !(row.trigger==='price'&&row.newsAt==null || row.trigger==='news'&&
+          time(row.quoteAt)>time(row.newsAt)&&time(row.quoteAt)-time(row.newsAt)<=5400000)) {
+        throw Error('긴급 근거와 시세 시각을 확인하세요.');
+      }
+      if (row.route==='urgent'&&!validUrgentRiskReview(row)) throw Error('긴급 비중 변경에는 독립 위험 검토와 시세 근거가 필요합니다.');
       if (policy!==krxReviewPolicy) throw Error('비중 변경을 표시하려면 최신 한국장 점검으로 다시 검증하세요.');
       validateTradeCase(row);
       if (row.route==='debate' && !hasKrxJury(row,action)) {
