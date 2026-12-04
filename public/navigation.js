@@ -18,12 +18,13 @@ export function deskViewUrl(url, view) {
   return next;
 }
 
-export function startDeskNavigation(doc, win, loadGuide = () => import('./guide.js')) {
+export function startDeskNavigation(doc, win, loadGuide = () => import('./guide.js'),
+  loadUniverse = () => import('./universe.js').then(module=>module.startUniverse(doc))) {
   const panels = new Map([...doc.querySelectorAll('[data-desk-view]')].map(panel=>[panel.dataset.deskView,panel]));
   const links = [...doc.querySelectorAll('.desk-nav a[data-desk-route]')];
   if (!panels.has(overview) || !links.length) return;
   const title = doc.title;
-  let current, pendingGuide;
+  let current, pendingGuide, pendingUniverse;
   let anchored=false;
   if ('scrollRestoration' in win.history) win.history.scrollRestoration = 'manual';
 
@@ -41,6 +42,13 @@ export function startDeskNavigation(doc, win, loadGuide = () => import('./guide.
       pendingGuide = loadGuide().catch(()=>{
         const status = panels.get(view).querySelector('#guide-state');
         if (status) status.textContent = '운영 지침을 불러오지 못했습니다. 원본 링크를 이용하세요.';
+      });
+    }
+    if (view === 'universe' && !pendingUniverse) {
+      pendingUniverse = loadUniverse().catch(()=>{
+        const status = panels.get(view).querySelector('#universe-status');
+        if (status) status.textContent = '검색을 열지 못했어요. 페이지를 새로고침해 주세요.';
+        pendingUniverse = null;
       });
     }
     if ((focus && previous !== view) || reset) {

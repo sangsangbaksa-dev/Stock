@@ -67,7 +67,7 @@ async function scan() {
     return {mode:'universe',dates,counts,total:listings.length,scope,
       referenceCount:referenceListings.length,file,catalogFile};
   }
-  if (Object.values(dates).some(date=>date!==timing.day)) throw Error('당일 3개 시장 종목 마스터가 필요합니다.');
+  if (Object.values(dates).some(date=>date!==timing.day)) throw Error('연결된 국내 상장주 목록의 거래일이 모두 오늘이어야 합니다.');
   const folder=join(root,timing.day), slotFile=join(folder,new Date(timing.slot).toISOString().slice(11,16).replace(':','')+'Z.json');
   await mkdir(folder,{recursive:true,mode:0o700});
   const lock=join(folder,'.checking');

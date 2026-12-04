@@ -7,6 +7,7 @@
 <title>Market Desk · 한국 주식 분석실</title>
 <link rel="stylesheet" href="/style.css">
 <link rel="stylesheet" href="/flow-krx.css">
+<link rel="stylesheet" href="/universe.css">
 <link rel="stylesheet" href="/guide.css">
 <link rel="stylesheet" href="/commands.css">
 <link rel="stylesheet" href="/account.css">
@@ -25,7 +26,7 @@
 <main id="desk-main" tabindex="-1">
   <div class="desk-view" data-desk-view="overview">
   <section class="hero">
-    <div><div class="eyebrow">CLAUDE RESEARCH DESK</div><h1 data-view-heading tabindex="-1">운용 현황<span>.</span></h1><p>코스피·코스닥·코넥스 전 종목을 검색하고, 터미널에서 검토한 모의 판단과 원화 성과를 확인합니다.</p></div>
+    <div><div class="eyebrow">CLAUDE RESEARCH DESK</div><h1 data-view-heading tabindex="-1">운용 현황<span>.</span></h1><p>한국 주식 전체를 대상으로, 연결된 종목과 터미널에서 검토한 모의 판단 및 원화 성과를 확인합니다.</p></div>
     <div class="clock"><small>서울 · KST</small><strong id="clock">--:--:--</strong><span id="heartbeat">최근 확인 기록 대기</span></div>
   </section>
   <section id="performance" class="performance" aria-label="모의 운용 수익 현황">
@@ -44,9 +45,10 @@
   </div>
   <div class="desk-view" data-desk-view="universe" hidden>
   <section id="universe" class="decision-desk" aria-labelledby="universe-title">
-    <div class="desk-head"><div><h2 data-view-heading tabindex="-1" id="universe-title">한국 상장주 검색</h2><p id="universe-status" role="status">세 시장의 종목 목록을 확인하는 중</p></div></div>
-    <div class="universe-body"><div class="universe-tools"><label>종목명 또는 코드 <input id="stock-search" type="search" placeholder="삼성전자 또는 005930"></label>
-      <label>시장 <select id="stock-market"><option value="">전체 시장</option><option>KOSPI</option><option>KOSDAQ</option><option>KONEX</option></select></label></div>
+    <div class="desk-head"><div><h2 data-view-heading tabindex="-1" id="universe-title">한국 주식 전체</h2><p id="universe-status" role="status">한국 주식 목록을 확인하는 중이에요.</p></div></div>
+    <div class="universe-body"><div class="universe-tools"><label>종목명 또는 코드 <input id="stock-search" type="search" placeholder="삼성전자 또는 005930" autocomplete="off" maxlength="80"></label>
+      <button id="retry-stocks" type="button" hidden>목록 다시 불러오기</button></div>
+    <details class="universe-scope"><summary>데이터 연결 범위와 공식 자료</summary><ul id="universe-coverage-list"></ul></details>
     <p id="stock-count" aria-live="polite"></p><ul id="stock-matches"></ul><button id="more-stocks" type="button" hidden>더 보기</button></div>
   </section>
   </div>

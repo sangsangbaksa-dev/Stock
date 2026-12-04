@@ -43,9 +43,10 @@ test('view URLs preserve unrelated parameters and migrate known legacy anchors',
 
 test('separate top menu routes, active indicator, keyboard focus and Back preserve the panel elements',()=>{
   const f=fixture('/#universe');
-  let guides=0;
-  startDeskNavigation(f.doc,f.win, async()=>{guides++});
+  let guides=0, universeLoads=0;
+  startDeskNavigation(f.doc,f.win,async()=>{guides++},async()=>{universeLoads++});
   assert.deepEqual(active(f.nodes),['universe']);
+  assert.equal(universeLoads,1);
   assert.equal(f.win.location.href,origin+'/?view=universe');
   assert.equal(f.links[1]['aria-current'],'page');
   assert.equal(f.click('team',{ctrlKey:true}),false);
@@ -69,6 +70,17 @@ test('separate top menu routes, active indicator, keyboard focus and Back preser
   f.win.location.href=f.entries.at(-2);
   f.events.popstate();
   assert.deepEqual(active(f.nodes),['guide']);
+});
+
+test('stock list is fetched on first visit only, not on overview',()=>{
+  const f=fixture('/?view=overview');
+  let loads=0;
+  startDeskNavigation(f.doc,f.win,async()=>{},async()=>{loads++});
+  assert.equal(loads,0);
+  f.click('universe');
+  f.click('overview');
+  f.click('universe');
+  assert.equal(loads,1);
 });
 
 test('dashboard keeps one matching link per view and actual import and guide elements', async()=>{

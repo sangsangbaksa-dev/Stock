@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {readKotcCatalog,buildSearchUniverse} from '../lib/krx-market-catalog.js';
 import {selectCoverage} from '../lib/krx-universe.js';
 import {createUniverseHandler} from '../api/universe.js';
-import {startUniverse} from '../public/universe.js';
+import {findStocks,indexStocks,startUniverse} from '../public/universe.js';
 
 const day='2026-12-04';
 const clock=()=>new Date('2026-12-03T15:01:00Z');
@@ -78,25 +78,67 @@ test('catalog and live master health are independent; errors are not day-zero co
   assert.equal(missing.body.scope.find(x=>x.market==='K-OTC').status,'source-required');
 });
 
-test('dashboard keeps primary and OTC references searchable and labels scope separately',async()=>{
+test('partial domestic lists are searchable but unavailable counts remain unknown and response is not cached',async()=>{
+  const exchangePartial={dates:{KOSDAQ:day},listings:[exchange.listings[2]]};
+  const saved={};
+  await createUniverseHandler({load:async()=>exchangePartial,readCatalog:()=>source(),clock})({method:'GET'},{
+    setHeader(key,value){saved[key]=value;},
+    status(code){saved.code=code;return this;},json(value){saved.body=value;},
+  });
+  assert.equal(saved.code,200);
+  assert.equal(saved['Cache-Control'],'no-store');
+  assert.equal(saved.body.exchangeStatus,'partial');
+  assert.deepEqual(saved.body.counts,{KOSPI:null,KOSDAQ:1,KONEX:null});
+  assert.equal(saved.body.listings.length,1);
+  assert.equal(saved.body.scope.find(row=>row.market==='KONEX').status,'unavailable');
+  assert.equal(saved.body.referenceListings.length,1);
+});
+
+function domFixture(){
   const makeNode=()=>({
     children:[],handlers:{},value:'',append(...xs){this.children.push(...xs)},
-    prepend(...xs){this.children.unshift(...xs)},after(x){this.next=x},
     addEventListener(name,fn){this.handlers[name]=fn;},replaceChildren(...xs){this.children=xs;},
-    querySelector(){return this.children.find(node=>node.value==='K-OTC')??null;}
   });
-  const nodes=new Map(['stock-market','stock-search','stock-matches','more-stocks','universe-status','stock-count','universe-title'].map(id=>[id,makeNode()]));
-  const holder=makeNode();
-  const doc={createElement:makeNode,getElementById:id=>nodes.get(id),querySelector:()=>holder};
-  const get=id=>nodes.get(id);
+  const ids=['stock-search','stock-matches','more-stocks','universe-status','stock-count','retry-stocks','universe-coverage-list'];
+  const nodes=new Map(ids.map(id=>[id,makeNode()]));
+  return {doc:{createElement:makeNode,getElementById:id=>nodes.get(id)},get:id=>nodes.get(id)};
+}
+
+test('Korean search has no market filter, shows all connected stocks and labels reference data separately',async()=>{
+  const {doc,get}=domFixture();
   await startUniverse(doc,async()=>Response.json(buildSearchUniverse(exchange,source(),clock())));
-  assert.equal(get('universe-title').textContent,'한국 주식 시장 검색');
-  const market=get('stock-market');
-  assert.equal(market.children[0].value,'K-OTC');
-  market.value='K-OTC';market.handlers.input();
+  assert.equal(get('stock-count').textContent,'검색 결과 4종목');
+  assert.match(get('universe-status').textContent,/국내 상장 주식 3종목/);
+  assert.doesNotMatch(get('universe-status').textContent,/코스피|코스닥|코넥스/);
+  assert.equal(get('universe-coverage-list').children.length,5);
+  assert.match(get('universe-coverage-list').children[3].children.join(''),/합산하지 않음/);
+  const search=get('stock-search');
+  search.value='참 고 기 업';search.handlers.input();
   assert.match(get('stock-count').textContent,/1종목/);
-  assert.match(get('stock-matches').children[0].children[1].textContent,/참고만 · 시세 연결 안 됨/);
-  const [scope]=holder.children;
-  assert.equal(scope.children[1].children.length,7);
-  assert.match(scope.children[1].children[5].children.join(''),/중복 집계 안 함/);
-}); 
+  assert.match(get('stock-matches').children[0].children[1].textContent,/장외 참고 · 시세 미연결/);
+  assert.equal(get('retry-stocks').hidden,true);
+});
+
+test('outage says search could not run, offers retry and restores connected results',async()=>{
+  const {doc,get}=domFixture();
+  let fetchCount=0;
+  await startUniverse(doc,async()=>++fetchCount===1
+    ?Response.json(buildSearchUniverse(null,undefined,clock()),{status:503})
+    :Response.json(buildSearchUniverse(exchange,source(),clock())));
+  assert.match(get('stock-count').textContent,/받지 못해 검색할 수 없어요/);
+  assert.equal(get('retry-stocks').hidden,false);
+  await get('retry-stocks').onclick();
+  assert.equal(get('stock-count').textContent,'검색 결과 4종목');
+  assert.equal(get('retry-stocks').hidden,true);
+});
+
+test('exact, short and full-width codes work; exact name comes before partial matches',()=>{
+  const stocks=indexStocks([...exchange.listings,{market:'KOSDAQ',symbol:'003001',name:'삼성전자우'},{market:'KONEX',symbol:'0061P0',name:'영문 코드'}],[
+    {symbol:'005930',market:'K-OTC',name:'duplicate',eligibility:'reference-only'},
+  ]);
+  assert.equal(stocks.length,5);
+  assert.equal(findStocks(stocks,'5930')[0].name,'삼성전자');
+  assert.equal(findStocks(stocks,'００５９３０')[0].symbol,'005930');
+  assert.equal(findStocks(stocks,'0061p0')[0].name,'영문 코드');
+  assert.deepEqual(findStocks(stocks,'삼성 전자').map(row=>row.name),['삼성전자','삼성전자우']);
+});
