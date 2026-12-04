@@ -3,6 +3,7 @@ import test from 'node:test';
 import {mkdtemp,readFile,readdir,rm,writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
+import {createHash} from 'node:crypto';
 import {buildDesktopCheck} from '../lib/desktop-check.js';
 import {runKrxAutomatic} from '../lib/krx-auto.js';
 import {runKrxAutoCycle} from '../lib/krx-auto-cycle.js';
@@ -45,16 +46,22 @@ test('the exact ready material story survives unrelated first news and another w
   assert.deepEqual(binder,{key:symbol+':article:trigger',at:trigger.at,url:trigger.url});
   assert.deepEqual(packet.facts[0].news.map(item=>item.providerId),['unrelated','waiting','trigger','different-id']);
   const asks=[];
-  const result=await runKrxAutomatic(folder,file,{now,clientFactory:()=>({verify(){},ask(_model,prompt){
-    asks.push(prompt.rows[0]);
-    return [{symbol,thesis:'관측',risk:'반대',invalidation:'조건'}];
-  }})});
+  const {result,health}=await runKrxAutoCycle({file,now:()=>now,runClaude:()=>runKrxAutomatic(folder,file,{
+    now,clientFactory:()=>({verify(){},ask(_model,prompt){
+      asks.push(prompt.rows[0]);
+      return [{symbol,thesis:'관측',risk:'반대',invalidation:'조건'}];
+    }})
+  }),rulesOnly:()=>assert.fail('resolved evidence must not become a rule observation')});
   assert.equal(result.mode,'watched');
   assert.equal(asks.length,1);
   assert.equal(asks[0].trigger,'news');
-  assert.deepEqual(asks[0].news,[{headline:trigger.headline,at:trigger.at,source:trigger.source}]);
+  const evidenceId='article-'+createHash('sha256')
+    .update(JSON.stringify([binder.key,binder.url,binder.at])).digest('hex');
+  assert.deepEqual(asks[0].news,[{evidenceId,headline:trigger.headline,at:trigger.at,source:trigger.source}]);
+  assert.ok(!JSON.stringify(asks[0]).includes(trigger.url));
+  assert.ok(!JSON.stringify(health).includes(evidenceId));
   const stored=JSON.parse(await readFile(result.file,'utf8'));
-  assert.deepEqual(stored.rows[0].newsTrigger,binder);
+  assert.deepEqual(stored.rows[0].newsTrigger,{...binder,evidenceId});
   assert.deepEqual(stored.rows[0].sources,[{label:trigger.source,url:trigger.url,at:trigger.at}]);
   assert.equal(desktopState(stored).snapshot.publication.routing[0].sources[0].url,trigger.url);
 });
