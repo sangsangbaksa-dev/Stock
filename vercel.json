@@ -6,31 +6,31 @@
       "maxDuration": 120
     }
   },
-  "headers": [
+  "routes": [
     {
-      "source": "/(.*)",
-      "headers": [
-        {
-          "key": "X-Content-Type-Options",
-          "value": "nosniff"
-        },
-        {
-          "key": "Referrer-Policy",
-          "value": "no-referrer"
-        }
-      ]
-    }
-  ],
-  "rewrites": [
+      "src": "^/.*$",
+      "headers": {
+        "X-Content-Type-Options": "nosniff",
+        "Referrer-Policy": "no-referrer"
+      },
+      "continue": true
+    },
     {
-      "source": "/",
-      "missing": [
+      "src": "^/$",
+      "has": [
         {
           "type": "query",
           "key": "view"
         }
       ],
-      "destination": "/landing.html"
+      "dest": "/index.html"
+    },
+    {
+      "src": "^/$",
+      "dest": "/landing.html"
+    },
+    {
+      "handle": "filesystem"
     }
   ]
 }
