@@ -97,7 +97,7 @@ async function validate(file,packetFile,symbolCap) {
   }
   for (const row of result.rows) {
     const evidence=draft.rows.find(item=>item.symbol===row.symbol);
-    if (!evidence || ['quoteAt','newsAt','trigger','currentBps',...(korean?['sector','name','listingMarket','sectorSource']:[])].some(key=>row[key]!==evidence[key])) {
+    if (!evidence || ['quoteAt','newsAt','trigger','currentBps',...(korean?['sector','sectorCode','name','listingMarket','sectorSource']:[])].some(key=>row[key]!==evidence[key])) {
       throw Error('점검 기록의 종목·시각·긴급 조건·현재 비중을 유지하세요.');
     }
     if ((!korean || row.route==='debate') && !packet.review.includes(row.symbol) && row.route!=='skip' ||
