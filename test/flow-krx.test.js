@@ -69,6 +69,19 @@ test('KRX graph renders all role buttons and expands nearby details without fabr
     assert.equal(rendered.filter(n=>n.id===href.slice(1)).length,1);
     assert.equal(rendered.find(n=>n.id===href.slice(1)).tabIndex,-1);
   }
+  const common=rendered.find(n=>n.className==='krx-flow-common');
+  const laneGroup=rendered.find(n=>n.className==='krx-flow-lanes');
+  assert.equal(laneGroup.attributes['aria-labelledby'],'krx-flow-route-switch');
+  assert.deepEqual(laneGroup.children.map(n=>n.dataset.lane),['auto','rules','manual']);
+  assert.deepEqual(flatten(common).filter(n=>n.dataset.flowNode).map(n=>n.dataset.flowNode),['data','gate']);
+  assert.deepEqual(laneGroup.children.map(lane=>flatten(lane).filter(n=>n.dataset.flowNode).map(n=>n.dataset.flowNode)),[
+    ['sonnet','opus','watch'],
+    ['rules','rulesDoc'],
+    ['reserve','triage','jury','risk','fable','validate','hold'],
+  ]);
+  const optional=rendered.find(n=>n.className==='krx-flow-optional');
+  assert.ok(!flatten(laneGroup).includes(optional));
+  assert.deepEqual(flatten(optional).filter(n=>n.dataset.flowNode).map(n=>n.dataset.flowNode),['report']);
   const risk=rendered.find(n=>n.dataset.flowNode==='risk');
   const gate=rendered.find(n=>n.dataset.flowNode==='gate');
   const riskPanel=risk.parentElement.children[1],gatePanel=gate.parentElement.children[1];
@@ -104,7 +117,6 @@ test('KRX graph renders all role buttons and expands nearby details without fabr
   assert.equal(gate.attributes['aria-expanded'],'true');
   assert.equal(gatePanel.hidden,false);
   assert.equal(gatePanel.children.at(-1).href,'/?view=commands');
-  assert.ok(flatten(graph).some(n=>n.className==='krx-flow-optional'));
   assert.match(flatten(graph).find(n=>n.attributes['aria-label']==='실주문 안내').children[1].textContent,/직접 제출/);
   updateFlow('desktop',null,'US');
   assert.equal(graph.dataset.flowMarket,'US');
