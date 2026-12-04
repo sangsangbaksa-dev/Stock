@@ -4,7 +4,7 @@ import {readFile} from 'node:fs/promises';
 import {deskViewUrl,readDeskView,startDeskNavigation} from '../public/navigation.js';
 
 const origin = 'https://market-desk.test';
-const names = ['overview','universe','latest-decision','comparison','portfolio','flow','team','ops','guide','commands'];
+const names = ['overview','universe','latest-decision','comparison','portfolio','flow','team','ops','guide','commands','account'];
 
 function fixture(url) {
   const focused = [], views = [], clicks = {}, events = {}, entries = [], anchors = new Map();
