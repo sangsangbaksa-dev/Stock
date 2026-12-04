@@ -76,16 +76,18 @@ test('four two-hour windows, shorter final interval, and no closing-only normal 
   assert.deepEqual(ordinarySlots(open,open+90*m),[open+30*m]);
   assert.deepEqual(ordinarySlots(open,open+30*m),[]);
 });
-test('market coverage rotates lower-ranked eligible securities from all markets',()=>{
+test('one rotating pool covers all sources without quotas, blocked stocks or duplicate candidates',()=>{
   const equities=['KOSPI','KOSDAQ','KONEX'].flatMap((market,i)=>Array.from({length:15},(_,j)=>({
     market,symbol:String(100000+i*100+j),basePrice:10000-i*2000,previousVolume:80000-j,blocked:j===14?'정지':null
   })));
   const selected=(rotation)=>selectCoverage(equities,{},rotation);
   assert.equal(selected(0).length,10);
-  assert.ok(selected(0).some(r=>r.market==='KONEX'));
-  assert.ok(selected(0).some(r=>r.market==='KOSDAQ'));
-  assert.ok(!selected(1).some(r=>r.blocked));
-  const union=new Set(Array.from({length:30},(_,i)=>selected(i)).flat().map(r=>r.symbol));
+  assert.ok(selected(0).every(row=>row.market==='KOSPI')); // No per-source quota.
+  assert.ok(selected(10).some(row=>row.market==='KONEX'));
+  assert.ok(!selected(1).some(row=>row.blocked));
+  assert.equal(new Set(selected(1)).size,10);
+  assert.notDeepEqual(selected(0).slice(7),selected(1).slice(7));
+  const union=new Set(Array.from({length:12},(_,i)=>selected(i)).flat().map(r=>r.symbol));
   assert.equal(union.size,equities.filter(e=>!e.blocked).length);
 });
 test('paper basket holds near ten without inventing unknown sectors or forcing cash deployment',()=>{

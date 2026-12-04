@@ -1,110 +1,124 @@
-import {exchangeBoards,marketNames,marketLinks} from './market-scope.js';
+import {exchangeBoards,marketLinks} from './market-scope.js';
 
-const statusNames={
-  available:'목록 제공', unavailable:'목록 조회 불가', 'source-required':'연결된 목록 없음',
-  invalid:'목록 검증 실패', stale:'예전 목록이라 보류', 'link-only':'공식 자료 링크만 제공',
-  'no-verified-catalog':'검증된 전체 목록·시세 없음',
+const collator=new Intl.Collator('ko',{numeric:true});
+const number=new Intl.NumberFormat('ko-KR');
+const pageSize=30;
+const normalize=value=>value.normalize('NFKC').toUpperCase().replace(/[\s\-·]+/gu,'');
+const scopeNames={
+  'K-OTC':'장외 종목 목록 (K-OTC)', 'K-OTCBB':'장외 게시판 (K-OTCBB)',
+  NXT:'별도 거래처 (NXT)', PRIVATE:'기타 비상장 주식',
 };
-const scopeOrder=[...exchangeBoards,'K-OTC','K-OTCBB','NXT','PRIVATE'];
+const scopeStates={
+  'source-required':'목록 미연결',invalid:'목록 검증 실패',stale:'기준일이 지나 목록 숨김',
+  'link-only':'공식 자료 링크만 제공','no-verified-catalog':'검증된 전체 목록·시세 없음',
+};
+
+export function indexStocks(listings,referenceListings=[]) {
+  const stocks=new Map();
+  const add=(rows,reference)=>{
+    for(const row of rows) {
+      if(!row||typeof row.name!=='string'||!row.name.trim()||!(/^[0-9A-Z]{6}$/).test(row.symbol)
+        ||stocks.has(row.symbol)) continue;
+      if(reference?row.market!=='K-OTC'||row.eligibility!=='reference-only':!exchangeBoards.includes(row.market)) continue;
+      stocks.set(row.symbol,{name:row.name,symbol:row.symbol,reference,searchName:normalize(row.name)});
+    }
+  };
+  add(listings,false);
+  add(referenceListings,true);
+  return [...stocks.values()].sort((a,b)=>Number(a.reference)-Number(b.reference)||collator.compare(a.name,b.name)||a.symbol.localeCompare(b.symbol));
+}
+
+export function findStocks(stocks,input) {
+  const query=normalize(input);
+  if(!query) return stocks;
+  const shortNumber=/^\d{1,5}$/.test(query)?query.padStart(6,'0'):null;
+  const ranks=[[],[],[]];
+  for(const row of stocks) {
+    if(row.symbol===query||row.symbol===shortNumber||row.searchName===query) ranks[0].push(row);
+    else if(row.symbol.startsWith(query)||row.searchName.startsWith(query)) ranks[1].push(row);
+    else if(row.symbol.includes(query)||row.searchName.includes(query)) ranks[2].push(row);
+  }
+  return ranks.flat();
+}
 
 export function startUniverse(doc,get=globalThis.fetch) {
   const el=id=>doc.getElementById(id);
-  const marketSelect=el('stock-market'), search=el('stock-search'), result=el('stock-matches');
+  const search=el('stock-search'), result=el('stock-matches');
   const more=el('more-stocks'), status=el('universe-status'), count=el('stock-count');
-  if (!marketSelect||!search||!result||!more||!status||!count) return;
-  // The desk shell can be cached separately. Keep the new filter available on legacy pages as well.
-  let otcOption=marketSelect.querySelector('option[value="K-OTC"]');
-  if (!otcOption) {
-    otcOption=doc.createElement('option');
-    otcOption.value='K-OTC';
-    otcOption.textContent='K-OTC (참고)';
-    marketSelect.append(otcOption);
-  }
-  const title=el('universe-title');
-  if (title) title.textContent='한국 주식 시장 검색';
-  const coverage=doc.createElement('details'), coverageTitle=doc.createElement('summary'), breakdown=doc.createElement('ul');
-  coverage.className='universe-scope';
-  if(doc.head&&!doc.getElementById('universe-style')){
-    const style=doc.createElement('link');
-    style.id='universe-style';
-    style.rel='stylesheet';
-    style.href='/universe.css';
-    doc.head.append(style);
-  }
-  coverageTitle.textContent='시장별 제공 범위와 공식 목록';
-  coverage.append(coverageTitle,breakdown);
-  const body=doc.querySelector?.('#universe .universe-body');
-  if(body) body.prepend(coverage); else status.after(coverage);
-  let stocks=[],limit=6,read=false,scope=new Map();
-  const number=new Intl.NumberFormat('ko-KR');
-
+  const retry=el('retry-stocks'), breakdown=el('universe-coverage-list');
+  if(!search||!result||!more||!status||!count||!retry||!breakdown) return;
+  let stocks=[],limit=pageSize,state='loading',scope=new Map();
+  const link=url=>{
+    const node=doc.createElement('a');
+    node.href=url;
+    node.target='_blank';
+    node.rel='noopener noreferrer';
+    node.textContent='공식 자료';
+    return node;
+  };
   function drawScope() {
-    breakdown.replaceChildren(...scopeOrder.map(market=>{
-      const item=scope.get(market);
-      const row=doc.createElement('li');
-      const label=marketNames[market]??'그 외 비상장 주식';
-      const isExchange=exchangeBoards.includes(market);
-      const state=item?.status??(isExchange?'unavailable':market==='K-OTC'?'source-required':
-        market==='K-OTCBB'||market==='NXT'?'link-only':'no-verified-catalog');
-      row.append(label+' · '+(statusNames[state]??'상태 확인 불가'));
-      if(Number.isSafeInteger(item?.count)&&item.count>=0) row.append(' '+number.format(item.count)+'개');
-      if(item?.asOf) row.append(' ('+item.asOf+')');
-      row.append(isExchange?' · 자료를 검증한 종목만 분석':market==='PRIVATE'?' · 검색·자동 분석 제외':
-        market==='NXT'?' · KRX 상장주를 거래하는 별도 거래처, 종목 수에 중복 집계 안 함':' · 참고만, 자동 분석 제외');
-      const url=marketLinks[isExchange?'exchange':market];
-      if(url){
-        const link=doc.createElement('a');
-        link.href=url;
-        link.target='_blank';
-        link.rel='noopener noreferrer';
-        link.textContent='공식 자료';
-        row.append(' · ',link);
-      }
+    const listed=doc.createElement('li');
+    const sources=exchangeBoards.map(name=>scope.get(name)).filter(Boolean);
+    const dates=[...new Set(sources.filter(row=>row.status==='available'&&row.asOf).map(row=>row.asOf))].sort();
+    const total=stocks.filter(row=>!row.reference).length;
+    listed.append('국내 상장 주식 · '+(total?number.format(total)+'종목 검색 가능':state==='loading'?'목록 확인 중':'목록 조회 불가'));
+    if(dates.length) listed.append(' · 목록 기준 '+dates.join(' ~ '));
+    listed.append(' · ',link(marketLinks.exchange));
+    breakdown.replaceChildren(listed,...Object.entries(scopeNames).map(([key,label])=>{
+      const row=doc.createElement('li'), item=scope.get(key);
+      const fallback=key==='K-OTC'?'source-required':key==='PRIVATE'?'no-verified-catalog':'link-only';
+      const description=item?.status==='available'&&Number.isSafeInteger(item.count)
+        ?number.format(item.count)+'종목 참고 검색'+(item.asOf?' ('+item.asOf+')':'')+' · 자동 분석 제외'
+        :scopeStates[item?.status??fallback]??'상태 확인 불가';
+      row.append(label+' · '+description);
+      if(key==='NXT') row.append(' · 이미 검색 가능한 상장주를 거래하므로 종목 수에 합산하지 않음');
+      if(marketLinks[key]) row.append(' · ',link(marketLinks[key]));
       return row;
     }));
   }
   function show() {
-    const query=search.value.trim().toUpperCase(), market=marketSelect.value;
-    const matches=stocks.filter(s=>(!market||s.market===market) &&
-      (!query||s.name.toUpperCase().includes(query)||s.symbol.includes(query)));
-    const otcState=scope.get('K-OTC')?.status;
-    count.textContent=matches.length?'검색 결과 '+number.format(matches.length)+'종목':
-      !read?'종목 목록을 확인하는 중입니다.':
-      market==='K-OTC'&&otcState!=='available'?'K-OTC 종목은 현재 검색할 수 없습니다. 위의 시장별 제공 범위에서 상태와 공식 자료를 확인하세요.':
-      '일치하는 종목이 없습니다.';
+    const matches=findStocks(stocks,search.value);
+    count.textContent=state==='loading'?'종목 목록을 확인하는 중이에요.':
+      state==='unavailable'?'목록을 받지 못해 검색할 수 없어요. 다시 불러오세요.':
+      matches.length?'검색 결과 '+number.format(matches.length)+'종목':
+      state==='partial'?'연결된 목록에서 일치하는 종목이 없어요.':'일치하는 종목이 없어요.';
     more.hidden=matches.length<=limit;
     result.replaceChildren(...matches.slice(0,limit).map(s=>{
       const row=doc.createElement('li'),meta=doc.createElement('small');
-      meta.textContent=s.symbol+' · '+marketNames[s.market]+(s.market==='K-OTC'?' · 참고만 · 시세 연결 안 됨':'');
+      meta.textContent=s.symbol+(s.reference?' · 장외 참고 · 시세 미연결':'');
       row.append(s.name,meta);
       return row;
     }));
   }
-  for(const field of [marketSelect,search]) field.addEventListener('input',()=>{limit=6;show();});
-  more.onclick=()=>{limit+=30;show();};
-  drawScope();
+  search.addEventListener('input',()=>{limit=pageSize;show();});
+  more.onclick=()=>{limit+=pageSize;show();};
 
   async function load() {
+    state='loading'; limit=pageSize; retry.hidden=true;
+    status.textContent='한국 주식 목록을 확인하는 중이에요.';
+    drawScope();show();
     try {
-      const r=await get('/api/universe');
-      const {dates,counts,listings,referenceListings,scope:coverage}=await r.json();
-      if (!Array.isArray(listings)) throw Error('universe schema');
-      scope=new Map(Array.isArray(coverage)?coverage.map(row=>[row.market,row]):[]);
-      const hasExchange=!!dates&&!!counts;
-      if (hasExchange) for (const m of exchangeBoards)
-        if (!scope.has(m)) scope.set(m,{status:'available',asOf:dates[m],count:counts[m]});
-      // The API separates OTC references from KRX lists, including when a provider is unavailable.
-      stocks=[...listings.filter(row=>exchangeBoards.includes(row.market)),
-        ...(Array.isArray(referenceListings)?referenceListings.filter(row=>row.market==='K-OTC'&&row.eligibility==='reference-only'):[])]
-        .sort((a,b)=>a.name.localeCompare(b.name,'ko'));
-      status.textContent=hasExchange?'코스피·코스닥·코넥스 목록 제공 · 장외 시장은 별도 참고':
-        'KRX 목록 조회 실패 · 장외 목록 및 공식 자료는 아래 ‘시장별 제공 범위’에서 별도 확인';
-    } catch { status.textContent='종목 목록 조회 실패. 아래의 시장별 공식 자료를 확인하세요.'; }
-    read=true;
-    drawScope();
-    show();
+      const r=await get('/api/universe',{signal:AbortSignal.timeout(20000)});
+      const data=await r.json();
+      if(!Array.isArray(data.listings)||(!r.ok&&r.status!==503)) throw Error('universe schema');
+      scope=new Map(Array.isArray(data.scope)?data.scope.map(row=>[row.market,row]):[]);
+      if(data.dates&&data.counts) for(const name of exchangeBoards)
+        if(!scope.has(name)&&data.dates[name]) scope.set(name,{status:'available',asOf:data.dates[name],count:data.counts[name]});
+      stocks=indexStocks(data.listings,Array.isArray(data.referenceListings)?data.referenceListings:[]);
+      const listedCount=stocks.filter(row=>!row.reference).length;
+      const listedComplete=listedCount>0&&exchangeBoards.every(name=>scope.get(name)?.status==='available');
+      state=listedComplete?'ready':stocks.length?'partial':'unavailable';
+    } catch {
+      stocks=[];scope=new Map();state='unavailable';
+    }
+    const connected=stocks.filter(row=>!row.reference).length;
+    status.textContent=state==='ready'
+      ?'국내 상장 주식 '+number.format(connected)+'종목을 검색할 수 있어요. 장외·비상장 연결 상태는 아래에서 확인하세요.'
+      :state==='partial'?'일부 목록만 연결됐어요. 연결된 종목만 검색 결과에 표시해요.'
+      :'종목 목록에 연결하지 못했어요. 공식 자료는 아래에서 확인할 수 있어요.';
+    retry.hidden=state==='ready';
+    drawScope();show();
   }
+  retry.onclick=()=>load();
   return load();
 }
-
-if (typeof document!=='undefined') startUniverse(document);

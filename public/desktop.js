@@ -12,6 +12,13 @@ export function sourceUrl(value) {
     return url.protocol==='https:'&&!url.username&&!url.password ? url.href : '';
   } catch { return ''; }
 }
+export function koreanDesktopState(input) {
+  const korean=input?.market==='KRX'||(input?.market==null&&Array.isArray(input?.rows)&&input.rows.length&&
+    input.rows.every(row=>krxSymbol(row?.symbol)));
+  if(!korean) throw Error('한국 주식(KRX) 결과 파일만 불러올 수 있습니다.');
+  return desktopState(input);
+}
+
 export function desktopState(input) {
   const checkedAt=iso(input?.checkedAt);
   const korean=input?.market==='KRX' || (!input?.market && input?.rows?.length>0 && Array.isArray(input.rows) && input.rows.every(row=>krxSymbol(row?.symbol)));

@@ -1,10 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {crc32,deflateRawSync} from 'node:zlib';
-import {readMaster,selectCoverage} from '../lib/krx-universe.js';
+import {readMaster,selectCoverage,fetchSearchUniverse,fetchUniverse} from '../lib/krx-universe.js';
 import {sessionTiming} from '../lib/krx-feed.js';
 import {buildDesktopCheck} from '../lib/desktop-check.js';
-import {desktopState} from '../public/desktop.js';
+import {desktopState,koreanDesktopState} from '../public/desktop.js';
 
 function fixtureArchive() {
   const row=Buffer.alloc(245,32);
@@ -24,6 +24,16 @@ test('KIS master retains alphanumeric short code and checks archive integrity',(
   assert.deepEqual(listings,[{market:'KONEX',symbol:'0061P0',name:'COMPANY',basePrice:1000,previousVolume:10,blocked:null}]);
   zip.writeUInt32LE(0,14);
   assert.throws(()=>readMaster('KONEX',zip),/손상/);
+});
+test('one failed listing supply keeps web search but blocks the real analysis input',async()=>{
+  const get=async url=>url.endsWith('/konex_code.mst.zip')
+    ?new Response(fixtureArchive())
+    :new Response(null,{status:503});
+  const partial=await fetchSearchUniverse(get);
+  assert.deepEqual(partial.dates,{KONEX:'2026-12-03'});
+  assert.deepEqual(partial.listings.map(row=>row.symbol),['0061P0']);
+  await assert.rejects(fetchUniverse(get),/마스터 조회 실패/);
+  await assert.rejects(fetchSearchUniverse(async()=>new Response(null,{status:503})),/목록 조회 실패/);
 });
 test('screening includes holdings and independent new candidates without padding',()=>{
   const stocks=['005930','0061P0','123450'].map((symbol,i)=>({market:'KONEX',symbol,basePrice:100,previousVolume:10-i,blocked:i===0?'정지':null}));
@@ -53,6 +63,12 @@ test('Korean result honours market, evidence, whole portfolio and 30% caps',()=>
   assert.throws(()=>desktopState(result([{...base,targetBps:100,route:'skip'}])),/최신 시세/);
   assert.throws(()=>desktopState(result([{...base,symbol:5930}])),/종목 코드/);
   assert.throws(()=>desktopState(result([{...base},{...base}])),/중복/);
+});
+test('the live Korean desk accepts current and compatible local Korean files only',()=>{
+  assert.equal(koreanDesktopState(result([base])).market,'KRX');
+  assert.equal(koreanDesktopState({...result([base]),market:undefined}).market,'KRX');
+  assert.throws(()=>koreanDesktopState({...result([base]),market:'US'}),/한국 주식/);
+  assert.throws(()=>koreanDesktopState({...result([{...base,symbol:'AAPL'}]),market:undefined}),/한국 주식/);
 });
 test('Korean won comparison uses caller capital, integer shares and explicit costs',()=>{
   const rows=Array.from({length:10},(_,i)=>({...base,symbol:String(i).padStart(6,'0'),route:'skip'}));

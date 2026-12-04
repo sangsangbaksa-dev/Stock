@@ -1,16 +1,14 @@
 import {krxSlotCaps} from './krx-budget.js';
-import './universe.js';
 import {teams} from './teams.js';
 import {updateFlow} from './flow.js';
-import {desktopState,sourceUrl} from './desktop.js';
+import {koreanDesktopState,sourceUrl} from './desktop.js';
 const get=id=>document.getElementById(id);
 const node=(tag,text,cls)=>{const result=document.createElement(tag);result.textContent=text;if(cls)result.className=cls;return result};
 const display=(n,d=2)=>Number.isFinite(n)?n.toLocaleString('en-US',{minimumFractionDigits:d,maximumFractionDigits:d}):'—';
 const pct=n=>(n>=0?'+':'')+display(n)+'%';
 const format=(date,zone,full=false)=>new Intl.DateTimeFormat('ko',{timeZone:zone,hour:'2-digit',minute:'2-digit',...(full?{month:'numeric',day:'numeric'}:{second:'2-digit'}),hourCycle:'h23'}).format(date);
-const usd=new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'});
 const won=new Intl.NumberFormat('ko-KR',{style:'currency',currency:'KRW'});
-let money=won;
+const money=won;
 const shortDate = new Intl.DateTimeFormat('ko-KR',{month:'numeric',day:'numeric',timeZone:'Asia/Seoul'});
 const statusText={complete:'모의 분석 기록',stale:'새 시세 대기',unchanged:'변경 없음',error:'시세 확인 오류'};
 let server={mode:'loading'}, imported=null, range=30, active=-1, chartData=[];
@@ -19,23 +17,21 @@ const dateLabel = t => t && Number.isFinite(Date.parse(t)) ? format(new Date(t),
 const weight = bps => Number.isFinite(bps)?display(bps/100,1)+'%':'—';
 function render() {
   const state = imported || server;
-  const korean=(state.market || 'KRX')==='KRX';
-  money=korean?won:usd;
-  const capital=state.comparison?.initialCapital ?? (korean?null:10000);
-  get('capital-label').textContent=(capital?'가상 원금 '+money.format(capital):'가상 원금 미입력')+' · '+(korean?'KRW':'USD');
-  get('cost-label').textContent=korean?'모의 비교 · 입력한 수수료·매도세·슬리피지 기준':'모의 운용 · 수수료 0.10% · 슬리피지 0.05%';
+  const capital=state.comparison?.initialCapital ?? null;
+  get('capital-label').textContent=(capital?'가상 원금 '+money.format(capital):'가상 원금 미입력')+' · KRW';
+  get('cost-label').textContent='모의 비교 · 입력한 수수료·매도세·슬리피지 기준';
   const stored = state.snapshot;
   const current = Array.isArray(stored?.publication?.routing);
   const snapshot = current ? stored : null;
   const account=stored?.performance || state.comparison?.strategies.ai;
   const mode=get('mode');mode.dataset.mode=state.mode;
-  mode.textContent=({desktop:korean?'한국장 터미널 기록':'미국장 가져온 기록',setup:'한국장 · 터미널',live:'모의 운용',offline:'연결 오류',loading:'연결 확인'})[state.mode];
+  mode.textContent=({desktop:'한국 주식 · 터미널 기록',setup:'한국장 · 터미널',live:'모의 운용',offline:'연결 오류',loading:'연결 확인'})[state.mode];
   get('heartbeat').textContent=state.check ? format(new Date(state.check.checkedAt),'Asia/Seoul',true)+' · '+(statusText[state.check.state] || '확인') : state.mode==='setup'?'분석 시작 전':'확인 기록 대기';
   const history = account?.history || [];
   const latest = history.at(-1);
   const cutoff = range && latest ? Date.parse(latest.t)-(range-1)*86400000 : 0;
   chartData = history.filter(point=>Date.parse(point.t)>=cutoff);
-  const hasEquity = Number.isFinite(account?.equity);
+  const hasEquity = Number.isFinite(account?.equity) && Number.isFinite(capital) && capital>0;
   const pnl = hasEquity ? account.equity-capital : 0;
   get('equity').textContent=hasEquity?money.format(account.equity):'—';
   get('pnl').textContent=hasEquity?(pnl>0?'+':'')+money.format(pnl):'—';
@@ -46,8 +42,8 @@ function render() {
   const reviewed=state.mode==='desktop' ? state.check?.state==='complete' : snapshot?.scans?.some(report=>report.id==='quality');
   get('decision').textContent=state.observationOnly?(state.ruleBased?'규칙 기반 관찰 · 비중 변경 없음':'Claude 자동 관찰 · 비중 변경 없음'):reviewed && snapshot?.decision==='watch'?'모의 거래안 확정':reviewed && snapshot?.decision==='hold'?'보유 유지':'판정 대기';
   const budgetLabel=get('budget');
-  budgetLabel.textContent=state.mode==='live'?'$'+display(state.reservedUsd)+' / $'+display(state.capUsd):korean?('Claude 구독 · 30분 상한 일반 '+krxSlotCaps.full+'회 · 긴급 '+krxSlotCaps.urgent+'회 (4.5% 예산 우선)'):'Claude Code 구독';
-  budgetLabel.title=korean?'자동 실행은 30분당 한 번입니다. 일반은 비용 여유상 자동과 수동을 합쳐 실제 한 슬롯 두 번 이하이며, 추가 수동 실행에는 새 사용량 기록과 다른 종목이 필요합니다.':'';
+  budgetLabel.textContent=('Claude 구독 · 30분 상한 일반 '+krxSlotCaps.full+'회 · 긴급 '+krxSlotCaps.urgent+'회 (4.5% 예산 우선)');
+  budgetLabel.title='자동 실행은 30분당 한 번입니다. 일반은 비용 여유상 자동과 수동을 합쳐 실제 한 슬롯 두 번 이하이며, 추가 수동 실행에는 새 사용량 기록과 다른 종목이 필요합니다.';
   const groups=get('groups');
   const opened=[...groups.querySelectorAll('details')].map(detail=>detail.open);
   groups.replaceChildren();
@@ -148,11 +144,12 @@ function renderPortfolio(post,account){
       '종목 · 장중 조회 '+post.coverage.requested+'종목 · 최신 봉 확인 '+post.coverage.fresh+'종목','portfolio-meta'));
     if (post.coverage?.markets) {
       const coverageDetail=node('details','','portfolio-meta');
-      coverageDetail.append(node('summary','시장별 조회와 자료 누락'));
-      for (const [market,stats] of Object.entries(post.coverage.markets)) {
-        coverageDetail.append(node('p',market+' · 상장 '+stats.listed+' · 조회 '+stats.requested+
-          ' · 최신 봉 '+stats.fresh+' · 분석 자료 '+stats.ready+' · 업종 확인 '+stats.industryKnown));
-      }
+      const totals=Object.values(post.coverage.markets).reduce((sum,row)=>({
+        ready:sum.ready+row.ready,industryKnown:sum.industryKnown+row.industryKnown,
+      }),{ready:0,industryKnown:0});
+      coverageDetail.append(node('summary','한국 주식 데이터 확인 범위'));
+      coverageDetail.append(node('p','요청 '+post.coverage.requested+'종목 중 분석 자료 완료 '+totals.ready+
+        '종목 · 업종 확인 '+totals.industryKnown+'종목'));
       allocations.append(coverageDetail);
     }
     const routeLabel = {debate:'일반 토론',urgent:'긴급 직행',skip:'토론 생략'};
@@ -171,7 +168,7 @@ function renderPortfolio(post,account){
       }
       if (item.volume) {
         row.append(node('p',item.volume.scope+' 기준 거래량 '+pct(item.volume.percent)+
-          ' · 과거 같은 '+item.volume.slot+(money===won?' KST (':' ET (')+item.volume.samples+'일 중앙값)'));
+          ' · 과거 같은 '+item.volume.slot+' KST ('+item.volume.samples+'일 중앙값)'));
       }
       if (item.route==='urgent') row.append(node('p','뉴스 발표 '+dateLabel(item.newsAt)+' / 마지막 시세 '+dateLabel(item.quoteAt)));
       if (item.sources?.length || item.arguments?.length) {
@@ -234,7 +231,7 @@ function draw(){
   if(!chartData.length){
     ctx.fillStyle='#a7ad9d';ctx.textAlign='center';ctx.fillText('기록이 쌓이면 자산 추이가 표시됩니다.',w/2,h/2);return;
   }
-  const right=w-(money===won?102:67),bottom=h-25,top=16;
+  const right=w-102,bottom=h-25,top=16;
   const values=chartData.map(point=>point.value);
   const min=Math.min(...values),max=Math.max(...values);
   const pad=Math.max((max-min)*.18,10), lo=min-pad, span=max-min+2*pad;
@@ -269,7 +266,7 @@ function draw(){
   }
 }
 canvas.addEventListener('pointermove',event=>{
-  const right=canvas.clientWidth-(money===won?102:67);
+  const right=canvas.clientWidth-102;
   if(!chartData.length || event.offsetX>right){active=-1;draw();return;}
   const first=Date.parse(chartData[0].t),last=Date.parse(chartData.at(-1).t);
   const target=first+(last-first)*event.offsetX/right;
@@ -283,7 +280,11 @@ for(const button of document.querySelectorAll('[data-range]'))button.onclick=()=
 };
 const clock=()=>{get('clock').textContent=format(new Date(),'Asia/Seoul')};clock();setInterval(clock,1000);
 async function refresh(){
-  try{const response=await fetch('/api/status',{cache:'no-store'});server=await response.json();}
+  try{
+    const response=await fetch('/api/status',{cache:'no-store'});
+    const status=await response.json();
+    server=response.ok&&status.market==='KRX'?status:{mode:'setup',market:'KRX'};
+  }
   catch{server={...server,mode:'offline'};}
   render();
 }
@@ -299,7 +300,7 @@ try {
   desktopHistory=JSON.parse(localStorage.getItem(logKey)||'[]') || [];
   if(!Array.isArray(desktopHistory)) desktopHistory=[];
   const saved=localStorage.getItem(importKey);
-  if(saved) imported=desktopState(JSON.parse(saved));
+  if(saved) imported=koreanDesktopState(JSON.parse(saved));
 } catch { /* The dashboard can still load its server view. */ }
 get('desktop-file').addEventListener('change',async event=>{
   const file=event.target.files[0];
@@ -307,7 +308,7 @@ get('desktop-file').addEventListener('change',async event=>{
   try {
     if(file.size>4*1024*1024) throw Error('4MB 이하의 결과 파일을 선택하세요.');
     const content=await file.text();
-    imported=desktopState(JSON.parse(content));
+    imported=koreanDesktopState(JSON.parse(content));
     const {publication}=imported.snapshot;
     desktopHistory=[...desktopHistory.filter(entry=>entry.at!==publication.at || entry.market!==imported.market),{at:publication.at,market:imported.market,
       debate:publication.routing.filter(row=>row.route==='debate').length,

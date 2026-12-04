@@ -28,9 +28,9 @@ KRX 정규장을 KST 09:00–11:00, 11:00–13:00, 13:00–15:00, 15:00–15:30 
 
 #### 포트폴리오와 최종 권한
 
-자동 분석 후보 모집단은 한국투자증권 마스터의 코스피·코스닥·코넥스 전체 상장주다. ETF·ETN·수익증권·신주인수권은 제외하고, 거래정지·관리·자료 누락 종목을 거른다. 장중에는 보유종목, 유동성 상위 신규 7개, 세 시장별 순환 신규 후보 최대 1개씩을 조회한다. 전체 모집단을 선별하는 것과 전 종목 실시간 상세 감시는 다르다.
+투자 검토 대상은 한국 주식 전체다. 자동 분석 후보는 연결되고 검증된 국내 상장주 전체에서 고른다. 종목 검색은 시장 필터 없이 현재 연결된 목록을 한 번에 찾는다. ETF·ETN·수익증권·신주인수권은 제외하고, 거래정지·관리·자료 누락 종목을 거른다. 장중에는 보유종목, 유동성 상위 신규 7개, 나머지 전체 후보군에서 시장 구분 없이 순환하는 신규 최대 3개을 조회한다. 전체 모집단을 선별하는 것과 전 종목 실시간 상세 감시는 다르다.
 
-종목 검색의 **시장별 제공 범위와 공식 목록**에서 [K-OTC 기업목록](https://www.k-otc.or.kr/public/corp/corpList)과 [K-OTCBB 자료](https://new.k-otc.or.kr/public/ui/stat/tradeList)를 열 수 있다. K-OTC는 한국금융투자협회의 장외시장이다. 재배포 권한을 확인한 최신 목록을 관리자가 넣은 경우에만 K-OTC 종목이 참고 검색에 나온다. 미연동·오류·오래된 목록은 그 상태를 표시하고 0종목으로 세지 않는다. 장외 종목은 시세 등의 독립 검증 경로가 마련되기 전까지 자동 분석·모의 비중 검토에 사용하지 않는다. K-OTCBB와 그 밖의 비상장 주식은 앱에서 전체 목록 또는 시세를 확인할 수 없다. [넥스트레이드](https://www.nextrade.co.kr/marketOverview/content.do)는 KRX 상장주를 거래하는 별도 거래처이며 종목 수에 중복 합산하거나 별도 체결 시세를 사용하지 않는다.
+종목 검색의 **데이터 연결 범위와 공식 자료**에서 [K-OTC 기업목록](https://www.k-otc.or.kr/public/corp/corpList)과 [K-OTCBB 자료](https://new.k-otc.or.kr/public/ui/stat/tradeList)를 열 수 있다. K-OTC는 한국금융투자협회의 장외시장이다. 재배포 권한을 확인한 최신 목록을 관리자가 넣은 경우에만 K-OTC 종목이 참고 검색에 나온다. 미연동·오류·오래된 목록은 그 상태를 표시하고 0종목으로 세지 않는다. 장외 종목은 시세 등의 독립 검증 경로가 마련되기 전까지 자동 분석·모의 비중 검토에 사용하지 않는다. K-OTCBB와 그 밖의 비상장 주식은 앱에서 전체 목록 또는 시세를 확인할 수 없다. [넥스트레이드](https://www.nextrade.co.kr/marketOverview/content.do)는 KRX 상장주를 거래하는 별도 거래처이며 종목 수에 중복 합산하거나 별도 체결 시세를 사용하지 않는다.
 
 모의 포트폴리오는 약 10종목을 목표로 한다. 참고 바스켓은 최신 시세·완료 일봉과 KRX KIND 업종(또는 직접 지정한 분류)이 있는 종목 중 최대 10개를 각 8%로 담고, 같은 업종은 최대 3개다. 가상 원금 5,000만 원의 8%인 400만 원이 최근 완료 일봉 20개의 종가×거래량 중앙값의 1%를 넘으면 바스켓에서만 제외한다. 전체 후보군과 장중 조회 범위는 바꾸지 않는다. 이 기준은 체결 가능성을 보장하지 않는다. 업종·시세·유동성 조건을 만족하는 종목이 부족하면 현금으로 남긴다. 자동 관찰이 실제 보유를 바꾸지는 않는다.
 
@@ -116,7 +116,7 @@ Claude Code의 /status에서 구독 로그인, /usage에서 세션·주간·Fabl
 
 full 또는 urgent 회차에서 검토한 내용만 점검 파일의 draft에 반영해 market-desk-result.json으로 저장한다. npm run kr:validate -- market-desk-result.json 점검파일.json을 통과한 뒤 대시보드의 ‘Claude 결과 불러오기’로 연다. 결과는 그 브라우저에 저장된다.
 
-version=1, market=KRX, reviewPolicy=4, state=complete 또는 error, checkedAt=시간대 포함 ISO 8601, coverage={listed,requested,fresh,markets}, rows=원본 점검 파일의 모든 보유·신규 후보(최대 20개). reviewPolicy와 coverage는 원본 값을 유지한다. markets는 코스피·코스닥·코넥스별 상장·조회·최신 봉·필수 자료 완료·업종 확인 수다. 종목의 listingMarket과 sectorSource를 바꾸지 않는다. 예전 v3 변경안은 새 점검으로 재검증한다.
+version=1, market=KRX, reviewPolicy=4, state=complete 또는 error, checkedAt=시간대 포함 ISO 8601, coverage={listed,requested,fresh,markets}, rows=원본 점검 파일의 모든 보유·신규 후보(최대 20개). reviewPolicy와 coverage는 원본 값을 유지한다. markets는 내부 목록 공급처별 상장·조회·최신 봉·필수 자료 완료·업종 확인 수다. 화면에는 한국 주식으로 합산한다. 종목의 listingMarket과 sectorSource를 바꾸지 않는다. 예전 v3 변경안은 새 점검으로 재검증한다.
 
 선택 항목은 nextAt(확정된 예약이 없으면 null), lastSuccessAt, lastChange, usage, comparison이다. 모든 시각에는 Z 또는 +09:00처럼 시간대를 붙인다. lastChange는 symbol, currentBps, targetBps, at, note를 갖는다.
 
@@ -150,7 +150,7 @@ claude
 
 ### 시세 점검과 모델 실행
 
-npm run kr:universe는 한국투자증권의 세 시장 종목 수와 목록을 확인한다. npm run kr:sectors는 KRX KIND에서 업종을 불러온다. kr:check는 이를 자동 대조하고 코스피·코스닥·코넥스의 후보별 30분봉·완료 일봉·최근 기사 목록을 확인한다. 직접 지정한 업종 예외는 .market-desk/kr/sectors.json, 현재 모의 비중은 positions.json에 적는다. 업종 누락은 임의 보완하지 않는다. 당시 바스켓이 있으면 점검 JSON의 paperReplaySnapshot을 보존한다.
+npm run kr:universe는 한국투자증권의 국내 상장주 목록과 총종목 수을 확인한다. npm run kr:sectors는 KRX KIND에서 업종을 불러온다. kr:check는 이를 자동 대조하고 국내 주식 후보별 30분봉·완료 일봉·최근 기사 목록을 확인한다. 직접 지정한 업종 예외는 .market-desk/kr/sectors.json, 현재 모의 비중은 positions.json에 적는다. 업종 누락은 임의 보완하지 않는다. 당시 바스켓이 있으면 점검 JSON의 paperReplaySnapshot을 보존한다.
 
 시세만 예약할 때는 Stock 폴더에서 node scripts/krx-check.mjs check를 매시 02분·32분에 실행한다. Windows 개인 PC 자동 관찰은 .env에 KRX_AUTO_ENABLED=true, MARKET_DESK_CLAUDE에 claude.exe의 실제 전체 경로를 지정하고, 동일한 Claude 구독 계정으로 로그인한다. 같은 시간에 Node.js를 --env-file-if-exists=.env scripts/krx-auto.mjs 인수로 등록하면 된다. 실행을 중복 등록하지 않는다. 추가 사용량 결제는 끄며 API로 전환하지 않는다.
 
@@ -218,7 +218,7 @@ npm run kr:broker -- tickets "검증 원장 파일명.json"
 
 ### 최신 일봉과 다시 볼 긴급 신호
 
-최신 30분봉과 직전 거래일의 완료 일봉은 별개다. `kr:check`는 코스피 지수에서 확인한 직전 거래일과 종목의 마지막 일봉을 비교한다. 자료가 맞지 않으면 시세 관찰에는 남겨도 모델 검토와 참고 바스켓에는 쓰지 않는다.
+최신 30분봉과 직전 거래일의 완료 일봉은 별개다. `kr:check`는 국내 거래일 확인용 기준 지수에서 확인한 직전 거래일과 종목의 마지막 일봉을 비교한다. 자료가 맞지 않으면 시세 관찰에는 남겨도 모델 검토와 참고 바스켓에는 쓰지 않는다.
 
 긴급 신호를 발견했다고 해서 바로 검토 완료로 처리하지 않는다. 검토권을 얻지 못한 뉴스는 원래 90분 유효 조건 안에서 다시 나타날 수 있다. 4% 이상 가격 급변은 같은 방향의 변화가 다음 완료 봉까지 4% 이상 유지될 때만 한 슬롯 더 반영한다. 이미 긴급 검토권을 얻은 동일 신호와 만료된 자료는 다시 쓰지 않는다.
 

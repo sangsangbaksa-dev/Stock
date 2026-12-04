@@ -4,3 +4,7 @@
 .universe-scope li{line-height:1.5;overflow-wrap:anywhere}
 .universe-scope a{color:var(--lime);text-decoration:underline;text-underline-offset:.2em}
 .universe-scope a:focus-visible,.universe-scope summary:focus-visible{outline:2px solid var(--lime);outline-offset:2px}
+.universe-tools{margin-bottom:12px;align-items:end}
+.universe-tools label{width:min(100%,420px)}
+.universe-tools input{width:100%;min-height:44px}
+#retry-stocks{font:inherit;min-height:44px;padding:.55rem .75rem;border:1px solid var(--line);border-radius:4px;background:transparent;color:inherit;cursor:pointer}
