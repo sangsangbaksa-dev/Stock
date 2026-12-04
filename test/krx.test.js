@@ -99,7 +99,8 @@ test('forward audit tracks reductions, missing entry and immature horizons',asyn
 
 test('KRX urgent does not bypass costs; empty or fabricated votes cannot approve an ordinary trade',()=>{
   const row={...base,targetBps:100};
-  const urgent={...row,route:'urgent',trigger:'price'};
+  const urgent={...row,route:'urgent',trigger:'price',votes:[],
+    riskReview:{role:'독립 위험',verdict:'allow',origin:'krx:price:0061p0',note:'반대 근거 점검'}};
   assert.doesNotThrow(()=>desktopState(result([urgent])));
   assert.throws(()=>desktopState(result([{...urgent,tradeCase:null}])),/평가 기간/);
   assert.throws(()=>desktopState({...result([row]),reviewPolicy:3}),/최신 한국장/);
@@ -140,26 +141,29 @@ test('kr:validate binds an urgent trade to the packet cost and records only a su
   const folder=await mkdtemp(join(tmpdir(),'stock-validation-'));
   try {
     const now=Date.now();
-    const row={...base,route:'urgent',trigger:'price',quoteAt:new Date(now-60000).toISOString()};
+    const riskReview={role:'독립 위험',verdict:'allow',origin:'krx:price:0061p0',note:'반대 근거 점검'};
+    const row={...base,route:'urgent',trigger:'price',currentBps:500,votes:[],quoteAt:new Date(now-60000).toISOString()};
     delete row.targetBps;
     const draft={...result([row]),checkedAt:new Date(now).toISOString(),coverage:{listed:2700,requested:1,fresh:1}};
     const symbol=row.symbol;
     const packet={draft,mode:'urgent',reviewPolicy:4,budgetPolicy:'subscription-local-v4',review:[symbol],facts:[{symbol,fresh:true}],
+      portfolioBaseline:{version:1,source:'configured',symbols:[symbol]},
       daily:[{symbol,sessions:25}],priceEvidenceIds:{[symbol]:'krx:price:0061p0'},
       roundTripCostBps:{[symbol]:30}};
     const input=join(folder,'result.json'),source=join(folder,'packet.json');
     await writeFile(source,JSON.stringify(packet));
     await mkdir(join(folder,'kr'));
+    await writeFile(join(folder,'kr','positions.json'),JSON.stringify({[symbol]:500}));
     await writeFile(join(folder,'kr',seoulDay(new Date(now))+'-usage.json'),JSON.stringify({
       checkedAt:draft.checkedAt,sessionPct:10,weeklyPct:20,fableWeeklyPct:30,usedToday:0
     }));
     const validate=()=>spawnSync(process.execPath,['scripts/desktop-check.mjs','--validate',input,source],
       {env:{...process.env,MARKET_DESK_DIR:folder},encoding:'utf8'});
-    await writeFile(input,JSON.stringify({...draft,rows:[{...row,targetBps:100,tradeCase:{...row.tradeCase,roundTripCostBps:29}}]}));
+    await writeFile(input,JSON.stringify({...draft,rows:[{...row,targetBps:100,riskReview,tradeCase:{...row.tradeCase,roundTripCostBps:29}}]}));
     const rejected=validate();
     assert.equal(rejected.status,1);
     assert.match(rejected.stderr,/사전 설정된/);
-    await writeFile(input,JSON.stringify({...draft,rows:[{...row,targetBps:100}]}));
+    await writeFile(input,JSON.stringify({...draft,rows:[{...row,targetBps:100,riskReview}]}));
     const unclaimed=validate();
     assert.match(unclaimed.stderr,/검토권/);
     const claim=spawnSync(process.execPath,['scripts/desktop-check.mjs','--claim-daily','urgent',source],
