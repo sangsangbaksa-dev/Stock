@@ -164,7 +164,7 @@ function mountKrxFlow(graph, details, legend) {
 }
 
 let mounted, display;
-export function updateFlow(mode, nextSnapshot, market) {
+export function updateFlow(mode, nextSnapshot, market, imported) {
   const graph=document.getElementById('flow-map');
   const details=document.getElementById('flow-details');
   const badge=document.getElementById('flow-state');
@@ -184,5 +184,14 @@ export function updateFlow(mode, nextSnapshot, market) {
     }
   }
   if (next==='US') mounted.update(mode,nextSnapshot);
-  else badge.textContent='한국장 · 실행 구조';
+  else {
+    const kind=mode!=='desktop' || !nextSnapshot ? null :
+      imported?.state==='error' ? '불러온 기록: 점검 실패' :
+      imported?.state!=='complete' ? null :
+      imported.observationOnly===true ?
+        (imported.ruleBased===true?'불러온 기록: 규칙 관찰':'불러온 기록: 비중 변경 없는 관찰') :
+        '불러온 기록: 모의 분석';
+    const label=kind ?? '한국장 · 실행 구조';
+    if (badge.textContent!==label) badge.textContent=label;
+  }
 }
