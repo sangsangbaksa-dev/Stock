@@ -33,6 +33,16 @@ function classify(row,fact,checkedAt) {
   return 'ordinary';
 }
 
+// Score only observed downside from the current or carried completed candle. A news flag
+// is not a loss estimate, and a fresh quote cannot make an old shock current again.
+function observedDecline(row,fact) {
+  const decline=value=>Number.isFinite(value)&&value>-1&&value<0?-value:0;
+  const quote=Date.parse(row.quoteAt);
+  const shockAge=quote-Date.parse(fact.priceShock?.at);
+  const recentShock=shockAge>=0&&shockAge<=krxBarMs?decline(fact.priceShock.move):0;
+  return Math.max(decline(fact.move),recentShock);
+}
+
 export function planKrxPortfolio(packet,now=Date.parse(packet?.draft?.checkedAt)) {
   const draft=packet?.draft;
   const checkedAt=Date.parse(draft?.checkedAt);
@@ -80,6 +90,17 @@ export function planKrxPortfolio(packet,now=Date.parse(packet?.draft?.checkedAt)
     return Number.isFinite(fact.move)&&Math.abs(fact.move)>=.01 ||
       Number.isFinite(fact.volume?.percent)&&fact.volume.samples>=3&&fact.volume.percent>=50;
   }).slice(0,maxKrxDebates);
-  const urgent=['full','urgent'].includes(packet.mode) ? eligible.filter(row=>classify(row,facts.get(row.symbol),checkedAt)==='urgent') : [];
+  const paperWeights=new Map((source==='paper'?packet.paperBasket.holdings:[]).map(row=>[row.symbol,row.paperBps]));
+  const urgent=['full','urgent'].includes(packet.mode) ? eligible
+    .filter(row=>classify(row,facts.get(row.symbol),checkedAt)==='urgent')
+    .map(row=>{
+      const held=focus.has(row.symbol);
+      const bps=source==='configured'?row.currentBps:paperWeights.get(row.symbol);
+      const decline=observedDecline(row,facts.get(row.symbol));
+      // Use micro-basis-points so mathematically equal estimates have a stable tie-break.
+      const impact=held&&weight(bps)?Math.round(bps*decline*1e6):0;
+      return {symbol:row.symbol,impact,held,decline};
+    })
+    .sort((a,b)=>b.impact-a.impact||Number(b.held)-Number(a.held)||b.decline-a.decline||a.symbol.localeCompare(b.symbol,'en')) : [];
   return {sweep,urgent:urgent.map(row=>row.symbol),ordinary:ordinary.map(row=>row.symbol),debate:debate.map(row=>row.symbol)};
 }
