@@ -156,6 +156,7 @@ function vector(tag,attrs={}) {
 
 function mountKrxFlow(graph, details, legend) {
   const controls=new Map(), jumpButtons=new Map();
+  const mast=document.querySelector?.('.desk-mast');
   let active=null, actual=false, compact=null, scale=1;
   const scene=el('div',null,'krx-network-scene');
   const viewport=el('div',null,'krx-network-viewport');
@@ -328,6 +329,10 @@ function mountKrxFlow(graph, details, legend) {
     details.replaceChildren(body);
   }
   function size() {
+    if(mast) {
+      const clearance=Math.ceil(mast.getBoundingClientRect().height)+12;
+      graph.parentElement.style.setProperty('--network-scroll-clearance',clearance+'px');
+    }
     const available=viewport.clientWidth||world.width;
     // Nested scrollbars in full-size mode must not toggle the control at the breakpoint.
     const canZoom=(viewport.offsetWidth||available)<world.width;
@@ -386,8 +391,10 @@ function mountKrxFlow(graph, details, legend) {
   setZoom(false,initial);
   const observer=typeof ResizeObserver==='function'?new ResizeObserver(size):null;
   observer?.observe(viewport);
+  if(mast) observer?.observe(mast);
   return {destroy(){
     observer?.disconnect();
+    graph.parentElement.style.removeProperty('--network-scroll-clearance');
     graph.replaceChildren();
     details.replaceChildren();
     details.removeAttribute('aria-labelledby');

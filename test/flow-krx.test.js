@@ -66,7 +66,7 @@ function mockElement(tag) {
   return {tag,children:[],attributes:{},dataset:{},events:{},parentElement:null,
     classes:new Set(),styleProps:{},
     classList:{add(...names){names.forEach(name=>this.owner.classes.add(name));}},
-    style:{setProperty(name,value){this.owner.styleProps[name]=value;}},
+    style:{setProperty(name,value){this.owner.styleProps[name]=value;},removeProperty(name){delete this.owner.styleProps[name];}},
     getBoundingClientRect(){return {width:0}},
     focus(options){this.focused=options},
     scrollIntoView(options){this.scrolled=options},
@@ -98,8 +98,10 @@ test('desktop and portrait share every connection; selecting a role retains an h
   board.append(graph,legend,details);
   const ids={'flow-map':graph,'flow-details':details,'flow-state':badge};
   const before=globalThis.document, priorObserver=globalThis.ResizeObserver;
-  let disconnected=0, resized;
-  globalThis.document={createElement:createMock,createElementNS:(_ns,tag)=>createMock(tag),getElementById:id=>ids[id]};
+  let disconnected=0, resized, mastHeight=70;
+  const mast={getBoundingClientRect:()=>({height:mastHeight})};
+  globalThis.document={createElement:createMock,createElementNS:(_ns,tag)=>createMock(tag),getElementById:id=>ids[id],
+    querySelector:selector=>selector==='.desk-mast'?mast:null};
   globalThis.ResizeObserver=class {
     constructor(fn){resized=fn;} observe(){} disconnect(){disconnected++;}
   };
@@ -157,6 +159,7 @@ test('desktop and portrait share every connection; selecting a role retains an h
   const view=byClass(graph,'krx-network-view');
   assert.equal(view.hidden,true);
   assert.equal(view.children[1].disabled,true);
+  assert.equal(board.styleProps['--network-scroll-clearance'],'82px');
   viewport.clientWidth=720;
   resized();
   assert.equal(view.hidden,false);
@@ -164,7 +167,9 @@ test('desktop and portrait share every connection; selecting a role retains an h
   assert.equal(byClass(graph,'krx-network-canvas').styleProps['--map-scale'],'1.2');
   assert.equal(svg.attributes.viewBox,'0 0 350 580');
   viewport.clientWidth=290;
+  mastHeight=178;
   resized();
+  assert.equal(board.styleProps['--network-scroll-clearance'],'190px');
   assert.equal(svg.attributes.viewBox,'0 0 350 580');
   assert.notEqual(wires[0].attributes.d,left);
   assert.equal(byClass(graph,'krx-network-canvas').dataset.compact,'true');
@@ -200,6 +205,7 @@ test('desktop and portrait share every connection; selecting a role retains an h
   updateFlow('desktop',null,'US');
   assert.equal(graph.dataset.flowMarket,'US');
   assert.equal(details.parentElement,board);
+  assert.equal(board.styleProps['--network-scroll-clearance'],undefined);
   assert.ok(!flatten(graph).some(n=>n===svg));
   assert.equal(graph.children.find(n=>n.dataset.stage==='market').children[0].textContent,'Alpaca IEX');
   updateFlow('desktop',null,'KRX');

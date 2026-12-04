@@ -198,11 +198,11 @@
 .krx-network-detail-title {
   font-size: 18px;
   margin: 4px 0 8px;
-  scroll-margin-block-start: 132px;
+  scroll-margin-block-start: var(--network-scroll-clearance,132px);
 }
 .krx-network-detail-title:focus-visible { outline: 2px solid var(--lime); outline-offset: 3px; }
 @media(max-width:600px) {
-  .krx-network-detail-title { scroll-margin-block-start: 155px; }
+  .krx-network-detail-title { scroll-margin-block-start: var(--network-scroll-clearance,190px); }
 }
 .krx-network-role p { margin: 0 0 8px; font-size: 13px; line-height: 1.6; }
 .krx-network-command { overflow-wrap: anywhere; color: #e5efdc; }
@@ -251,5 +251,5 @@
   font-size: 9px;
 }
 
-.krx-network-node { scroll-margin-block-start: 132px; }
-@media(max-width:600px) { .krx-network-node { scroll-margin-block-start: 155px; } }
+.krx-network-node { scroll-margin-block-start: var(--network-scroll-clearance,132px); }
+@media(max-width:600px) { .krx-network-node { scroll-margin-block-start: var(--network-scroll-clearance,190px); } }
