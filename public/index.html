@@ -204,6 +204,12 @@ npm run kr:check</pre><p>full 또는 urgent이면 <code>claude</code>를 열고 
         </div>
         <p id="command-sync-status" class="command-status" role="status">공유 연결을 확인하는 중입니다.</p>
         <p id="command-version" class="command-status" aria-live="polite"></p>
+        <div id="command-pc-status" class="command-status" hidden>
+          <p id="command-pc-detail" aria-live="polite"></p>
+          <div class="commands-actions">
+            <button id="command-pc-export" type="button" hidden disabled>저장된 공유본 받기 · PC 반영 확인</button>
+          </div>
+        </div>
         <dl class="command-shared-summary" id="command-summary" aria-label="현재 공유 명령" hidden>
           <div><dt>현재 적용 모드</dt><dd id="command-live-mode"></dd></div>
           <div><dt>제한 종료일 (KST)</dt><dd id="command-live-until"></dd></div>
@@ -248,7 +254,8 @@ npm run kr:check</pre><p>full 또는 urgent이면 <code>claude</code>를 열고 
         <h3 id="commands-handoff-title">Windows 터미널에 적용</h3>
         <p>내려받은 <code>market-desk-command.json</code>을 확인하고 Stock 폴더에서 실행하세요.</p>
         <pre><code>npm run kr:command -- "C:\Users\이름\Downloads\market-desk-command.json"</code></pre>
-        <p>사이트에서 공유해도 Windows 터미널이나 Claude를 원격 실행하지 않습니다. 사이트만 읽는 에이전트에게는 읽기 코드를 사용하세요.</p>
+        <p>PC에 적용한 버전을 사이트에서 확인하려면 운영자로 로그인해 반영 확인용 공유본을 받으세요. 파일은 20분 안에 적용하고 다른 사람에게 전달하지 마세요.</p>
+        <p>웹에는 파일 저장 후 도착한 마지막 보고만 표시합니다. 이후 오프라인 변경이나 Claude 동작 상태는 표시하지 않습니다. 사이트에서 공유해도 Windows나 Claude가 원격 실행되지 않습니다.</p>
       </aside>
     </section>
   </div>
