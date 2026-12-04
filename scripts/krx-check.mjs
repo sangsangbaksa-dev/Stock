@@ -2,13 +2,14 @@ import {mkdir,readFile,readdir,rename,rm,writeFile} from 'node:fs/promises';
 import {join,resolve} from 'node:path';
 import {randomUUID} from 'node:crypto';
 import {fetchUniverse,markets,seoulDay,selectCoverage} from '../lib/krx-universe.js';
-import {loadStock,sessionTiming} from '../lib/krx-feed.js';
+import {loadStock,sessionTiming,ordinarySlots} from '../lib/krx-feed.js';
 import {buildDesktopCheck} from '../lib/desktop-check.js';
 import {krxSymbol} from '../public/krx-result.js';
 import {krxReviewPolicy,priceOrigin,validKrxCost} from '../public/trade-case.js';
-import {budgetTier,krxBudgetId,observedUsage} from '../public/krx-budget.js';
+import {krxBudgetId,observedUsage} from '../public/krx-budget.js';
 import {paperBasket} from '../lib/krx-basket.js';
 import {fetchKindIndustries,listingIndustry} from '../lib/krx-industries.js';
+import {readKrxBudgetStatus} from '../lib/krx-budget-store.js';
 import {krxCoverage} from '../lib/krx-coverage.js';
 
 const root=resolve(process.env.MARKET_DESK_DIR || '.market-desk','kr');
@@ -26,7 +27,7 @@ async function save(file,value) {
 async function scan() {
   const now=new Date();
   const [op='check',...rest]=process.argv.slice(2);
-  if (!['check','universe','usage','sectors'].includes(op) || (op!=='usage' && rest.length)) throw Error('사용법: npm run kr:universe, npm run kr:sectors 또는 npm run kr:check');
+  if (!['check','universe','usage','sectors','budget'].includes(op) || (op!=='usage' && rest.length)) throw Error('사용법: npm run kr:universe, npm run kr:sectors, npm run kr:budget 또는 npm run kr:check');
   await mkdir(root,{recursive:true,mode:0o700});
   const usageFile=seoulDay(now)+'-usage.json';
   if (op==='usage') {
@@ -40,9 +41,10 @@ async function scan() {
       const usage={checkedAt:now.toISOString(),sessionPct,weeklyPct,fableWeeklyPct:fableWeeklyPct??null,
         observedBps,usedToday:observedBps/100};
       await save(join(root,usageFile),usage);
-      return {mode:'usage',...usage,budget:budgetTier(usage,now)};
+      return {mode:'usage',...usage,budget:await readKrxBudgetStatus(root,now)};
     } finally { await rm(lock,{recursive:true,force:true}); }
   }
+  if (op==='budget') return readKrxBudgetStatus(root,now);
   if (op==='sectors') {
     const official=await fetchKindIndustries();
     const file=join(root,'kind-industries.json');
@@ -101,7 +103,8 @@ async function scan() {
     if (usage) packet.draft.usage=usage;
     packet.budgetPolicy=krxBudgetId;
     packet.reviewWindow=timing.reviewWindow;
-    packet.budget=budgetTier(usage,now);
+    packet.budget=await readKrxBudgetStatus(root,now);
+    packet.remainingOrdinaryWindows=ordinarySlots(timing.session.start,timing.session.end).filter(slot=>slot>timing.slot).length;
     packet.daily=series.map(r=>r.daily).filter(Boolean);
     packet.issues=series.filter(r=>r.issue).map(({symbol,issue})=>({symbol,issue}));
     packet.universe={dates,counts,total:listings.length};
@@ -133,7 +136,7 @@ async function scan() {
     // Keep failed slots retryable. Atomic rename publishes a complete packet only.
     if (packet.mode==='error') throw Error('현재 슬롯의 완결 시세를 확인하지 못했습니다.');
     await save(slotFile,packet);
-    return {mode:packet.mode,file:slotFile,total:listings.length,review:packet.review,issues:packet.issues,usage:usage??null,budget:packet.budget,coverage:packet.draft.coverage,sectorCoverage:packet.sectorCoverage,reviewWindow:packet.reviewWindow,basketSummary:{
+    return {mode:packet.mode,file:slotFile,total:listings.length,review:packet.review,issues:packet.issues,usage:usage??null,budget:packet.budget,coverage:packet.draft.coverage,sectorCoverage:packet.sectorCoverage,reviewWindow:packet.reviewWindow,remainingOrdinaryWindows:packet.remainingOrdinaryWindows,basketSummary:{
       holdings:packet.paperBasket.holdings.length,cashBps:packet.paperBasket.cashBps,...packet.paperBasket.capacity
     },nextAt:null};
   } finally { await rm(lock,{recursive:true,force:true}); }

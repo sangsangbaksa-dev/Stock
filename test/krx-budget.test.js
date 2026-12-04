@@ -10,7 +10,7 @@ const now=new Date('2026-12-03T00:33:00Z');
 const observed={checkedAt:'2026-12-03T00:32:00Z',sessionPct:10,weeklyPct:30,fableWeeklyPct:40,usedToday:0};
 function packet(at='2026-12-03T00:32:00Z') {
   const symbols=Array.from({length:12},(_,i)=>String(i+100000));
-  return {mode:'full',reviewPolicy:4,budgetPolicy:'subscription-local-v3',review:symbols,
+  return {mode:'full',reviewPolicy:4,budgetPolicy:'subscription-local-v4',review:symbols,
     roundTripCostBps:Object.fromEntries(symbols.map(s=>[s,30])),
     facts:symbols.map(symbol=>({symbol,fresh:true})),
     daily:symbols.map(symbol=>({symbol,sessions:20})),
@@ -90,4 +90,45 @@ test('reserves on top of observed usage even when a rounded counter does not mov
     assert.equal(next.protectedUsedBps,311);
     assert.equal(next.roomBps,39);
   } finally {await rm(folder,{recursive:true,force:true});}
+});
+test('four balanced windows keep two later compact reviews and one urgent within 4.5%',async()=>{
+  const cases=[
+    {earlyUrgent:false,expected:['standard','standard','compact','compact'],usedBps:240},
+    {earlyUrgent:true,expected:['standard','standard','compact','compact'],usedBps:340},
+  ];
+  for(const {earlyUrgent,expected,usedBps} of cases){
+    const dir=await mkdtemp(join(tmpdir(),'stock-window-replay-'));
+    try {
+      const at=i=>new Date(Date.parse('2026-12-03T00:32:00Z')+i*60000);
+      async function claim(minute,role,remaining) {
+        const t=at(minute), p=packet(t.toISOString());p.remainingOrdinaryWindows=remaining;
+        await writeFile(join(dir,'2026-12-03-usage.json'),JSON.stringify({...observed,checkedAt:t.toISOString()}));
+        return claimKrxBudget(dir,JSON.stringify(p),role,new Date(+t+1000),{automatic:true});
+      }
+      const profiles=[(await claim(0,'full',3)).profile];
+      if(earlyUrgent) assert.equal((await claim(30,'urgent',3)).profile,'compact');
+      for(const [minute,remaining] of [[90,2],[210,1],[330,0]]){
+        const item=await claim(minute,'full',remaining);
+        assert.equal(item.mode,'claimed');
+        profiles.push(item.profile);
+      }
+      assert.deepEqual(profiles,expected);
+      const {readKrxBudgetStatus}=await import('../lib/krx-budget-store.js');
+      const report=await readKrxBudgetStatus(dir,at(331));
+      assert.deepEqual(report.claims,{full:4,urgent:Number(earlyUrgent)});
+      assert.equal(report.reservedBps,usedBps);
+      assert.equal(report.protectedUrgentBps,earlyUrgent?0:100);
+      assert.equal(report.reservedBps+report.protectedUrgentBps+dailyUsage.meterBuffer,440);
+      assert.equal(report.tier,'observe'); // Meter sample saved before the latest claim: next call waits.
+    }finally{await rm(dir,{recursive:true,force:true});}
+  }
+});
+
+test('future reservations do not permit exceeding the guard or manufacture urgency',()=>{
+  const p=packet();p.remainingOrdinaryWindows=3;
+  const exhausted={...observed,observedBps:290};
+  for(const role of ['full','urgent']) assert.deepEqual(budgetPlan(p,exhausted,now,role,{automatic:true}).symbols,[]);
+  const partial=budgetPlan(p,{...observed,observedBps:90},now,'full',{automatic:true});
+  assert.equal(partial.profile,'compact');
+  assert.equal(partial.futureCompactBps,120);
 });
