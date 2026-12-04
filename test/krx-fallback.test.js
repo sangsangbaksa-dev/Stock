@@ -6,6 +6,7 @@ import {join} from 'node:path';
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import {buildRuleObservation} from '../lib/krx-fallback.js';
+import {planKrxPortfolio} from '../public/krx-sweep.js';
 
 const run=promisify(execFile);
 const now=new Date('2026-12-04T10:35:00+09:00');
@@ -19,6 +20,43 @@ const packet={
   ]},daily:[{symbol:'000001',sessions:25}],issues:[{symbol:'000002',issue:'private verbose error'}],
   roundTripCostBps:{'000001':22}
 };
+function heldFixture(){
+  const p=structuredClone(packet);
+  p.mode='urgent';
+  p.portfolioBaseline={version:1,source:'configured',symbols:['000001','000002','000004']};
+  p.facts=[{symbol:'000001',fresh:true},{symbol:'000002',fresh:true},{symbol:'000003',fresh:true}];
+  p.draft.rows[1].quoteAt=p.draft.rows[0].quoteAt;
+  p.issues=[];
+  return p;
+}
+test('incomplete roster preserves verified urgent holding alerts but keeps model review closed',()=>{
+  const p=heldFixture();
+  const plan=planKrxPortfolio(p,now);
+  assert.equal(plan.sweep.complete,false);
+  assert.deepEqual(plan.urgent,[]);
+  const r=buildRuleObservation(p,{now});
+  assert.deepEqual(r.ruleReport.holdingAlerts,{
+    source:'configured',
+    verifiedUrgent:[{symbol:'000001',trigger:'price'}],
+    unverified:[
+      {symbol:'000002',reason:'완료 일봉 또는 자료 미확인'},
+      {symbol:'000004',reason:'목록에서 누락'},
+    ],
+  });
+  assert.equal(r.observationOnly,true);
+  assert.ok(r.rows.every(row=>!('targetBps' in row)));
+});
+
+test('unverified or outdated holdings are never promoted into local verified alerts',()=>{
+  const p=heldFixture();
+  p.facts[0].fresh=false;
+  const r=buildRuleObservation(p,{now});
+  assert.deepEqual(r.ruleReport.holdingAlerts.verifiedUrgent,[]);
+  assert.deepEqual(r.ruleReport.holdingAlerts.unverified[0],{symbol:'000001',reason:'최신 완료 시세 미확인'});
+  p.facts[0].fresh=true;
+  const old=buildRuleObservation(p,{now:new Date('2026-12-04T11:05:00+09:00')});
+  assert.deepEqual(old.ruleReport.holdingAlerts.verifiedUrgent,[]);
+});
 test('offline observation never produces allocations or fake jury and checks actual portfolio exposures',()=>{
   const r=buildRuleObservation(packet,{now});
   assert.equal(r.engine,'local-rules');
@@ -47,7 +85,7 @@ test('stale packet cannot turn a past signal into a current one; missing portfol
 test('actual automatic CLI with missing usage falls back locally even when auto is enabled',async()=>{
   const dir=await mkdtemp(join(tmpdir(),'stock-fallback-'));
   try {
-    const p=structuredClone(packet), now=Date.now(), file=join(dir,'check.json');
+    const p=heldFixture(), now=Date.now(), file=join(dir,'check.json');
     p.mode='data'; p.draft.checkedAt=new Date(now).toISOString();
     p.draft.rows=p.draft.rows.map(row=>({...row,quoteAt:new Date(now-5000).toISOString()}));
     await writeFile(file,JSON.stringify(p));
@@ -59,6 +97,9 @@ test('actual automatic CLI with missing usage falls back locally even when auto 
     const saved=JSON.parse(await readFile(fallback.file,'utf8'));
     assert.equal(saved.engine,'local-rules');
     assert.equal(saved.observationOnly,true);
+    assert.deepEqual(fallback.holdingAlerts,saved.ruleReport.holdingAlerts);
+    assert.deepEqual(fallback.holdingAlerts.verifiedUrgent,[{symbol:'000001',trigger:'price'}]);
+    assert.deepEqual(fallback.holdingAlerts.unverified.map(row=>row.symbol),['000002','000004']);
     assert.ok(saved.rows.every(row=>!('targetBps' in row)));
   } finally {await rm(dir,{recursive:true,force:true});}
 });
