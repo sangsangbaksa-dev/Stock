@@ -49,7 +49,7 @@ export function startCommandForm(doc,win) {
   const mode=el('mode'), until=el('until'), note=el('note'), save=el('save'), download=el('download'),status=el('status');
   const publish=el('publish'), unlockForm=el('unlock-form'), credential=el('access-code'),
     unlock=el('unlock'), connected=el('connected'), sync=el('sync-status'), version=el('version');
-  let session=null, syncing=false, dirty=false, staleDraft=false, reauthRevision=null, lastChecked=0, polling=false;
+  let session=null, syncing=false, dirty=false, staleDraft=false, editRevision=null, lastChecked=0, polling=false;
   let draft=blank();
   let healthyStorage=true, hasLocalDraft=false;
   const setStatus=(message,error=false)=>{
@@ -92,6 +92,7 @@ export function startCommandForm(doc,win) {
   form.addEventListener('submit',event=>event.preventDefault());
   form.addEventListener('input',()=>{
     dates();
+    if(!dirty&&session?.role==='owner') editRevision=session.revision;
     dirty=true;
     setStatus('변경사항이 아직 저장되지 않았습니다.');
   });
@@ -104,6 +105,8 @@ export function startCommandForm(doc,win) {
       draft=record;
       hasLocalDraft=true;
       dirty=false;
+      editRevision=null;
+      staleDraft=false;
       setStatus('이 브라우저에만 저장했습니다. 터미널에는 아직 적용되지 않았습니다.');
     } catch {
       setStatus('이 브라우저에서 저장하지 못했습니다. JSON 다운로드는 사용할 수 있습니다.',true);
@@ -120,7 +123,7 @@ export function startCommandForm(doc,win) {
       note.value=record.note;
       dates();
     };
-    const summary=el('summary'), loadDraft=el('load-draft'), accountEntry=el('account-entry'),
+    const summary=el('summary'), loadDraft=el('load-draft'), keepLocal=el('keep-local'), accountEntry=el('account-entry'),
       accountHelp=el('account-help'), passkey=el('passkey'), code=el('code'), codeTitle=el('code-title'),
       credentialLabel=el('credential-label'), credentialHelp=el('credential-help');
     let accountInfo;
@@ -168,6 +171,10 @@ export function startCommandForm(doc,win) {
         loadDraft.hidden=!editing||!hasLocalDraft;
         loadDraft.disabled=!editing||syncing||staleDraft||!hasLocalDraft;
       }
+      if(keepLocal){
+        keepLocal.hidden=!editing||!staleDraft;
+        keepLocal.disabled=!editing||!staleDraft||syncing;
+      }
       unlock.disabled=syncing;
       el('refresh').disabled=syncing;
       el('lock').disabled=syncing;
@@ -196,11 +203,13 @@ export function startCommandForm(doc,win) {
       error.status===503?'공유 설정을 사용할 수 없습니다. 이 기기의 초안과 JSON은 사용할 수 있습니다.':
       error.status===400?'명령 형식과 종료일을 확인하세요.':'공유 명령에 연결하지 못했습니다.';
     function loseSession(){
-      if(session?.role==='owner'&&dirty) reauthRevision=session.revision;
+      const keep=session?.role==='owner'&&dirty;
       session=null;
-      if(!reauthRevision) {
+      staleDraft=false;
+      if(!keep) {
         show(draft);
         dirty=false;
+        editRevision=null;
       }
       updateSync('이 기기의 연결이 끝났습니다. 계정에 다시 로그인하면 공유본을 열 수 있습니다.',true);
     }
@@ -223,23 +232,27 @@ export function startCommandForm(doc,win) {
     function applySession(next,{keepDraft=false}={}){
       session=next;
       const keep=keepDraft&&dirty&&session.role==='owner';
-      staleDraft=!!keep&&reauthRevision!==null&&reauthRevision!==session.revision;
-      reauthRevision=null;
+      // Keep the revision the draft was based on separate from the current shared revision.
+      if(keep&&editRevision===null) editRevision=session.revision;
+      staleDraft=!!keep&&editRevision!==session.revision;
       if (!keep) {
         show(session.command??blank());
         dirty=false;
+        editRevision=null;
         setStatus('');
       } else if (!staleDraft) {
         setStatus('이 기기에서 편집 중인 내용은 아직 공유되지 않았습니다.');
       }
-      if (staleDraft) updateSync('연결이 끝난 사이 다른 기기에서 바뀌었습니다. 편집본을 따로 복사한 뒤 공유본을 다시 불러오세요.',true);
+      if (staleDraft) updateSync('다른 기기에서 공유 명령을 변경했습니다. 현재 공유 명령을 확인하세요. 편집 중인 내용은 그대로 두었습니다.',true);
       else updateSync(session.role==='owner'?'계정이 연결되었습니다. 공유 저장을 누르면 다른 기기에서 읽을 수 있습니다.':
         '읽기 전용입니다. 공유 명령을 수정할 수 없습니다.');
     }
     async function refresh(options){
       lastChecked=Date.now();
-      applySession(await query('GET'),options);
-      if (session.role==='reader') await loadAccount();
+      const next=await query('GET');
+      if(options?.keepDraft&&dirty&&session?.role==='owner'&&next.role==='reader') loseSession();
+      else applySession(next,options);
+      if (next.role==='reader') await loadAccount();
     }
     passkey?.addEventListener('click',()=>{
       if(!canSignIn()||!confirmPasskeyTransition(win,accountInfo)) return;
@@ -272,7 +285,7 @@ export function startCommandForm(doc,win) {
         session=null;
         dirty=false;
         staleDraft=false;
-        reauthRevision=null;
+        editRevision=null;
         show(draft);
         await loadAccount();
         updateSync('이 기기를 잠갔습니다. 공유본을 열려면 다시 로그인하세요.');
@@ -282,17 +295,47 @@ export function startCommandForm(doc,win) {
       if(session?.role!=='owner'||syncing||staleDraft||!hasLocalDraft) return;
       if(dirty&&!win.confirm('편집 중인 내용을 이 기기에 저장한 초안으로 바꿀까요?')) return;
       show(draft);
+      editRevision=session.revision;
       dirty=true;
       const expired=draft.untilDate&&draft.untilDate<koreanCommandDay();
       setStatus(expired?'이 기기의 초안이 만료됐습니다. 종료일을 고친 뒤 공유 저장하세요.':
         '이 기기의 초안을 편집기에 불러왔습니다. 공유 저장 전에는 다른 기기에 보이지 않습니다.',!!expired);
     });
-    publish.addEventListener('click',()=>{
-      const record=read();
-      if(!record || session?.role!=='owner' || staleDraft) return;
+    keepLocal?.addEventListener('click',()=>{
+      if(session?.role!=='owner'||!staleDraft||!dirty||syncing) return;
+      const reviewed=session.revision;
       busy(async()=>{
-        session=await query('PUT',record,session.revision);
+        await refresh({keepDraft:true});
+        if(session?.role!=='owner') return;
+        if(session.revision!==reviewed){
+          updateSync('공유본이 다시 바뀌었습니다. 새 공유 명령을 확인한 뒤 편집본 유지를 다시 선택하세요.',true);
+          return;
+        }
+        editRevision=reviewed;
+        staleDraft=false;
+        setStatus('편집본을 유지했습니다. 확인 후 공유 저장을 눌러야 다른 기기에 반영됩니다.');
+        updateSync('최신 공유본을 확인했습니다. 편집 중인 내용은 아직 공유되지 않았습니다.');
+      });
+    });
+    publish.addEventListener('click',()=>{
+      if(session?.role!=='owner'||staleDraft||syncing) return;
+      const record=read();
+      if(!record) return;
+      busy(async()=>{
+        if(!dirty) {
+          editRevision=session.revision;
+          dirty=true;
+        }
+        try {session=await query('PUT',record,editRevision);}
+        catch(error){
+          if(error.status!==409) throw error;
+          staleDraft=true;
+          try {await refresh({keepDraft:true});}
+          catch(reloadError) {if(reloadError.status===401) throw reloadError;updateSync(failure(error),true);}
+          return;
+        }
         dirty=false;
+        editRevision=null;
         show(session.command);
         setStatus('공유 저장했습니다.');
         updateSync('같은 계정으로 로그인한 다른 기기에도 반영됩니다.');
@@ -301,9 +344,9 @@ export function startCommandForm(doc,win) {
     const panel=form.closest?.('[data-desk-view="commands"]');
     const visible=()=>!panel?.hidden&&doc.visibilityState!=='hidden';
     function checkVisible(){
-      if(!visible()||dirty||Date.now()-lastChecked<15000) return;
+      if(!visible()||polling||(!session&&dirty)||Date.now()-lastChecked<15000) return;
       busy(async()=>{
-        try {await refresh();}
+        try {await refresh({keepDraft:true});}
         catch(error) {
           if(error.status!==401||session) throw error;
           await loadAccount();
@@ -312,17 +355,21 @@ export function startCommandForm(doc,win) {
       });
     }
     async function poll(){
-      if(!visible()||!session||dirty||staleDraft||syncing||polling||Date.now()-lastChecked<25000) return;
+      if(!visible()||!session||syncing||polling||Date.now()-lastChecked<25000) return;
       const previous=session;
-      const stillCurrent=()=>session===previous&&!dirty&&!staleDraft&&!syncing&&visible();
+      const stillCurrent=()=>session===previous&&!syncing&&visible();
       polling=true;
       lastChecked=Date.now();
       try {
         const next=await query('GET');
         if(!stillCurrent()) return;
         if(next.revision!==previous.revision||next.role!==previous.role||next.effectiveMode!==previous.effectiveMode||next.expired!==previous.expired){
-          applySession(next);
-          updateSync('다른 기기의 변경사항 또는 만료 상태를 반영했습니다.');
+          if(dirty&&previous.role==='owner'&&next.role==='reader'){
+            await busy(async()=>{loseSession();await loadAccount();});
+            return;
+          }
+          applySession(next,{keepDraft:true});
+          if(!staleDraft) updateSync('다른 기기의 변경사항 또는 만료 상태를 반영했습니다.');
           paint();
         }
       }catch(error) {

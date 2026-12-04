@@ -143,7 +143,7 @@ function accountUi({owner=false,allowPending=false,pending=false,authenticate=tr
     'command-connected','command-sync-status','command-version','command-refresh','command-lock','command-load-draft',
     'command-summary','command-live-mode','command-live-until','command-live-note','command-account-entry',
     'command-account-help','command-passkey','command-code','command-code-title','command-credential-label',
-    'command-credential-help'];
+    'command-credential-help','command-keep-local'];
   class Node extends EventTarget {
     dataset={};
     open=false;
@@ -179,7 +179,7 @@ function accountUi({owner=false,allowPending=false,pending=false,authenticate=tr
       assert.equal(cache,'no-store');
       assert.equal(credentials,'same-origin');
       const payload=body?JSON.parse(body):null;
-      calls.push({url,method,payload});
+      calls.push({url,method,payload,revision:headers?.['If-Match']});
       if (url==='/api/owner-passkey') {
         if(method==='GET')return Response.json({enabled:true,active:!pending,pending});
         if(payload.action==='login-options')return Response.json({challenge:'fixture'});
@@ -275,17 +275,29 @@ test('two account sessions sync the complete record; a dirty or hidden editor is
   now+=30000;
   await mobile.poll();
   assert.equal(mobile.get('note').value,'다른 기기에서 쓰는 중');
-  assert.equal(mobile.calls.length,2);
-  mobile.get('publish').click();
-  await rendered();
+  assert.equal(mobile.get('live-note').textContent,'데스크톱에서 다시 저장');
+  assert.equal(mobile.get('keep-local').hidden,false);
   assert.equal(mobile.get('publish').disabled,true);
-  assert.match(mobile.get('sync-status').textContent,/다른 기기에서 먼저 저장/);
-  mobile.get('refresh').click(); // confirmation denies discarding unsaved changes.
+  assert.match(mobile.get('sync-status').textContent,/다른 기기에서 공유 명령을 변경/);
+  mobile.get('publish').click(); // A stale editor cannot send any write.
+  mobile.get('refresh').click(); // Confirmation denies discarding unsaved changes.
   await rendered();
-  assert.equal(mobile.calls.length,3);
+  assert.deepEqual(mobile.calls.map(e=>e.method),['GET','GET','GET']);
   desktop.panel.hidden=true;
   await desktop.poll();
   assert.deepEqual(desktop.calls.map(e=>e.method),['GET','PUT','PUT']);
+
+  mobile.get('keep-local').click(); // Explicitly keeping the draft checks the latest version again.
+  await rendered();
+  assert.equal(mobile.get('note').value,'다른 기기에서 쓰는 중');
+  assert.equal(mobile.get('publish').disabled,false);
+  assert.equal(mobile.get('keep-local').hidden,true);
+  assert.equal(sharedState.record.note,'데스크톱에서 다시 저장');
+  mobile.get('publish').click();
+  await rendered();
+  assert.deepEqual(mobile.calls.map(e=>e.method),['GET','GET','GET','GET','PUT']);
+  assert.equal(mobile.calls.at(-1).revision,'"rev3"');
+  assert.equal(sharedState.record.note,'다른 기기에서 쓰는 중');
 });
 
 test('session expiry stops displaying a previously shared command and restores the account entry',async(t)=>{
@@ -301,4 +313,74 @@ test('session expiry stops displaying a previously shared command and restores t
   assert.equal(f.get('summary').hidden,true);
   assert.equal(f.get('note').value,'');
   assert.match(f.get('sync-status').textContent,/연결이 끝났습니다/);
+});
+
+
+test('a write conflict retrieves the latest version and cannot be cleared against a newer unseen revision',async()=>{
+  const command=note=>({version:1,mode:'normal',untilDate:null,note});
+  const sharedState={revision:1,record:command('편집 시작 기준')};
+  const f=accountUi({owner:true,sharedState});
+  await rendered();
+  f.get('mode').value='observe-only';
+  f.get('until').value='2099-11-01';
+  f.get('note').value='내 초안';
+  f.form.dispatchEvent(new Event('input'));
+  sharedState.revision++;
+  sharedState.record=command('다른 기기 변경');
+  f.get('publish').click();
+  await rendered();
+  assert.deepEqual(f.calls.map(e=>e.method),['GET','PUT','GET']);
+  assert.equal(f.calls[1].revision,'"rev1"');
+  assert.equal(f.get('note').value,'내 초안');
+  assert.equal(f.get('live-note').textContent,'다른 기기 변경');
+  assert.equal(f.get('publish').disabled,true);
+
+  sharedState.revision++;
+  sharedState.record=command('새로운 다른 기기 변경');
+  f.get('keep-local').click();
+  await rendered();
+  assert.equal(f.get('live-note').textContent,'새로운 다른 기기 변경');
+  assert.equal(f.get('publish').disabled,true);
+  assert.match(f.get('sync-status').textContent,/공유본이 다시 바뀌었습니다/);
+  assert.equal(f.get('note').value,'내 초안');
+  f.get('keep-local').click();
+  await rendered();
+  assert.equal(f.get('publish').disabled,false);
+
+  sharedState.revision++;
+  sharedState.record=command('마지막 순간에 저장');
+  f.get('publish').click();
+  await rendered();
+  assert.equal(f.calls.at(-2).revision,'"rev3"');
+  assert.deepEqual(f.calls.at(-2).payload,{version:1,mode:'observe-only',untilDate:'2099-11-01',note:'내 초안'});
+  assert.equal(f.get('mode').value,'observe-only');
+  assert.equal(f.get('until').value,'2099-11-01');
+  assert.equal(f.get('live-note').textContent,'마지막 순간에 저장');
+  assert.equal(f.get('publish').disabled,true);
+  assert.equal(sharedState.record.note,'마지막 순간에 저장');
+});
+
+test('expiry during editing hides the shared command without losing the draft or resetting its original revision',async(t)=>{
+  let now=Date.now();
+  t.mock.method(Date,'now',()=>now);
+  const sharedState={revision:1,record:{version:1,mode:'normal',untilDate:null,note:'최초 공유본'}};
+  const f=accountUi({owner:true,sharedState});
+  await rendered();
+  f.get('note').value='만료 전부터 작성한 메모';
+  f.form.dispatchEvent(new Event('input'));
+  f.expire();
+  now+=30000;
+  await f.poll();
+  assert.equal(f.get('passkey').hidden,false);
+  assert.equal(f.get('publish').hidden,true);
+  assert.equal(f.get('live-note').textContent,'');
+  assert.equal(f.get('note').value,'만료 전부터 작성한 메모');
+  sharedState.revision++;
+  sharedState.record={...sharedState.record,note:'다시 로그인하기 전 변경'};
+  f.get('passkey').click();
+  await rendered();
+  assert.equal(f.get('note').value,'만료 전부터 작성한 메모');
+  assert.equal(f.get('live-note').textContent,'다시 로그인하기 전 변경');
+  assert.equal(f.get('publish').disabled,true);
+  assert.equal(f.get('keep-local').hidden,false);
 });
