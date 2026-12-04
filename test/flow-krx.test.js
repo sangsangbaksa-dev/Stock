@@ -21,6 +21,7 @@ test('KRX graph keeps ordinary/urgent Claude and rules-only lanes separate from 
   ]);
   assert.equal(krxFlowNodes.sonnet.tag,'Sonnet');
   assert.equal(krxFlowNodes.opus.tag,'Opus');
+  assert.equal(krxFlowNodes.triage.tag,'Opus · High');
   const slotLimit='30분 구간 상한 일반 '+krxSlotCaps.full+'회 / 긴급 '+krxSlotCaps.urgent+'회';
   assert.ok(krxFlowNodes.sonnet.detail.includes(slotLimit));
   assert.ok(krxFlowNodes.opus.detail.includes(slotLimit));
@@ -65,14 +66,17 @@ function mockElement(tag) {
   return {tag,children:[],attributes:{},dataset:{},events:{},parentElement:null,
     classes:new Set(),styleProps:{},
     classList:{add(...names){names.forEach(name=>this.owner.classes.add(name));}},
-    style:{setProperty(name,value){this.owner.styleProps[name]=value;}},
+    style:{setProperty(name,value){this.owner.styleProps[name]=value;},removeProperty(name){delete this.owner.styleProps[name];}},
     getBoundingClientRect(){return {width:0}},
+    focus(options){this.focused=options},
+    scrollIntoView(options){this.scrolled=options},
     append(...nodes){for (const node of nodes) {
       if (node.parentElement) node.parentElement.children=node.parentElement.children.filter(x=>x!==node);
       node.parentElement=this; this.children.push(node);
     }},
     replaceChildren(...nodes){for(const node of this.children)node.parentElement=null;this.children=[];this.append(...nodes)},
     setAttribute(name,value){this.attributes[name]=value},
+    getAttribute(name){return this.attributes[name]??null},
     removeAttribute(name){delete this.attributes[name]},
     addEventListener(name,fn){this.events[name]=fn},
     querySelector(selector){return selector.startsWith('.')?this.children.find(n=>n.className===selector.slice(1)):null}
@@ -94,8 +98,10 @@ test('desktop and portrait share every connection; selecting a role retains an h
   board.append(graph,legend,details);
   const ids={'flow-map':graph,'flow-details':details,'flow-state':badge};
   const before=globalThis.document, priorObserver=globalThis.ResizeObserver;
-  let disconnected=0, resized;
-  globalThis.document={createElement:createMock,createElementNS:(_ns,tag)=>createMock(tag),getElementById:id=>ids[id]};
+  let disconnected=0, resized, mastHeight=70;
+  const mast={getBoundingClientRect:()=>({height:mastHeight})};
+  globalThis.document={createElement:createMock,createElementNS:(_ns,tag)=>createMock(tag),getElementById:id=>ids[id],
+    querySelector:selector=>selector==='.desk-mast'?mast:null};
   globalThis.ResizeObserver=class {
     constructor(fn){resized=fn;} observe(){} disconnect(){disconnected++;}
   };
@@ -123,6 +129,23 @@ test('desktop and portrait share every connection; selecting a role retains an h
   assert.equal(gate.attributes['aria-pressed'],'true');
   assert.equal(byClass(details,'krx-network-detail-title').textContent,krxFlowNodes.gate.label);
   assert.equal(byClass(details,'krx-network-detail-link').href,'/?view=commands');
+  const shortcuts=byClass(graph,'krx-network-jumps').children;
+  assert.equal(shortcuts[0].attributes['aria-current'],'true');
+  shortcuts[2].events.click();
+  assert.equal(shortcuts[0].attributes['aria-current'],undefined);
+  assert.equal(shortcuts[2].attributes['aria-current'],'true');
+  assert.equal(byClass(graph,'krx-network-selected-title').textContent,krxFlowNodes.opus.label);
+  const action=byClass(graph,'krx-network-pane-button');
+  action.events.click();
+  const heading=byClass(details,'krx-network-detail-title');
+  assert.equal(heading.focused.preventScroll,true);
+  assert.equal(heading.scrolled.block,'nearest');
+  const roles=flatten(details).filter(n=>n.className==='krx-network-detail-link');
+  roles.find(n=>n.textContent===krxFlowNodes.rules.label).events.click();
+  assert.equal(heading.textContent,krxFlowNodes.rules.label);
+  assert.equal(shortcuts[3].attributes['aria-current'],'true');
+  byClass(details,'krx-network-pane-button').events.click();
+  assert.equal(nodes.find(n=>n.dataset.flowNode==='rules').scrolled.block,'nearest');
   risk.events.click();
   assert.equal(risk.attributes['aria-pressed'],'true');
   assert.equal(gate.attributes['aria-pressed'],'false');
@@ -133,8 +156,20 @@ test('desktop and portrait share every connection; selecting a role retains an h
   assert.equal(svg.attributes.viewBox,'0 0 1160 664');
   const viewport=byClass(graph,'krx-network-viewport');
   const left=wires[0].attributes.d;
-  viewport.clientWidth=290;
+  const view=byClass(graph,'krx-network-view');
+  assert.equal(view.hidden,true);
+  assert.equal(view.children[1].disabled,true);
+  assert.equal(board.styleProps['--network-scroll-clearance'],'82px');
+  viewport.clientWidth=720;
   resized();
+  assert.equal(view.hidden,false);
+  assert.equal(view.children[1].disabled,false);
+  assert.equal(byClass(graph,'krx-network-canvas').styleProps['--map-scale'],'1.2');
+  assert.equal(svg.attributes.viewBox,'0 0 350 580');
+  viewport.clientWidth=290;
+  mastHeight=178;
+  resized();
+  assert.equal(board.styleProps['--network-scroll-clearance'],'190px');
   assert.equal(svg.attributes.viewBox,'0 0 350 580');
   assert.notEqual(wires[0].attributes.d,left);
   assert.equal(byClass(graph,'krx-network-canvas').dataset.compact,'true');
@@ -170,6 +205,7 @@ test('desktop and portrait share every connection; selecting a role retains an h
   updateFlow('desktop',null,'US');
   assert.equal(graph.dataset.flowMarket,'US');
   assert.equal(details.parentElement,board);
+  assert.equal(board.styleProps['--network-scroll-clearance'],undefined);
   assert.ok(!flatten(graph).some(n=>n===svg));
   assert.equal(graph.children.find(n=>n.dataset.stage==='market').children[0].textContent,'Alpaca IEX');
   updateFlow('desktop',null,'KRX');
