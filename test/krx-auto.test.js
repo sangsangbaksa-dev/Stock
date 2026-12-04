@@ -69,11 +69,11 @@ test('error latches automatic analysis for the rest of the trading day',async()=
   } finally { await rm(folder,{recursive:true,force:true}); }
 });
 
-test('an expired or newly high usage meter after authentication blocks dispatch without spending the reservation',async t=>{
+test('changed usage after authentication fails closed without spending the reservation',async t=>{
   const now=new Date(start+2*m),day=seoulDay(now);
   let elapsed=0;
   t.mock.method(Date,'now',()=>+now+elapsed);
-  for (const failure of ['expired','hot','reduced']) {
+  for (const failure of ['expired','hot','reduced','raised']) {
     const folder=await mkdtemp(join(tmpdir(),'krx-auto-meter-'));
     try {
       elapsed=0;
@@ -91,24 +91,31 @@ test('an expired or newly high usage meter after authentication blocks dispatch 
             elapsed=1000;
             if (failure==='hot') await meter(+now,85);
             if (failure==='reduced') await meter(+now,10,200);
+            if (failure==='raised') await meter(+now,10,40);
           }
         },
         ask(){asks++;return [];}
       });
       const blocked=await runKrxAutomatic(folder,file,{now,clientFactory});
       assert.equal(blocked.mode,'observe');
-      assert.match(blocked.reason,failure==='expired'?/20분 이내/:failure==='hot'?/구독 여유/:/뒤 구간 또는 긴급 예산/);
+      assert.match(blocked.reason,failure==='expired'?/20분 이내/:failure==='hot'?/구독 여유/:
+        failure==='reduced'?/뒤 구간 또는 긴급 예산/:/기록된 사용량이 증가/);
       assert.equal(verifies,1);
       assert.equal(asks,0);
       assert.deepEqual(await readdir(join(folder,day,'claims')),[]);
       await assert.rejects(readFile(join(folder,day+'-auto-stop.json')),{code:'ENOENT'});
 
-      await meter(+now,10);
+      await meter(+now,10,failure==='raised'?40:0);
       const retried=await runKrxAutomatic(folder,file,{now,clientFactory});
       assert.equal(retried.mode,'watched');
       assert.equal(retried.role,urgent?'urgent':'full');
       assert.equal(asks,1);
-      assert.equal((await readdir(join(folder,day,'claims'))).length,1);
+      const claims=join(folder,day,'claims'),files=await readdir(claims);
+      assert.equal(files.length,1);
+      if (failure==='raised') {
+        const saved=JSON.parse(await readFile(join(claims,files[0]),'utf8'));
+        assert.equal(saved.protectedUsedBps,40+saved.reserveBps);
+      }
     } finally { await rm(folder,{recursive:true,force:true}); }
   }
 });
