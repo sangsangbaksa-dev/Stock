@@ -41,10 +41,10 @@ async function fixture(t,{edit=()=>{},items=[irrelevant,waiting,trigger,alternat
 }
 
 test('the exact ready material story survives unrelated first news and another with identical text',async t=>{
-  const {folder,file,packet}=await fixture(t);
+  const {folder,file,packet}=await fixture(t,{items:[irrelevant,waiting,trigger,alternative,{...trigger}]});
   const binder=packet.draft.rows[0].newsTrigger;
   assert.deepEqual(binder,{key:symbol+':article:trigger',at:trigger.at,url:trigger.url});
-  assert.deepEqual(packet.facts[0].news.map(item=>item.providerId),['unrelated','waiting','trigger','different-id']);
+  assert.deepEqual(packet.facts[0].news.map(item=>item.providerId),['unrelated','waiting','trigger','different-id','trigger']);
   const asks=[];
   const {result,health}=await runKrxAutoCycle({file,now:()=>now,runClaude:()=>runKrxAutomatic(folder,file,{
     now,clientFactory:()=>({verify(){},ask(_model,prompt){
@@ -76,6 +76,9 @@ test('unresolvable news evidence is rules-only before authentication without con
     ['missing chosen event key',p=>p.eventKeys=p.eventKeys.filter(value=>value!==symbol+':article:trigger')],
     ['source mismatch',p=>p.draft.rows[0].sources=p.draft.rows[0].sources.filter(source=>source.url!==trigger.url)],
     ['conflicting copy',p=>p.facts[0].news.push({...trigger,headline:'불일치'})],
+    ['one provider ID with two URLs',p=>p.facts[0].news.push({...trigger,url:alternative.url})],
+    ['one provider ID with two timestamps',p=>p.facts[0].news.push({...trigger,at:waiting.at})],
+    ['one provider ID with conflicting material classification',p=>p.facts[0].news.push({...trigger,material:false})],
     ['price bar not the one completed after publication',p=>p.facts[0].bars=[bar(start)]],
   ];
   for(const [label,edit] of edits) await t.test(label,async t=>{
