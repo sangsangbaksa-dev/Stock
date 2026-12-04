@@ -24,12 +24,16 @@ export function createFlowRecordsPanel(doc,highlight) {
   panel.append(el('summary','불러온 실행 기록'),intro,empty,view);
   let records=noFlowRecords, lastDay, index=0;
   const option=(label,value)=>{const node=el('option',label);node.value=String(value);return node;};
-  function fillSymbols() {
+  function fillSymbols(preferred) {
     const entry=records[index];
     const rows=entry?.rows||[];
     symbolLabel.hidden=!rows.length;
-    symbol.replaceChildren(...rows.map(row=>option(row.name?row.name+' ('+row.symbol+')':row.symbol,row.symbol)));
-    symbol.value=rows[0]?.symbol||'';
+    symbol.replaceChildren(...rows.map(row=>{
+      const name=row.name?row.name+' ('+row.symbol+')':row.symbol;
+      const evidence=entry.kind==='watch'?(row.response?' · 응답 기록 있음':' · 응답 기록 없음'):'';
+      return option(name+evidence,row.symbol);
+    }));
+    symbol.value=(rows.find(row=>row.symbol===preferred)||rows.find(row=>row.response)||rows[0])?.symbol||'';
   }
   function field(label,value) {
     const entry=el('div');
@@ -50,7 +54,7 @@ export function createFlowRecordsPanel(doc,highlight) {
     age.textContent=recordedTime(entry.at)+' · '+(freshness?.text||'시각 확인 불가');
     age.dataset.freshness=freshness?.status||'unknown';
     field('파일에 기록된 결과',entry.status);
-    if(entry.model) field('자동 검토 수',entry.model.requested+'종목 요청 · '+entry.model.responded+'종목 응답 기록');
+    if(entry.model) field('회차 전체 자동 검토 수',entry.model.requested+'종목 요청 · '+entry.model.responded+'종목 응답 기록');
     if(entry.startedAt) field('자동 점검 전체 소요',entry.cycleSeconds+'초 · '+recordedTime(entry.startedAt)+' 시작');
     if(entry.generatedAt) field('규칙 기록 생성',recordedTime(entry.generatedAt));
     if(entry.ledgerAt) field('원장 저장 시각',recordedTime(entry.ledgerAt));
@@ -63,6 +67,8 @@ export function createFlowRecordsPanel(doc,highlight) {
       field('정제 응답 해시 (SHA-256)',trace.replySha256);
     }
     if(row) {
+      if(entry.dispatch) field('회차와 종목의 구분',row.response?'요청 모델과 시간은 회차 전체 기록입니다.':
+        '요청 모델과 시간은 회차 전체 기록입니다. 이 종목이 요청에 포함됐는지는 확인할 수 없습니다.');
       field('종목 경로',routes[row.route]+' · 배정만으로는 실행을 증명하지 않음');
       if(entry.kind==='watch') field('종목의 자동 응답',row.response?'응답이 파일에 기록됨':'확인할 수 있는 응답 기록 없음');
       field('시세 시각',recordedTime(row.quoteAt));
@@ -105,11 +111,13 @@ export function createFlowRecordsPanel(doc,highlight) {
     lastDay=today;
     if(records!==next) {
       if(!records.length&&next.length) panel.open=true;
+      const prior=records[index], priorSymbol=symbol.value;
       records=next;
-      index=0;
+      const retained=records.indexOf(prior);
+      index=Math.max(0,retained);
       round.replaceChildren(...records.map((entry,i)=>option((i+1)+'. '+recordedTime(entry.at)+' · '+entry.label,i)));
-      round.value='0';
-      fillSymbols();
+      round.value=String(index);
+      fillSymbols(retained>=0?priorSymbol:undefined);
     }
     draw(now);
   }};
