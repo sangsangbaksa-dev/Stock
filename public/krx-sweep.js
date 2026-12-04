@@ -46,12 +46,13 @@ function classify(row,fact,checkedAt) {
 
 // Score only observed downside from the current or carried completed candle. A news flag
 // is not a loss estimate, and a fresh quote cannot make an old shock current again.
-function observedDecline(row,fact) {
-  const decline=value=>Number.isFinite(value)&&value>-1&&value<0?-value:0;
+export function observedKrxDecline(row,fact) {
+  const decline=value=>Number.isFinite(value)&&value>-1?Math.max(0,-value):null;
   const quote=Date.parse(row.quoteAt);
   const shockAge=quote-Date.parse(fact.priceShock?.at);
-  const recentShock=shockAge>=0&&shockAge<=krxBarMs?decline(fact.priceShock.move):0;
-  return Math.max(decline(fact.move),recentShock);
+  const recentShock=shockAge>=0&&shockAge<=krxBarMs?decline(fact.priceShock.move):null;
+  const current=decline(fact.move);
+  return current===null&&recentShock===null?null:Math.max(current??0,recentShock??0);
 }
 
 export function planKrxPortfolio(packet,now=Date.parse(packet?.draft?.checkedAt)) {
@@ -113,7 +114,7 @@ export function planKrxPortfolio(packet,now=Date.parse(packet?.draft?.checkedAt)
     .map(row=>{
       const held=focus.has(row.symbol);
       const bps=source==='configured'?row.currentBps:paperWeights.get(row.symbol);
-      const decline=observedDecline(row,facts.get(row.symbol));
+      const decline=observedKrxDecline(row,facts.get(row.symbol))??0;
       // Use micro-basis-points so mathematically equal estimates have a stable tie-break.
       const impact=held&&weight(bps)?Math.round(bps*decline*1e6):0;
       return {symbol:row.symbol,impact,held,decline};
