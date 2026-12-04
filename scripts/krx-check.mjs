@@ -4,6 +4,7 @@ import {randomUUID} from 'node:crypto';
 import {candidateRotation,fetchUniverse,markets,seoulDay,selectCoverage} from '../lib/krx-universe.js';
 import {loadStock,sessionTiming,ordinarySlots,verifyStockHistory} from '../lib/krx-feed.js';
 import {buildDesktopCheck} from '../lib/desktop-check.js';
+import {loadKrxIndependentEvidence} from '../lib/krx-manual-proof.js';
 import {krxSymbol} from '../public/krx-result.js';
 import {krxReviewPolicy,priceOrigin,validKrxCost} from '../public/trade-case.js';
 import {krxBudgetId,observedUsage} from '../public/krx-budget.js';
@@ -119,6 +120,7 @@ async function scan() {
     }
     packet.roundTripCostBps=Object.fromEntries(coverage.map(({symbol})=>[symbol,costs[symbol]??costs.default??null]));
     packet.priceEvidenceIds=Object.fromEntries(packet.facts.filter(f=>f.fresh).map(f=>[f.symbol,priceOrigin(f.symbol)]));
+    packet.independentEvidence=await loadKrxIndependentEvidence(root,packet.draft.rows,packet.draft.checkedAt);
     packet.draft.market='KRX';
     packet.draft.rows.forEach((row,i)=>Object.assign(row,{name:coverage[i].name,listingMarket:coverage[i].market,
       ...listingIndustry(coverage[i],sectors,industries)}));
