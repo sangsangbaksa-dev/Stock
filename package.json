@@ -23,6 +23,7 @@
     "kr:sectors": "node scripts/krx-check.mjs sectors"
   },
   "dependencies": {
+    "@simplewebauthn/server": "13.3.0",
     "@vercel/blob": "^2.9.0"
   }
 }

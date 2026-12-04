@@ -1,0 +1,10 @@
+.account-card{display:grid;gap:12px}
+.account-card h3{margin:0!important}
+.account-card .command-shared-summary{margin:5px 0}
+.account-link{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:9px 13px;border:1px solid #59674f;border-radius:7px;color:var(--text);font-size:.875rem;font-weight:600}
+.account-link:hover,.account-link:focus-visible{border-color:var(--lime);outline:2px solid var(--lime);outline-offset:2px}
+.account-shell [hidden]{display:none!important}
+@media(max-width:650px){
+  .desk-page .desk-nav{grid-template-columns:repeat(6,minmax(0,1fr))}
+  .desk-page .desk-nav a{white-space:normal;overflow-wrap:anywhere;text-align:center;line-height:1.15}
+}
