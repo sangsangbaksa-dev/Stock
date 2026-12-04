@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
 import {scan,parseReview,latest} from '../lib/pipeline.js';
 import {stages,teams} from '../lib/teams.js';
 import scanRoute from '../api/scan.js';
@@ -9,9 +10,12 @@ const universe = ['AAPL','MSFT','NVDA','GOOGL','JPM','UNH','XOM','PG','CAT','AMZ
 const urgent = 'AMZN';
 
 test('role budget and model assignments',()=>{
-  assert.deepEqual(teams.map(team=>[team.name,team.roles.length]),[['Sonnet',4],['Opus',9],['Fable',7]]);
-  assert.equal(stages.find(stage=>stage.id==='triage').name,'Fable');
+  assert.deepEqual(teams.map(team=>[team.name,team.roles.length]),[['Sonnet',4],['Opus',10],['Fable',6]]);
+  assert.equal(stages.find(stage=>stage.id==='triage').name,'Opus');
   assert.equal(stages.find(stage=>stage.id==='judge').name,'Fable');
+  const triageAgent = readFileSync(new URL('../.claude/agents/debate-triage.md', import.meta.url),'utf8').split('---')[1];
+  assert.match(triageAgent,/^model: opus$/m);
+  assert.match(triageAgent,/^effort: low$/m);
   assert.equal(stages.find(stage=>stage.id==='audit').name,'Opus');
   assert.throws(()=>parseReview('[{"id":1,"status":"buy","note":"bad"}]',stages.at(-1)));
   const judge = stages.find(stage=>stage.id==='judge');
@@ -91,7 +95,7 @@ function mockServices(t) {
   return {settings,chats};
 }
 
-test('Fable triages 10; only five enter debate, urgent bypasses jury and still reaches Fable',async t=>{
+test('Opus triages 10; only five enter debate, urgent bypasses jury and still reaches Fable',async t=>{
   const {settings,chats} = mockServices(t);
   assert.deepEqual(await scan(now),{state:'complete',decision:'watch'});
   const {snapshot} = await latest();
@@ -102,7 +106,7 @@ test('Fable triages 10; only five enter debate, urgent bypasses jury and still r
   assert.equal(snapshot.publication.news[0].headline,undefined);
   assert.equal(snapshot.performance.pending.orders.length,6);
   assert.ok(Date.parse(snapshot.performance.pending.at)>now.getTime());
-  assert.equal(chats.find(call=>call.role==='토론 선별').model,'claude-fable-5-2');
+  assert.equal(chats.find(call=>call.role==='토론 선별').model,'claude-opus-5-5');
   for (const call of chats.filter(call=>call.role.endsWith('토론') || call.role.endsWith('배심원'))) {
     assert.equal(call.facts.symbols.length,5);
     assert.ok(!call.facts.symbols.some(item=>item.symbol===urgent));
