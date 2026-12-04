@@ -1,5 +1,7 @@
 import {mkdir,readFile,readdir,rename,rm,writeFile} from 'node:fs/promises';
 import {basename,join,resolve} from 'node:path';
+import {createInterface} from 'node:readline/promises';
+import {checkKrxScaleApprovals,prepareKrxScaleApproval,saveKrxScaleApproval,validateKrxIndependentBasis} from '../lib/krx-manual-proof.js';
 import {buildDesktopCheck,calendarWindow,desktopSlot,validateDesktopAllocation} from '../lib/desktop-check.js';
 import {candidateSymbols,dailyFacts,market,marketCalendar,newsFacts} from '../lib/pipeline.js';
 import {desktopState} from '../public/desktop.js';
@@ -140,7 +142,13 @@ async function validate(file,packetFile,symbolCap) {
     const now=new Date();
     ledger=await recordDecision(join(root,'kr','decisions'),result,now,{
       freshOnly:true,claimScoped:true,
-      beforeRecord:()=>checkKrxBudgetClaim(join(root,'kr'),packetRaw,result,now)
+      beforeRecord:async()=>{
+        const folder=join(root,'kr');
+        const receipt=await checkKrxBudgetClaim(folder,packetRaw,result,now);
+        validateKrxIndependentBasis(packet,result);
+        await checkKrxScaleApprovals(folder,result,receipt,now);
+        return receipt;
+      }
     });
   }
   return {mode:'valid',file,...(ledger?{ledger}:{})};
@@ -168,6 +176,25 @@ async function claimDailyRole(role,packetFile) {
   }
 }
 
+async function confirmScale(packetFile,proofFile) {
+  if (!process.stdin.isTTY||!process.stdout.isTTY) throw Error('위험 승인 범위는 본인이 대화형 터미널에서 확인해야 합니다.');
+  const raw=await readFile(packetFile,'utf8'), packet=JSON.parse(raw), spec=await readJson(proofFile);
+  const row=packet.draft?.rows?.find(item=>item.symbol===spec?.symbol&&item.route==='skip');
+  if (!row) throw Error('일반 수동 검토권으로 승인한 종목만 확대할 수 있습니다.');
+  const proposed={...packet.draft,claimId:spec.claimId,rows:[{...row,route:'debate'}]};
+  const folder=join(root,'kr');
+  const verify=async(now)=>prepareKrxScaleApproval(raw,spec,await checkKrxBudgetClaim(folder,raw,proposed,now),now);
+  const preview=await verify(new Date());
+  const readline=createInterface({input:process.stdin,output:process.stdout});
+  try {
+    const answer=await readline.question('모의 '+preview.symbol+' 비중 범위 '+preview.minTargetBps+'–'+preview.maxTargetBps+
+      'bp를 본인이 확인했으면 “승인 '+preview.symbol+'”을 입력하세요: ');
+    if(answer.trim()!=='승인 '+preview.symbol) throw Error('위험 승인 범위를 저장하지 않았습니다.');
+  } finally {readline.close();}
+  const approval=await verify(new Date());
+  return {mode:'approved',symbol:approval.symbol,claimId:approval.claimId,file:await saveKrxScaleApproval(folder,approval)};
+}
+
 try {
   const args=process.argv.slice(2);
   if (!args.length) output(await check());
@@ -175,7 +202,8 @@ try {
   else if (args.length===3 && args[0]==='--validate-execution') output(await validate(args[1],args[2],3000));
   else if (args.length===3 && args[0]==='--claim-daily') output(await claimDailyRole(args[1],args[2]));
   else if (args.length===3 && args[0]==='--start-urgent') output(await startKrxManualUrgent(join(root,'kr'),await readFile(args[2],'utf8'),args[1]));
-  else throw Error('사용법: node scripts/desktop-check.mjs [--validate 결과.json 점검.json | --claim-daily 역할 점검.json | --start-urgent 검토권ID 점검.json]');
+  else if (args.length===3 && args[0]==='--approve-scale') output(await confirmScale(args[1],args[2]));
+  else throw Error('사용법: node scripts/desktop-check.mjs [--validate 결과.json 점검.json | --claim-daily 역할 점검.json | --start-urgent 검토권ID 점검.json | --approve-scale 점검.json 승인정보.json]');
 } catch(error) {
   console.error(error.message);
   process.exitCode=1;

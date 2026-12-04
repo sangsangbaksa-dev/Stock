@@ -85,3 +85,19 @@ test('a crash after partial watch resumes only the bound unanswered rules step',
   assert.equal((await f.run()).health.state,'duplicate');
   assert.deepEqual(f.counts(),{model:0,fallback:1});
 });
+
+test('an empty-response receipt resumes only the previously requested names and does not send again',async t=>{
+  const f=await fixture(t);
+  const {beginKrxDispatchProvenance}=await import('../lib/krx-dispatch-provenance.js');
+  const requested=['005930'];
+  const hash=createHash('sha256').update(JSON.stringify(packet)).digest('hex');
+  await save(join(f.claims,stamp+'-1.json'),{automatic:true,packetHash:hash,checkedAt,slot:stamp,role:'urgent',symbols:requested});
+  const tracer=beginKrxDispatchProvenance('claude-opus-5-5',{rows:[{symbol:'005930'}]},{wall:()=>+now});
+  await save(join(f.dir,stamp+'.dispatch.json'),tracer.complete([]));
+  const resumed=await f.run();
+  assert.equal(resumed.health.state,'no-opinion');
+  assert.deepEqual(resumed.result.unansweredSymbols,requested);
+  assert.equal(resumed.result.recovered,'scoped-rules');
+  assert.deepEqual(f.counts(),{model:0,fallback:1});
+  assert.equal((await f.run()).health.state,'duplicate');
+});

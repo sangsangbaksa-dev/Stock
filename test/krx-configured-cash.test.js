@@ -9,6 +9,8 @@ import {budgetPlan,krxBudgetId} from '../public/krx-budget.js';
 import {krxPortfolioBaseline,planKrxPortfolio} from '../public/krx-sweep.js';
 import {krxBarMs,krxReviewPolicy,priceOrigin} from '../public/trade-case.js';
 import {matchesInstalledHoldings} from '../lib/krx-budget-store.js';
+import {createHash} from 'node:crypto';
+import {prepareKrxScaleApproval,saveKrxScaleApproval} from '../lib/krx-manual-proof.js';
 
 const symbol='005930', day='2026-12-04', checkedAt=day+'T00:32:00.000Z', now=new Date(day+'T00:32:01.000Z');
 const usage={checkedAt,sessionPct:10,weeklyPct:10,fableWeeklyPct:10,observedBps:0};
@@ -71,7 +73,10 @@ test('real claim and validation CLI require installed cash, fresh evidence, cost
   const root=await mkdtemp(join(tmpdir(),'stock-cash-sweep-'));
   t.after(()=>rm(root,{recursive:true,force:true}));
   const scope=join(root,'kr'),positions=join(scope,'positions.json'),source=join(root,'packet.json'),output=join(root,'result.json');
-  const p=packet({});
+  const p=packet({}), filingId='20261204000001';
+  const independentId='krx:opendart:'+filingId;
+  p.independentEvidence={[symbol]:[{id:independentId,source:'OpenDART',filingId,symbol,publishedDate:day,
+    observedAt:day+'T00:00:00.000Z',title:'예시 공시',url:'https://dart.fss.or.kr/dsaf001/main.do?rcpNo='+filingId}]};
   const put=(path,data)=>writeFile(path,JSON.stringify(data));
   const run=(...args)=>spawnSync(process.execPath,['--import',clock,cli,...args],
     {encoding:'utf8',env:{...process.env,MARKET_DESK_DIR:root}});
@@ -79,6 +84,7 @@ test('real claim and validation CLI require installed cash, fresh evidence, cost
   const validate=()=>run('--validate',output,source);
   const target={...p.draft.rows[0],route:'debate',targetBps:500,reason:'검증된 모의 근거',
     invalidate:'완료 시세 재검증',tradeCase:{horizonSessions:5,roundTripCostBps:20,grossEdgeBps:40,basis:'사전 비교'},
+    evidenceBasis:{priceId:priceOrigin(symbol),independentId,support:'공시에 기재된 모의 평가 근거'},
     votes:['증거','위험'].map(voter=>({voter,action:'buy',origins:[priceOrigin(symbol)]}))};
   const result={...p.draft,rows:[target]};
   await mkdir(scope);
@@ -108,6 +114,12 @@ test('real claim and validation CLI require installed cash, fresh evidence, cost
   await put(positions,{[symbol]:100});
   assert.match(validate().stderr,/전체 보유 목록/);
   await put(positions,{});
+  assert.match(validate().stderr,/범위를 벗어났거나 승인이 없습니다/);
+  const claimId=JSON.parse(accepted.stdout).claimId;
+  const packetRaw=JSON.stringify(p),packetHash=createHash('sha256').update(packetRaw).digest('hex');
+  const receipt={claimId,packetHash,claimedSymbols:[symbol]};
+  await saveKrxScaleApproval(scope,prepareKrxScaleApproval(packetRaw,
+    {claimId,symbol,minTargetBps:500,maxTargetBps:500,reviewNote:'독립 위험 검토 후 본인 확인'},receipt,now));
   const recorded=validate();
   assert.equal(recorded.status,0,recorded.stderr);
   const ledger=JSON.parse(await readFile(JSON.parse(recorded.stdout).ledger,'utf8'));

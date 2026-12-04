@@ -10,7 +10,7 @@ export function createFlowRecordsPanel(doc,highlight) {
   };
   const panel=el('details',null,'krx-records');
   const intro=el('p','이 탭에서 가져온 최대 12개 파일 기록입니다. 직접 관측하거나 서명 검증한 실행 이력은 아닙니다.','krx-records-meta');
-  const empty=el('p','최근 판단에서 결과 JSON, 수동 판정 원장 또는 자동 점검 상태 JSON을 불러오세요.','krx-records-meta');
+  const empty=el('p','최근 판단에서 결과 JSON, 수동 판정 원장 또는 자동 점검·요청 기록 JSON을 불러오세요.','krx-records-meta');
   const selectors=el('div',null,'krx-records-selectors');
   const round=el('select'),symbol=el('select');
   const roundLabel=el('label','회차'),symbolLabel=el('label','종목');
@@ -54,6 +54,14 @@ export function createFlowRecordsPanel(doc,highlight) {
     if(entry.startedAt) field('자동 점검 전체 소요',entry.cycleSeconds+'초 · '+recordedTime(entry.startedAt)+' 시작');
     if(entry.generatedAt) field('규칙 기록 생성',recordedTime(entry.generatedAt));
     if(entry.ledgerAt) field('원장 저장 시각',recordedTime(entry.ledgerAt));
+    if(entry.dispatch) {
+      const trace=entry.dispatch;
+      field('기록된 CLI 요청 모델',trace.requestedModel+' · 로컬 파일 기록, 서비스 확인 아님');
+      field('로컬 CLI 요청~응답',trace.elapsedMs.toLocaleString('ko-KR')+'ms · '+trace.responseCount+'개 응답 항목 기록');
+      field('CLI 요청 시작 / 응답 시각',recordedTime(trace.startedAt)+' / '+recordedTime(trace.finishedAt));
+      field('공개 가능 입력 해시 (SHA-256)',trace.promptSha256);
+      field('정제 응답 해시 (SHA-256)',trace.replySha256);
+    }
     if(row) {
       field('종목 경로',routes[row.route]+' · 배정만으로는 실행을 증명하지 않음');
       if(entry.kind==='watch') field('종목의 자동 응답',row.response?'응답이 파일에 기록됨':'확인할 수 있는 응답 기록 없음');
@@ -80,7 +88,9 @@ export function createFlowRecordsPanel(doc,highlight) {
         field('파일에 적힌 근거',list);
       } else field('파일에 적힌 근거','출처 기록 없음');
     }
-    field('모델 이름·단계별 실행/소요', '이 파일로는 확인할 수 없습니다. Fable·배심 등은 배정이나 메모만으로 실행 표시하지 않습니다.');
+    field('실행 확인 범위',entry.dispatch
+      ? '요청한 이름만 기록합니다. 실제 제공 모델이나 Fable·배심 등 별도 단계의 실행·소요는 확인할 수 없습니다.'
+      : '요청 모델이나 단계별 실행·소요는 확인할 수 없습니다. Fable·배심 등은 배정이나 메모만으로 실행 표시하지 않습니다.');
   }
   round.addEventListener('change',()=>{
     index=Number(round.value);
