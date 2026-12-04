@@ -5,7 +5,7 @@ import {candidateRotation,fetchUniverse,markets,seoulDay,selectCoverage} from '.
 import {loadStock,sessionTiming,ordinarySlots,verifyStockHistory} from '../lib/krx-feed.js';
 import {buildDesktopCheck} from '../lib/desktop-check.js';
 import {krxSymbol} from '../public/krx-result.js';
-import {krxReviewPolicy,priceOrigin,validKrxCost} from '../public/trade-case.js';
+import {krxBarMs,krxReviewPolicy,priceOrigin,validKrxCost} from '../public/trade-case.js';
 import {krxBudgetId,observedUsage} from '../public/krx-budget.js';
 import {paperBasket} from '../lib/krx-basket.js';
 import {fetchKindIndustries,listingIndustry} from '../lib/krx-industries.js';
@@ -55,6 +55,9 @@ async function scan() {
   }
   const timing=op==='check'?await sessionTiming(now,await optional('calendar.json',{})):null;
   if (op==='check' && !timing) return {mode:'closed',nextAt:null};
+  // Same-day slot boundary only; the closing check does not dispatch a model.
+  const nextModelSlotAt=timing&&timing.slot+krxBarMs<timing.session.end
+    ? new Date(timing.slot+krxBarMs).toISOString():null;
   const {dates,listings}=await fetchUniverse();
   const universeCapturedAt=new Date().toISOString();
   const counts=Object.fromEntries(markets.map(m=>[m,listings.filter(row=>row.market===m).length]));
@@ -71,10 +74,10 @@ async function scan() {
   const folder=join(root,timing.day), slotFile=join(folder,new Date(timing.slot).toISOString().slice(11,16).replace(':','')+'Z.json');
   await mkdir(folder,{recursive:true,mode:0o700});
   const lock=join(folder,'.checking');
-  try { await mkdir(lock); } catch(e) { if (e.code==='EEXIST') return {mode:'busy'}; throw e; }
+  try { await mkdir(lock); } catch(e) { if (e.code==='EEXIST') return {mode:'busy',nextModelSlotAt}; throw e; }
   try {
     const entries=(await readdir(folder)).filter(f=>/^\d{4}Z\.json$/.test(f));
-    if (entries.some(f=>join(folder,f)===slotFile)) return {mode:'duplicate',file:slotFile};
+    if (entries.some(f=>join(folder,f)===slotFile)) return {mode:'duplicate',file:slotFile,nextModelSlotAt};
     const seen=await claimedKrxSignals(root,timing.day);
     const savedPositions=await optional('positions.json',undefined);
     if (savedPositions!==undefined&&!validKrxPositions(savedPositions)) throw Error('positions.json 보유 비중 오류');
@@ -93,7 +96,7 @@ async function scan() {
     }
     const rotation=candidateRotation(timing);
     const coverage=selectCoverage(listings,positions,rotation);
-    if (!coverage.length) return {mode:'data',counts,review:[]};
+    if (!coverage.length) return {mode:'data',counts,review:[],nextModelSlotAt};
     const series=[];
     for (let i=0;i<coverage.length;i+=2) {
       series.push(...await Promise.all(coverage.slice(i,i+2).map(async row=>verifyStockHistory(await loadStock(row,timing),timing.previousTradingDay))));
@@ -142,7 +145,7 @@ async function scan() {
     await save(slotFile,packet);
     return {mode:packet.mode,file:slotFile,total:listings.length,review:packet.review,routePlan:packet.routePlan,issues:packet.issues,usage:usage??null,budget:packet.budget,coverage:packet.draft.coverage,sectorCoverage:packet.sectorCoverage,reviewWindow:packet.reviewWindow,remainingOrdinaryWindows:packet.remainingOrdinaryWindows,historyQuality:packet.historyQuality,basketSummary:{
       holdings:packet.paperBasket.holdings.length,cashBps:packet.paperBasket.cashBps,...packet.paperBasket.capacity
-    },nextAt:null};
+    },nextAt:null,nextModelSlotAt};
   } finally { await rm(lock,{recursive:true,force:true}); }
 }
 try { console.log(JSON.stringify(await scan())); } catch(e) { console.error(JSON.stringify({mode:'error',message:e.message})); process.exitCode=1; }

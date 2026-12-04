@@ -4,6 +4,7 @@ import {resolve} from 'node:path';
 import {saveRuleObservation} from '../lib/krx-fallback.js';
 import {runKrxAutomatic} from '../lib/krx-auto.js';
 import {runKrxAutoCycle,saveKrxAutoHealth} from '../lib/krx-auto-cycle.js';
+import {readKrxAutoReadiness} from '../lib/krx-auto-readiness.js';
 
 const root=resolve(process.env.MARKET_DESK_DIR||'.market-desk','kr');
 const [file,...extra]=process.argv.slice(2);
@@ -11,11 +12,13 @@ if (extra.length) {
   console.error('사용법: npm run kr:auto -- [점검파일.json]');
   process.exitCode=1;
 } else {
+  const enabled=process.env.KRX_AUTO_ENABLED==='true';
   const {result,failed,health}=await runKrxAutoCycle({
     file,
     checkMarket:()=>JSON.parse(execFileSync(process.execPath,[fileURLToPath(new URL('./krx-check.mjs',import.meta.url)),'check'],
       {encoding:'utf8',timeout:240000,stdio:['ignore','pipe','inherit']})),
-    runClaude:process.env.KRX_AUTO_ENABLED==='true' ? packet=>runKrxAutomatic(root,packet) : null,
+    runClaude:enabled ? packet=>runKrxAutomatic(root,packet) : null,
+    getReadiness:input=>readKrxAutoReadiness(root,{...input,enabled}),
     rulesOnly:saveRuleObservation,
   });
   let statusSaved=false;
