@@ -1,8 +1,11 @@
+import {normaliseKrxModelReview} from './krx-watch-status.js';
+
 const fields=['version','kind','market','source','state','startedAt','finishedAt'];
 const states=new Map([
   ['closed','시장 시간 외 또는 휴장'],['busy','다른 점검이 진행 중'],['duplicate','이미 점검한 슬롯'],
   ['no-data','새 점검에 쓸 데이터 없음'],['check-error','시세 점검 실패'],['rules-error','규칙 관찰 파일 생성 실패'],
   ['stale','과거 자료의 규칙 관찰'],['rules','규칙 관찰 저장'],['watched','Claude 관찰 저장'],
+  ['partial-watch','Claude 일부 종목만 관찰'],['no-opinion','Claude 의견 없음'],
 ]);
 const sources=new Map([['scheduled','현재 시점 자동 점검'],['provided','지정 파일로 실행']]);
 const storageKey='market-desk.krx-health.v1';
@@ -10,7 +13,7 @@ const kst=new Intl.DateTimeFormat('ko-KR',{timeZone:'Asia/Seoul',dateStyle:'shor
 
 export function parseKrxHealth(value,{now=Date.now()}={}) {
   if (!value || typeof value!=='object' || Array.isArray(value) ||
-      Object.keys(value).length!==fields.length || !fields.every(key=>Object.hasOwn(value,key)) ||
+      !fields.every(key=>Object.hasOwn(value,key)) || Object.keys(value).some(key=>key!=='modelReview'&&!fields.includes(key)) ||
       value.version!==1 || value.kind!=='krx-auto-health' || value.market!=='KRX' ||
       !sources.has(value.source) || !states.has(value.state)) throw Error('자동 점검 상태 JSON 형식이 아닙니다.');
   for (const field of ['startedAt','finishedAt']) {
@@ -19,7 +22,12 @@ export function parseKrxHealth(value,{now=Date.now()}={}) {
         !Number.isFinite(Date.parse(stamp)) || new Date(stamp).toISOString()!==stamp) throw Error('점검 시각이 올바르지 않습니다.');
   }
   if (value.startedAt>value.finishedAt || Date.parse(value.finishedAt)>now+300000) throw Error('점검 시각이 올바르지 않습니다.');
-  return Object.fromEntries(fields.map(key=>[key,value[key]]));
+  const modelReview=normaliseKrxModelReview(value.modelReview,value.state);
+  if (!modelReview && (Object.hasOwn(value,'modelReview') || ['partial-watch','no-opinion'].includes(value.state))) {
+    throw Error('모델 검토 종목 수가 올바르지 않습니다.');
+  }
+  const record=Object.fromEntries(fields.map(key=>[key,value[key]]));
+  return modelReview?{...record,modelReview}:record;
 }
 
 export function acceptKrxHealth(records,next) {
@@ -47,8 +55,10 @@ export function startKrxHealthPanel(doc, win) {
   function render() {
     for (const [source,title] of sources) {
       const status=records[source];
+      const model=status?.modelReview;
+      const counts=model?' · 요청 '+model.requested+'종목 / 의견 '+model.responded+'종목':'';
       get('ops-health-'+source).textContent=status?
-        title+': '+states.get(status.state)+' · '+kst.format(new Date(status.finishedAt))+' KST':
+        title+': '+states.get(status.state)+counts+' · '+kst.format(new Date(status.finishedAt))+' KST':
         title+': 불러온 기록 없음';
       get('ops-health-'+source).dataset.healthState=status?.state??'';
     }
