@@ -12,9 +12,9 @@ const priceId=priceOrigin(symbol);
 const filing={symbol,filingId,corpCode:'00000100',publishedDate:day,title:'주요 사업 공시',
   url:'https://dart.fss.or.kr/dsaf001/main.do?rcpNo='+filingId};
 const snapshot={version:1,source:'OpenDART',day,checkedAt:day+'T00:29:00Z',complete:true,currentMaterial:[filing]};
-const rawRows=[{symbol,route:'skip',currentBps:800,quoteAt}];
+const rawRows=[{symbol,route:'skip',currentBps:800,quoteAt,listingMarket:'KOSPI'}];
 const pinned=()=>pinKrxIndependentEvidence(rawRows,[snapshot],checkedAt);
-const packet={draft:{checkedAt,rows:rawRows},priceEvidenceIds:{[symbol]:priceId},independentEvidence:pinned()};
+const packet={universe:{dates:{KOSPI:day}},entryEligibility:{[symbol]:{market:'KOSPI',group:'ST',day,block:null}},draft:{checkedAt,rows:rawRows},priceEvidenceIds:{[symbol]:priceId},independentEvidence:pinned()};
 const raw=JSON.stringify(packet);
 const receipt={claimId,packetHash:createHash('sha256').update(raw).digest('hex'),claimedSymbols:[symbol]};
 const votes=['증거','위험'].map(voter=>({voter,action:'buy',origins:[priceId]}));
@@ -54,4 +54,12 @@ test('ordinary upsize cannot pass on risk hold or exceed a separately pinned loc
   await assert.rejects(checkKrxScaleApprovals('/local',result,receipt,now,async()=>({...proof,packetHash:'b'.repeat(64)})),/범위를 벗어났거나/);
   await assert.rejects(checkKrxScaleApprovals('/local',result,receipt,new Date(day+'T01:07:00Z'),async()=>proof),/범위를 벗어났거나/);
   assert.throws(()=>prepareKrxScaleApproval(raw,{...requested,maxTargetBps:3001},receipt,now),/30% 이하/);
+});
+
+test('no independent scale approval is issued for excluded or legacy entry evidence',()=>{
+  for(const record of [undefined,{...packet.entryEligibility[symbol],block:'시장경보 지정'}]){
+    const input=JSON.stringify({...packet,entryEligibility:{[symbol]:record}});
+    const pinned={...receipt,packetHash:createHash('sha256').update(input).digest('hex')};
+    assert.throws(()=>prepareKrxScaleApproval(input,requested,pinned,now),/위험 상태 확인/);
+  }
 });
