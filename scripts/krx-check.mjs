@@ -1,6 +1,6 @@
 import {mkdir,readFile,readdir,rename,rm,writeFile} from 'node:fs/promises';
 import {basename,join,resolve} from 'node:path';
-import {randomUUID} from 'node:crypto';
+import {createHash,randomUUID} from 'node:crypto';
 import {candidateRotation,fetchUniverse,krxEntryPolicy,markets,seoulDay,selectCoverage} from '../lib/krx-universe.js';
 import {krxSessionWindow,loadStock,sessionTiming,ordinarySlots,verifyStockHistory} from '../lib/krx-feed.js';
 import {buildDesktopCheck} from '../lib/desktop-check.js';
@@ -25,11 +25,12 @@ const read=async path=>JSON.parse(await readFile(path,'utf8'));
 async function optional(name,fallback) {
   try { return await read(join(root,name)); } catch(e) { if(e.code==='ENOENT') return fallback; throw e; }
 }
-async function save(file,value) {
-  const tmp=file+'.'+randomUUID()+'.tmp';
+async function save(file,value,{pin=false}={}) {
+  const tmp=file+'.'+randomUUID()+'.tmp',bytes=Buffer.from(JSON.stringify(value)+'\n','utf8');
   try {
-    await writeFile(tmp,JSON.stringify(value)+'\n',{mode:0o600});
+    await writeFile(tmp,bytes,{mode:0o600});
     await rename(tmp,file);
+    return pin?createHash('sha256').update(bytes).digest('hex'):undefined;
   } finally { await rm(tmp,{force:true}); }
 }
 async function scan() {
@@ -168,8 +169,8 @@ async function scan() {
     if (!packet.review.length) packet.mode='data';
     try {packet.priorHypotheses=await loadPriorHypotheses(root,packet,now);}
     catch {packet.priorHypotheses={};packet.hypothesisHistoryNote='이전 자동 관찰 기록을 확인하지 못했습니다.';}
-    await save(slotFile,packet);
-    return {mode:packet.mode,file:slotFile,total:listings.length,review:packet.review,routePlan:packet.routePlan,issues:packet.issues,usage:usage??null,budget:packet.budget,coverage:packet.draft.coverage,sectorCoverage:packet.sectorCoverage,downsideScenarios:packet.downsideScenarios,reviewWindow:packet.reviewWindow,remainingOrdinaryWindows:packet.remainingOrdinaryWindows,historyQuality:packet.historyQuality,basketSummary:{
+    const packetSha256=await save(slotFile,packet,{pin:['full','urgent'].includes(packet.mode)});
+    return {mode:packet.mode,file:slotFile,...(packetSha256?{packetSha256}:{}),total:listings.length,review:packet.review,routePlan:packet.routePlan,issues:packet.issues,usage:usage??null,budget:packet.budget,coverage:packet.draft.coverage,sectorCoverage:packet.sectorCoverage,downsideScenarios:packet.downsideScenarios,reviewWindow:packet.reviewWindow,remainingOrdinaryWindows:packet.remainingOrdinaryWindows,historyQuality:packet.historyQuality,basketSummary:{
       holdings:packet.paperBasket.holdings.length,cashBps:packet.paperBasket.cashBps,...packet.paperBasket.capacity
     },nextAt:null,nextModelSlotAt};
   } finally { release(); }

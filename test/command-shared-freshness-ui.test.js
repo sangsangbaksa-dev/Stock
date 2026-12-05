@@ -6,7 +6,7 @@ const ids=['mode','until','note','save','download','status','publish','unlock-fo
   'connected','sync-status','version','refresh','lock','summary','live-mode','live-until','live-note',
   'pc-status','pc-detail','pc-export','last-read','read-state'];
 const beforeMidnight=Date.parse('2026-12-05T14:59:00.000Z');
-const revision='"synthetic-rev"';
+const revision='"synthetic-rev"', nextRevision='"synthetic-next"';
 const shared={version:1,mode:'urgent-only',untilDate:'2026-12-05',note:'합성 메모'};
 const turn=()=>new Promise(resolve=>setImmediate(resolve));
 
@@ -21,23 +21,33 @@ function commands(){
   const doc=new EventTarget();
   doc.getElementById=id=>controls.get(id);
   doc.visibilityState='visible';
-  let heartbeat,offline=false,expired=false;
+  let heartbeat,offline=false,expired=false,readRevision=revision,receiptRevision=revision,receiptHold=null;
   const calls=[];
   const win={localStorage:{getItem:()=>null},setInterval(fn){heartbeat=fn;},
     async fetch(path,{method,body}){
       assert.equal(method,'GET');
       assert.equal(body,undefined);
       calls.push(path);
-      if(path==='/api/operator-command-receipt')return Response.json({currentRevision:revision,
-        verifiedCurrent:true,lastApplied:{revision,receivedAt:'2026-12-05T14:54:00.000Z'}});
+      if(path==='/api/operator-command-receipt'){
+        const value={currentRevision:receiptRevision,verifiedCurrent:receiptRevision===revision,
+          lastApplied:{revision,receivedAt:'2026-12-05T14:54:00.000Z'}};
+        if(receiptHold)await receiptHold;
+        return Response.json(value);
+      }
       assert.equal(path,'/api/operator-command');
       if(offline)throw new TypeError('synthetic unavailable');
-      return Response.json({role:'owner',command:shared,revision,
-        updatedAt:'2026-12-05T14:50:00.000Z',effectiveMode:expired?'normal':'urgent-only',expired});
+      const command=readRevision===revision?shared:{...shared,mode:'observe-only',note:'다른 기기의 공유 명령'};
+      return Response.json({role:'owner',command,revision:readRevision,
+        updatedAt:'2026-12-05T14:50:00.000Z',effectiveMode:expired?'normal':command.mode,expired});
     }};
   startCommandForm(doc,win);
   return {get,form,calls,poll:()=>heartbeat(),linkDown:()=>{offline=true;},restore(){
     offline=false;expired=true;
+  },receiptSays:value=>{receiptRevision=value;},readNew:()=>{readRevision=nextRevision;},
+  delayReceipt(){
+    let resume;
+    receiptHold=new Promise(resolve=>{resume=resolve;});
+    return ()=>{receiptHold=null;resume();};
   }};
 }
 
@@ -87,4 +97,58 @@ test('a transient read failure before the end marks the same shared record as la
   assert.equal(p.get('last-read').textContent,readTime);
   assert.match(p.get('live-mode').textContent,/^마지막 확인: 긴급만 허용$/);
   assert.doesNotMatch(p.get('live-mode').textContent,/종료일 경과/);
+});
+
+test('a known PC-receipt/shared revision mismatch holds export until both reads agree',async t=>{
+  let now=beforeMidnight-4*60000;
+  t.mock.method(Date,'now',()=>now);
+  const p=commands();
+  await turn();
+  assert.equal(p.get('live-mode').textContent,'긴급만 허용');
+  assert.match(p.get('version').textContent,/^공유본 저장: /);
+  assert.equal(p.get('pc-export').disabled,false);
+  p.get('note').value='편집 중인 합성 메모';
+  p.form.dispatchEvent(new Event('input'));
+
+  p.receiptSays(nextRevision);
+  now+=60000;
+  await p.poll();await turn();
+  assert.equal(p.get('live-mode').textContent,'마지막 확인: 긴급만 허용');
+  assert.match(p.get('version').textContent,/^마지막 확인본 저장: /);
+  assert.match(p.get('read-state').textContent,/다른 공유본 버전.*마지막 확인본/);
+  assert.match(p.get('pc-detail').textContent,/현재 PC 적용 상태는 확인되지 않았습니다.*"synthetic-rev"/);
+  assert.equal(p.get('pc-export').disabled,true);
+  assert.equal(p.get('note').value,'편집 중인 합성 메모');
+  const before=p.calls.length;
+  p.get('pc-export').dispatchEvent(new Event('click'));
+  await turn();
+  assert.equal(p.calls.length,before,'even a directly dispatched UI click must not request an export');
+
+  p.readNew();
+  const resume=p.delayReceipt();
+  now+=60000;
+  await p.poll();await turn();
+  assert.equal(p.get('live-mode').textContent,'마지막 확인: 시세 관찰만');
+  assert.equal(p.get('pc-export').disabled,true);
+  resume();
+  await turn();
+  assert.equal(p.get('live-mode').textContent,'시세 관찰만');
+  assert.match(p.get('version').textContent,/^공유본 저장: /);
+  assert.equal(p.get('read-state').textContent,'');
+  assert.equal(p.get('pc-export').disabled,false);
+  assert.equal(p.get('note').value,'편집 중인 합성 메모');
+  assert.match(p.get('pc-detail').textContent,/현재 PC 적용 상태는 확인되지 않았습니다.*"synthetic-rev"/);
+});
+
+test('a receipt reporting no shared command cannot certify the still displayed owner revision',async t=>{
+  let now=beforeMidnight-4*60000;
+  t.mock.method(Date,'now',()=>now);
+  const p=commands();
+  await turn();
+  p.receiptSays(null);
+  now+=60000;
+  await p.poll();await turn();
+  assert.match(p.get('read-state').textContent,/다른 공유본 버전/);
+  assert.match(p.get('live-mode').textContent,/^마지막 확인/);
+  assert.equal(p.get('pc-export').disabled,true);
 });

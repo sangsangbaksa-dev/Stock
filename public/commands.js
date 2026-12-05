@@ -6,6 +6,7 @@ const modeText={normal:'기본 정책대로','urgent-only':'긴급만 허용','o
 const formatter=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Seoul',year:'numeric',month:'2-digit',day:'2-digit'});
 const kstReadTime=new Intl.DateTimeFormat('ko-KR',{dateStyle:'medium',timeStyle:'short',timeZone:'Asia/Seoul'});
 const blank=()=>({version:1,mode:'normal',untilDate:null,note:''});
+const commandRevision=value=>typeof value==='string'&&value!=='empty'&&/^(?:"[\w.-]{1,128}"|[\w.-]{1,128})$/.test(value);
 export const koreanCommandDay=(now=new Date())=>formatter.format(now);
 function calendarDay(day) {
   if (typeof day!=='string' || !/^\d{4}-\d{2}-\d{2}$/.test(day) || day.startsWith('0000-')) return false;
@@ -137,7 +138,7 @@ export function startCommandForm(doc,win) {
       credentialLabel=el('credential-label'), credentialHelp=el('credential-help'),
       pcStatus=el('pc-status'), pcDetail=el('pc-detail'), pcExport=el('pc-export'),
       lastRead=el('last-read'), readState=el('read-state');
-    let pcReceipt=null, pcGeneration=0, sharedRead=null, sharedReadFailed=false;
+    let pcReceipt=null, pcGeneration=0, sharedRead=null, sharedReadFailed=false, sharedRevisionMismatch=false;
     let accountInfo;
     async function loadAccount(){
       if (!accountEntry) return;
@@ -158,6 +159,7 @@ export function startCommandForm(doc,win) {
       if(lastRead)lastRead.textContent=session&&sharedRead?'마지막 공유본 읽기: '+kstReadTime.format(new Date(sharedRead.at))+' KST':'';
       const state=!session?'':[
         sharedReadFailed?'공유 상태 재확인 실패 · 이전 기록 표시 중':null,
+        sharedRevisionMismatch?'서버가 다른 공유본 버전을 보고했습니다. 마지막 확인본을 표시 중입니다.':null,
         endPassed&&!session.expired?'이 기기 한국시간 기준으로 제한 종료일이 지났습니다.':null,
         !sharedReadFailed&&sharedRead?.revision!==session.revision?'저장 뒤 이 공유본을 다시 읽지 않았습니다.':null,
       ].filter(Boolean).join(' ');
@@ -168,7 +170,7 @@ export function startCommandForm(doc,win) {
       const owner=session?.role==='owner', listed=pcReceipt?.onRevision===session?.revision?pcReceipt:null;
       pcStatus.hidden=!owner;
       pcExport.hidden=!owner||!session.command||!!session.expired;
-      pcExport.disabled=syncing||pcExport.hidden;
+      pcExport.disabled=syncing||pcExport.hidden||sharedRevisionMismatch;
       let message='';
       if(owner){
         if(!listed)message='PC 반영 보고를 확인하는 중입니다.';
@@ -177,7 +179,7 @@ export function startCommandForm(doc,win) {
         else{
           const appliedAt=kstReadTime.format(new Date(listed.lastApplied.receivedAt));
           const version=listed.lastApplied.revision;
-          const confirmed=listed.verifiedCurrent&&!sharedReadFailed&&!session.expired&&!earlierLimit()&&
+          const confirmed=listed.verifiedCurrent&&!sharedReadFailed&&!sharedRevisionMismatch&&!session.expired&&!earlierLimit()&&
             sharedRead?.revision===session.revision;
           message=(confirmed?'확인한 공유본 버전의 마지막 PC 반영 보고: ':
             '현재 PC 적용 상태는 확인되지 않았습니다. 마지막 PC 반영 보고: ')+version+' · '+appliedAt+' KST';
@@ -233,11 +235,12 @@ export function startCommandForm(doc,win) {
       const endPassed=earlierLimit(),command=session?.command;
       const expired=Boolean(session?.expired||endPassed);
       version.textContent=!session?'':session.updatedAt?
-        '공유본 저장: '+kstReadTime.format(new Date(session.updatedAt))+' KST':'아직 공유된 명령이 없습니다.';
+        (sharedRevisionMismatch?'마지막 확인본 저장: ':'공유본 저장: ')+kstReadTime.format(new Date(session.updatedAt))+' KST':
+        '아직 공유된 명령이 없습니다.';
       if(summary){
         summary.hidden=!command;
         el('live-mode').textContent=!command?'':expired?'이전 제한: '+modeText[command.mode]+' · 종료일 경과':
-          (sharedReadFailed?'마지막 확인: ':'')+modeText[session.effectiveMode];
+          (sharedReadFailed||sharedRevisionMismatch?'마지막 확인: ':'')+modeText[session.effectiveMode];
         el('live-until').textContent=command?.untilDate??(command?'제한 없음':'');
         el('live-note').textContent=command?(!session.expired&&command.note||'없음'):'';
       }
@@ -267,12 +270,18 @@ export function startCommandForm(doc,win) {
         const info=await pcQuery('GET');
         if(!stillCurrent())return;
         const applied=info?.lastApplied;
-        if(applied&&(!(typeof applied.revision==='string'&&/^(?:"[\w.-]{1,128}"|[\w.-]{1,128})$/.test(applied.revision))||
-            !Number.isFinite(Date.parse(applied.receivedAt))))throw Error('receipt');
+        // The two independent reads can straddle another device's save. A command read alone
+        // must not clear a known mismatch while its corresponding receipt check is outstanding.
+        const current=info?.currentRevision===null?'empty':info?.currentRevision;
+        if(current==='empty'||commandRevision(current)){
+          if(current!==requested) sharedRevisionMismatch=true;
+          else if(sharedRead?.revision===requested) sharedRevisionMismatch=false;
+        }
+        if(applied&&(!commandRevision(applied.revision)||!Number.isFinite(Date.parse(applied.receivedAt))))throw Error('receipt');
         pcReceipt={onRevision:requested,lastApplied:applied,
           verifiedCurrent:info?.verifiedCurrent===true&&requested===info.currentRevision&&requested===applied?.revision};
       }catch{if(stillCurrent())pcReceipt={onRevision:requested,failed:true};}
-      finally{if(stillCurrent())paintPc();}
+      finally{if(stillCurrent())paint();}
     }
     const failure=(error)=>error.status===401?'계정으로 로그인하세요. 입력한 읽기 코드가 있다면 다시 확인하세요.':
       error.status===409?'다른 기기에서 먼저 저장했습니다. 공유본을 다시 불러온 뒤 수정하세요.':
@@ -285,6 +294,7 @@ export function startCommandForm(doc,win) {
       pcGeneration++;
       sharedRead=null;
       sharedReadFailed=false;
+      sharedRevisionMismatch=false;
       staleDraft=false;
       if(!keep) {
         show(draft);
@@ -311,6 +321,7 @@ export function startCommandForm(doc,win) {
     }
     function applySession(next,{keepDraft=false}={}){
       session=next;
+      if(session.role!=='owner')sharedRevisionMismatch=false;
       const keep=keepDraft&&dirty&&session.role==='owner';
       // Keep the revision the draft was based on separate from the current shared revision.
       if(keep&&editRevision===null) editRevision=session.revision;
@@ -344,7 +355,7 @@ export function startCommandForm(doc,win) {
       else void refreshPc();
     }
     pcExport?.addEventListener('click',()=>{
-      if(syncing||session?.role!=='owner'||!session.command||session.expired)return;
+      if(syncing||session?.role!=='owner'||!session.command||session.expired||sharedRevisionMismatch)return;
       busy(async()=>{
         try{
           const exported=await pcQuery('POST',{action:'export',revision:session.revision});
@@ -390,6 +401,7 @@ export function startCommandForm(doc,win) {
         pcGeneration++;
         sharedRead=null;
         sharedReadFailed=false;
+        sharedRevisionMismatch=false;
         dirty=false;
         staleDraft=false;
         clearEditBase();

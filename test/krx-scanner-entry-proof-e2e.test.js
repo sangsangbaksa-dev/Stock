@@ -1,3 +1,4 @@
+import {createHash} from 'node:crypto';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {crc32,deflateRawSync} from 'node:zlib';
@@ -75,8 +76,16 @@ test('real offline scanner CLI builds a cash-stock reference, KIS-risk rows stay
   const child=spawnSync(process.execPath,[script,'check'],{cwd:dir,encoding:'utf8',timeout:10000,
     env:{PATH:process.env.PATH,MARKET_DESK_DIR:dir,NODE_OPTIONS:'--import='+pathToFileURL(preload).href}});
   assert.ifError(child.error);assert.equal(child.status,0,child.stderr);
-  const expected=join(root,day,'0030Z.json');assert.equal(JSON.parse(child.stdout).file,expected);
+  const expected=join(root,day,'0030Z.json'),receipt=JSON.parse(child.stdout);assert.equal(receipt.file,expected);
   const bytes=await readFile(expected),p=JSON.parse(bytes);
+  assert.equal(receipt.mode,'full');
+  assert.equal(receipt.packetSha256,createHash('sha256').update(bytes).digest('hex'));
+  assert.equal(Object.hasOwn(p,'packetSha256'),false);
+  const duplicate=spawnSync(process.execPath,[script,'check'],{cwd:dir,encoding:'utf8',timeout:10000,
+    env:{PATH:process.env.PATH,MARKET_DESK_DIR:dir,NODE_OPTIONS:'--import='+pathToFileURL(preload).href}});
+  assert.ifError(duplicate.error);assert.equal(duplicate.status,0,duplicate.stderr);
+  const duplicateReceipt=JSON.parse(duplicate.stdout);assert.equal(duplicateReceipt.mode,'duplicate');
+  assert.equal(Object.hasOwn(duplicateReceipt,'packetSha256'),false);
   assert.deepEqual(p.draft.rows.map(r=>r.symbol).sort(),['70000A','800001','900001','900002','900003']);
   assert.match(p.entryEligibility['800001'].block,/시장경보/);assert.match(p.entryEligibility['900002'].block,/상장지수/);
   assert.match(p.entryEligibility['900003'].block,/이상급등/);

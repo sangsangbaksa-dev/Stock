@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {cp,mkdtemp,readFile,readdir,rm,symlink,unlink,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
+import {pathToFileURL} from 'node:url';
 import {buildPages} from '../scripts/build-pages.mjs';
 
 async function sandbox(t){
@@ -26,6 +27,7 @@ test('static mirror keeps navigable project-prefixed assets, offline panels and 
     const html=await text(target,file);
     assert.match(html,/GitHub Pages 미러 · 정적 읽기 전용/);
     assert.match(html,/form-action 'none'; connect-src 'self'/);
+    assert.match(html,/<meta name="referrer" content="no-referrer">/);
     const prefix='/Stock/';
     for(const [,link] of html.matchAll(/(?:href|src)="([^"]+)"/g)){
       if(!link.startsWith('/'))continue;
@@ -37,6 +39,7 @@ test('static mirror keeps navigable project-prefixed assets, offline panels and 
   for(const file of names)if(file.endsWith('.js')){
     const js=await text(target,file);
     assert.doesNotMatch(js,/['"]\/api\//,file);
+    assert.doesNotMatch(js,/\b(?:localStorage|sessionStorage|indexedDB|sendBeacon)\b/,file);
     for(const [,fileRef] of js.matchAll(/(?:from\s*|import\()(['"]\.\/[^'"]+\.js)['"]/g))
       assert.ok(names.has(fileRef.slice(3)),fileRef);
   }
@@ -45,8 +48,43 @@ test('static mirror keeps navigable project-prefixed assets, offline panels and 
   assert.match(desk,/https:\/\/stock-market-desk-phi\.vercel\.app\/\?view=commands/);
   assert.match(desk,/https:\/\/stock-market-desk-phi\.vercel\.app\/\?view=account/);
   assert.doesNotMatch(desk,/<form|type="password"|id="command-unlock"/);
+  assert.match(desk,/불러온 상태는 이 탭의 메모리에만 표시합니다/);
+  assert.match(await text(target,'app.js'),/server=\{mode:'setup',market:'KRX'\};/);
   assert.match(await text(target,'market-desk-guide.md'),/\]\(\/Stock\/desk.html\?view=flow\)/);
   assert.equal(await text(source,'latest-export.json'),'PRIVATE_TEST_EXPORT');
+});
+
+test('Pages health receipts stay in one panel and clear without touching any browser storage',async t=>{
+  const folder=await sandbox(t),target=join(folder,'pages');
+  await buildPages(target);
+  const {startKrxHealthPanel}=await import(pathToFileURL(join(target,'krx-health.js')));
+  const eventNode=()=>({dataset:{},events:{},addEventListener(key,fn){this.events[key]=fn;},focus(){}});
+  let browserTouches=0;
+  const win={get localStorage(){browserTouches++;throw Error('must not touch origin storage');}};
+  const at='2026-12-04T00:32:00.000Z', clock=()=>Date.parse(at)+1000;
+  const upload=JSON.stringify({version:1,kind:'krx-auto-health',market:'KRX',source:'scheduled',
+    state:'feed-blocked',startedAt:at,finishedAt:at});
+  function panel(){
+    const ui=Object.fromEntries(['file','clear','message','scheduled'].map(key=>['ops-health-'+key,eventNode()]));
+    const doc={getElementById:id=>ui[id]};
+    startKrxHealthPanel(doc,win,{clock});
+    return {ui,input:ui['ops-health-file'],clear:ui['ops-health-clear'],status:ui['ops-health-scheduled'],
+      message:ui['ops-health-message']};
+  }
+  const opened=panel();
+  opened.input.files=[{size:Buffer.byteLength(upload),text:async()=>upload}];
+  await opened.input.events.change();
+  assert.match(opened.status.textContent,/시세원 자동 이용 권한 미확인/);
+  assert.match(opened.message.textContent,/이 탭에만 불러왔습니다.*새로고침/);
+  assert.equal(opened.clear.hidden,false);
+  const independent=panel();
+  assert.match(independent.status.textContent,/불러온 기록 없음/);
+  assert.equal(independent.clear.hidden,true);
+  opened.clear.events.click();
+  assert.match(opened.status.textContent,/불러온 기록 없음/);
+  assert.match(opened.message.textContent,/불러온 점검 상태를 지웠습니다/);
+  assert.equal(opened.clear.hidden,true);
+  assert.equal(browserTouches,0);
 });
 
 test('mirror refuses an existing output or an untrusted projected public file',async t=>{

@@ -44,7 +44,7 @@ function transform(file,value){
       const i=match.indexOf('/'),link=match.slice(i+1,-1);
       return match.slice(0,i)+base+(link.startsWith('?view=')?'desk.html'+link:link)+'"';
     });
-    value=unique(value,'<head>',`<head>\n<meta http-equiv="Content-Security-Policy" content="${csp}">\n<link rel="stylesheet" href="${base}pages-mirror.css">`);
+    value=unique(value,'<head>',`<head>\n<meta http-equiv="Content-Security-Policy" content="${csp}">\n<meta name="referrer" content="no-referrer">\n<link rel="stylesheet" href="${base}pages-mirror.css">`);
     value=value.replace(/<body\b[^>]*>/,body=>`${body}\n<aside class="pages-status" role="note"><strong>${status}</strong> <span>${note}</span></aside>`);
   }
   if(file==='index.html'){
@@ -54,9 +54,28 @@ function transform(file,value){
       privatePanel('commands','운용 명령','이 주소에서는 공유 명령을 읽거나 내보내거나 수정하지 않습니다.'));
     value=between(value,'  <div class="desk-view" data-desk-view="account" hidden>',
       '  <noscript>',privatePanel('account','계정','이 주소에는 로그인 및 패스키 입력 화면이 없습니다.'));
+    value=unique(value,'불러온 파일만 이 브라우저에 저장하며 PC를 실시간으로 감시하지 않습니다.',
+      '불러온 상태는 이 탭의 메모리에만 표시합니다. 새로고침하거나 탭을 닫으면 사라지며 PC를 실시간으로 감시하지 않습니다.');
   }else if(file==='app.js'){
     value=between(value,'async function refresh(){','let desktopHistory=[];',
-      "async function refresh(){\n  server={mode:'offline',market:'KRX'};\n  render();\n}");
+      "async function refresh(){\n  server={mode:'setup',market:'KRX'};\n  render();\n}");
+    // No production-origin legacy cleanup or storage reads on this mirror.
+    value=unique(value,'getStorage:()=>window.localStorage','getStorage:()=>({removeItem(){}})');
+  }else if(file==='krx-health.js'){
+    // Project paths on a Pages owner hostname share an origin. Scope evidence to
+    // this panel instance, including clear/merge bookkeeping, not that origin.
+    const marker='export function startKrxHealthPanel(doc, win,{clock=Date.now}={}) {';
+    value=unique(value,marker,marker+`
+  const mirrorMemory=new Map();
+  const mirrorStorage={
+    getItem:key=>mirrorMemory.get(key)??null,
+    setItem:(key,value)=>mirrorMemory.set(key,value),
+    removeItem:key=>mirrorMemory.delete(key),
+  };`);
+    value=value.replaceAll('win.localStorage','mirrorStorage');
+    value=between(value,"  win.addEventListener?.('storage',event=>{","  dayFilter?.addEventListener('change',render);",'');
+    value=unique(value,'파일 기록을 이 브라우저에 불러왔습니다. PC 실시간 상태는 확인하지 않습니다.',
+      '파일 기록을 이 탭에만 불러왔습니다. 새로고침하거나 탭을 닫으면 사라집니다.');
   }else if(file==='universe.js'){
     value=between(value,'  async function load() {','  retry.onclick=',
       "  async function load() {\n    state='unavailable'; search.disabled=true; retry.hidden=true;\n    status.textContent='정적 미러에서는 종목 조회를 하지 않습니다. 아래 공식 자료를 이용하세요.';\n    drawScope();show();count.textContent='검증된 종목 목록을 불러오지 않았습니다.';\n  }");

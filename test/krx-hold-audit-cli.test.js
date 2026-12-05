@@ -79,7 +79,7 @@ test('offline manual claim archives two unchanged decisions; only the preserved 
   const wrongSource=desk('--validate',result,raw);
   assert.equal(wrongSource.status,1,wrongSource.stderr);
   assert.match(wrongSource.stderr,/비교 대안/);
-  assert.deepEqual(await readdir(ledgerDir),[]);
+  assert.deepEqual(await readdir(ledgerDir),['.round-'+draft.checkedAt.replaceAll(':','-')]);
 
   await put(result,{...draft,claimId:claim.claimId,rows:actual});
   const checked=readOutput(desk('--validate',result,raw));
