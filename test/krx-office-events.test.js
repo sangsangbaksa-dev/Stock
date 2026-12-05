@@ -7,7 +7,7 @@ import {request} from 'node:http';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {createOfficeServer,officeHookSettings} from '../scripts/krx-office.mjs';
+import {checkOfficeSetup,createOfficeServer,officeHookSettings} from '../scripts/krx-office.mjs';
 import {normalizeOfficeHook,officeBucketLimit,officeEventFolder,officeEventLimit,officeFreshMs,officeHookEvents,
   officeInputLimit,officeRetentionMs,readOfficeState,recordOfficeHook} from '../lib/krx-office-events.js';
 
@@ -173,4 +173,27 @@ test('hook opt-in settings use official shell-free command handlers and never in
   }
   const r=spawnSync(process.execPath,[fileURLToPath(new URL('../scripts/krx-office.mjs',import.meta.url)),'--settings'],{encoding:'utf8'});
   assert.equal(r.status,0);assert.deepEqual(JSON.parse(r.stdout),settings);assert.equal(r.stderr,'');
+});
+
+test('local office setup check reads only expected hooks and reports activity without exposing settings',async t=>{
+  const d=await work(t), config=join(d,'.claude','settings.local.json');
+  const options={projectDir:d,clock:()=>now};
+  assert.equal((await checkOfficeSetup(options)).setup,'missing');
+  await mkdir(join(d,'.claude'));
+  await writeFile(config,'not JSON');
+  assert.equal((await checkOfficeSetup(options)).setup,'unreadable');
+  const wanted=officeHookSettings();
+  await writeFile(config,JSON.stringify({...wanted,disableAllHooks:true}));
+  assert.equal((await checkOfficeSetup(options)).setup,'disabled');
+  await writeFile(config,JSON.stringify({hooks:{SessionStart:wanted.hooks.SessionStart},SECRET:'never-output-this'}));
+  const partial=await checkOfficeSetup(options);
+  assert.equal(partial.setup,'partial');assert.equal(partial.matched,1);
+  assert.equal(partial.activity,'none');
+  assert.doesNotMatch(JSON.stringify(partial),/never-output-this/);
+  await writeFile(config,JSON.stringify(wanted));
+  await recordOfficeHook(officeEventFolder(d),payload('SessionStart'),now);
+  const current=await checkOfficeSetup(options);
+  assert.equal(current.setup,'configured');assert.equal(current.matched,current.expected);
+  assert.equal(current.activity,'recent');assert.equal(current.lastEventAt,now.toISOString());
+  assert.equal((await checkOfficeSetup({...options,clock:()=>new Date(+now+officeFreshMs+1)})).activity,'older');
 });

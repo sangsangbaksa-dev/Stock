@@ -356,4 +356,6 @@ npm run kr:command -- --clear
 
 기존 예약 관찰의 상태도 보려면 그 실행 환경에 `MARKET_DESK_OFFICE_ENABLED=true`를 선택적으로 추가합니다. 실제 프로세스 시작과 이후 확인된 종결·오류만 표시하며, 예약이나 모델 호출을 새로 켜지는 않습니다.
 
+`node scripts/krx-office.mjs --check`로 로컬 후크 설정과 최근 신호만 확인할 수 있습니다. Claude를 호출하거나 구독 정보를 확인하는 명령이 아닙니다.
+
 [설정·개인정보·중단 방법](https://github.com/sangsangbaksa-dev/Stock/blob/main/docs/krx-office.md) · [주식 자동화 도구 13개 비교](https://github.com/sangsangbaksa-dev/Stock/blob/main/docs/krx-automation-benchmarks.md)

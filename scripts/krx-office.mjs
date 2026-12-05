@@ -26,6 +26,41 @@ export function officeHookSettings(){
   ]))};
 }
 
+// A local setup check, not a Claude invocation or a check of subscription billing.
+export async function checkOfficeSetup({projectDir=project,marketDeskDir=process.env.MARKET_DESK_DIR,clock=()=>new Date()}={}){
+  const configPath=join(projectDir,'.claude','settings.local.json');
+  const expected=officeHookSettings().hooks;
+  let setup='missing',matched=[];
+  try{
+    const folder=await lstat(join(projectDir,'.claude'));
+    if(!folder.isDirectory()||folder.isSymbolicLink())throw Error('not a local settings folder');
+    const stat=await lstat(configPath);
+    if(!stat.isFile()||stat.size>256*1024)throw Error('invalid settings file');
+    const contents=await readFile(configPath,'utf8');
+    if(Buffer.byteLength(contents)>256*1024)throw Error('settings file grew');
+    const cfg=JSON.parse(contents.replace(/^\uFEFF/,''));
+    if(!cfg||typeof cfg!=='object'||Array.isArray(cfg))throw Error('invalid object');
+    if(cfg.disableAllHooks===true)setup='disabled';
+    else{
+      matched=Object.keys(expected).filter(event=>{
+        const want=expected[event][0].hooks[0],groups=cfg.hooks?.[event];
+        return Array.isArray(groups)&&groups.some(group=>!group?.matcher&&Array.isArray(group?.hooks)&&
+          group.hooks.some(h=>h?.type===want.type&&h.command===want.command&&
+            Array.isArray(h.args)&&h.args.length===1&&h.args[0]===want.args[0]&&!h.if&&h.onFailure!=='block'));
+      });
+      setup=matched.length===Object.keys(expected).length?'configured':matched.length?'partial':'missing';
+    }
+  }catch(error){if(error?.code!=='ENOENT')setup='unreadable';}
+  let activity='none',lastEventAt=null;
+  try{
+    const state=await readOfficeState(officeEventFolder(projectDir,marketDeskDir),clock());
+    lastEventAt=state.lastEventAt;
+    if(lastEventAt)activity=state.stale?'older':'recent';
+  }catch{activity='unavailable';}
+  return {setup,matched:matched.length,expected:Object.keys(expected).length,activity,lastEventAt,
+    note:'로컬 설정과 신호만 확인합니다. Claude 로그인, 구독·과금 또는 모델 실행을 확인하지 않습니다.'};
+}
+
 export function createOfficeServer({folder=officeEventFolder(project,process.env.MARKET_DESK_DIR),
   publicDir=join(project,'public'),clock=()=>new Date()}={}) {
   let cacheUntil=0,pending=null,cache=null;
@@ -74,17 +109,20 @@ export function createOfficeServer({folder=officeEventFolder(project,process.env
   return server;
 }
 
-function main(){
+async function main(){
   const args=process.argv.slice(2);
   if(args.length===1&&args[0]==='--settings'){
     console.log(JSON.stringify(officeHookSettings(),null,2));return;
   }
-  if(args.length===1&&args[0]==='--help'){
-    console.log('node scripts/krx-office.mjs [--settings]');return;
+  if(args.length===1&&args[0]==='--check'){
+    console.log(JSON.stringify(await checkOfficeSetup(),null,2));return;
   }
-  if(args.length){console.error('지원하는 옵션은 --settings 및 --help입니다.');process.exitCode=1;return;}
+  if(args.length===1&&args[0]==='--help'){
+    console.log('node scripts/krx-office.mjs [--settings | --check]');return;
+  }
+  if(args.length){console.error('지원하는 옵션은 --settings, --check 및 --help입니다.');process.exitCode=1;return;}
   const server=createOfficeServer();
   server.on('error',()=>{console.error('3D 사무실: 로컬 포트 4397을 열지 못했습니다. 이미 실행 중인지 확인하세요.');process.exitCode=1;});
   server.listen(officePort,'127.0.0.1',()=>console.log('Claude Code 로컬 사무실: http://127.0.0.1:'+officePort+'/'));
 }
-if(process.argv[1]&&import.meta.url===pathToFileURL(resolve(process.argv[1])).href)main();
+if(process.argv[1]&&import.meta.url===pathToFileURL(resolve(process.argv[1])).href)await main();
