@@ -1,0 +1,90 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {startCommandForm} from '../public/commands.js';
+
+const ids=['mode','until','note','save','download','status','publish','unlock-form','access-code','unlock',
+  'connected','sync-status','version','refresh','lock','summary','live-mode','live-until','live-note',
+  'pc-status','pc-detail','pc-export','last-read','read-state'];
+const beforeMidnight=Date.parse('2026-12-05T14:59:00.000Z');
+const revision='"synthetic-rev"';
+const shared={version:1,mode:'urgent-only',untilDate:'2026-12-05',note:'합성 메모'};
+const turn=()=>new Promise(resolve=>setImmediate(resolve));
+
+function commands(){
+  class Element extends EventTarget {
+    dataset={};
+    reportValidity(){return true;}
+  }
+  const form=new Element(),controls=new Map(ids.map(id=>['command-'+id,new Element()]));
+  const get=id=>controls.get('command-'+id);
+  controls.set('desk-command-form',form);
+  const doc=new EventTarget();
+  doc.getElementById=id=>controls.get(id);
+  doc.visibilityState='visible';
+  let heartbeat,offline=false,expired=false;
+  const calls=[];
+  const win={localStorage:{getItem:()=>null},setInterval(fn){heartbeat=fn;},
+    async fetch(path,{method,body}){
+      assert.equal(method,'GET');
+      assert.equal(body,undefined);
+      calls.push(path);
+      if(path==='/api/operator-command-receipt')return Response.json({currentRevision:revision,
+        verifiedCurrent:true,lastApplied:{revision,receivedAt:'2026-12-05T14:54:00.000Z'}});
+      assert.equal(path,'/api/operator-command');
+      if(offline)throw new TypeError('synthetic unavailable');
+      return Response.json({role:'owner',command:shared,revision,
+        updatedAt:'2026-12-05T14:50:00.000Z',effectiveMode:expired?'normal':'urgent-only',expired});
+    }};
+  startCommandForm(doc,win);
+  return {get,form,calls,poll:()=>heartbeat(),linkDown:()=>{offline=true;},restore(){
+    offline=false;expired=true;
+  }};
+}
+
+test('offline KST expiry stays a saved earlier restriction, not current shared or PC state',async t=>{
+  let now=beforeMidnight;
+  t.mock.method(Date,'now',()=>now);
+  const p=commands();
+  await turn();
+  const readTime=p.get('last-read').textContent;
+  assert.match(readTime,/마지막 공유본 읽기: .*KST/);
+  assert.equal(p.get('live-mode').textContent,'긴급만 허용');
+  assert.match(p.get('pc-detail').textContent,/확인한 공유본 버전의 마지막 PC 반영 보고/);
+
+  p.get('note').value='합성 미저장 편집본';
+  p.form.dispatchEvent(new Event('input'));
+  now+=120000;
+  p.linkDown();
+  await p.poll();
+  assert.equal(p.get('last-read').textContent,readTime);
+  assert.match(p.get('read-state').textContent,/공유 상태 재확인 실패.*이전 기록 표시 중.*종료일이 지났습니다/);
+  assert.equal(p.get('live-mode').textContent,'이전 제한: 긴급만 허용 · 종료일 경과');
+  assert.equal(p.get('live-until').textContent,'2026-12-05');
+  assert.match(p.get('pc-detail').textContent,/현재 PC 적용 상태는 확인되지 않았습니다/);
+  assert.equal(p.get('note').value,'합성 미저장 편집본');
+
+  now+=120000;
+  p.restore();
+  await p.poll();
+  await turn();
+  assert.notEqual(p.get('last-read').textContent,readTime);
+  assert.equal(p.get('read-state').textContent,'');
+  assert.match(p.get('live-mode').textContent,/이전 제한.*종료일 경과/);
+  assert.match(p.get('pc-detail').textContent,/현재 PC 적용 상태는 확인되지 않았습니다/);
+  assert.equal(p.get('note').value,'합성 미저장 편집본');
+  assert.equal(p.calls.filter(path=>path==='/api/operator-command').length,3);
+});
+
+test('a transient read failure before the end marks the same shared record as last checked',async t=>{
+  let now=beforeMidnight-3600000;
+  t.mock.method(Date,'now',()=>now);
+  const p=commands();
+  await turn();
+  const readTime=p.get('last-read').textContent;
+  now+=60000;
+  p.linkDown();
+  await p.poll();
+  assert.equal(p.get('last-read').textContent,readTime);
+  assert.match(p.get('live-mode').textContent,/^마지막 확인: 긴급만 허용$/);
+  assert.doesNotMatch(p.get('live-mode').textContent,/종료일 경과/);
+});

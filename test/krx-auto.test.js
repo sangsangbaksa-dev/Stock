@@ -1,3 +1,4 @@
+import {krxEntryPolicy} from '../lib/krx-universe.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdtemp,readFile,readdir,rm,writeFile} from 'node:fs/promises';
@@ -397,7 +398,7 @@ test('terminal auto screen keeps legacy or excluded new entries local before res
     }
     if(kind!=='legacy'){
       value.universe={dates:{KOSPI:day}};
-      value.entryEligibility={[code]:{policy:2,market:'KOSPI',group:'ST',day,block:kind==='clear'?null:'시장경보 지정'}};
+      value.entryEligibility={[code]:{policy:krxEntryPolicy,market:'KOSPI',group:'ST',day,block:kind==='clear'?null:'시장경보 지정'}};
     }
     await writeFile(file,JSON.stringify(value));
     await writeFile(join(folder,day+'-usage.json'),JSON.stringify({checkedAt:now.toISOString(),

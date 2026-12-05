@@ -1,3 +1,4 @@
+import {krxEntryPolicy} from '../lib/krx-universe.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {mkdir,mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
@@ -18,7 +19,7 @@ function packet(positions){
   const paperBasket={holdings:[{symbol,paperBps:800}]};
   return {mode:'full',budgetPolicy:krxBudgetId,reviewPolicy:krxReviewPolicy,
     portfolioBaseline:krxPortfolioBaseline(positions,paperBasket),paperBasket,review:[symbol],
-    universe:{dates:{KOSPI:day}},entryEligibility:{[symbol]:{policy:2,market:'KOSPI',group:'ST',day,block:null}},
+    universe:{dates:{KOSPI:day}},entryEligibility:{[symbol]:{policy:krxEntryPolicy,market:'KOSPI',group:'ST',day,block:null}},
     facts:[{symbol,fresh:true,move:.02}],daily:[{symbol,sessions:25}],
     roundTripCostBps:{[symbol]:20},priceEvidenceIds:{[symbol]:priceOrigin(symbol)},
     draft:{market:'KRX',version:1,reviewPolicy:krxReviewPolicy,state:'complete',checkedAt,

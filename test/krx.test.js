@@ -1,17 +1,18 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {crc32,deflateRawSync} from 'node:zlib';
-import {readMaster,selectCoverage,fetchSearchUniverse,fetchUniverse,validateKrxEntryEligibility} from '../lib/krx-universe.js';
+import {readMaster,selectCoverage,fetchSearchUniverse,fetchUniverse,validateKrxEntryEligibility,krxEntryPolicy,krxEntryStatus} from '../lib/krx-universe.js';
 import {sessionTiming} from '../lib/krx-feed.js';
 import {buildDesktopCheck} from '../lib/desktop-check.js';
 import {desktopState,koreanDesktopState} from '../public/desktop.js';
 
-function fixtureArchive({market='KONEX',group=market==='KONEX'?'KN':'ST',flags='NNN00NN',etp=' ',overheat='0'}={}) {
+function fixtureArchive({market='KONEX',group=market==='KONEX'?'KN':'ST',flags='NNN00NN',etp=' ',overheat='0',runUp='N'}={}) {
   const [length,price,halt,volume,etpOffset,heatOffset,spaceOffset,cautionOffset]={
     KOSPI:[288,41,60,81,22,32,29],KOSDAQ:[282,36,55,76,18,27,24,30],KONEX:[245,2,21,42],
   }[market];
   const row=Buffer.alloc(length,32);
   row.write('0061P0'); row.write('COMPANY',21); row.write(group,61); row.write('000001000',61+price);
+  row.write(runUp,61+({KOSPI:160,KOSDAQ:155,KONEX:121}[market]));
   row.write(flags,61+halt); row.write('000000000010',61+volume);
   if(market!=='KONEX'){
     row.write('N',61+16);row.write('N',61+spaceOffset);row.write(etp,61+etpOffset);
@@ -249,11 +250,11 @@ test('allow only KIS direct-equity with known no-warning evidence for Korean pap
   assert.equal(fund.entryBlock,'직접 주권 대상 아님');
   const dates={KONEX:'2026-12-03'},symbol='0061P0',row={symbol,currentBps:800,listingMarket:'KONEX'};
   const original={draft:{checkedAt:stamp,rows:[row]},universe:{dates}};
-  const entry={policy:2,market:'KONEX',group:'KN',day:dates.KONEX,block:null};
+  const entry={policy:krxEntryPolicy,market:'KONEX',group:'KN',day:dates.KONEX,block:null};
   const growth={rows:[{...row,targetBps:900}]};
   const check=(e,r=growth)=>validateKrxEntryEligibility({...original,entryEligibility:{[symbol]:e}},r);
   assert.doesNotThrow(()=>check(entry));
-  for(const e of [undefined,{...entry,policy:1},{...entry,group:'EF'},{...entry,market:'KOSPI'},
+  for(const e of [undefined,{...entry,policy:1},{...entry,policy:2},{...entry,group:'EF'},{...entry,market:'KOSPI'},
       {...entry,day:'2026-12-02'},{...entry,block:undefined},{...entry,block:'시장경보 지정'}])
     assert.throws(()=>check(e),/위험 상태 확인/);
   assert.doesNotThrow(()=>check(undefined,{rows:[{...row,targetBps:400}]}));
@@ -268,5 +269,27 @@ test('both KIS board formats exclude overlapping ETP and overheat codes without 
     for(const overheat of ['1','2','3'])assert.match(read({overheat}).entryBlock,/단기과열/);
     for(const fields of [{etp:'?'},{overheat:' '},{overheat:'4'}])assert.match(read(fields).entryBlock,/미확인/);
     assert.throws(()=>read({group:'EF'}),/목록 없음/);
+  }
+});
+
+test('all three master formats block abnormal-run-up flags or unknowns for fresh entries but keep already-held risk visible and reducible',()=>{
+  for(const market of ['KOSPI','KOSDAQ','KONEX'])for(const runUp of ['Y','N',' ','?','0']){
+    const {date,listings}=readMaster(market,fixtureArchive({market,runUp}));
+    const item=listings[0],code=item.symbol,checkedAt=date+'T01:00:00.000Z';
+    assert.equal(item.blocked,null); // Not the halt flag: holdings must remain visible.
+    if(runUp==='N')assert.equal(item.entryBlock,null);
+    else if(runUp==='Y')assert.match(item.entryBlock,/이상급등/);
+    else assert.match(item.entryBlock,/미확인/);
+    assert.equal(selectCoverage(listings,{}).length,runUp==='N'?1:0);
+    assert.deepEqual(selectCoverage(listings,{[code]:800}),listings);
+    const row={symbol:code,currentBps:800,listingMarket:market};
+    const p={draft:{checkedAt,rows:[row]},universe:{dates:{[market]:date}},
+      entryEligibility:{[code]:{policy:krxEntryPolicy,day:date,group:item.group,market,block:item.entryBlock}}};
+    const change=targetBps=>validateKrxEntryEligibility(p,{rows:[{...row,targetBps}]});
+    assert.doesNotThrow(()=>change(600));
+    if(runUp==='N')assert.doesNotThrow(()=>change(900));else assert.throws(()=>change(900));
+    p.entryEligibility[code].policy=2;
+    assert.equal(krxEntryStatus(p,row).status,'unknown');
+    assert.throws(()=>change(900));assert.doesNotThrow(()=>change(600));
   }
 });
