@@ -29,17 +29,41 @@ function Convert-KrxTaskTime($Value) {
 # Normalize only native scheduler representations of the exact current
 # principal. Never resolve a name supplied by a registered task.
 function Convert-KrxDoctorPrincipal($XmlPrincipal, $NativePrincipal, [string]$CurrentSid, $CurrentIdentity) {
-    $ids = @([string]$XmlPrincipal.UserId, [string]$NativePrincipal.UserId) | Where-Object { $_ }
-    $matchingUser = @($ids).Count -gt 0
-    $name = $null
-    foreach ($id in $ids) {
-        if ($id -ieq $CurrentSid) { continue }
-        # Only compare a qualified account name returned by the current
-        # Windows token. A short name, group, or foreign SID is not resolved.
-        if ($id -notmatch '^[^\\]+\\[^\\]+$') { $matchingUser = $false; break }
-        if ($null -eq $name) { $name = [string]$CurrentIdentity.Name }
-        if (-not $name -or $id -ine $name) { $matchingUser = $false; break }
+    $xmlId = [string]$XmlPrincipal.UserId
+    $nativeId = [string]$NativePrincipal.UserId
+    $reported = @($xmlId, $nativeId) | Where-Object { $_ }
+    $needOtherName = @($reported | Where-Object { $_ -ine $CurrentSid }).Count -gt 0
+    $name = ''
+    $localName = ''
+    $machine = [Environment]::MachineName
+    if ($needOtherName) {
+        try { $name = [string]$CurrentIdentity.Name } catch { $name = '' }
+        # Query the local accounts database by the trusted current token SID,
+        # never by any run-as string exported from a task. This does not
+        # validate short domain names or invoke domain name translation.
+        try {
+            $local = @(Get-LocalUser -SID $CurrentIdentity.User -ErrorAction Stop)
+            if ($local.Count -eq 1 -and [string]$local[0].SID.Value -ieq $CurrentSid -and $local[0].Enabled -and
+                [string]$local[0].Name -match '^[^\\/]+$') { $localName = [string]$local[0].Name }
+        } catch { $localName = '' }
     }
+    $qualified = $name -match '^[^\\]+\\[^\\]+$'
+    $aliases = @()
+    if ($localName -and $machine -and $name -ieq ($machine + '\' + $localName)) {
+        $aliases = @($localName, ('.\' + $localName), ($machine + '\' + $localName))
+    }
+    $diagnostic = @{
+        xmlPresent = [bool]$xmlId; nativePresent = [bool]$nativeId
+        xmlSid = $xmlId -ieq $CurrentSid; nativeSid = $nativeId -ieq $CurrentSid
+        xmlCurrent = [bool]($qualified -and ($xmlId -ieq $name))
+        nativeCurrent = [bool]($qualified -and ($nativeId -ieq $name))
+        xmlLocal = [bool]($xmlId -and $xmlId -iin $aliases)
+        nativeLocal = [bool]($nativeId -and $nativeId -iin $aliases)
+        localSidResolved = [bool]$aliases.Count
+    }
+    $matchingUser = ($diagnostic.xmlPresent -or $diagnostic.nativePresent) -and
+        (-not $diagnostic.xmlPresent -or $diagnostic.xmlSid -or $diagnostic.xmlCurrent -or $diagnostic.xmlLocal) -and
+        (-not $diagnostic.nativePresent -or $diagnostic.nativeSid -or $diagnostic.nativeCurrent -or $diagnostic.nativeLocal)
     $xmlLogon = [string]$XmlPrincipal.LogonType
     $nativeLogon = [string]$NativePrincipal.LogonType
     $xmlLevel = [string]$XmlPrincipal.RunLevel
@@ -50,6 +74,7 @@ function Convert-KrxDoctorPrincipal($XmlPrincipal, $NativePrincipal, [string]$Cu
         (-not $nativeLevel -or $nativeLevel -cin @('Limited', 'LeastPrivilege', '0'))
     @{
         userSid = if ($matchingUser) { $CurrentSid } else { '' }
+        identitySources = $diagnostic
         logonType = if ($interactive) { 'InteractiveToken' } else { '' }
         runLevel = if ($limited) { 'LeastPrivilege' } else { '' }
     }
@@ -82,6 +107,7 @@ function Get-KrxTaskDoctorSnapshot {
                 arguments = [string]$action.Arguments
                 principalCount = $principals.Count
                 userSid = [string]$principal.UserId
+                identitySources = $principal.identitySources
                 logonType = [string]$principal.LogonType
                 runLevel = [string]$principal.RunLevel
                 triggerCount = $triggers.Count
