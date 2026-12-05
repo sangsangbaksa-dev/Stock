@@ -5,6 +5,7 @@ on:
       - 'scripts/krx-paper-week-windows-*.ps1'
       - 'scripts/krx-paper-week-windows*.mjs'
       - 'test/windows/krx-paper-week-local-path.ps1'
+      - 'test/windows/krx-paper-week-doctor-principal.ps1'
       - '.github/workflows/krx-paper-windows-path-check.yml'
   workflow_dispatch:
 permissions:
@@ -20,6 +21,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
+      - name: Verify current-token handoff through mocked Paper Doctor
+        shell: powershell
+        run: ./test/windows/krx-paper-week-doctor-principal.ps1
       - name: Check mocked rejection and a normal local path without touching Task Scheduler
         shell: powershell
         run: ./test/windows/krx-paper-week-local-path.ps1 -Native

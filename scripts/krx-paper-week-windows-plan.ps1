@@ -25,7 +25,9 @@ function Get-PaperWeekTaskStatus {
     }
 }
 
-function Get-PaperWeekDoctorSnapshot {
+function Get-PaperWeekDoctorSnapshot($CurrentIdentity) {
+    $currentSid = [string]$CurrentIdentity.User.Value
+    if (-not $currentSid) { return @{ state = 'unavailable' } }
     try {
         $same = @(Get-ScheduledTask -ErrorAction Stop | Where-Object {
             $_.TaskName -eq $taskName -and $_.TaskPath -eq $taskPath
@@ -51,7 +53,7 @@ function Get-PaperWeekDoctorSnapshot {
             })
         $action = $definition.Actions.Exec
         $principal = $definition.Principals.Principal
-        $normalizedPrincipal = Convert-KrxDoctorPrincipal $principal $same[0].Principal $sid $identity
+        $normalizedPrincipal = Convert-KrxDoctorPrincipal $principal $same[0].Principal $currentSid $CurrentIdentity
         $settings = $definition.Settings
         return @{
             state = 'installed'
@@ -154,7 +156,8 @@ if ((Test-KrxPaperLocalPath $checkoutSyntax $drives -Directory) -cne 'ready') {
 }
 $manifestAccess = Test-KrxPaperLocalPath $manifestSyntax $drives
 $node = (Get-Command node.exe -CommandType Application | Select-Object -First 1).Source
-$sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+$identity = [Security.Principal.WindowsIdentity]::GetCurrent()
+$sid = $identity.User.Value
 if ($Mode -eq 'Doctor') {
     . (Join-Path $PSScriptRoot 'krx-windows-doctor-common.ps1')
     $dataRoot = if ($env:MARKET_DESK_DIR) { $env:MARKET_DESK_DIR } else { '.market-desk' }
@@ -166,7 +169,7 @@ if ($Mode -eq 'Doctor') {
         if ($storageAccess -in @('ready','missing-allowed')) { $storagePath = $storageSyntax.path }
     }
     $request = @{ manifestPath = $manifestPath; manifestAccess = $manifestAccess; storagePath = $storagePath
-        localDrives = $drives; snapshot = Get-PaperWeekDoctorSnapshot } | ConvertTo-Json -Depth 8 -Compress
+        localDrives = $drives; snapshot = Get-PaperWeekDoctorSnapshot $identity } | ConvertTo-Json -Depth 8 -Compress
     Invoke-KrxDoctor $node (Join-Path $PSScriptRoot 'krx-paper-week-windows-doctor.mjs') $sid $request
     return
 }
