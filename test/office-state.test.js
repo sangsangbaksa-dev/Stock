@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {officeAllRuns,officeDemoEvents,officeIsLoopback,officeRuns,readOfficeSnapshot,reduceOffice} from '../public/office-state.js';
+import {officeAllRuns,officeDemoEvents,officeIsLoopback,officeRuns,readOfficeSnapshot,reduceOffice,makeOfficeReplay,readOfficeReplay} from '../public/office-state.js';
 const start=Date.parse('2026-12-05T12:30:00.000Z');
 const at=seconds=>new Date(start+1000*seconds).toISOString();
 const event=(sec,role,kind,run='fixture',target)=>({at:at(sec),role,kind,run,...(target?{target}:{})});
@@ -70,4 +70,22 @@ test('combined office view shows simultaneous validated roles without ending unr
   const e=[...events,event(9,'evidence-juror','start','third'),event(10,'session','end',manual)];
   assert.equal(role(state(e,10,{run:officeAllRuns}),'evidence-juror').status,'walking');
   assert.equal(role(state(e,10,{run:officeAllRuns}),'risk-juror').status,'stopped');
+});
+
+
+test('portable metadata drops raw fields, changes run identifiers and rejects invalid frames',()=>{
+  const privateId='deadbeefdeadbeef';
+  const data=makeOfficeReplay({serverAt:at(20),events:[
+    {...event(2,'session','start',privateId),prompt:'never export',cwd:'/not-a-public-file',account:'secret'},
+    event(7,'session','handoff',privateId,'risk-juror'),
+    event(8,'scheduled-normal','start','abc123'),
+    event(30,'risk-juror','work',privateId),
+  ]});
+  assert.deepEqual(data.events.map(e=>e.run),['run-1','run-1','run-2']);
+  assert.deepEqual(readOfficeReplay(data),data);
+  assert.doesNotMatch(JSON.stringify(data),/deadbeef|never export|not-a-public-file|secret/);
+  assert.equal(readOfficeReplay({...data,events:[...data.events,event(21,'session','work')]}),null);
+  assert.equal(readOfficeReplay({...data,events:[...data.events,event(8,'session','handoff','fixture','unknown-role')]}),null);
+  assert.equal(readOfficeReplay({...data,events:[]}),null);
+  assert.equal(readOfficeReplay({...data,kind:'unrecognized'}),null);
 });
