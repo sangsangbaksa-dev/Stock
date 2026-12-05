@@ -106,3 +106,39 @@ test('a scheduler receipt is imported independently and does not prove prices, h
   assert.match(ui['ops-health-provided'].textContent,/불러온 기록 없음/);
   assert.doesNotMatch(ui['ops-health-scheduler'].textContent,/Claude 관찰 저장/);
 });
+
+test('daily reports from the terminal can be opened independently and reject false totals or hidden fields',async t=>{
+  const {mkdtemp,rm}=await import('node:fs/promises');
+  const {tmpdir}=await import('node:os');
+  const {join}=await import('node:path');
+  const {parseKrxSchedulerDay}=await import('../public/krx-scheduler-report.js');
+  const {krxSchedulerDayReport}=await import('../lib/krx-scheduler-day.js');
+  const root=await mkdtemp(join(tmpdir(),'krx-ops-day-'));
+  t.after(()=>rm(root,{recursive:true,force:true}));
+  const make=day=>krxSchedulerDayReport(root,{day,calendar:{},now:new Date(day+'T06:45:00.000Z')});
+  const report=await make('2026-12-04');
+  assert.deepEqual(parseKrxSchedulerDay(report),report);
+  for(const broken of [
+    {...report,summary:{...report.summary,observed:13}},
+    {...report,slots:[{...report.slots[0],account:'not a scheduler field'},...report.slots.slice(1)]},
+    {...report,slots:report.slots.toReversed()},
+    {...report,day:'2026-12-03'},
+  ])assert.throws(()=>parseKrxSchedulerDay(broken));
+  const dayPanel={hidden:true},summary={textContent:''},slots={replaceChildren(...rows){this.rows=rows;}};
+  const input={listeners:{},addEventListener(name,fn){this.listeners[name]=fn;}};
+  const ui={'ops-health-file':input,'ops-health-clear':{addEventListener(){}},'ops-health-message':{},
+    'ops-health-scheduled':{dataset:{}},'ops-health-provided':{dataset:{}},'ops-health-day':dayPanel,
+    'ops-health-day-summary':summary,'ops-health-day-slots':slots};
+  startKrxHealthPanel({getElementById:id=>ui[id],createElement:()=>({dataset:{}})},
+    {localStorage:{getItem:()=>null,setItem(){}}});
+  for (const day of [report,await make('2026-12-03')]){
+    const raw=JSON.stringify(day);
+    input.files=[{size:Buffer.byteLength(raw),text:async()=>raw}];
+    await input.listeners.change();
+    assert.equal(dayPanel.hidden,false);
+    assert.ok(summary.textContent.startsWith(day.day));
+    assert.equal(slots.rows.length,13);
+    assert.match(slots.rows[0].textContent,/09:30 · 실행 기록 없음/);
+  }
+  assert.match(ui['ops-health-scheduled'].textContent,/불러온 기록 없음/);
+});

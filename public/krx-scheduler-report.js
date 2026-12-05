@@ -32,3 +32,48 @@ export function parseKrxSchedulerReceipt(value,{now=Date.now()}={}){
   if(value.state!==scheduleReceiptState(attempts.at(-1)))throw invalid();
   return {...value,attempts};
 }
+
+export const schedulerDayStates=new Map([
+  ['completed','실행 종료'],['busy','중복 실행 대기'],['degraded','미완료'],
+  ['missing','실행 기록 없음'],['unreadable','기록 확인 실패'],['pending','기록 대기'],['upcoming','예정'],
+]);
+const observations=new Set(['rules','watched','partial-watch','no-opinion']);
+export function countKrxSchedulerDay(slots) {
+  const count=(...states)=>slots.filter(s=>states.includes(s.state)).length;
+  return {planned:slots.length,recorded:slots.filter(s=>s.attempts>0).length,
+    observed:slots.filter(s=>s.state==='completed'&&observations.has(s.outcome)).length,
+    problems:count('busy','degraded','missing','unreadable'),pending:count('pending','upcoming')};
+}
+
+export function parseKrxSchedulerDay(value,{now=Date.now()}={}){
+  const fail=()=>Error('일별 예약 보고서 JSON 형식이 아닙니다.');
+  if(!exactKeys(value,['version','kind','market','day','generatedAt','calendar','summary','slots'])||
+    value.version!==1||value.kind!=='krx-scheduler-day'||value.market!=='KRX'||
+    typeof value.day!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(value.day)||!timestamp(value.generatedAt)||
+    Date.parse(value.generatedAt)>now+300000||!['planned-session','confirmed-closed'].includes(value.calendar)||
+    !Array.isArray(value.slots)||value.slots.length>47)throw fail();
+  const day=Date.parse(value.day+'T00:00:00.000Z'),dayStart=day-9*60*minute;
+  if(!Number.isFinite(day)||new Date(day).toISOString().slice(0,10)!==value.day||
+    Boolean(value.slots.length)!==(value.calendar==='planned-session'))throw fail();
+  let previous=null;
+  const slots=value.slots.map(s=>{
+    const minimal=s?.state==='unreadable'&&exactKeys(s,['at','dueAt','state']);
+    if((!minimal&&!exactKeys(s,['at','dueAt','state','outcome','attempts']))||
+      !schedulerDayStates.has(s.state)||!timestamp(s.at)||!timestamp(s.dueAt))throw fail();
+    const at=Date.parse(s.at);
+    if(at<dayStart||at>=dayStart+24*60*minute||at%schedulerSlotMs!==0||
+      Date.parse(s.dueAt)!==at+schedulerDelayMs||(previous!==null&&at!==previous+schedulerSlotMs))throw fail();
+    previous=at;
+    const {attempts,outcome}=minimal?{attempts:0,outcome:null}:s;
+    if(['completed','busy','degraded'].includes(s.state)){
+      if(![1,2].includes(attempts)||!scheduleOutcomeLabels.has(outcome)||
+        (s.state==='completed'&&!scheduleAttemptOk(outcome,0))||
+        ((s.state==='busy')!==(outcome==='busy'))||
+        (attempts===2&&outcome==='watched'))throw fail();
+    } else if(attempts!==0||outcome!==null)throw fail();
+    return {at:s.at,dueAt:s.dueAt,state:s.state,outcome,attempts};
+  });
+  const summary=countKrxSchedulerDay(slots);
+  if(!exactKeys(value.summary,Object.keys(summary))||!Object.keys(summary).every(k=>summary[k]===value.summary[k]))throw fail();
+  return {...value,slots,summary};
+}

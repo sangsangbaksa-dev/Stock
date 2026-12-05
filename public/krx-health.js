@@ -1,5 +1,5 @@
 import {normaliseKrxModelReview} from './krx-watch-status.js';
-import {parseKrxSchedulerReceipt,scheduleOutcomeLabels} from './krx-scheduler-report.js';
+import {parseKrxSchedulerReceipt,parseKrxSchedulerDay,scheduleOutcomeLabels,schedulerDayStates} from './krx-scheduler-report.js';
 import {krxReadinessLabel,normaliseKrxAutoReadiness} from './krx-auto-readiness.js';
 
 const fields=['version','kind','market','source','state','startedAt','finishedAt'];
@@ -11,6 +11,7 @@ const states=new Map([
 ]);
 const sources=new Map([['scheduled','현재 시점 자동 점검'],['provided','지정 파일로 실행']]);
 const storageKey='market-desk.krx-health.v1';
+const kstClock=new Intl.DateTimeFormat('ko-KR',{timeZone:'Asia/Seoul',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
 const kst=new Intl.DateTimeFormat('ko-KR',{timeZone:'Asia/Seoul',dateStyle:'short',timeStyle:'medium'});
 
 export function parseKrxHealth(value,{now=Date.now()}={}) {
@@ -35,9 +36,10 @@ export function parseKrxHealth(value,{now=Date.now()}={}) {
 }
 
 export function acceptKrxHealth(records,next) {
-  const key=next.kind==='krx-scheduler-receipt'?'scheduler':next.source;
+  const key=next.kind==='krx-scheduler-receipt'?'scheduler':next.kind==='krx-scheduler-day'?'day':next.source;
   const current=records[key];
-  if (current && next.finishedAt<current.finishedAt) throw Error('더 최신 점검 상태를 이미 불러왔습니다.');
+  if (current&&(key!=='day'||current.day===next.day)&&
+    (next.finishedAt??next.generatedAt)<(current.finishedAt??current.generatedAt)) throw Error('더 최신 점검 상태를 이미 불러왔습니다.');
   return {...records,[key]:next};
 }
 
@@ -45,7 +47,7 @@ export function startKrxHealthPanel(doc, win) {
   const get=id=>doc.getElementById(id);
   const input=get('ops-health-file'), clear=get('ops-health-clear'), message=get('ops-health-message');
   if (!input || !clear || !message) return;
-  const scheduler=get('ops-health-scheduler');
+  const scheduler=get('ops-health-scheduler'),dayPanel=get('ops-health-day'),daySummary=get('ops-health-day-summary'),daySlots=get('ops-health-day-slots');
   let records={};
   try {
     const raw=JSON.parse(win.localStorage.getItem(storageKey)||'{}');
@@ -56,7 +58,10 @@ export function startKrxHealthPanel(doc, win) {
         if (status.source===source) records=acceptKrxHealth(records,status);
       } catch { /* Invalid local data is not a current status. */ }
     }
-    if(raw?.scheduler)records=acceptKrxHealth(records,parseKrxSchedulerReceipt(raw.scheduler));
+    try { if(raw?.scheduler)records=acceptKrxHealth(records,parseKrxSchedulerReceipt(raw.scheduler)); }
+    catch { /* Invalid latest receipt does not erase successfully restored health. */ }
+    try { if(raw?.day)records=acceptKrxHealth(records,parseKrxSchedulerDay(raw.day)); }
+    catch { /* Invalid day status remains absent. */ }
   } catch { /* Private browsing or unparseable saved data. */ }
 
   function render() {
@@ -82,6 +87,19 @@ export function startKrxHealthPanel(doc, win) {
         scheduler.dataset.healthState='';
       }
     }
+    if(dayPanel&&daySummary&&daySlots){
+      const day=records.day;
+      dayPanel.hidden=!day;
+      daySummary.textContent=day?day.day+' KST · '+(day.calendar==='confirmed-closed'?'휴장':(
+        '관찰 '+day.summary.observed+'/'+day.summary.planned+' · 미확인·오류 '+day.summary.problems+' · 대기 '+day.summary.pending)):'';
+      daySlots.replaceChildren(...(day?.slots??[]).map(slot=>{
+        const row=doc.createElement('li');
+        const outcome=slot.outcome?' · '+scheduleOutcomeLabels.get(slot.outcome):'';
+        row.textContent=kstClock.format(new Date(slot.at))+' · '+schedulerDayStates.get(slot.state)+outcome;
+        row.dataset.healthState=slot.state;
+        return row;
+      }));
+    }
     clear.hidden=!Object.keys(records).length;
   }
 
@@ -89,9 +107,11 @@ export function startKrxHealthPanel(doc, win) {
     const file=input.files?.[0];
     if (!file) return;
     try {
-      if (file.size>4096) throw Error('4KB 이하의 자동 점검 상태 JSON을 선택하세요.');
+      if (file.size>16384) throw Error('16KB 이하의 예약 보고서 또는 점검 상태 JSON을 선택하세요.');
       const value=JSON.parse(await file.text());
-      const status=value?.kind==='krx-scheduler-receipt'?parseKrxSchedulerReceipt(value):parseKrxHealth(value);
+      if(value?.kind!=='krx-scheduler-day'&&file.size>4096)throw Error('점검 상태 JSON은 4KB 이하여야 합니다.');
+      const status=value?.kind==='krx-scheduler-receipt'?parseKrxSchedulerReceipt(value):
+        value?.kind==='krx-scheduler-day'?parseKrxSchedulerDay(value):parseKrxHealth(value);
       records=acceptKrxHealth(records,status);
       render();
       try {
