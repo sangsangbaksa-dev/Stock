@@ -74,7 +74,8 @@ test('opening a second file or clearing the panel prevents a pending first impor
   p.ui.clear.listeners.click();
   awaitingClear.release(JSON.stringify(health(0)));
   await pending;
-  assert.equal(p.state.size,0);
+  const cleared=JSON.parse(p.state.get('market-desk.krx-health.v1'));
+  assert.deepEqual(Object.keys(cleared),['clearId']);
   assert.equal(p.ui.file.focused,true);
   assert.match(p.ui.scheduled.textContent,/불러온 기록 없음/);
   assert.match(p.ui.message.textContent,/지웠습니다/);

@@ -91,7 +91,11 @@ test('non-synthetic capture cannot bypass the same-day original direct-equity ga
   assert.equal((await runKrxPaperWeek(root,plan,{now:after})).days[0].state,'rejected');
   record.entryProofs=[makeKrxPaperWeekEntryProof({day,snapshot,packetBytes:bytes,notAfter:new Date(record.recordedAt)})];
   await save(root,record);
-  assert.equal((await runKrxPaperWeek(root,plan,{now:after})).days[0].state,'verified');
+  const coverage=await runKrxPaperWeek(root,plan,{now:after});
+  assert.equal(coverage.days[0].state,'coverage-only');assert.equal(coverage.verifiedDays,0);
+  const thin=structuredClone(record);delete thin.replay.frames[0].quotes[symbol];
+  await save(root,thin);
+  assert.equal((await runKrxPaperWeek(root,plan,{now:after})).days[0].state,'rejected');
   packet.entryEligibility[symbol].group='EF';
   const derivative=JSON.stringify(packet)+'\n';
   record.entryProofs[0].packetSha256=createHash('sha256').update(derivative).digest('hex');

@@ -11,6 +11,15 @@ const states=new Map([
   ['partial-watch','Claude 일부 종목만 관찰'],['no-opinion','Claude 의견 없음'],
 ]);
 const sources=new Map([['scheduled','자동 점검 기록'],['provided','지정 파일 실행 기록']]);
+const missingFileFields=['version','kind','market','source','state'];
+function noReceiptFileSource(value) {
+  if (!value||typeof value!=='object'||Array.isArray(value)||
+      Object.keys(value).length!==missingFileFields.length||
+      !missingFileFields.every(key=>Object.hasOwn(value,key))||
+      value.version!==1||value.kind!=='krx-auto-health'||value.market!=='KRX'||
+      value.state!=='missing'||!sources.has(value.source)) return null;
+  return value.source;
+}
 const storageKey='market-desk.krx-health.v1';
 const kstClock=new Intl.DateTimeFormat('ko-KR',{timeZone:'Asia/Seoul',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
 const kst=new Intl.DateTimeFormat('ko-KR',{timeZone:'Asia/Seoul',dateStyle:'short',timeStyle:'medium'});
@@ -35,6 +44,7 @@ const paperWeekLabels=new Map([
   ['waiting','보고서상 평가 진행 중'],['complete','보고서상 5일 자료 확인'],['expired','보고서상 평가 기한 종료'],
 ]);
 const paperDayLabels=new Map([
+  ['coverage-only','시세·종목 자료 확인 · 체결과 손익 미검증'],
   ['waiting','대기'],['verified','모의 자료 확인'],['missing','자료 없음'],['rejected','자료 검증 실패'],
 ]);
 
@@ -83,9 +93,11 @@ export function parseKrxHealth(value,{now=Date.now()}={}) {
   return {...record,...(modelReview?{modelReview}:{}),...(readiness?{readiness}:{})};
 }
 
+const cacheKey=record=>record.kind==='krx-scheduler-receipt'?'scheduler':record.kind==='krx-scheduler-day'?'day':
+  record.kind==='krx-paper-week'?'paperWeek':record.source;
+
 export function acceptKrxHealth(records,next) {
-  const key=next.kind==='krx-scheduler-receipt'?'scheduler':next.kind==='krx-scheduler-day'?'day':
-    next.kind==='krx-paper-week'?'paperWeek':next.source;
+  const key=cacheKey(next);
   const current=records[key];
   const sameGroup=key==='day'?current?.day===next.day:key==='paperWeek'?current?.weekId===next.weekId:true;
   if(current&&sameGroup){
@@ -106,29 +118,40 @@ export function startKrxHealthPanel(doc, win,{clock=Date.now}={}) {
   const scheduler=get('ops-health-scheduler'),dayPanel=get('ops-health-day'),daySummary=get('ops-health-day-summary'),daySlots=get('ops-health-day-slots');
   const dayTools=get('ops-health-day-tools'),dayFilter=get('ops-health-day-filter'),dayCount=get('ops-health-day-count');
   const paperPanel=get('ops-paper-week'),paperSummary=get('ops-paper-week-summary'),paperDays=get('ops-paper-week-days');
-  let records={};
-  try {
-    const raw=JSON.parse(win.localStorage.getItem(storageKey)||'{}');
-    for (const source of sources.keys()) {
-      if (!raw?.[source]) continue;
-      try {
-        const status=parseKrxHealth(raw[source],{now:clock()});
-        if (status.source===source) records=acceptKrxHealth(records,status);
-      } catch { /* Invalid local data is not a current status. */ }
-    }
-    try { if(raw?.scheduler)records=acceptKrxHealth(records,parseKrxSchedulerReceipt(raw.scheduler,{now:clock()})); }
-    catch { /* Invalid latest receipt does not erase successfully restored health. */ }
-    try { if(raw?.day)records=acceptKrxHealth(records,parseKrxSchedulerDay(raw.day,{now:clock()})); }
-    catch { /* Invalid day status remains absent. */ }
+  // The generation carries no report data. It survives a clear so a delayed import
+  // cannot revive a previous session before its storage event arrives.
+  const validClearId=value=>typeof value==='string'&&/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(value);
+  function readLocal(){
     try {
-      if(raw?.paperWeek){
-        records=acceptKrxHealth(records,parseKrxPaperWeekEvidence(raw.paperWeek,{now:clock()}));
-        records.paperWeekHistory=paperHistory(records.paperWeek,raw.paperWeekHistory);
+      const area=win.localStorage, encoded=area.getItem(storageKey);
+      const raw=JSON.parse(encoded||'{}');
+      let records={};
+      for (const source of sources.keys()) {
+        if (!raw?.[source]) continue;
+        try {
+          const status=parseKrxHealth(raw[source],{now:clock()});
+          if (status.source===source) records=acceptKrxHealth(records,status);
+        } catch { /* Invalid local data is not a current status. */ }
       }
-    }
-    catch { /* Invalid evaluation status remains absent. */ }
-  } catch { /* Private browsing or unparseable saved data. */ }
+      try { if(raw?.scheduler)records=acceptKrxHealth(records,parseKrxSchedulerReceipt(raw.scheduler,{now:clock()})); }
+      catch { /* Invalid latest receipt does not erase successfully restored health. */ }
+      try { if(raw?.day)records=acceptKrxHealth(records,parseKrxSchedulerDay(raw.day,{now:clock()})); }
+      catch { /* Invalid day status remains absent. */ }
+      try {
+        if(raw?.paperWeek){
+          records=acceptKrxHealth(records,parseKrxPaperWeekEvidence(raw.paperWeek,{now:clock()}));
+          records.paperWeekHistory=paperHistory(records.paperWeek,raw.paperWeekHistory);
+        }
+      }
+      catch { /* Invalid evaluation status remains absent. */ }
+      return {area,records,clearId:validClearId(raw?.clearId)?raw.clearId:null,present:encoded!=null};
+    } catch {return null;}
+  }
 
+  const initial=readLocal();
+  let records=initial?.records??{}, clearId=initial?.clearId??null, present=initial?.present??false;
+  const unsaved=new Map();
+  let suppressOldStorage=false;
   let selection=0,renderedWeek,renderedDay,renderedDayRows=[];
   function render() {
     const now=clock();
@@ -217,10 +240,41 @@ export function startKrxHealthPanel(doc, win,{clock=Date.now}={}) {
     clear.hidden=!Object.keys(records).length;
   }
 
+  function sync(snapshot) {
+    if(!snapshot) return false;
+    const erased=snapshot.clearId!==clearId||(!snapshot.present&&present);
+    if(erased){
+      selection++;
+      input.value='';
+      unsaved.clear();
+      suppressOldStorage=false;
+    }
+    clearId=snapshot.clearId;
+    present=snapshot.present;
+    let next=suppressOldStorage?{}:snapshot.records;
+    for(const unsavedStatus of unsaved.values()){
+      try {next=acceptKrxHealth(next,unsavedStatus);}
+      catch { /* A newer persisted record takes precedence. */ }
+    }
+    records=next;
+    render();
+    if(erased) message.textContent='다른 탭에서 지운 점검 상태를 반영했습니다.';
+    return erased;
+  }
+
+  win.addEventListener?.('storage',event=>{
+    if(event.key!==null&&event.key!==storageKey)return;
+    const snapshot=readLocal();
+    if(!snapshot||event.storageArea&&event.storageArea!==snapshot.area)return;
+    // Read the current value rather than restoring state from a queued event.
+    sync(snapshot);
+  });
+
   dayFilter?.addEventListener('change',render);
   input.addEventListener('change',async()=>{
     const file=input.files?.[0];
     if (!file) return;
+    sync(readLocal());
     const token=++selection;
     message.textContent='선택한 파일 형식을 확인하는 중입니다.';
     try {
@@ -231,16 +285,30 @@ export function startKrxHealthPanel(doc, win,{clock=Date.now}={}) {
       if(token!==selection)return;
       const value=JSON.parse(raw);
       if(value?.kind!=='krx-scheduler-day'&&file.size>4096)throw Error('점검 상태 JSON은 4KB 이하여야 합니다.');
+      const noReceiptSource=noReceiptFileSource(value);
+      if(noReceiptSource) {
+        // The CLI has no receipt to timestamp. A file notice is not a replacement
+        // for an imported receipt, model counts, or evidence of current PC state.
+        message.textContent=sources.get(noReceiptSource)+': 파일에 기록 없음 · PC의 현재 상태는 확인하지 않습니다. 기존 기록은 그대로입니다.';
+        return;
+      }
       const time={now:clock()};
       const status=value?.kind==='krx-scheduler-receipt'?parseKrxSchedulerReceipt(value,time):
         value?.kind==='krx-scheduler-day'?parseKrxSchedulerDay(value,time):
         value?.kind==='krx-paper-week'?parseKrxPaperWeekEvidence(value,time):parseKrxHealth(value,time);
+      // Merge another tab's newer, unrelated imports immediately before writing.
+      sync(readLocal());
+      if(token!==selection)return;
       records=acceptKrxHealth(records,status);
       render();
       try {
-        win.localStorage.setItem(storageKey,JSON.stringify(records));
+        win.localStorage.setItem(storageKey,JSON.stringify({...records,...(clearId?{clearId}:{})}));
+        present=true;
+        suppressOldStorage=false;
+        unsaved.clear();
         message.textContent='파일 기록을 이 브라우저에 불러왔습니다. PC 실시간 상태는 확인하지 않습니다.';
       } catch {
+        unsaved.set(cacheKey(status),status);
         message.textContent='파일 기록은 표시되지만 브라우저에 저장하지 못했습니다.';
       }
     } catch(error) {
@@ -253,13 +321,27 @@ export function startKrxHealthPanel(doc, win,{clock=Date.now}={}) {
     selection++;
     input.value='';
     records={};
+    unsaved.clear();
     render();
     input.focus();
     try {
-      win.localStorage.removeItem(storageKey);
+      const nextId=globalThis.crypto.randomUUID();
+      win.localStorage.setItem(storageKey,JSON.stringify({clearId:nextId}));
+      clearId=nextId;
+      present=true;
+      suppressOldStorage=false;
       message.textContent='불러온 점검 상태를 지웠습니다.';
     } catch {
-      message.textContent='화면에서는 지웠지만 브라우저에 저장된 상태를 삭제하지 못했습니다.';
+      try {
+        win.localStorage.removeItem(storageKey);
+        clearId=null;
+        present=false;
+        suppressOldStorage=false;
+        message.textContent='불러온 점검 상태를 지웠습니다.';
+      } catch {
+        suppressOldStorage=true;
+        message.textContent='화면에서는 지웠지만 브라우저에 저장된 상태를 삭제하지 못했습니다.';
+      }
     }
   });
   render();

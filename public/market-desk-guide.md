@@ -120,7 +120,7 @@ Claude Code의 /status에서 구독 로그인, /usage에서 세션·주간·Fabl
 
 ### 결과 내보내기 프롬프트
 
-full 또는 urgent 회차에서 검토한 내용만 점검 파일의 draft에 반영해 market-desk-result.json으로 저장한다. 같은 점검에서 검토권이 여럿이면 결과에 정확한 claimId를 넣는다. 각 검토권은 기록을 따로 보존하며, 합산 위험이나 중복 심볼 검증에 실패하면 새 결과를 받지 않는다. npm run kr:validate -- market-desk-result.json 점검파일.json을 통과한 뒤 대시보드의 ‘Claude 결과 불러오기’로 연다. 결과는 그 브라우저에 저장된다.
+full 또는 urgent 회차에서 검토한 내용만 점검 파일의 draft에 반영해 market-desk-result.json으로 저장한다. 같은 점검에서 검토권이 여럿이면 결과에 정확한 claimId를 넣는다. 각 검토권은 기록을 따로 보존하며, 합산 위험이나 중복 심볼 검증에 실패하면 새 결과를 받지 않는다. npm run kr:validate -- market-desk-result.json 점검파일.json을 통과한 뒤 대시보드의 ‘Claude 결과 불러오기’로 연다. 판단 원본은 현재 브라우저 탭에서만 표시된다. 새로고침하거나 닫으면 사라지며 요약 운영 기록은 별도다.
 
 version=1, market=KRX, reviewPolicy=4, state=complete 또는 error, checkedAt=시간대 포함 ISO 8601, coverage={listed,requested,fresh,markets}, rows=원본 점검 파일의 모든 보유·신규 후보(최대 20개). reviewPolicy와 coverage는 원본 값을 유지한다. markets는 내부 목록 공급처별 상장·조회·최신 봉·필수 자료 완료·업종 확인 수다. 화면에는 한국 주식으로 합산한다. 종목의 listingMarket과 sectorSource를 바꾸지 않는다. 예전 v3 변경안은 새 점검으로 재검증한다.
 
@@ -200,6 +200,8 @@ npm run kr:schedule -- --day
 kr:validate는 이 점검의 검토권 없는 변경이나 범위를 넘긴 종목·토론을 거부한다. 시세 점검 자체는 별도 비용 모델을 부르지 않는다.
 
 ### 증권사 연결 범위
+
+[허가된 KIS 읽기 전용 캡처](https://github.com/sangsangbaksa-dev/Stock/blob/main/docs/krx-kis-readonly-capture.md)는 직접 지정한 종목의 읽기 요청만 한다. 별도 승인과 만료가 남은 사전 토큰이 필요하다. 기존 시세원을 바꾸지 않으며 자동 갱신이나 주문을 하지 않는다.
 
 모의 5거래일 검증과 30분 관찰은 계좌 연결이 필요 없다. 이 버전에는 국내 증권사 실주문·정정·취소 기능이 없으며, 모의 결과가 증권사로 전송되지 않는다. 선택 기능인 잔고는 아래의 읽기 전용 경로로만 확인하며 공개 대시보드에 계좌 정보와 키를 올리지 않는다.
 

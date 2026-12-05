@@ -63,7 +63,8 @@ test('network wires make branching, merges and conditional cross-links explicit'
     assert.ok(krxFlowLinkConditions[from+':'+to]?.trim().length>5);
   }
   assert.deepEqual(new Set(Object.keys(krxFlowLinkConditions)),pairs);
-  assert.match(krxFlowLinkConditions['opus:rules'],/일반 경로가 아닌 규칙/);
+  assert.match(krxFlowLinkConditions['opus:rules'],/일반 경로 대신 규칙 관찰/);
+  assert.match(krxFlowLinkConditions['opus:rules'],/원본 점검 범위.*검증된 미응답은 해당 요청 종목만/);
   assert.match(krxFlowLinkConditions['hold:validate'],/수동 유지/);
   assert.match(krxFlowLinkConditions['reserve:risk'],/시작을 기록/);
 });
@@ -99,6 +100,7 @@ const flatten=node=>[node,...node.children.flatMap(flatten)];
 const byClass=(node,cls)=>flatten(node).find(n=>n.className===cls);
 
 test('desktop and portrait share every connection; selecting a role retains an honest import badge',t=>{
+  t.mock.method(Date,'now',()=>Date.parse('2026-12-04T06:00:00.000Z'));
   const graph=createMock('map'),details=createMock('detail'),badge=createMock('badge'),legend=createMock('legend');
   legend.className='flow-legend';
   const board=createMock('board');
@@ -233,18 +235,32 @@ test('desktop and portrait share every connection; selecting a role retains an h
   assert.equal(viewport.dataset.mode,'fit');
   assert.equal(svg.attributes.viewBox,'0 0 350 580');
   assert.equal(Number(canvas.styleProps['--map-scale']),fitScale);
-  for (const [imported,label] of [
-    [{state:'complete',observationOnly:true,ruleBased:true},'규칙 관찰'],
-    [{state:'complete',observationOnly:true},'비중 변경 없는 관찰'],
-    [{state:'complete'},'모의 분석'],
-    [{state:'error',observationOnly:true,ruleBased:true},'점검 실패'],
+  // A different dashboard snapshot cannot imply an imported graph record.
+  const at='2026-12-04T00:30:00.000Z';
+  updateFlow('desktop',{},'KRX',{state:'complete',observationOnly:true,ruleBased:true});
+  assert.equal(badge.textContent,'한국장 · 실행 구조');
+  assert.equal(badge.dataset.evidenceFreshness,'none');
+  const fixture={version:1,market:'KRX',state:'complete',checkedAt:at,rows:[{symbol:'005930',route:'skip',quoteAt:at}]};
+  const rulesFixture={...fixture,observationOnly:true,engine:'local-rules',
+    ruleReport:{mode:'observe',generatedAt:at,counts:{fresh:1}}};
+  const watchFixture={...fixture,observationOnly:true,modelReview:{requested:1,responded:1},
+    rows:[{...fixture.rows[0],reason:'관찰 근거',invalidate:'조건',
+      arguments:[{side:'자동 관찰의 반대 근거',note:'반대'}]}]};
+  for (const [body,label,nodesWithRecords] of [
+    [rulesFixture,'규칙 관찰',['data','rulesDoc']],
+    [watchFixture,'자동 관찰',['data','watch']],
+    [fixture,'가져온 분석 결과',['data']],
+    [{...rulesFixture,state:'error',ruleReport:{...rulesFixture.ruleReport,mode:'stale'}},'점검 실패',['data','rulesDoc']],
   ]) {
-    updateFlow('desktop',{},'KRX',imported);
-    assert.equal(badge.textContent,'불러온 기록: '+label);
+    const {record}=parseFlowImport(body);
+    updateFlow('desktop',{},'KRX',{records:[record]});
+    assert.equal(badge.textContent,'오늘 파일 · '+label);
+    assert.equal(badge.dataset.evidenceFreshness,'today');
+    assert.match(badge.title,/선택 종목 005930/);
+    assert.deepEqual(nodes.filter(node=>node.dataset.recorded==='true').map(node=>node.dataset.flowNode),nodesWithRecords);
     assert.equal(risk.attributes['aria-pressed'],'true');
     assert.equal(flatten(graph).find(n=>n.dataset.flowNode==='risk'),risk);
   }
-  const at='2026-12-04T00:30:00.000Z';
   const baseRow={symbol:'005930',route:'debate',quoteAt:at};
   const artifact={version:1,market:'KRX',state:'complete',checkedAt:at,rows:[baseRow,{symbol:'000660',route:'skip'}]};
   const plain=parseFlowImport(artifact).record;
