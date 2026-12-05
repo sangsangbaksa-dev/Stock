@@ -4,7 +4,7 @@ import test from 'node:test';
 import {mkdir,mkdtemp,readdir,readFile,rm,writeFile} from 'node:fs/promises';
 import {spawnSync} from 'node:child_process';
 import {tmpdir} from 'node:os';
-import {basename,join} from 'node:path';
+import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {budgetPlan,krxBudgetId} from '../public/krx-budget.js';
 import {krxPortfolioBaseline,planKrxPortfolio} from '../public/krx-sweep.js';
@@ -221,9 +221,7 @@ test('paper liquidation is not an account update; fresh confirmed cash can re-en
   success(run(monday,'--start-urgent',emergency.claimId,input));
   await put(proposal,{...urgent.p.draft,claimId:emergency.claimId,rows:[urgent.decision]});
   assert.match(validate(monday).stderr,/첫 모의 편입은 일반 수동 검토/);
-  const afterRefusal=await readdir(join(scope,'decisions'));
-  assert.deepEqual(afterRefusal.filter(name=>name.endsWith('.json')),[basename(exitPath)]);
-  assert.ok(afterRefusal.every(name=>name.endsWith('.json')||name==='.decision-lock.sqlite'||/^\.round-.*Z$/.test(name)));
+  assert.equal((await readdir(join(scope,'decisions'))).length,1);
 
   const entry=await stage(tuesday,{}),entryClaim=success(claim(tuesday));assert.equal(entryClaim.mode,'claimed');
   assert.notEqual(entryClaim.claimId,exitClaim.claimId);
