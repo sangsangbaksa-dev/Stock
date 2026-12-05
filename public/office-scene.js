@@ -38,7 +38,7 @@ function shade(hex,k=1){
 function face(list,vertices,normal,hex){
   const center=[0,0,0];for(const p of vertices){center[0]+=p[0];center[1]+=p[1];center[2]+=p[2];}
   for(let i=0;i<3;i++)center[i]/=vertices.length;
-  const intensity=.68+.32*Math.max(0,normal[0]*.41+normal[1]*.87+normal[2]*.27);
+  const intensity=.65+.35*Math.max(0,normal[0]*.41+normal[1]*.87+normal[2]*.27);
   list.push({vertices,normal,color:shade(hex,intensity),center});
 }
 function box(out,x,y,z,w,h,d,color){
@@ -78,11 +78,15 @@ function plant(out,x,z,size=1){
 }
 function monitor(out,x,z,upper,active=false){
   box(out,x,upper,z,.53,.055,.34,'#616d62');box(out,x,upper+.045,z,.115,.27,.115,'#52605b');
+  const first=out.length;
   box(out,x,upper+.25,z,1.06,.64,.094,'#414e48');
   box(out,x,upper+.29,z+.054,.95,.53,.016,active?'#496e60':'#2f4742');
   for(let i=0;i<3;i++){
     const widths=[.63,.42,.49];box(out,x-.43+widths[i]/2,upper+.64-i*.084,z+.069,widths[i],.025,.009,active?(i===0?'#e4c17d':'#97cbbb'):(i===0?'#6e9184':'#557669'));
   }
+  // An LCD is one object: screen marks must paint above the bezel, not
+  // behind it because a tiny line lies below its centre in perspective.
+  for(let i=first;i<out.length;i++){out[i].orderAnchor=[x,upper+.56,z+.051];out[i].orderBias=(i-first)*0.000013;}
 }
 function workstation(out,s,i){
   const {x,z}=s;const w=i===3?2.55:2.67;
@@ -115,6 +119,9 @@ function avatar(out,s,index,status,elapsed,animate,handwalk=0){
   const skin=['#ce9e7b','#ae8567','#d4a789','#b88970','#d9b08e','#b98062'][index%6];
   const hair=['#51493e','#5f5444','#67523e','#554a46','#735a45','#474840'][index%6];
   const top=(working||talking||walking||handwalk>0)?s.ink:status==='stale'?'#89958d':status==='stopped'?'#849086':'#9ea99a';
+  // Keep even inactive silhouettes distinct. Lanyards and jackets identify
+  // desks, never imply live work. Motions alone remain event driven.
+  const stripe=['#8caf9c','#7a98ac','#a48873','#a17b82','#85968a','#8294a7','#8d799d'][index%7];
   const trousers=index%2?'#586b65':'#566469';
   for(const sign of [-1,1]){
     const lx=x+sign*.14,dy=gait*sign;
@@ -136,6 +143,15 @@ function avatar(out,s,index,status,elapsed,animate,handwalk=0){
   box(out,x+.21,1.62+y,z-.085+tilt,.065,.042,.048,'#645448');
   box(out,x+.195,1.56+y,z-.145+tilt,.115,.067,.068,skin);
   if(index%4===0)box(out,x+.236,1.655+y,z-.03+tilt,.041,.038,.26,'#4c5650');
+  if(index%4===1){taper(out,x,1.82+y,z+.22+tilt,.105,.11,.13,hair,7,.87);}
+  if(index%4===2){box(out,x+.18,1.70+y,z+.12+tilt,.14,.205,.11,hair);box(out,x-.18,1.70+y,z+.12+tilt,.14,.205,.11,hair);}
+  if(index%4===3){box(out,x,1.78+y,z+.16+tilt,.36,.075,.17,'#505b5c');}
+  box(out,x,1.22+y,z+.10,.36,.074,.13,stripe);
+  box(out,x,1.061+y,z+.162,.045,.25,.039,stripe);
+  if(index%3===0){
+    box(out,x,1.18+y,z-.18,.11,.20,.04,'#b8b399');
+    box(out,x,1.12+y,z-.204,.085,.065,.015,'#dce3d7');
+  }
   const typing=working&&animate?Math.sin(actionTime*.014+index)*.042:0;
   for(const sign of [-1,1]){
     const start=P(x+sign*.255,1.19+y,z);
@@ -206,6 +222,9 @@ function level(index){
   shelf(props,5.64,-4.08);
   plant(props,6.55,-3.18,.82);
   plant(props,-6.48,.04,.72);
+  // Slim architectural panels frame the lift and indicate the floor's identity.
+  for(let j=0;j<9;j++){box(walls,-7.21,.15,.55+j*.09,.12,1.94,.038,j%2?theme.wood:'#ac987d');}
+  box(walls,-7.14,1.40,1.41,.06,.26,.15,theme.accent);
   const entries=seats.filter(s=>s.floor===index);
   for(const [i,s] of entries.entries()){
     disk(tile,s.x,s.z+.22,1.55,.85,'#9da698',.038);
@@ -234,6 +253,7 @@ function level(index){
     box(props,-4.96,.88,2.02,1.75,.11,.97,'#c0a481');plant(props,-6.37,3.61,.82);
   }
   const interior=[];
+  const ivory='#c5cac2';
   // A closed shell for walking only. The overview removes these two external
   // walls and the ceiling to expose the storeys without an X-ray effect.
   box(interior,0,0,4.72,14.92,2.82,.12,theme.wall);box(interior,7.42,0,0,.11,2.82,9.5,theme.wall);
@@ -241,8 +261,14 @@ function level(index){
     const x=-5.88+i*2.20;box(interior,x,.72,4.62,2.13,1.52,.07,i%2?'#abc2c0':'#c2d3ca');
     box(interior,x-1.02,.7,4.57,.042,1.58,.04,'#738881');
   }
+  for(let j=0;j<3;j++){
+    const z=-3.0+j*2.7;box(interior,7.33,.78,z,.06,1.46,2.28,j%2?'#b2c5c1':'#bdcfc7');
+    box(interior,7.28,.73,z+1.08,.05,1.55,.047,'#748b7d');
+  }
   const ceiling=(x,y,z,w,d,col)=>face(interior,[P(x-w/2,y,z-d/2),P(x+w/2,y,z-d/2),P(x+w/2,y,z+d/2),P(x-w/2,y,z+d/2)],P(0,-1,0),col);
   ceiling(0,2.86,0,15,9.55,'#e0e4da');
+  for(const x of [-5,-2.5,0,2.5,5])ceiling(x,2.85,0,.027,9.43,ivory);
+  for(const z of [-2.4,0,2.4])ceiling(0,2.85,z,14.89,.027,ivory);
   for(const x of [-4.9,-.6,3.8])for(const z of [-1.9,2.3]){
     ceiling(x,2.83,z,2.11,.36,'#b3bdb1');ceiling(x,2.80,z,2.00,.26,'#fffbe5');
   }
@@ -297,7 +323,8 @@ function surfaces(mesh,camera,yOffset=0,depthSort=true){
     const pts=camera.ortho?vertices.map(camera.project):clipFront(vertices.map(camera.view)).map(camera.projectView);
     if(pts.length<3)continue;
     if(!camera.ortho&&(pts.every(p=>p[0]<0)||pts.every(p=>p[0]>camera.w)||pts.every(p=>p[1]<0)||pts.every(p=>p[1]>camera.h)))continue;
-    faces.push({pts,color:f.color,depth:camera.depth(center)});
+    const anchor=f.orderAnchor?[f.orderAnchor[0],f.orderAnchor[1]+yOffset,f.orderAnchor[2]]:center;
+    faces.push({pts,color:f.color,depth:camera.depth(anchor)+(f.orderBias||0)});
   }
   return depthSort?faces.sort((a,b)=>a.depth-b.depth):faces;
 }
@@ -493,7 +520,7 @@ export function mountOfficeScene(host,{onSelect,onInspect}={}){
     if(lastCache!==camKey){
       lastCache=camKey;staticCache=ids.map(id=>{
         const y=all?(id-1)*levelStep:0,g=geometry[id-1];
-        return {id,y,shell:[g.slab,g.tile,g.walls].map(m=>surfaces(m,camera,y,false)),props:surfaces(g.props,camera,y)};
+        return {id,y,shell:(walk?[g.interior,g.slab,g.tile,g.walls]:[g.slab,g.tile,g.walls]).map(m=>surfaces(m,camera,y,false)),props:surfaces(g.props,camera,y)};
       });
     }
     ctx.setTransform(ratio,0,0,ratio,0,0);ctx.clearRect(0,0,width,height);
