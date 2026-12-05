@@ -48,7 +48,7 @@
 ## 연결도에서 확인할 수 있는 범위
 
 - **구조와 조건:** 역할 상세에서 열리는 연결 조건과 대체·선택 경로를 확인한다(8, 11, 12, 34, 35, 38, 39). 선 자체는 실제 실행 여부를 나타내지 않는다.
-- **불러온 기록:** 자동 관찰, 미응답 규칙 보완, 일반 규칙 관찰, 자동 점검 상태, 수동 원장 기록을 구분한다(4, 10, 16, 19, 30, 32, 36, 37, 40). 시각이 같아도 원본과 보완 기록을 자동 연결하지 않는다. 외부 모델의 실제 실행과 수동 단계별 실행시간은 확인하지 못한다.
+- **불러온 기록:** 자동 관찰, 미응답 규칙 보완, 일반 규칙 관찰, 자동 점검 상태, 수동 원장 기록을 구분한다(4, 10, 16, 19, 30, 32, 36, 37, 40). 시각이 같아도 원본과 보완 기록을 자동 연결하지 않는다. 새 형식의 수동 원장은 별도 판정 행, 판정 없는 검토 범위, 범위 밖 목록 행을 구분한다. 파일 형식과 내부 범위만 확인하며 원본 자료나 모델 실행·단계별 실행시간을 증명하지 않는다.
 - **별도 검증:** 나머지 항목은 시세·공시, 모의 판정/체결, 비교 화면, 운용 명령 적용 등에서 검증한다. 연결도만 보고 확인된 것으로 처리하지 않는다.
 
 실제 운영 전 별도로 확인할 것: OpenDART 권한과 가동 상태, 계정 첫 패스키 등록 및 확인, PC의 최신 코드 적용, 데이터 제공 약관. 데이터 권한을 확인하지 않은 실주문 실행 기능은 추가하지 않는다.
@@ -64,3 +64,4 @@
 | 공유 명령과 연결도 | [PC 반영 기록](../test/command-apply-receipt.test.js), [공유본 만료 표시](../test/command-shared-freshness-ui.test.js), [선택한 회차 경로](../test/flow-records-selection.test.js), [모바일 확대·키보드](../test/flow-mobile-zoom-keyboard.test.js) |
 | 합성 손익과 위험 | [초기·추가 손익 분리](../test/performance-attribution.test.js), [모의 체결·기간](../test/krx-comparison-execution.test.js), [원화 손실 가정](../test/krx-downside-scenarios.test.js), [순수 축소](../test/krx-allocation.test.js) |
 | 검토권·변경·사후 평가 | [현금 상태](../test/krx-configured-cash.test.js), [원장 충돌 보호](../test/krx-claim-ledger.test.js), [검증된 유지·비교 대안](../test/krx-hold-audit-cli.test.js), [수동 판단 근거](../test/krx-manual-proof.test.js) |
+| 5거래일 모의 자료 만료 | [마감 직전 파일과 저장 경쟁](../test/krx-paper-week.test.js), [Windows 로컬 자료 경계](../test/krx-paper-windows-preflight.test.js) |

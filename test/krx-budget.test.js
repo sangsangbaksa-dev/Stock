@@ -1,10 +1,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtemp,mkdir,rm,writeFile} from 'node:fs/promises';
+import {mkdtemp,mkdir,readdir,rm,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
+import {spawnSync} from 'node:child_process';
+import {fileURLToPath} from 'node:url';
 import {budgetPlan,budgetTier,observedUsage,dailyUsage} from '../public/krx-budget.js';
-import {claimKrxBudget,checkKrxBudgetClaim,startKrxManualUrgent} from '../lib/krx-budget-store.js';
+import {claimKrxBudget,checkKrxBudgetClaim,readKrxBudgetStatus,startKrxManualUrgent} from '../lib/krx-budget-store.js';
+
+import {krxEntryPolicy} from '../lib/krx-universe.js';
+import {runKrxScreenedAutomatic} from '../lib/krx-auto.js';
+import {runKrxAutoCycle} from '../lib/krx-auto-cycle.js';
+import {krxSessionWindow} from '../lib/krx-feed.js';
 
 const now=new Date('2026-12-03T00:33:00Z');
 const observed={checkedAt:'2026-12-03T00:32:00Z',sessionPct:10,weeklyPct:30,fableWeeklyPct:40,usedToday:0};
@@ -156,4 +163,67 @@ test('future reservations do not permit exceeding the guard or manufacture urgen
   const partial=budgetPlan(p,{...observed,observedBps:90},now,'full',{automatic:true});
   assert.equal(partial.profile,'compact');
   assert.equal(partial.futureCompactBps,120);
+});
+
+test('usage must be from the same KST date as well as the inclusive 20-minute interval; a UTC date change alone does not reset it',()=>{
+  const at=s=>new Date(s),meter=checkedAt=>({...observed,checkedAt});
+  const crossKst=budgetTier(meter('2026-12-03T14:59:59.999Z'),at('2026-12-03T15:00:00.000Z'));
+  assert.equal(crossKst.tier,'observe');assert.equal(crossKst.usedBps,null);assert.equal(crossKst.roomBps,null);
+  assert.equal(crossKst.fableStage.allowed,false);
+  const afterUtc=at('2026-12-04T00:02:00.000Z');
+  assert.equal(budgetTier(meter('2026-12-03T23:42:00.000Z'),afterUtc).tier,'normal');
+  assert.equal(budgetTier(meter('2026-12-03T23:41:59.999Z'),afterUtc).tier,'observe');
+  assert.equal(budgetTier(meter('2026-12-04T00:02:00.001Z'),afterUtc).tier,'observe');
+});
+test('scheduled quote acquisition is closed at midnight; explicit-file review cannot borrow copied prior-KST-day usage',async t=>{
+  const workspace=await mkdtemp(join(tmpdir(),'krx-budget-local-date-'));t.after(()=>rm(workspace,{recursive:true,force:true}));
+  const folder=join(workspace,'kr'),day='2026-12-04',at=new Date('2026-12-03T15:02:00.000Z');
+  await mkdir(folder);await install(folder);
+  const usagePath=join(folder,day+'-usage.json'),p=packet(at.toISOString()),file=join(folder,'provided-fixture.json');
+  p.entryEligibility=Object.fromEntries(p.draft.rows.map(row=>{
+    Object.assign(row,{listingMarket:'KOSPI',route:'skip',trigger:null});
+    return [row.symbol,{policy:krxEntryPolicy,market:'KOSPI',group:'ST',day,block:null}];
+  }));
+  p.universe={dates:{KOSPI:day,KOSDAQ:day,KONEX:day}};
+  Object.assign(p.draft,{version:1,reviewPolicy:p.reviewPolicy});
+  const raw=JSON.stringify(p);await writeFile(file,raw);
+  const copied={...observed,checkedAt:'2026-12-03T14:55:00.000Z'};
+  // Both same-UTC-day and less than 20 minutes old, but this is yesterday in Korea.
+  await writeFile(join(folder,'2026-12-03-usage.json'),JSON.stringify(copied));
+  await writeFile(usagePath,JSON.stringify(copied));
+  const previousClaims=join(folder,'2026-12-03','claims');await mkdir(previousClaims,{recursive:true});
+  await writeFile(join(previousClaims,'1.json'),JSON.stringify({
+    role:'urgent',automatic:true,reserveBps:350,protectedUsedBps:350,claimedAt:'2026-12-03T14:50:00.000Z',
+  }));
+  const preload='data:text/javascript,'+encodeURIComponent(`
+    const D=Date,at=${JSON.stringify(at.toISOString())};
+    globalThis.Date=class extends D{constructor(...a){super(...(a.length?a:[at]));}static now(){return D.parse(at)}};
+    globalThis.fetch=()=>{throw Error('No external data allowed in this fixture')};
+  `);
+  const check=spawnSync(process.execPath,['--import',preload,fileURLToPath(new URL('../scripts/krx-check.mjs',import.meta.url)),'check'],
+    {encoding:'utf8',timeout:5000,env:{MARKET_DESK_DIR:workspace,
+      ...(process.platform==='win32'&&process.env.SystemRoot?{SystemRoot:process.env.SystemRoot}:{})}});
+  assert.ifError(check.error);assert.equal(check.status,0,check.stderr);assert.equal(JSON.parse(check.stdout).mode,'closed');
+  assert.equal(krxSessionWindow(at,{[day]:{open:'00:00',close:'15:30'}}),null);
+  assert.ok(krxSessionWindow(new Date('2026-12-03T15:30:00.000Z'),{[day]:{open:'00:00',close:'15:30'}}));
+  let probes=0,asks=0;
+  const automatic=()=>{
+    return runKrxAutoCycle({file,now:()=>at,runClaude:f=>runKrxScreenedAutomatic(folder,f,{
+      now:at,clientFactory:()=>({verify(){probes++;},ask(_model,prompt){asks++;
+        return prompt.rows.map(({symbol})=>({symbol,thesis:'합성 관찰',risk:'합성 위험',invalidation:'합성 조건'}));
+      }})
+    }),rulesOnly:()=>({mode:'observe'})});
+  };
+  const actual=await automatic();
+  assert.equal(actual.health.state,'rules');assert.equal(probes,0);assert.equal(asks,0);
+  assert.match(actual.result.reason,/20분 이내/);
+  const status=await readKrxBudgetStatus(folder,at);
+  assert.equal(status.tier,'observe');assert.equal(status.usedBps,null);
+  assert.equal((await claimKrxBudget(folder,raw,'full',at)).mode,'observe');
+  assert.deepEqual(await readdir(join(folder,day,'claims')),[]);
+  // Control: newly recorded KST meter enables only a fabricated ordinary reservation
+  // via this explicit file path. It is not a claim the real market opens here.
+  await writeFile(usagePath,JSON.stringify({...observed,checkedAt:'2026-12-03T15:01:00.000Z'}));
+  assert.equal((await automatic()).health.state,'watched');
+  assert.equal(probes,1);assert.equal(asks,1);
 });

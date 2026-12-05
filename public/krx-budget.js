@@ -8,6 +8,7 @@ export const krxSlotCaps=Object.freeze({full:5,urgent:2});
 export const krxBudgetCaps=Object.freeze({full:4,urgent:2,fullSymbols:6,urgentSymbols:1,maxDebates:maxKrxDebates});
 export const dailyUsage=Object.freeze({cap:450,meterBuffer:100,full:80,reduced:40,urgent:100,manualFull:180,manualUrgent:140});
 const percent=n=>Number.isFinite(n) && n>=0 && n<=100;
+const kstDate=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Seoul',dateStyle:'short'});
 
 // Raw meter values may round. Use integer arithmetic and round positive deltas up.
 export function observedUsage(previous,weeklyPct) {
@@ -19,7 +20,10 @@ export function observedUsage(previous,weeklyPct) {
 
 export function budgetTier(usage,now,{reservedBps=0,lastClaimAt=null,protectedUrgentBps=dailyUsage.urgent}={}) {
   const checked=Date.parse(usage?.checkedAt), age=now-checked;
-  const observed=Number.isInteger(usage?.observedBps)&&usage.observedBps>=0&&usage.observedBps<=10000
+  // The daily filename is only a locator. Copied/restored data from another KST
+  // date cannot provide today's meter or be represented as today's used amount.
+  const sameDay=Number.isFinite(checked)&&Number.isFinite(+new Date(+now))&&kstDate.format(checked)===kstDate.format(+now);
+  const observed=!sameDay?null:Number.isInteger(usage?.observedBps)&&usage.observedBps>=0&&usage.observedBps<=10000
     ? usage.observedBps : percent(usage?.usedToday)?Math.ceil(usage.usedToday*100):null;
   const usedBps=observed===null?null:Math.max(observed,reservedBps);
   const roomBps=usedBps===null?null:Math.max(0,dailyUsage.cap-dailyUsage.meterBuffer-usedBps);
@@ -31,7 +35,7 @@ export function budgetTier(usage,now,{reservedBps=0,lastClaimAt=null,protectedUr
   });
   if (!(age>=0 && age<=usageMaxAgeMs) ||
       ![s,w].every(percent) || observed===null) {
-    return status('observe','20분 이내 세션·주간 사용률 기록 필요');
+    return status('observe','같은 한국 날짜의 20분 이내 세션·주간 사용률 기록 필요');
   }
   if (lastClaimAt && !(checked>=Date.parse(lastClaimAt)+2*60000)) return status('observe','직전 검토가 끝난 뒤 /usage 갱신 필요');
   if (s>=85 || w>=85) return status('observe','구독 여유 확보를 위해 모델 검토 중지');

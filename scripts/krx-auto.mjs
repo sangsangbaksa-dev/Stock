@@ -16,13 +16,22 @@ if (extra.length||file?.startsWith('--')) {
   process.exitCode=1;
 } else {
   const enabled=process.env.KRX_AUTO_ENABLED==='true';
+  const modelAllowed=at=>hasKrxFeedAccess(root,at,{forModel:true});
+  const localOnly=reason=>({mode:'observe',reason});
+  let acquiredThisRun=null;
   const {result,failed,health}=await runKrxAutoCycle({
     file,
-    checkMarket:()=>JSON.parse(execFileSync(process.execPath,[fileURLToPath(new URL('./krx-check.mjs',import.meta.url)),'check'],
-      {encoding:'utf8',timeout:240000,stdio:['ignore','pipe','inherit']})),
-    runClaude:enabled&&!rulesOnly ? async packet=>{
-      if(!file&&!await hasKrxFeedAccess(root,new Date(),{forModel:true}))return {mode:'observe',reason:'시세원 자동 이용 권한 미확인 · 보관 자료는 로컬 규칙만 사용'};
-      return runKrxScreenedAutomatic(root,packet);
+    checkMarket:()=>{
+      const check=JSON.parse(execFileSync(process.execPath,[fileURLToPath(new URL('./krx-check.mjs',import.meta.url)),'check'],
+        {encoding:'utf8',timeout:240000,stdio:['ignore','pipe','inherit']}));
+      if(['full','urgent'].includes(check?.mode)&&typeof check.file==='string')acquiredThisRun=check.file;
+      return check;
+    },
+    runClaude:!rulesOnly&&(enabled||file) ? async packet=>{
+      if(file)return localOnly('직접 제공한 파일은 외부 모델 처리 근거를 확인할 수 없어 로컬 규칙으로만 읽습니다.');
+      if(packet!==acquiredThisRun)return localOnly('보관된 회차의 외부 모델 처리 근거를 확인할 수 없어 로컬 규칙으로만 복구합니다.');
+      if(!await modelAllowed(new Date()))return localOnly('시세·뉴스 외부 모델 처리 허가 미확인 · 로컬 규칙만 사용');
+      return runKrxScreenedAutomatic(root,packet,{authorizeDispatch:modelAllowed});
     } : null,
     getReadiness:async input=>readKrxAutoReadiness(root,{...input,enabled,
       feedBlocked:input.source==='scheduled'&&!await hasKrxFeedAccess(root,input.now,{forModel:enabled})}),

@@ -75,6 +75,38 @@ test('evidence guard checks only the requested planned day and stops before or d
   await assert.rejects(()=>delayed(value),safeRefusal);
 });
 
+test('the shared evidence cutoff is checked before a probe and passed unchanged to the bounded read',async()=>{
+  const value=path.join(root,'inputs',days[0]+'.json'),sentinel=Error('evaluation deadline');
+  let expired=true,probes=0,reads=0;
+  const beforeRead=()=>{if(expired)throw sentinel;};
+  const guarded=makeKrxWindowsPaperEvidenceReader(root,plan,async(file,max,sha,check)=>{
+    reads++;
+    assert.deepEqual([file,max,sha,check],[value,321,'sha-fixture',beforeRead]);
+    expired=true;
+    return 'late fixture';
+  },{basePath,now:()=>plan.expires-1,exchange:async request=>{probes++;return reply(request);}});
+  await assert.rejects(()=>guarded(value,321,'sha-fixture',beforeRead),error=>error===sentinel);
+  assert.equal(probes,0);assert.equal(reads,0);
+  expired=false;
+  await assert.rejects(()=>guarded(value,321,'sha-fixture',beforeRead),error=>error===sentinel);
+  assert.equal(probes,1);assert.equal(reads,1);
+});
+
+test('Windows metadata success or refusal at the cutoff preserves the shared deadline sentinel',async()=>{
+  const value=path.join(root,'inputs',days[0]+'.json'),sentinel=Error('evaluation deadline');
+  for(const deny of [false,true]){
+    let now=plan.expires-1;
+    const beforeRead=()=>{if(now>=plan.expires)throw sentinel;};
+    const guarded=makeKrxWindowsPaperEvidenceReader(root,plan,()=>assert.fail('late evidence body'),
+      {basePath,now:()=>now,exchange:async request=>{
+        now=plan.expires;
+        if(deny)throw Error('metadata probe refused');
+        return reply(request);
+      }});
+    await assert.rejects(()=>guarded(value,undefined,undefined,beforeRead),error=>error===sentinel);
+  }
+});
+
 test('an expired evaluation never invokes the freshly gated evidence callback',async()=>{
   const temporary=await mkdtemp(join(tmpdir(),'paper-runtime-preflight-fixture-'));
   try {
