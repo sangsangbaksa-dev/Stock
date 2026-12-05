@@ -1,7 +1,8 @@
-import {mkdtemp,mkdir,rm,writeFile,readFile} from 'node:fs/promises';
+import {mkdtemp,mkdir,rm,writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
-import {runKrxPaperWeek} from '../lib/krx-paper-week.js';
+import {runKrxPaperWeek,validateKrxPaperWeekPlan,krxPaperWeekPlanDigest} from '../lib/krx-paper-week.js';
+import {readCommittedKrxPaperMetrics} from '../lib/krx-paper-metrics-commit.js';
 
 if(process.argv.length!==2){console.error('사용법: npm run kr:paper-week-demo');process.exitCode=1;}
 else {
@@ -21,8 +22,9 @@ else {
             openVolume:1000,halted:false,corporateAction:false}}}))}};
       await writeFile(join(dir,day+'.json'),JSON.stringify(data));
     }
-    const status=await runKrxPaperWeek(root,plan,{now:new Date('2025-02-07T07:00:00.000Z')});
-    const metrics=JSON.parse(await readFile(join(root,'paper-weeks',plan.weekId,'paper-week-metrics.json'),'utf8'));
+    const now=new Date('2025-02-07T07:00:00.000Z'),normalized=validateKrxPaperWeekPlan(plan);
+    const status=await runKrxPaperWeek(root,plan,{now});
+    const metrics=await readCommittedKrxPaperMetrics(root,{plan:normalized,digest:krxPaperWeekPlanDigest(normalized),now});
     console.log(JSON.stringify({sample:'synthetic',status,metrics},null,2));
   }catch{console.error('합성 모의 검증을 완료하지 못했습니다.');process.exitCode=1;}
   finally {await rm(root,{recursive:true,force:true});}
