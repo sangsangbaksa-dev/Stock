@@ -30,3 +30,10 @@ test('landing exposes the current dashboard screens in its top menu without a sc
   assert.match(menu,/view=account">계정/);
   assert.match(html,/name="theme-color" content="#090a09"/);
 });
+
+test('landing and desk styles do not initiate off-origin font requests',async()=>{
+  const files=['landing.html','index.html','landing.css','style.css','guide.css','guide.html'];
+  const source=(await Promise.all(files.map(file=>readFile(new URL('../public/'+file,import.meta.url),'utf8')))).join('\n');
+  assert.doesNotMatch(source,/fonts\.(?:googleapis|gstatic)\.com/);
+  assert.match(source,/font-family:Inter,system-ui/);
+});

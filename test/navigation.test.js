@@ -14,13 +14,14 @@ function fixture(url) {
     setAttribute(name,value){this[name]=value}, removeAttribute(name){delete this[name]},
     hasAttribute(name){return Boolean(this[name])}, closest(){return this}}));
   const doc = {title:'Market Desk', querySelectorAll(selector){return selector==='.desk-nav a[data-desk-route]'?links:nodes},
-    getElementById(id){return anchors.get(id)},
+    getElementById(id){return id==='desk-main'?{focus(options){focused.push(['main',options])}}:anchors.get(id)},
     addEventListener(type,fn){clicks[type]=fn}};
   const win = {
-    location:{href:origin+url}, scrollTo(options){views.push(options)},
-    history:{scrollRestoration:'auto',
-      pushState(_state,_title,next){entries.push(next.href);win.location.href=next.href},
-      replaceState(_state,_title,next){win.location.href=next.href}},
+    location:{href:origin+url}, scrollX:0,scrollY:0,
+    scrollTo(options){views.push(options);win.scrollX=options.left;win.scrollY=options.top;},
+    history:{scrollRestoration:'auto',state:null,
+      pushState(state,_title,next){this.replaceState(state,_title,next);entries.push(next.href)},
+      replaceState(state,_title,next){this.state=state;win.location.href=next.href}},
     addEventListener(type,fn){events[type]=fn}
   };
   const click = (name,overrides={})=>{
@@ -72,6 +73,52 @@ test('separate top menu routes, active indicator, keyboard focus and Back preser
   assert.deepEqual(active(f.nodes),['guide']);
 });
 
+test('Back and Forward restore Guide and Commands reading positions by visit, not by view',()=>{
+  const f=fixture('/?view=guide&keep=1');
+  startDeskNavigation(f.doc,f.win,async()=>{});
+  const firstGuide={href:f.win.location.href,state:f.win.history.state};
+  const travel=entry=>{
+    f.win.location.href=entry.href;
+    f.win.history.state=entry.state;
+    f.events.popstate();
+  };
+  const pos=()=>[f.win.scrollX,f.win.scrollY];
+  // Clicking a different view captures even the last scroll before a scroll event arrives.
+  f.win.scrollY=1024;
+  f.win.scrollX=18;
+  f.click('commands');
+  assert.deepEqual(pos(),[0,0]);
+  assert.deepEqual(f.focused.at(-1),['commands',{preventScroll:true}]);
+  const commands={href:f.win.location.href,state:f.win.history.state};
+  assert.equal(new URL(commands.href).searchParams.get('keep'),'1');
+  f.win.scrollY=390;
+  f.events.scroll?.();
+  travel(firstGuide);
+  assert.deepEqual(active(f.nodes),['guide']);
+  assert.deepEqual(pos(),[18,1024]);
+  assert.deepEqual(f.focused.at(-1),['main',{preventScroll:true}]);
+  travel(commands);
+  assert.deepEqual(active(f.nodes),['commands']);
+  assert.deepEqual(pos(),[0,390]);
+  f.click('guide');
+  assert.deepEqual(pos(),[0,0],'a new visit to the same URL starts at the top');
+  assert.deepEqual(f.focused.at(-1),['guide',{preventScroll:true}]);
+  const secondGuide={href:f.win.location.href,state:f.win.history.state};
+  assert.equal(secondGuide.href,firstGuide.href);
+  assert.notDeepEqual(secondGuide.state,firstGuide.state);
+  f.win.scrollY=205;
+  f.events.scroll?.();
+  travel(commands);
+  travel(firstGuide);
+  assert.deepEqual(pos(),[18,1024]);
+  travel(commands);
+  travel(secondGuide);
+  assert.deepEqual(pos(),[0,205]);
+  for(const {state} of [firstGuide,commands,secondGuide]) {
+    assert.doesNotMatch(JSON.stringify(state),/"top"|"left"/);
+  }
+});
+
 test('stock list is fetched on first visit only, not on overview',()=>{
   const f=fixture('/?view=overview');
   let loads=0;
@@ -104,13 +151,18 @@ test('flow lane anchors restore after graph mount, support Back and reset via th
   });
   f.events.load();
   assert.deepEqual(events,[['scroll','start']]);
+  const deepLinkState=f.win.history.state;
+  f.win.scrollY=731;
+  f.events.scroll?.();
   f.win.location.href=origin+'/?keep=1&view=flow';
   f.events.popstate();
   assert.equal(f.focused.at(-1)[0],'flow');
   assert.equal(f.views.at(-1).top,0);
   f.win.location.href=origin+'/?keep=1&view=flow#krx-flow-rules';
+  f.win.history.state=deepLinkState;
   f.events.popstate();
   assert.deepEqual(events.slice(-2),[['focus',true],['scroll','start']]);
+  assert.equal(f.win.scrollY,0,'history coordinates do not override an explicit flow anchor');
   assert.equal(f.click('flow'),true);
   assert.equal(f.win.location.href,origin+'/?keep=1&view=flow');
   f.win.location.href=origin+'/?view=commands#krx-flow-rules';
