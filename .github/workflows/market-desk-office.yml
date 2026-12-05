@@ -37,7 +37,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-      - run: node --test test/office-state.test.js test/krx-office-events.test.js test/krx-office-automatic.test.js test/krx-auto-external-consent.test.js
+      - run: node --test test/office-chat.test.js test/office-state.test.js test/krx-office-events.test.js test/krx-office-automatic.test.js test/krx-auto-external-consent.test.js
       - run: node scripts/krx-office.mjs --settings
       - run: node build.mjs
       - run: node --test test/pages-mirror.test.js
