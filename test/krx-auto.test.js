@@ -5,6 +5,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {runKrxAutomatic,runKrxScreenedAutomatic} from '../lib/krx-auto.js';
 import {runKrxAutoCycle} from '../lib/krx-auto-cycle.js';
+import {readKrxBudgetStatus} from '../lib/krx-budget-store.js';
 import {saveRuleObservation} from '../lib/krx-fallback.js';
 import {candidateRotation,seoulDay,selectCoverage} from '../lib/krx-universe.js';
 import {ordinarySlots,reviewWindows} from '../lib/krx-feed.js';
@@ -418,4 +419,33 @@ test('terminal auto screen keeps legacy or excluded new entries local before res
       assert.equal(cycle.health.state,'watched');
     }
   }
+});
+
+test('a third distinct urgent prompt is blocked across slots on the same KST day despite weekly headroom',async t=>{
+  const folder=await mkdtemp(join(tmpdir(),'krx-urgent-day-cap-'));
+  t.after(()=>rm(folder,{recursive:true,force:true}));
+  let asks=0;
+  const clientFactory=()=>({verify(){},ask(){
+    asks++;return [{symbol:code,thesis:'관측',risk:'반례',invalidation:'조건'}];
+  }});
+  const inspect=async at=>{
+    const day=seoulDay(at),data=packet(at,true),file=join(folder,'local-test-packet.json');
+    data.eventKeys=[code+':price:'+data.draft.rows[0].quoteAt];
+    await writeFile(file,JSON.stringify(data));
+    await writeFile(join(folder,day+'-usage.json'),JSON.stringify({checkedAt:at.toISOString(),
+      sessionPct:10,weeklyPct:10,fableWeeklyPct:10,usedToday:0}));
+    return runKrxAutomatic(folder,file,{now:at,clientFactory});
+  };
+  const at=(days,slot)=>new Date(start+days*86400000+(slot*30+2)*m);
+  assert.equal((await inspect(at(0,0))).mode,'watched');
+  assert.equal((await inspect(at(0,1))).mode,'watched');
+  const third=await inspect(at(0,2));
+  assert.equal(third.mode,'observe');
+  assert.match(third.reason,/거래일 자동 긴급.*2회/);
+  assert.equal(asks,2);
+  const current=await readKrxBudgetStatus(folder,at(0,2));
+  assert.deepEqual(current.automaticClaims,{full:0,urgent:2});
+  assert.deepEqual(current.automaticDayCaps,{full:4,urgent:2});
+  assert.equal((await inspect(at(1,0))).mode,'watched');
+  assert.equal(asks,3);
 });

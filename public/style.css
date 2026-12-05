@@ -172,6 +172,8 @@ main,.bottom{width:min(1296px,calc(100% - 48px));margin:auto}.hero{display:flex;
   .desk-page #desk-main{min-height:calc(100vh - 174px)}
 }
 
+.ops-budget-policy{min-width:0;overflow-wrap:anywhere}
+.ops-budget-policy p{margin:0;color:var(--muted);font-size:12px;line-height:1.5}
 .ops-health .heading{margin-bottom:8px}
 .ops-health p,.ops-health li,.ops-health-label{font-size:13px;overflow-wrap:anywhere}
 .ops-health-actions{display:flex;align-items:center;flex-wrap:wrap;gap:6px 12px;margin:8px 0}

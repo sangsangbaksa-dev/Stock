@@ -125,7 +125,14 @@
   <section id="ops" class="ops">
     <div><div class="eyebrow">OPERATIONS</div><h2 data-view-heading tabindex="-1">운영 현황</h2></div>
     <div><small>시세 확인 주기</small><strong>30분</strong></div>
-    <div><small>모델 실행</small><strong id="budget">—</strong></div>
+    <div class="ops-budget-policy">
+      <small>Claude 검토 정책 · 실시간 아님</small>
+      <strong id="budget">예약 자동: 30분당 최대 1회</strong>
+      <p id="budget-auto-daily-policy"></p>
+      <p id="budget-claim-policy"></p>
+      <p id="budget-daily-policy"></p>
+      <p>조건에 따라 일반을 줄이거나, 확인된 긴급만 검토하거나, 규칙으로만 관찰합니다.</p>
+    </div>
     <div><small>운영 모드</small><strong>모의 관찰</strong></div>
   </section>
   <details class="terminal-guide"><summary>Windows 예약과 로컬 기록 확인</summary>

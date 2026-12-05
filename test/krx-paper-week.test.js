@@ -4,7 +4,8 @@ import {mkdtemp,mkdir,readFile,writeFile,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {createHash} from 'node:crypto';
 import {join} from 'node:path';
-import {runKrxPaperWeek,validateKrxPaperWeekPlan,readKrxPaperWeekFile} from '../lib/krx-paper-week.js';
+import {runKrxPaperWeek,validateKrxPaperWeekPlan,readKrxPaperWeekFile,krxPaperWeekPlanDigest} from '../lib/krx-paper-week.js';
+import {readCommittedKrxPaperMetrics} from '../lib/krx-paper-metrics-commit.js';
 const days=['2026-12-07','2026-12-08','2026-12-09','2026-12-10','2026-12-11'];
 const plan={version:1,kind:'krx-paper-week-plan',weekId:'week-a',calendar:Object.fromEntries(days.map(d=>[d,{open:'09:00',close:'15:30'}])),
   expiresAt:'2026-12-12T00:00:00.000Z',evidenceDirectory:'samples'};
@@ -154,4 +155,25 @@ test('legacy waiting receipt freezes as legacy at deadline without recertifying 
   assert.equal(expired.version,1);assert.equal(expired.state,'expired');assert.equal(expired.verifiedDays,1);
   assert.ok(!Object.hasOwn(expired,'comparisonState'));assert.ok(expired.days.every(row=>!Object.hasOwn(row,'reasonCode')));
   assert.equal(await readFile(progress,'utf8'),historical);
+});
+
+test('offline five-session rehearsal recovers a missed local file before expiry, then commits once',async t=>{
+  const root=await temp(t),normalized=validateKrxPaperWeekPlan(plan);
+  const options={plan:normalized,digest:krxPaperWeekPlanDigest(normalized),now:after};
+  const run=iso=>runKrxPaperWeek(root,plan,{now:new Date(iso)});
+  const receipt=await run('2026-12-07T06:31:00Z');
+  assert.deepEqual(receipt.days.map(x=>x.state),['missing','waiting','waiting','waiting','waiting']);
+  await assert.rejects(readCommittedKrxPaperMetrics(root,options),{code:'ENOENT'});
+  for(const [i,day] of days.entries()){
+    await save(root,fixture(day,i));
+    const next=await run(day+'T07:00:00Z');
+    assert.equal(next.verifiedDays,i+1);
+    assert.equal(next.comparisonState,i===4?'complete':'pending');
+  }
+  const compared=await readCommittedKrxPaperMetrics(root,options);
+  assert.equal(compared.sample,'synthetic');assert.equal(compared.noLiveOrders,true);
+  await rm(join(root,'samples'),{recursive:true,force:true});
+  const late=await runKrxPaperWeek(root,plan,{now:new Date(plan.expiresAt),read:()=>assert.fail('frozen run must not read a dropped file')});
+  assert.equal(late.state,'complete');assert.equal(late.verifiedDays,5);
+  assert.deepEqual(await readCommittedKrxPaperMetrics(root,options),compared);
 });
