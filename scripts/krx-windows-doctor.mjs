@@ -25,11 +25,16 @@ const boolEnv=(vars,name)=>{
   return key===undefined?undefined:vars[key];
 };
 const localForm=value=>typeof value==='string'&&/^[a-z]:[\\/]/i.test(value);
+let phase='runtime';
 try{
   const [sid,...extra]=process.argv.slice(2);
   if(process.platform!=='win32'||!process.version.startsWith('v24.')||typeof sid!=='string'||extra.length)throw Error('unsupported-runtime');
   const now=new Date(),workingDirectory=path.dirname(path.dirname(fileURLToPath(import.meta.url)));
-  const task=inspectKrxWindowsTask(await readInput(),{nodePath:process.execPath,workingDirectory,userSid:sid});
+  phase='snapshot';
+  const snapshot=await readInput();
+  phase='task';
+  const task=inspectKrxWindowsTask(snapshot,{nodePath:process.execPath,workingDirectory,userSid:sid});
+  phase='local';
   let dotenv='present',config={};
   try{ config=parseEnv(await safeFile(path.join(workingDirectory,'.env'),32768)); }
   catch(error){dotenv=error.code==='ENOENT'?'missing':'unreadable';}
@@ -56,6 +61,6 @@ try{
     dotenv,drivePath:isDrivePath,configuredAutomaticModel:dotenv==='unreadable'?null:effective('KRX_AUTO_ENABLED')==='true',receipt,feed
   }}));
 }catch{
-  console.error('Market Desk Windows preflight could not be read. No scheduled task was started or changed.');
+  console.error('Market Desk Windows preflight failed: '+phase+'.');
   process.exitCode=1;
 }

@@ -82,6 +82,9 @@ jobs:
               } finally { $ErrorActionPreference = $originalErrorAction }
               if ($mismatchExit -eq 0) { throw 'A substituted manifest was accepted by the pinned call' }
               if (Test-Path $env:MARKET_DESK_DIR) { throw 'The paper evaluator unexpectedly ran' }
+              # GitHub's Windows PowerShell shell forwards LASTEXITCODE even
+              # after the intentionally failing child was checked above.
+              $global:LASTEXITCODE = 0
           } finally {
               if ($created -or (Get-ScheduledTask | Where-Object TaskName -EQ $name)) {
                   Unregister-ScheduledTask -TaskName $name -TaskPath $path -Confirm:$false

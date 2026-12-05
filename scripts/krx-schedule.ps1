@@ -82,19 +82,48 @@ function Get-KrxTaskDoctorSnapshot {
     } catch { return @{ state = 'unavailable' } }
 }
 
-if ($Mode -eq 'Doctor') {
-    $consoleEncoding = [Console]::OutputEncoding
-    $pipelineEncoding = $OutputEncoding
-    try {
-        [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false)
-        $OutputEncoding = [Console]::OutputEncoding
-        $snapshot = Get-KrxTaskDoctorSnapshot | ConvertTo-Json -Depth 7 -Compress
-        $snapshot | & $node (Join-Path $PSScriptRoot 'krx-windows-doctor.mjs') $sid
-        if ($LASTEXITCODE -ne 0) { throw 'Could not run the Market Desk scheduler preflight.' }
-    } finally {
-        [Console]::OutputEncoding = $consoleEncoding
-        $OutputEncoding = $pipelineEncoding
+# Windows PowerShell 5.1's native pipeline can mangle redirected input.
+# Write bounded UTF-8 directly to the child pipe, never to the command line.
+function Invoke-KrxDoctor([string]$Node, [string]$Script, [string]$Sid, [string]$Snapshot) {
+    $utf8 = New-Object System.Text.UTF8Encoding($false)
+    $bytes = $utf8.GetBytes($Snapshot)
+    if ($bytes.Length -gt 16384 -or $Sid -cnotmatch '^S-1-[0-9-]{3,108}$') {
+        throw 'The Windows scheduler preflight snapshot was not usable.'
     }
+    $start = New-Object System.Diagnostics.ProcessStartInfo
+    $start.FileName = $Node
+    $start.Arguments = '"' + $Script + '" ' + $Sid
+    $start.UseShellExecute = $false
+    $start.RedirectStandardInput = $true
+    $start.RedirectStandardOutput = $true
+    $start.RedirectStandardError = $true
+    $start.StandardOutputEncoding = $utf8
+    $start.StandardErrorEncoding = $utf8
+    $child = [Diagnostics.Process]::Start($start)
+    try {
+        $stdout = $child.StandardOutput.ReadToEndAsync()
+        $stderr = $child.StandardError.ReadToEndAsync()
+        $inputStream = $child.StandardInput.BaseStream
+        $inputStream.Write($bytes, 0, $bytes.Length)
+        $inputStream.Close()
+        if (-not $child.WaitForExit(15000)) {
+            $child.Kill()
+            throw 'Windows scheduler preflight timed out. No scheduled task was changed.'
+        }
+        $diagnostic = $stderr.GetAwaiter().GetResult().Trim()
+        if ($child.ExitCode -ne 0) {
+            if ($diagnostic -cmatch '^Market Desk Windows preflight failed: (runtime|snapshot|task|local)\.$') {
+                throw $diagnostic
+            }
+            throw 'Could not run the Market Desk scheduler preflight.'
+        }
+        $stdout.GetAwaiter().GetResult().Trim()
+    } finally { $child.Dispose() }
+}
+
+if ($Mode -eq 'Doctor') {
+    $snapshot = Get-KrxTaskDoctorSnapshot | ConvertTo-Json -Depth 7 -Compress
+    Invoke-KrxDoctor $node (Join-Path $PSScriptRoot 'krx-windows-doctor.mjs') $sid $snapshot
     return
 }
 
