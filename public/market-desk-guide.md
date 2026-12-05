@@ -8,7 +8,7 @@
 
 Stock 저장소의 최신 main을 실행 기준으로 삼는다. 테스트를 통과한 자동 개선 결과는 GitHub 프리뷰 브랜치에서 확인한다.
 
-처음에는 4부의 **5거래일 모의 검증**으로 시작한다. 합성 예제는 시세원·Claude·증권 계좌 없이 검증한다. 별도의 **30분 자동 관찰**은 PC의 예약 기능이며, 시세·뉴스 자동 이용과 외부 모델 처리 권한을 각각 확인한 경로에서만 해당 기능을 사용한다. 어느 경로에도 실주문 기능은 없다.
+처음에는 4부의 **5거래일 모의 검증**으로 시작한다. 합성 예제는 시세원·Claude·증권 계좌 없이 검증한다. 별도의 **30분 자동 관찰**은 PC의 예약 기능이며, 시세·뉴스 자동 이용과 외부 모델 처리 권한을 각각 확인한 경로에서만 해당 기능을 사용한다. 선물·파생상품은 신규 편입하지 않는다. 위험 경보나 이상급등으로 분류되거나 해당 분류가 확인되지 않은 종목도 신규 편입·확대를 보류한다. 기존 보유라면 관찰과 축소 검토는 별도로 할 수 있다. 어느 경로에도 실주문 기능은 없다.
 
 Claude Code의 프로젝트 서브에이전트는 .claude/agents/에서 역할별 모델과 노력 수준을 지정할 수 있다. 세션에서 실제 적용한 모델을 기록한다. 별도 에이전트 실행을 확인한 경우에만 독립 배심투표로 기록한다.
 
@@ -191,7 +191,7 @@ npm run kr:schedule -- --day
 ```
 
 
-[운영 → 터미널 점검 상태](/?view=ops)의 `scheduler-status.json`은 마지막 예약 기록, `scheduler/day-report.json`은 장중 회차별 누락과 저장 결과다. 자동 점검 전체(`auto-status.json`), 지정 파일 처리(`auto-provided-status.json`), 모의 5거래일 상태는 따로 읽는다. 예정 회차나 성공한 실행기 종료만으로 시세·모델·모의 검증을 확인했다고 보지 않는다. 브라우저는 Windows PC를 실시간 확인하지 않는다. [자세한 설정](https://github.com/sangsangbaksa-dev/Stock/blob/main/docs/krx-windows-automation.md)
+[운영 → 터미널 점검 상태](/?view=ops)의 `scheduler-status.json`은 마지막 예약 기록, `scheduler/day-report.json`은 장중 회차별 누락과 저장 결과다. 자동 점검 전체(`auto-status.json`), 지정 파일 처리(`auto-provided-status.json`), 모의 5거래일 상태는 따로 읽는다. 예정 회차나 성공한 실행기 종료만으로 시세·모델·모의 검증을 확인했다고 보지 않는다. [검토권 기록](https://github.com/sangsangbaksa-dev/Stock/blob/main/docs/krx-budget-receipt.md)은 민감 정보를 제외한 별도 JSON으로만 열며 이 탭을 닫으면 사라진다. 실제 호출 횟수나 청구량은 아니다. 브라우저는 Windows PC를 실시간 확인하지 않는다. [자세한 설정](https://github.com/sangsangbaksa-dev/Stock/blob/main/docs/krx-windows-automation.md)
 
 일반은 npm run kr:claim -- full 점검파일.json, 긴급은 npm run kr:claim -- urgent 점검파일.json을 실행한다. claimed일 때만 반환된 symbols를 모델에 보낸다. 수동 긴급은 모델을 실제로 부르기 직전에 npm run kr:start -- 검토권ID 점검파일.json을 실행해 started인지 확인한다. 시작하지 않은 예약은 제한 시간 뒤 신호를 재배정할 수 있지만, 이미 시작했거나 호출 여부를 모르면 자동으로 다시 부르지 않는다.
 

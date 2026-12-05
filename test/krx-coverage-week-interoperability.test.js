@@ -22,7 +22,7 @@ function master(board){
   const bytes=Buffer.concat(entries[board].map(([symbol,group,product,warning])=>{
     const row=Buffer.alloc(width,32);row.write(symbol);row.write('FIXTURE '+symbol,21);
     const field=(offset,x)=>row.write(x,61+offset);
-    field(0,group);field(price,'000010000');field(volume,'000000100000');field(halt,'NNN'+warning+'NN');
+    field(({KOSPI:160,KOSDAQ:155,KONEX:121})[board],'N');field(0,group);field(price,'000010000');field(volume,'000000100000');field(halt,'NNN'+warning+'NN');
     if(board!=='KONEX'){
       field(16,'N');field(etp,product);field(heat,'0');field(spac,'N');if(caution)field(caution,'N');
     }
