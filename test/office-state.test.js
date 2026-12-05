@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {officeDemoEvents,officeIsLoopback,officeRuns,readOfficeSnapshot,reduceOffice} from '../public/office-state.js';
+import {officeAllRuns,officeDemoEvents,officeIsLoopback,officeRuns,readOfficeSnapshot,reduceOffice} from '../public/office-state.js';
 const start=Date.parse('2026-12-05T12:30:00.000Z');
 const at=seconds=>new Date(start+1000*seconds).toISOString();
 const event=(sec,role,kind,run='fixture',target)=>({at:at(sec),role,kind,run,...(target?{target}:{})});
@@ -55,4 +55,19 @@ test('no demo work before opt-in and every demo record is confined to a dedicate
   assert.ok(e.every(row=>row.run==='demo'));
   assert.deepEqual(officeDemoEvents(start,-1),[]);
   assert.equal(e.at(-1)?.kind,'end');
+});
+
+
+test('combined office view shows simultaneous validated roles without ending unrelated runs',()=>{
+  const manual='fixture',automatic='other';
+  const events=[event(0,'session','start',manual),event(5,'risk-juror','work',manual),
+    event(6,'scheduled-normal','start',automatic),event(7,'scheduled-normal','end',automatic)];
+  const all=state(events,8,{run:officeAllRuns});
+  assert.equal(role(all,'scheduled-normal').status,'stopped');
+  assert.equal(role(all,'risk-juror').status,'working');
+  assert.equal(all.events.length,4);
+  assert.equal(role(state(events,98,{run:officeAllRuns}),'risk-juror').status,'stale');
+  const e=[...events,event(9,'evidence-juror','start','third'),event(10,'session','end',manual)];
+  assert.equal(role(state(e,10,{run:officeAllRuns}),'evidence-juror').status,'walking');
+  assert.equal(role(state(e,10,{run:officeAllRuns}),'risk-juror').status,'stopped');
 });

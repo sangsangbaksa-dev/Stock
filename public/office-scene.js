@@ -181,7 +181,7 @@ function avatar(out,s,index,status,elapsed,animate,handwalk=0){
   taper(out,x,.65+y,z,.27,.32,.52,top,8,.70);
   taper(out,x,1.17+y,z,.32,.19,.18,top,8,.70);
   taper(out,x,1.29+y,z,.14,.13,.19,skin,8,.86);
-  const tilt=working?-.043:0;
+  const tilt=working?-.067+(animate?Math.sin(actionTime*.006+index)*.036:0):0;
   taper(out,x,1.40+y,z+tilt,.17,.26,.14,skin,8,.94);
   taper(out,x,1.53+y,z+tilt,.26,.26,.24,skin,8,.94);
   taper(out,x,1.76+y,z+tilt,.26,.19,.11,skin,8,.94);
@@ -208,6 +208,8 @@ function avatar(out,s,index,status,elapsed,animate,handwalk=0){
   if(working) {
     box(out,s.x-.22,1.365,s.z-.176,.91,.49,.012,'#558b78');
     for(let row=0;row<3;row++)box(out,s.x-.37,1.74-row*.082,s.z-.16,.43-row*.075,.026,.008,row===0?'#efd293':'#addac0');
+    const cursorShift=animate ? .11*Math.sin(actionTime*.009) : 0;
+    box(out,s.x-.19+cursorShift,1.57,s.z-.15,.05,.055,.013,'#ecdda2');
   }
   return {x,y:y+1.95,z};
 }
@@ -311,8 +313,9 @@ export function mountOfficeScene(host,{onSelect}={}){
   const media=win.matchMedia?.('(prefers-reduced-motion: reduce)');
   const now=()=>win.performance?.now?.()??Date.now();
   let state=normalized(),viewIndex=0,disposed=false,raf=null,camera=null,cached=null,sw=0,sh=0,dpr=1,
-    near=true,hover='',chosen='',zoomed=false,previousCameraKey='',handoffAt=-Infinity,lastHand='',positions=[],prior=new Map(),starts=new Map();
-  function schedule(){
+    near=true,hover='',chosen='',zoomed=false,previousCameraKey='',lastVisualKey='',dirtyFrame=true,lastDraw=-Infinity,handoffAt=-Infinity,lastHand='',positions=[],prior=new Map(),starts=new Map();
+  function schedule(dirty=true){
+    if(dirty)dirtyFrame=true;
     if(disposed||!ctx||!near||doc.visibilityState==='hidden'||raf!==null)return;
     raf=win.requestAnimationFrame(frame);
   }
@@ -355,7 +358,11 @@ export function mountOfficeScene(host,{onSelect}={}){
   io?.observe(stage);
   function frame(){
     raf=null;if(disposed||!ctx||!camera||!near||doc.visibilityState==='hidden')return;
-    const at=now(),motion=!media?.matches&&!state.paused&&!noAnimateModes.has(state.mode),key=hover||chosen;
+    const at=now();
+    // Redraw visual events immediately, but cap decorative poses to 24 fps. Idle rooms stay still.
+    if(!dirtyFrame&&at-lastDraw<1000/24){schedule(false);return;}
+    dirtyFrame=false;lastDraw=at;
+    const motion=!media?.matches&&!state.paused&&!noAnimateModes.has(state.mode),key=hover||chosen;
     const hand=(!noAnimateModes.has(state.mode))?state.hand:null,handAge=at-handoffAt;
     const transient=!!hand&&motion&&handAge>=0&&handAge<1800;
     ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,sw,sh);
@@ -407,11 +414,14 @@ export function mountOfficeScene(host,{onSelect}={}){
     }else tag.hidden=true;
     const facing='AXO / '+String(viewIndex+1).padStart(2,'0')+(zoomed?' · DETAIL':'');if(compass.textContent!==facing)compass.textContent=facing;
     view.setAttribute('aria-label','시점 전환 · 현재 '+views[viewIndex].name);
-    if(keepAnimating&&motion)schedule();
+    if(keepAnimating&&motion)schedule(false);
   }
   function update(input){
     if(disposed)return;
     const next=normalized(input),at=now();
+    const key=JSON.stringify([next.mode,next.paused,next.selected,next.hand?.id,...Array.from(next.agents.values(),a=>[a.role,a.status,a.recorded,a.label])]);
+    if(key===lastVisualKey){resize();return;}
+    lastVisualKey=key;
     for(const [k,value] of next.agents){if(prior.get(k)!==value.status)starts.set(k,at);}
     prior=new Map(Array.from(next.agents,([k,v])=>[k,v.status]));
     if(next.hand?.id&&next.hand.id!==lastHand){handoffAt=at;lastHand=next.hand.id;}

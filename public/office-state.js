@@ -12,6 +12,7 @@ export const statusLabels=Object.freeze({idle:'대기',working:'작업 신호',w
 const currentId=/^[a-z0-9_-]{1,48}$/i;
 const iso=s=>typeof s==='string'&&/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/.test(s)&&Number.isFinite(Date.parse(s))&&new Date(s).toISOString()===s;
 export const officeStaleMs=90_000;
+export const officeAllRuns='*';
 export function readOfficeSnapshot(raw) {
   if(raw?.version!==1||raw.mode!=='live'||raw.source!=='claude-code-hooks'||!Array.isArray(raw.events)||raw.events.length>250)return null;
   if(raw.serverAt!==undefined&&!iso(raw.serverAt))return null;
@@ -31,7 +32,25 @@ export function officeRuns(events){
   return [...unique].sort((a,b)=>Date.parse(b[1])-Date.parse(a[1]));
 }
 export function reduceOffice(events,{mode='waiting',run,now=Date.now(),stale=false}={}){
-  const selected=events.filter(e=>e.run===run&&Number.isFinite(Date.parse(e.at))&&Date.parse(e.at)<=now).sort((a,b)=>Date.parse(a.at)-Date.parse(b.at));
+  const timeOrder=(a,b)=>Date.parse(a.at)-Date.parse(b.at);
+  if(run===officeAllRuns){
+    const timeline=events.filter(e=>Number.isFinite(Date.parse(e.at))&&Date.parse(e.at)<=now).sort(timeOrder);
+    const byRun=new Map();
+    for(const e of timeline){
+      if(!byRun.has(e.run))byRun.set(e.run,[]);
+      byRun.get(e.run).push(e);
+    }
+    const views=[...byRun].map(([id,slice])=>reduceOffice(slice,{mode,run:id,now,stale}));
+    const active=a=>['working','walking','talking'].includes(a.status)?1:0;
+    const agents=officeRoles.map((r,index)=>{
+      const choices=views.map(view=>view.agents[index]).filter(a=>a.at);
+      return choices.sort((a,b)=>active(b)-active(a)||Date.parse(b.at)-Date.parse(a.at))[0]??
+        {role:r.name,label:r.label,status:'idle',at:null,error:false};
+    });
+    const lastHandoff=views.flatMap(v=>v.lastHandoff?[v.lastHandoff]:[]).sort(timeOrder).at(-1)??null;
+    return {agents,events:timeline,mode,lastHandoff};
+  }
+  const selected=events.filter(e=>e.run===run&&Number.isFinite(Date.parse(e.at))&&Date.parse(e.at)<=now).sort(timeOrder);
   const activity=new Map();let lastHandoff=null;
   for(const e of selected){
     const at=Date.parse(e.at);

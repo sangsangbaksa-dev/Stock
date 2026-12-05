@@ -1,5 +1,5 @@
 import {mountOfficeScene} from './office-scene.js';
-import {officeRoles,officeRole,eventLabels,statusLabels,readOfficeSnapshot,officeRuns,reduceOffice,
+import {officeRoles,officeRole,eventLabels,statusLabels,readOfficeSnapshot,officeRuns,reduceOffice,officeAllRuns,
   officeDemoEvents,officeDemoSeconds,officeIsLoopback} from './office-state.js';
 
 export function startOffice(doc,win,{fetcher=win.fetch.bind(win),makeScene=mountOfficeScene}={}){
@@ -44,9 +44,11 @@ export function startOffice(doc,win,{fetcher=win.fetch.bind(win),makeScene=mount
   }
   function render(){
     if(disposed)return;
-    const {events,now,stale}=selectedEvents(),runs=officeRuns(events),run=runs.some(([id])=>id===runOverride)?runOverride:runs[0]?.[0];
+    const {events,now,stale}=selectedEvents(),runs=officeRuns(events);
+    const all=mode==='live'&&runOverride===officeAllRuns&&runs.length>1;
+    const run=all?officeAllRuns:runs.some(([id])=>id===runOverride)?runOverride:runs[0]?.[0];
     const [recentRun]=runs;
-    const history=mode==='live'&&run&&run!==recentRun?.[0];
+    const history=mode==='live'&&!all&&run&&run!==recentRun?.[0];
     const state=reduceOffice(events,{mode,run,now,stale:mode==='live'&&(stale||history)});
     if(replay?.run!==run)replay=null;
     const replayIndex=replay?state.events.findLastIndex(e=>JSON.stringify(e)===replay.key):-1;
@@ -59,16 +61,17 @@ export function startOffice(doc,win,{fetcher=win.fetch.bind(win),makeScene=mount
     const recent=state.events.at(-1);
     const recentScheduled=recent?.role?.startsWith('scheduled-');
     const terminal=recent?.role==='session'||recentScheduled;
-    const closed=terminal&&recent.kind==='end',problem=terminal&&recent.kind==='error';
+    const closed=!all&&terminal&&recent.kind==='end',problem=!all&&terminal&&recent.kind==='error';
     const sessionIdle=recent?.role==='session'&&['start','idle'].includes(recent.kind);
+    const active=state.agents.some(a=>['working','walking','talking'].includes(a.status));
     const badge=el('mode');
-    const liveBadge=mode==='live'?(history?'이전 세션 기록':!healthy?'연결 대기':!recent?'연결됨 · 이벤트 대기':stale?'갱신 없음 · 이전 기록':closed?'종료 · 기록':problem?'오류 · 기록':sessionIdle?'연결됨 · 세션 대기':'실시간 · 로컬 Claude Code'):'공개 화면 · 데모 대기';
-    badge.dataset.mode=mode==='demo'||replay?'demo':mode==='live'&&healthy&&!stale&&!history&&!!recent&&!closed&&!problem&&!sessionIdle?'live':'waiting';
+    const liveBadge=mode==='live'?(history?'이전 세션 기록':!healthy?'연결 대기':!recent?'연결됨 · 이벤트 대기':stale?'갱신 없음 · 이전 기록':closed?'종료 · 기록':problem?'오류 · 기록':all&&!active?'연결됨 · 전체 기록':all?'실시간 · 전체 세션':sessionIdle?'연결됨 · 세션 대기':'실시간 · 로컬 Claude Code'):'공개 화면 · 데모 대기';
+    badge.dataset.mode=mode==='demo'||replay?'demo':mode==='live'&&healthy&&!stale&&!history&&!!recent&&!closed&&!problem&&(all?active:!sessionIdle)?'live':'waiting';
     stateText(badge,replay?(mode==='demo'?'모의 데모 · 시점 보기':'기록 재생 · 실시간 아님'):mode==='demo'?'모의 데모 · 실제 데이터 아님':liveBadge);
     stateText(el('source'),mode==='demo'?'아래는 예시 회차입니다. 실제 Claude 호출·시세·주문과 무관합니다.':
       mode!=='live'?'공개 화면에는 실제 Claude 기록이 없습니다. 데모를 재생하거나 연결한 PC에서 실시간 화면을 여세요.':
       !recent?'아직 확인된 Claude Code 이벤트가 없습니다. 프로젝트 터미널에서 후크를 켰는지 확인하세요.':
-      (history?'이전 세션 기록 · ':stale?'새 신호 없음 · ':closed?'종료 · ':problem?'오류 신호 · ':recentScheduled?'로컬 예약 실행 · ':'Claude Code 후크 · ')+'마지막 관측 '+time(recent.at)+' (한국시간). 신호가 없다고 작업 종료를 뜻하지는 않습니다.');
+      (history?'이전 세션 기록 · ':stale?'새 신호 없음 · ':closed?'종료 · ':problem?'오류 신호 · ':all?'서로 다른 세션의 관측 신호 · ':recentScheduled?'로컬 예약 실행 · ':'Claude Code 후크 · ')+'마지막 관측 '+time(recent.at)+' (한국시간). 신호가 없다고 작업 종료를 뜻하지는 않습니다.');
     el('pause').hidden=mode!=='demo';el('pause').disabled=demoMillis>=officeDemoSeconds*1000;
     stateText(el('pause'),demoPaused?'다시 재생':'일시정지');
     stateText(el('demo'),mode==='demo'?'데모 처음부터':'데모 재생');
@@ -88,6 +91,7 @@ export function startOffice(doc,win,{fetcher=win.fetch.bind(win),makeScene=mount
       lastRunList=runList;
       el('run').replaceChildren();
       const menu=runs.length?runs:[['','']];
+      if(mode==='live'&&runs.length>1){const option=doc.createElement('option');option.value=officeAllRuns;option.textContent='전체 세션';el('run').append(option);}
       for(let i=0;i<menu.length;i++){
         const [id,at]=menu[i],o=doc.createElement('option');
         o.value=id;o.textContent=!id?'기록 없음':id==='demo'?'데모 회차':i===0?'최근 · '+time(at):time(at)+' · 세션 '+(i+1);
@@ -97,7 +101,7 @@ export function startOffice(doc,win,{fetcher=win.fetch.bind(win),makeScene=mount
     el('run').value=run??'';el('run').disabled=runs.length<2;
     const counts=state.events.reduce((counts,e)=>{counts[e.kind]=(counts[e.kind]??0)+1;return counts;},{});
     stateText(el('log-summary'),state.events.length?
-      `이 회차에서 수신한 신호 ${state.events.length}건 · 작업 ${counts.work??0} · 인계 ${counts.handoff??0} · 오류 ${counts.error??0}`:'');
+      `${all?'전체 세션':'이 회차'}에서 수신한 신호 ${state.events.length}건 · 작업 ${counts.work??0} · 인계 ${counts.handoff??0} · 오류 ${counts.error??0}`:'');
     const filter=el('filter').value;
     const displayed=state.events.filter(e=>!filter||e.kind===filter).slice(-60).reverse();
     const logHash=JSON.stringify([mode,run,filter,replay?.key??'',displayed]);
@@ -113,7 +117,7 @@ export function startOffice(doc,win,{fetcher=win.fetch.bind(win),makeScene=mount
       const key=JSON.stringify(event);
       name.setAttribute('aria-pressed',String(replay?.key===key));
       name.setAttribute('aria-label',name.textContent+' '+eventLabels[event.kind]+' '+time(event.at)+' 시점 보기');
-      name.addEventListener('click',()=>{replay={run:event.run,at:event.at,key};selected=event.role;render();el('replay-exit').focus();});
+      name.addEventListener('click',()=>{replay={run,at:event.at,key};selected=event.role;render();el('replay-exit').focus();});
       kind.textContent=eventLabels[event.kind];li.append(when,name,kind);log.append(li);
     }
     el('events').replaceChildren(log);
