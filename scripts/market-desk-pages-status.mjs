@@ -7,8 +7,10 @@ const expected='sangsangbaksa-dev.github.io';
 
 // Absence is an expected setup state, not a failed build. Permission,
 // transport and schema errors remain visible rather than claiming a deploy.
-export async function pagesPublicationStatus(fetcher=globalThis.fetch){
-  const r=await fetcher(api,{headers:{Accept:'application/vnd.github+json'},signal:AbortSignal.timeout(10000)});
+export async function pagesPublicationStatus(fetcher=globalThis.fetch,token){
+  const headers={Accept:'application/vnd.github+json'};
+  if(token)headers.Authorization='Bearer '+token;
+  const r=await fetcher(api,{headers,signal:AbortSignal.timeout(10000)});
   if(r.status===404)return {ready:false,reason:'GitHub Pages is not enabled in the Stock repository.'};
   if(!r.ok)throw Error('Could not verify GitHub Pages publishing settings.');
   const value=await r.json();
@@ -22,7 +24,7 @@ export async function pagesPublicationStatus(fetcher=globalThis.fetch){
 }
 
 if(process.argv[1]&&import.meta.url===pathToFileURL(resolve(process.argv[1])).href){
-  const status=await pagesPublicationStatus();
+  const status=await pagesPublicationStatus(globalThis.fetch,process.env.MARKET_DESK_PAGES_TOKEN);
   if(process.env.GITHUB_OUTPUT)await appendFile(process.env.GITHUB_OUTPUT,'ready='+status.ready+'\n');
   console.log(status.reason);
 }
