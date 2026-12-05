@@ -24,11 +24,26 @@ export function startDeskNavigation(doc, win, loadGuide = () => import('./guide.
   const links = [...doc.querySelectorAll('.desk-nav a[data-desk-route]')];
   if (!panels.has(overview) || !links.length) return;
   const title = doc.title;
+  const scrollPositions = new Map();
+  // History stores entry identity only; scroll coordinates never leave this page.
+  const visit = Math.random().toString(36).slice(2);
+  let sequence = 0, activeEntry;
   let current, pendingGuide, pendingUniverse;
   let anchored=false;
   if ('scrollRestoration' in win.history) win.history.scrollRestoration = 'manual';
 
-  function show(view, {focus = false, reset = false} = {}) {
+  function makeEntry(url) {
+    return {visit,id:++sequence,url:url.href};
+  }
+
+  function rememberScroll() {
+    if (activeEntry?.url !== win.location.href) return;
+    scrollPositions.delete(activeEntry.id);
+    scrollPositions.set(activeEntry.id,{top:win.scrollY || 0,left:win.scrollX || 0});
+    if (scrollPositions.size > 32) scrollPositions.delete(scrollPositions.keys().next().value);
+  }
+
+  function show(view, {focus = false, reset = false, position = null} = {}) {
     const previous = current;
     current = view;
     for (const [id, panel] of panels) panel.hidden = id !== view;
@@ -51,9 +66,14 @@ export function startDeskNavigation(doc, win, loadGuide = () => import('./guide.
         pendingUniverse = null;
       });
     }
-    if ((focus && previous !== view) || reset) {
-      if (focus) panels.get(view).querySelector('[data-view-heading]')?.focus({preventScroll:true});
-      win.scrollTo({top:0,left:0,behavior:'instant'});
+    if ((focus && previous !== view) || reset || position) {
+      if (focus) {
+        // Don't focus a heading hidden above the restored reading position.
+        const target = position && (position.top || position.left)
+          ? doc.getElementById('desk-main') : panels.get(view).querySelector('[data-view-heading]');
+        target?.focus({preventScroll:true});
+      }
+      win.scrollTo({...(position ?? {top:0,left:0}),behavior:'instant'});
     }
   }
 
@@ -69,10 +89,17 @@ export function startDeskNavigation(doc, win, loadGuide = () => import('./guide.
     const url = new URL(win.location.href);
     const view = readDeskView(url, panels);
     const convert = legacy.has(url.hash.slice(1)) && !panels.has(url.searchParams.get('view'));
-    if (convert) win.history.replaceState(null,'',deskViewUrl(url, view));
+    const target = convert ? deskViewUrl(url,view) : url;
+    let entry = win.history.state?.marketDeskEntry;
+    if (entry?.visit !== visit || entry.url !== target.href) {
+      entry = makeEntry(target);
+      win.history.replaceState({...win.history.state,marketDeskEntry:entry},'',target);
+    }
     const hasAnchor=view==='flow' && flowAnchors.has(url.hash);
     const reset=convert || (view===current && anchored && !hasAnchor);
-    if (view !== current || reset) show(view, {focus,reset});
+    const position = !hasAnchor && entry.id !== activeEntry?.id ? scrollPositions.get(entry.id) : null;
+    activeEntry = entry;
+    if (view !== current || reset || position) show(view, {focus,reset,position});
     anchored=hasAnchor;
     restoreFlowAnchor(url,view,focus);
   }
@@ -85,10 +112,14 @@ export function startDeskNavigation(doc, win, loadGuide = () => import('./guide.
     event.preventDefault();
     const url = new URL(win.location.href);
     if (view === current && !(view === 'flow' && flowAnchors.has(url.hash))) return;
+    rememberScroll();
     anchored=false;
-    win.history.pushState(null,'',deskViewUrl(url,view));
+    const target = deskViewUrl(url,view);
+    activeEntry = makeEntry(target);
+    win.history.pushState({marketDeskEntry:activeEntry},'',target);
     show(view,{focus:true,reset:view===current});
   });
+  win.addEventListener('scroll',rememberScroll,{passive:true});
   win.addEventListener('popstate',()=>restore({focus:true}));
   win.addEventListener('hashchange',()=>restore({focus:true}));
   restore();
