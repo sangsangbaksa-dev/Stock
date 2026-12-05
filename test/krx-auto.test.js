@@ -450,3 +450,31 @@ test('a third distinct urgent prompt is blocked across slots on the same KST day
   assert.equal((await inspect(at(1,0))).mode,'watched');
   assert.equal(asks,3);
 });
+
+test('offline automatic general and urgent dispatch ignore a missing or hot Fable-only meter but honor the shared guard',async t=>{
+  const root=await mkdtemp(join(tmpdir(),'krx-fable-independent-auto-'));
+  t.after(()=>rm(root,{recursive:true,force:true}));
+  const now=new Date(start+2*m),day=seoulDay(now);
+  for(const fableWeeklyPct of [undefined,95])for(const urgent of [false,true]){
+    const folder=await mkdtemp(join(root,'scope-'));
+    const file=join(folder,'packet.json');
+    await writeFile(file,JSON.stringify(packet(now,urgent)));
+    const meter={checkedAt:now.toISOString(),sessionPct:10,weeklyPct:20,fableWeeklyPct,usedToday:0};
+    const usage=join(folder,day+'-usage.json');
+    let probes=0;
+    const models=[];
+    const clientFactory=()=>({verify(){probes++;},ask(model){
+      models.push(model);return [{symbol:code,thesis:'합성 관찰',risk:'대안',invalidation:'조건'}];
+    }});
+    await writeFile(usage,JSON.stringify({...meter,weeklyPct:85}));
+    assert.equal((await runKrxAutomatic(folder,file,{now,clientFactory})).mode,'observe');
+    assert.equal(probes,0);
+    await writeFile(usage,JSON.stringify(meter));
+    const before=await readKrxBudgetStatus(folder,now);
+    assert.equal(before.fableStage.allowed,false);
+    assert.equal(before.fableStage.state,fableWeeklyPct===undefined?'unverified':'limited');
+    assert.equal((await runKrxAutomatic(folder,file,{now,clientFactory})).mode,'watched');
+    assert.equal(probes,1);
+    assert.deepEqual(models,[urgent?'claude-opus-5-5':'claude-sonnet-5-5']);
+  }
+});
