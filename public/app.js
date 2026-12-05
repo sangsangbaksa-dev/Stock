@@ -1,4 +1,5 @@
 import {renderKrxObservationPolicy} from './ops-observation-policy.js';
+import {createKrxBudgetReceiptPanel} from './ops-budget-receipt-panel.js';
 import {teams} from './teams.js';
 import {updateFlow} from './flow.js';
 import {sourceUrl} from './desktop.js';
@@ -385,4 +386,14 @@ startDesktopFileImport({
   },
 });
 renderKrxObservationPolicy(document);
+const budgetReceiptShell=document.getElementById('ops-budget-receipt');
+const budgetReceiptMount=document.getElementById('ops-budget-receipt-mount');
+if(budgetReceiptShell&&budgetReceiptMount){
+  const evidence=createKrxBudgetReceiptPanel(document);
+  budgetReceiptMount.append(evidence.panel);
+  // A quick close/open can coalesce toggle events. Drop memory on the user's
+  // close action before the browser runs its default toggle.
+  budgetReceiptShell.querySelector('summary')?.addEventListener('click',()=>{if(budgetReceiptShell.open)evidence.clear();});
+  budgetReceiptShell.addEventListener('toggle',()=>{if(!budgetReceiptShell.open)evidence.clear();});
+}
 render();refresh();setInterval(refresh,60000);

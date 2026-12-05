@@ -190,3 +190,7 @@ main,.bottom{width:min(1296px,calc(100% - 48px));margin:auto}.hero{display:flex;
 .ops-health-day-tools select:focus-visible{outline:2px solid currentColor;outline-offset:2px}
 .ops-health :is(#ops-health-day-slots,#ops-paper-week-days){margin:.25rem 0 .4rem;padding-left:20px;display:grid;gap:4px;font-variant-numeric:tabular-nums}
 .ops-health :is([data-health-state="missing"],[data-health-state="degraded"],[data-health-state="unreadable"],[data-health-state="feed-blocked"],[data-health-state="rejected"]){color:var(--orange)}
+
+#ops-budget-receipt-mount .usage-panel{margin:10px 0 0;padding:12px;min-width:0}
+#ops-budget-receipt-mount [role="status"]{min-height:1.4em}
+#ops-budget-receipt-mount ul[hidden]{display:none}
