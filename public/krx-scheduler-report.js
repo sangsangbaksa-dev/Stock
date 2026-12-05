@@ -52,7 +52,7 @@ export function parseKrxSchedulerDay(value,{now=Date.now()}={}){
     typeof value.day!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(value.day)||!timestamp(value.generatedAt)||
     Date.parse(value.generatedAt)>now+300000||!['planned-session','confirmed-closed'].includes(value.calendar)||
     !Array.isArray(value.slots)||value.slots.length>47)throw fail();
-  const day=Date.parse(value.day+'T00:00:00.000Z'),dayStart=day-9*60*minute;
+  const day=Date.parse(value.day+'T00:00:00.000Z'),dayStart=day-9*60*minute,generatedAt=Date.parse(value.generatedAt);
   if(!Number.isFinite(day)||new Date(day).toISOString().slice(0,10)!==value.day||
     Boolean(value.slots.length)!==(value.calendar==='planned-session'))throw fail();
   let previous=null;
@@ -66,7 +66,7 @@ export function parseKrxSchedulerDay(value,{now=Date.now()}={}){
     previous=at;
     const {attempts,outcome}=minimal?{attempts:0,outcome:null}:s;
     if(['completed','busy','degraded'].includes(s.state)){
-      if(![1,2].includes(attempts)||!scheduleOutcomeLabels.has(outcome)||
+      if(Date.parse(s.dueAt)>generatedAt||![1,2].includes(attempts)||!scheduleOutcomeLabels.has(outcome)||
         (s.state==='completed'&&!scheduleAttemptOk(outcome,0))||
         ((s.state==='busy')!==(outcome==='busy'))||
         (attempts===2&&outcome==='watched'))throw fail();

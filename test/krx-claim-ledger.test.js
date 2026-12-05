@@ -18,7 +18,7 @@ const receipt=(claimId,index,packetHash='a'.repeat(64))=>({claimId,packetHash,cl
 const install=(folder,value,approval,time=now)=>recordDecision(folder,value,time,{freshOnly:true,claimScoped:true,beforeRecord:async()=>approval});
 async function ledgerEntries(folder){
   const names=await readdir(folder);
-  assert.ok(names.every(name=>name.endsWith('.json')||/^\.round-.*Z$/.test(name)),
+  assert.ok(names.every(name=>name.endsWith('.json')||name==='.decision-lock.sqlite'||/^\.round-.*Z$/.test(name)),
     'a normal run should not leave temporary ledger or journal files');
   return names.filter(name=>name.endsWith('.json'));
 }

@@ -12,6 +12,7 @@ const checkedAt='2026-12-04T00:32:00.000Z',stamp=checkedAt.replaceAll(':','-'),m
 const quoteAt='2026-12-04T00:30:00.000Z',now=new Date('2026-12-04T00:36:00.000Z');
 const result={checkedAt,claimId:'100-1',rows:[{symbol:'000001',quoteAt,currentBps:500,targetBps:750,
   route:'debate',sector:'synthetic'}]};
+const lockDb='.decision-lock.sqlite';
 const receipt={claimId:'100-1',packetHash:'a'.repeat(64),claimedSymbols:['000001']};
 const opts=beforeRecord=>({freshOnly:true,claimScoped:true,beforeRecord});
 const install=(folder,beforeRecord=async()=>receipt,at=now)=>recordDecision(folder,result,at,opts(beforeRecord));
@@ -57,6 +58,7 @@ test('a crash before hard-link publication releases the live decision lock witho
   const folder=await temporary(t),marker=join(folder,markerName);
   await crashAt(folder,'pending',async()=>{
     assert((await lstat(marker)).isFile());
+    assert((await lstat(join(folder,lockDb))).isFile());
     await assert.rejects(install(folder,()=>assert.fail('live lock reached approval')),/저장 중입니다/);
     await assert.rejects(mkdir(marker),{code:'EEXIST'}); // a legacy process cannot enter
     assert.deepEqual(await entries(folder),[]);
@@ -66,7 +68,7 @@ test('a crash before hard-link publication releases the live decision lock witho
   assert.deepEqual(await entries(folder),[stamp+'.claim-100-1.json']);
   assert((await lstat(marker)).isFile());
   await assert.rejects(mkdir(marker),{code:'EEXIST'});
-  assert.deepEqual((await readdir(folder)).sort(),[markerName,stamp+'.claim-100-1.json'].sort());
+  assert.deepEqual((await readdir(folder)).sort(),[markerName,lockDb,stamp+'.claim-100-1.json'].sort());
 });
 
 test('a crash after hard-link publication returns the same immutable ledger without a second approval',async t=>{
@@ -83,7 +85,7 @@ test('a crash after hard-link publication returns the same immutable ledger with
   assert.equal(replay,join(folder,names[0]));
   assert.deepEqual(await readFile(replay),original);
   assert.deepEqual(await entries(folder),names);
-  assert.deepEqual((await readdir(folder)).sort(),[...names,markerName,...abandoned].sort());
+  assert.deepEqual((await readdir(folder)).sort(),[...names,markerName,lockDb,...abandoned].sort());
 });
 
 test('a legacy lock directory and unrecognized lock objects block without altering the ledger or marker',async t=>{

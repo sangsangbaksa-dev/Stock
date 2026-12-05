@@ -223,7 +223,7 @@ test('paper liquidation is not an account update; fresh confirmed cash can re-en
   assert.match(validate(monday).stderr,/첫 모의 편입은 일반 수동 검토/);
   const afterRefusal=await readdir(join(scope,'decisions'));
   assert.deepEqual(afterRefusal.filter(name=>name.endsWith('.json')),[basename(exitPath)]);
-  assert.ok(afterRefusal.every(name=>name.endsWith('.json')||/^\.round-.*Z$/.test(name)));
+  assert.ok(afterRefusal.every(name=>name.endsWith('.json')||name==='.decision-lock.sqlite'||/^\.round-.*Z$/.test(name)));
 
   const entry=await stage(tuesday,{}),entryClaim=success(claim(tuesday));assert.equal(entryClaim.mode,'claimed');
   assert.notEqual(entryClaim.claimId,exitClaim.claimId);
