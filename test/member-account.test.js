@@ -39,12 +39,12 @@ test('two devices log into the same password account and synchronize one version
   const second=await b('POST',{action:'login',id:'DEMO-RESEARCH',password:synthetic},null,{'x-vercel-forwarded-for':'192.0.2.12'});
   assert.equal(second.status,200);
   const note='긴급만 관찰\n실주문 하지 않음';
-  const changed=await b('POST',{action:'guide-save',text:note,revision:second.body.revision},token(second));
+  const changed=await b('POST',{action:'guide-save',accountId:'demo-research',text:note,revision:second.body.revision},token(second));
   assert.equal(changed.status,200);
   const onFirst=await a('GET',null,token(signup));
   assert.equal(onFirst.body.text,note);
   assert.equal(onFirst.body.revision,changed.body.revision);
-  const conflict=await a('POST',{action:'guide-save',text:'이전 초안',revision:signup.body.revision},token(signup));
+  const conflict=await a('POST',{action:'guide-save',accountId:'demo-research',text:'이전 초안',revision:signup.body.revision},token(signup));
   assert.equal(conflict.status,409);
   assert.equal((await a('GET',null,token(signup))).body.text,note);
 
@@ -58,7 +58,7 @@ test('no consent origin or invalid session can write; existing operator name sta
   const store=memory(),a=server(store);
   assert.equal((await a('POST',{action:'signup',id:'waldo',password:synthetic})).status,400);
   assert.equal((await a('POST',{action:'signup',id:'another',password:synthetic},null,{origin:'https://unrelated.test'})).status,403);
-  assert.equal((await a('POST',{action:'guide-save',text:'private',revision:'fake'},'__Host-md-member=forged')).status,401);
+  assert.equal((await a('POST',{action:'guide-save',accountId:'another',text:'private',revision:'fake'},'__Host-md-member=forged')).status,401);
   assert.equal((await a('GET',null,'__Host-md-member=forged')).body.status,'signed-out');
   assert.deepEqual([...store.rows.keys()],[]);
   assert.equal((await server(store,{configured:false})('GET')).status,503);
@@ -81,4 +81,19 @@ test('signing-key rotation expires prior sessions without stranding the password
   assert.equal(old.status,201);
   assert.equal((await b('GET',null,token(old))).body.status,'signed-out');
   assert.equal((await b('POST',{action:'login',id:'rotation-fixture',password:synthetic})).status,200);
+});
+
+test('a different tab logging in cannot submit a previous account draft even if storage editions match',async()=>{
+  const mem=memory(),a=server(mem),b=server(mem);
+  const first=await a('POST',{action:'signup',id:'scope-first',password:synthetic});
+  const second=await b('POST',{action:'signup',id:'scope-second',password:synthetic});
+  // Same opaque revisions may exist across storage objects/providers.
+  const target=[...mem.rows.values()].find(r=>r.value.id==='scope-second');
+  target.revision=first.body.revision;
+  const rejected=await a('POST',{action:'guide-save',accountId:'scope-first',text:'first private guide',
+    revision:first.body.revision},token(second));
+  assert.equal(rejected.status,409);
+  assert.equal(rejected.body.error,'account-changed');
+  assert.equal((await b('GET',null,token(second))).body.text,'');
+  assert.equal((await a('GET',null,token(first))).body.text,'');
 });

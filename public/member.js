@@ -8,6 +8,7 @@ const messages={
   rate:'잠시 동안 시도 횟수를 초과했습니다. 5분 후 다시 시도하세요.',
   'sign-in':'로그인 세션이 끝났습니다. 다시 로그인하세요.',
   'guide-input':'지침의 글자 수나 형식을 확인하세요.',
+  'account-changed':'다른 계정으로 로그인했습니다. 이전 계정의 초안은 적용하지 않았습니다.',
   'guide-conflict':'다른 기기에서 지침을 저장했습니다. 새 저장본을 확인한 뒤 다시 저장하세요.',
 };
 async function request(body,fetcher){
@@ -97,14 +98,18 @@ export function startHumanGuide(doc,win,fetcher=win.fetch.bind(win)){
     if(!stored||!dirty||conflicted||busy)return;
     const draft=text.value,turn=++seq;
     busy=true;paint();message('모든 기기에 저장하는 중입니다.');
-    const result=await request({action:'guide-save',text:draft,revision:stored.revision},fetcher);
+    const result=await request({action:'guide-save',accountId:stored.id,text:draft,revision:stored.revision},fetcher);
     busy=false;
     if(turn!==seq)return;
     if(current(result)){
       const fresh=text.value;accept(result);
       if(fresh!==draft){text.value=fresh;dirty=fresh!==stored.text;paint();message('이전 초안을 저장했습니다. 새 편집분은 아직 저장되지 않았습니다.');}
     }else if(result.error==='sign-in')clear(copy(result.error));
-    else {
+    else if(result.error==='account-changed'){
+      clear(copy(result.error));
+      await load({announce:true});
+      if(stored)message(copy(result.error)+' 현재 계정: '+stored.id);
+    } else {
       if(result.error==='guide-conflict')conflicted=true;
       paint();message(copy(result.error));
       if(conflicted)await load({announce:true});
