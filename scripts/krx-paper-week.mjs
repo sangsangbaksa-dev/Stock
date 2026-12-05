@@ -23,6 +23,8 @@ try {
   console.error(e.message==='usage'?'사용법: npm run kr:paper-week -- 계획.json':
     e.message==='non-local-path'?'모의 운용 계획과 자료는 로컬 드라이브에 두세요.':
     e.message==='manifest-mismatch'?'예약 등록 뒤 계획 파일이 바뀌었습니다. 실행을 중지했습니다.':
-    e.message==='busy'?'다른 모의 검증 작업이 실행 중입니다.':'모의 운용 계획 또는 로컬 기록을 검증하지 못했습니다.');
+    e.message==='busy'?'다른 모의 검증 작업이 실행 중입니다.':
+    e.message==='paper-metrics-unavailable'?'이전 모의 기록은 남았지만 성과 원본을 다시 확인하지 못했습니다. 결과를 새로 게시하지 않았습니다.':
+    '모의 운용 계획 또는 로컬 기록을 검증하지 못했습니다.');
   process.exitCode=1;
 }

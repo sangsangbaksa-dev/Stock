@@ -177,3 +177,26 @@ test('offline five-session rehearsal recovers a missed local file before expiry,
   assert.equal(late.state,'complete');assert.equal(late.verifiedDays,5);
   assert.deepEqual(await readCommittedKrxPaperMetrics(root,options),compared);
 });
+
+test('a frozen v2 result cannot be published anew after losing or changing sealed synthetic metrics',async t=>{
+  const root=await temp(t);for(const [i,day] of days.entries())await save(root,fixture(day,i));
+  await runKrxPaperWeek(root,plan,{now:after});
+  const folder=join(root,'paper-weeks','week-a');
+  const finalPath=join(folder,'final.json'),out=join(root,'paper-week-status.json');
+  const marker=join(folder,'paper-week-metrics-commit.json'),metrics=join(folder,'paper-week-metrics.json');
+  const prior=await readFile(finalPath),originalMarker=await readFile(marker),originalMetrics=await readFile(metrics);
+  await rm(out);
+  const check=()=>runKrxPaperWeek(root,plan,{now:new Date(plan.expiresAt),read:()=>assert.fail('never replay a frozen week')});
+  await rm(marker);
+  await assert.rejects(check(),/paper-metrics-unavailable/);
+  await assert.rejects(readFile(out),{code:'ENOENT'});
+  assert.deepEqual(await readFile(finalPath),prior);
+  await writeFile(marker,originalMarker);
+  await writeFile(metrics,Buffer.concat([originalMetrics,Buffer.from(' ')]));
+  await assert.rejects(check(),/paper-metrics-unavailable/);
+  await assert.rejects(readFile(out),{code:'ENOENT'});
+  assert.deepEqual(await readFile(finalPath),prior);
+  await writeFile(metrics,originalMetrics);
+  assert.equal((await check()).state,'complete');
+  assert.deepEqual(await readFile(finalPath),prior);
+});

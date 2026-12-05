@@ -8,18 +8,19 @@ import {tmpdir} from 'node:os';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 import {makeKrxPaperWeekEntryProof,readKrxPaperWeekEntryProof} from '../lib/krx-paper-week-entry-proof.js';
 
+import {validateKrxEntryEligibility} from '../lib/krx-universe.js';
 const day='2026-12-04',at='2026-12-04T00:32:00.000Z',before=new Date('2026-12-04T06:40:00Z');
 const defs={
   KOSPI:[288,41,60,81,22,32,29],KOSDAQ:[282,36,55,76,18,27,24,30],KONEX:[245,2,21,42],
 };
-const entries={KOSPI:[['900001','ST','0','00'],['900002','ST','1','00']],
+const entries={KOSPI:[['900001','ST','0','00'],['900002','ST','1','00'],['900003','ST','0','00','Y']],
   KOSDAQ:[['800001','ST','0','02']],KONEX:[['70000A','KN','0','00']]};
 function master(board){
   const [width,price,halt,volume,etp,heat,spac,caution]=defs[board];
-  const bytes=Buffer.concat(entries[board].map(([symbol,group,product,warning])=>{
+  const bytes=Buffer.concat(entries[board].map(([symbol,group,product,warning,runUp='N'])=>{
     const row=Buffer.alloc(width,32);row.write(symbol);row.write('FIXTURE '+symbol,21);
     const field=(offset,x)=>row.write(x,61+offset);
-    field(0,group);field(price,'000010000');field(volume,'000000100000');field(halt,'NNN'+warning+'NN');
+    field(({KOSPI:160,KOSDAQ:155,KONEX:121})[board],runUp);field(0,group);field(price,'000010000');field(volume,'000000100000');field(halt,'NNN'+warning+'NN');
     if(board!=='KONEX'){
       field(16,'N');field(etp,product);field(heat,'0');field(spac,'N');if(caution)field(caution,'N');
     }
@@ -39,7 +40,7 @@ test('real offline scanner CLI builds a cash-stock reference, KIS-risk rows stay
   await json('feed-access.json',{version:1,provider:'naver-stock',scope:'automated-quotes-and-news-analysis',
     authorizationRef:'SYNTHETIC-NO-NETWORK',validThrough:day,claudeUseApproved:false});
   // Pre-existing risky holdings are still inspected; they are ineligible for fresh paper positions.
-  await json('positions.json',{'900002':800,'800001':800});await json('costs.json',{default:20});
+  await json('positions.json',{'900002':800,'800001':800,'900003':800});await json('costs.json',{default:20});
   await json('kind-industries.json',{day,checkedAt:at,bySymbol:Object.fromEntries(Object.entries(entries)
     .flatMap(([market,rows])=>rows.map(([symbol])=>[symbol,{market,industry:'산업'+symbol}])) )});
   const preload=join(dir,'fixture-feeds.mjs');
@@ -76,13 +77,18 @@ test('real offline scanner CLI builds a cash-stock reference, KIS-risk rows stay
   assert.ifError(child.error);assert.equal(child.status,0,child.stderr);
   const expected=join(root,day,'0030Z.json');assert.equal(JSON.parse(child.stdout).file,expected);
   const bytes=await readFile(expected),p=JSON.parse(bytes);
-  assert.deepEqual(p.draft.rows.map(r=>r.symbol).sort(),['70000A','800001','900001','900002']);
+  assert.deepEqual(p.draft.rows.map(r=>r.symbol).sort(),['70000A','800001','900001','900002','900003']);
   assert.match(p.entryEligibility['800001'].block,/시장경보/);assert.match(p.entryEligibility['900002'].block,/상장지수/);
+  assert.match(p.entryEligibility['900003'].block,/이상급등/);
+  const existing=p.draft.rows.find(r=>r.symbol==='900003');
+  assert.equal(existing.currentBps,800);
+  assert.doesNotThrow(()=>validateKrxEntryEligibility(p,{rows:[{...existing,targetBps:600}]}));
+  assert.throws(()=>validateKrxEntryEligibility(p,{rows:[{...existing,targetBps:900}]}));
   const snap=p.paperReplaySnapshot;assert.deepEqual(snap.holdings.map(r=>r.symbol).sort(),['70000A','900001']);
   const proof=makeKrxPaperWeekEntryProof({day,snapshot:snap,packetBytes:bytes,notAfter:before});
   const bound=await readKrxPaperWeekEntryProof(root,{day,snapshot:snap,proof,notAfter:before});
   assert.deepEqual(bound.symbols,snap.holdings.map(r=>r.symbol));
-  for(const symbol of ['800001','900002']){
+  for(const symbol of ['800001','900002','900003']){
     const forged=structuredClone(p),row=forged.draft.rows.find(r=>r.symbol===symbol);
     forged.paperBasket.holdings[0]={...forged.paperBasket.holdings[0],symbol,sector:row.sector};
     forged.paperReplaySnapshot.holdings[0]={...forged.paperReplaySnapshot.holdings[0],symbol,sector:row.sector};
@@ -90,6 +96,6 @@ test('real offline scanner CLI builds a cash-stock reference, KIS-risk rows stay
       packetBytes:Buffer.from(JSON.stringify(forged)),notAfter:before}),/unverified-direct-equity/);
   }
   const trace=await readFile(join(dir,'mock.log'),'utf8');
-  assert.equal(trace.trim().split('\n').length,16); // benchmark + 3 listing boards + 3 feeds × 4 securities
+  assert.equal(trace.trim().split('\n').length,19); // benchmark + 3 listing boards + 3 feeds × 5 securities
   assert.doesNotMatch(trace,/oauth|trading\/order|balance|claude/);
 });
