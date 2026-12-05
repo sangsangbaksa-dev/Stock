@@ -1,4 +1,5 @@
 import {normaliseKrxModelReview} from './krx-watch-status.js';
+import {parseKrxSchedulerReceipt,scheduleOutcomeLabels} from './krx-scheduler-report.js';
 import {krxReadinessLabel,normaliseKrxAutoReadiness} from './krx-auto-readiness.js';
 
 const fields=['version','kind','market','source','state','startedAt','finishedAt'];
@@ -34,15 +35,17 @@ export function parseKrxHealth(value,{now=Date.now()}={}) {
 }
 
 export function acceptKrxHealth(records,next) {
-  const current=records[next.source];
+  const key=next.kind==='krx-scheduler-receipt'?'scheduler':next.source;
+  const current=records[key];
   if (current && next.finishedAt<current.finishedAt) throw Error('더 최신 점검 상태를 이미 불러왔습니다.');
-  return {...records,[next.source]:next};
+  return {...records,[key]:next};
 }
 
 export function startKrxHealthPanel(doc, win) {
   const get=id=>doc.getElementById(id);
   const input=get('ops-health-file'), clear=get('ops-health-clear'), message=get('ops-health-message');
   if (!input || !clear || !message) return;
+  const scheduler=get('ops-health-scheduler');
   let records={};
   try {
     const raw=JSON.parse(win.localStorage.getItem(storageKey)||'{}');
@@ -53,6 +56,7 @@ export function startKrxHealthPanel(doc, win) {
         if (status.source===source) records=acceptKrxHealth(records,status);
       } catch { /* Invalid local data is not a current status. */ }
     }
+    if(raw?.scheduler)records=acceptKrxHealth(records,parseKrxSchedulerReceipt(raw.scheduler));
   } catch { /* Private browsing or unparseable saved data. */ }
 
   function render() {
@@ -66,6 +70,18 @@ export function startKrxHealthPanel(doc, win) {
         title+': 불러온 기록 없음';
       get('ops-health-'+source).dataset.healthState=status?.state??'';
     }
+    if(scheduler){
+      const s=records.scheduler;
+      if(s){
+        const attempts=s.attempts.map(a=>scheduleOutcomeLabels.get(a.state)).join(' → ');
+        const label=s.state==='busy'?'겹치는 작업 확인':s.state==='degraded'?'완료되지 않음':'예약 작업 종료';
+        scheduler.textContent='예약 기록: '+label+' · '+attempts+' · '+kst.format(new Date(s.slotAt))+' KST 회차';
+        scheduler.dataset.healthState=s.state;
+      } else {
+        scheduler.textContent='예약 기록: 불러온 기록 없음';
+        scheduler.dataset.healthState='';
+      }
+    }
     clear.hidden=!Object.keys(records).length;
   }
 
@@ -74,7 +90,8 @@ export function startKrxHealthPanel(doc, win) {
     if (!file) return;
     try {
       if (file.size>4096) throw Error('4KB 이하의 자동 점검 상태 JSON을 선택하세요.');
-      const status=parseKrxHealth(JSON.parse(await file.text()));
+      const value=JSON.parse(await file.text());
+      const status=value?.kind==='krx-scheduler-receipt'?parseKrxSchedulerReceipt(value):parseKrxHealth(value);
       records=acceptKrxHealth(records,status);
       render();
       try {

@@ -61,10 +61,14 @@ test('dispatched or uncertain same-slot attempts only recover local rules and ne
 test('old, future, malformed and unrelated duplicate paths cannot dispatch',async t=>{
   const f=await fixture(t);
   assert.equal((await recoverKrxSlot(f.root,f.file,new Date('2026-12-04T01:31:00Z'))).action,'skip');
-  assert.equal((await recoverKrxSlot(f.root,f.file,new Date('2026-12-04T01:01:00Z'))).action,'skip');
+  assert.equal((await recoverKrxSlot(f.root,f.file,new Date('2026-12-04T01:01:00Z'))).action,'blocked');
   assert.equal((await recoverKrxSlot(f.root,join(f.dir,'0100Z.rules.json'),now)).action,'skip');
-  await save(f.file,{...packet,budgetPolicy:'other'});
-  assert.equal((await f.run()).health.state,'duplicate');
+  for(const raw of [JSON.stringify({...packet,budgetPolicy:'other'}),'','{','null']) {
+    await writeFile(f.file,raw);
+    const failure=await f.run();
+    assert.equal(failure.health.state,'check-error');
+    assert.equal(failure.failed,true);
+  }
   assert.deepEqual(f.counts(),{model:0,fallback:0});
 });
 
