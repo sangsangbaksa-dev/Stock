@@ -54,13 +54,14 @@ try{
   let request;
   try{request=await readKrxWindowsSnapshot(process.stdin);}
   catch(error){phase=error.stage??phase;throw error;}
-  const {manifestPath,snapshot,localDrives}=request;
+  const {manifestPath,manifestAccess,storagePath,snapshot,localDrives}=request;
   const drives=new Set((Array.isArray(localDrives)?localDrives:[]).filter(x=>typeof x==='string'&&/^[a-z]:\\$/i.test(x))
     .map(x=>x.toUpperCase()));
   const onLocalDisk=file=>localDrive(file)&&drives.has(path.parse(file).root.toUpperCase());
   phase='local';
   const checkout=path.dirname(path.dirname(fileURLToPath(import.meta.url))),now=new Date();
-  const file=isKrxPaperWeekManifestPath(manifestPath)&&onLocalDisk(manifestPath)?await readLocal(manifestPath,16384,true):{state:'unreadable'};
+  const file=manifestAccess==='ready'&&isKrxPaperWeekManifestPath(manifestPath)&&onLocalDisk(manifestPath)
+    ?await readLocal(manifestPath,16384,true):{state:manifestAccess==='missing'?'missing':'unreadable'};
   let plan=null;
   if(file.state==='ok'){
     try{plan=validateKrxPaperWeekPlan(file.value);}catch{file.state='invalid';}
@@ -68,9 +69,8 @@ try{
   // Match the paper evaluator's inherited process environment; no .env read,
   // no provider configuration and no worker/account activity.
   let files={};
-  const dataRoot=process.env.MARKET_DESK_DIR||'.market-desk';
-  const root=path.resolve(checkout,dataRoot,'kr');
-  const localRoot=!/^[\\/]/.test(dataRoot)&&(!/^[a-z]:/i.test(dataRoot)||localDrive(dataRoot))&&onLocalDisk(root);
+  const root=storagePath;
+  const localRoot=onLocalDisk(root);
   const normalizedDigest=plan&&krxPaperWeekPlanDigest(plan);
   if(plan&&localRoot){
     const runDir=path.join(root,'paper-weeks',plan.weekId);

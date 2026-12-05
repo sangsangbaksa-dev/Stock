@@ -142,25 +142,37 @@ function Test-PaperWeekRegistration($Envelope, [string]$ManifestPath, [string]$E
 
 if ($Mode -eq 'Status') { Get-PaperWeekTaskStatus; return }
 if (-not $Manifest) { $Manifest = Join-Path $checkout '.market-desk\kr\paper-week-plan.json' }
-$manifestPath = [IO.Path]::GetFullPath($Manifest)
+. (Join-Path $PSScriptRoot 'krx-paper-week-windows-local.ps1')
+$location = Get-Location
+$base = if ($location.Provider.Name -eq 'FileSystem') { [string]$location.ProviderPath } else { '' }
+$manifestSyntax = ConvertTo-KrxPaperLocalPathSyntax $Manifest $base
+$manifestPath = if ($manifestSyntax) { [string]$manifestSyntax.path } else { '' }
+$drives = @(Get-KrxPaperDirectLocalRoots)
+$checkoutSyntax = ConvertTo-KrxPaperLocalPathSyntax $checkout '' -Directory
+if ((Test-KrxPaperLocalPath $checkoutSyntax $drives -Directory) -cne 'ready') {
+    throw 'Use a Stock checkout on a verified local Windows volume, with no links in its path.'
+}
+$manifestAccess = Test-KrxPaperLocalPath $manifestSyntax $drives
+$node = (Get-Command node.exe -CommandType Application | Select-Object -First 1).Source
+$sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
 if ($Mode -eq 'Doctor') {
-    $node = (Get-Command node.exe -CommandType Application | Select-Object -First 1).Source
-    $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
-    $sid = $identity.User.Value
     . (Join-Path $PSScriptRoot 'krx-windows-doctor-common.ps1')
-    # Do not follow mapped network drives or query their contents.
-    $drives = @([IO.DriveInfo]::GetDrives() | Where-Object {
-        $_.DriveType -in @([IO.DriveType]::Fixed, [IO.DriveType]::Removable)
-    } | ForEach-Object { $_.Name })
-    $request = @{ manifestPath = $manifestPath; localDrives = $drives; snapshot = Get-PaperWeekDoctorSnapshot } |
-        ConvertTo-Json -Depth 8 -Compress
+    $dataRoot = if ($env:MARKET_DESK_DIR) { $env:MARKET_DESK_DIR } else { '.market-desk' }
+    $storageSyntax = ConvertTo-KrxPaperLocalPathSyntax $dataRoot $checkout -Directory
+    $storagePath = ''
+    if ($storageSyntax) {
+        $storageSyntax = ConvertTo-KrxPaperLocalPathSyntax ($storageSyntax.path.TrimEnd([char]92) + '\kr') $checkout -Directory
+        $storageAccess = Test-KrxPaperLocalPath $storageSyntax $drives -Directory -AllowMissing
+        if ($storageAccess -in @('ready','missing-allowed')) { $storagePath = $storageSyntax.path }
+    }
+    $request = @{ manifestPath = $manifestPath; manifestAccess = $manifestAccess; storagePath = $storagePath
+        localDrives = $drives; snapshot = Get-PaperWeekDoctorSnapshot } | ConvertTo-Json -Depth 8 -Compress
     Invoke-KrxDoctor $node (Join-Path $PSScriptRoot 'krx-paper-week-windows-doctor.mjs') $sid $request
     return
 }
-if ($manifestPath -notmatch '^[a-zA-Z]:\\' -or $manifestPath.Substring(2).Contains(':') -or
-    -not (Test-Path -LiteralPath $manifestPath -PathType Leaf)) { throw 'A local paper-week JSON manifest is required.' }
-$node = (Get-Command node.exe -CommandType Application | Select-Object -First 1).Source
-$sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+if ($manifestAccess -cne 'ready' -or $manifestPath -inotmatch '\.json$') {
+    throw 'Use a plain JSON manifest on a verified local Windows volume, with no links in its path.'
+}
 $encoding = [Console]::OutputEncoding
 try {
     [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false)
@@ -191,7 +203,8 @@ $existing = @(Get-ScheduledTask -ErrorAction Stop | Where-Object {
     return $false
 })
 if ($existing.Count -gt 0) { throw 'A paper week task already exists. It was not changed.' }
-if ((Get-FileHash -Algorithm SHA256 -LiteralPath $manifestPath).Hash -ine $envelope.manifestSha256) {
+if ((Test-KrxPaperLocalPath $manifestSyntax $drives) -cne 'ready' -or
+    (Get-FileHash -Algorithm SHA256 -LiteralPath $manifestPath).Hash -ine $envelope.manifestSha256) {
     throw 'The paper week manifest changed while preparing registration. Nothing was changed.'
 }
 
