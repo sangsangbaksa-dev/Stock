@@ -99,6 +99,10 @@ export const krxFlowLinks=[
   ['validate','saved','manual'], ['validate','rejected','manual'],
   ['saved','report','manual',true,[1230,495,1109,104]],
 ];
+export const deepReviewLanes=Object.freeze([
+  Object.freeze({name:'일반 심층',role:'ordinary',nodes:Object.freeze(['reserve','triage','debate','jury','fable','validate','saved'])}),
+  Object.freeze({name:'긴급 심층',role:'urgent',nodes:Object.freeze(['reserve','risk','fable','validate','saved'])}),
+]);
 // These describe when a connection is available, not what occurred in an imported round.
 export const krxFlowLinkConditions={
   'data:gate':'시세와 근거를 보유 전체 기준으로 대조',
@@ -287,6 +291,25 @@ function mountKrxFlow(graph, details, legend, badge) {
   importLink.dataset.deskRoute='latest-decision';
   routes.append(importLink);
 
+  const routeReview=el('details',null,'krx-network-steps');
+  routeReview.append(el('summary','심층 검토 순서 따라가기'),
+    el('p','조건을 충족했을 때의 진행 순서입니다. 실제 실행 또는 모의 변경을 보장하지 않습니다.'));
+  for(const lane of deepReviewLanes){
+    const heading=el('h4',lane.name);
+    const ordered=el('ol',null,'krx-network-sequence');
+    ordered.style.setProperty('--lane-tone',paint[lane.role]);
+    for(const key of lane.nodes){
+      const li=el('li');
+      const button=el('button',portraitTitles[key]);
+      button.type='button';
+      button.setAttribute('aria-controls',viewport.id);
+      button.addEventListener('click',()=>showOnMap(key));
+      li.append(button);ordered.append(li);
+    }
+    routeReview.append(heading,ordered);
+  }
+  routeReview.append(el('p','조건을 통과하지 못하면 비중 유지 또는 기존 원장 보존으로 끝납니다.'));
+
   const selection=el('div',null,'krx-network-selection');
   const selectionStatus=el('p',null,'krx-network-selected');
   selectionStatus.setAttribute('role','status');
@@ -473,7 +496,7 @@ function mountKrxFlow(graph, details, legend, badge) {
       paintNodeName(id,button);
     }
   });
-  graph.append(header,routes,paper,selection,recorded.panel,hint,viewport,broker);
+  graph.append(header,routes,routeReview,paper,selection,recorded.panel,hint,viewport,broker);
   const key=el('ul',null,'krx-network-key');
   for (const [role,label] of Object.entries({common:'공통',ordinary:'일반',urgent:'긴급',rules:'규칙 대체',manual:'에이전트·판정'})) {
     const entry=el('li',label);

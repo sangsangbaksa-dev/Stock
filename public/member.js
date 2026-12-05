@@ -1,5 +1,6 @@
 const endpoint='/api/member-account';
 const guideView='/?view=human-guide';
+export const humanGuideMarkdown=text=>'# Made by human\n\n'+text+(text.endsWith('\n')?'':'\n');
 const messages={
   unavailable:'동기화 저장소를 연결하지 못했습니다. 잠시 후 다시 확인하세요.',
   'id-taken':'이미 사용 중인 아이디입니다. 로그인하거나 다른 아이디를 입력하세요.',
@@ -57,13 +58,14 @@ export function startMemberLanding(doc,win,fetcher=win.fetch.bind(win)){
 export function startHumanGuide(doc,win,fetcher=win.fetch.bind(win)){
   const el=id=>doc.getElementById('human-guide-'+id);
   const editor=el('editor'),status=el('status'),text=el('text'),signIn=el('signin'),save=el('save'),refresh=el('refresh'),
-    latest=el('use-latest'),keep=el('keep-draft'),logout=el('logout'),copyBtn=el('copy');
-  if(!editor||!status||!text||!signIn||!save||!refresh||!latest||!keep||!logout||!copyBtn)return;
-  let stored=null,remote=null,dirty=false,busy=false,seq=0,conflicted=false;
+    latest=el('use-latest'),keep=el('keep-draft'),logout=el('logout'),copyBtn=el('copy'),download=el('download');
+  if(!editor||!status||!text||!signIn||!save||!refresh||!latest||!keep||!logout||!copyBtn||!download)return;
+  let stored=null,remote=null,dirty=false,busy=false,exporting=false,seq=0,conflicted=false;
   const message=value=>{status.textContent=value;};
   const paint=()=>{
     editor.hidden=!stored;signIn.hidden=!!stored;
     save.disabled=!dirty||conflicted||busy;logout.disabled=busy;refresh.disabled=busy;
+    download.disabled=busy||exporting;
     latest.hidden=keep.hidden=!remote;
   };
   const accept=value=>{
@@ -77,7 +79,7 @@ export function startHumanGuide(doc,win,fetcher=win.fetch.bind(win)){
     const result=await request(null,fetcher);
     if(turn!==seq)return;
     if(current(result)){
-      if(!stored||stored.id!==result.id||!dirty){accept(result);return;}
+      if(!stored||stored.id!==result.id||!dirty||result.text===text.value){accept(result);return;}
       if(result.revision!==stored.revision){
         remote=result;conflicted=true;paint();message(copy('guide-conflict'));
       }else if(announce){
@@ -118,6 +120,38 @@ export function startHumanGuide(doc,win,fetcher=win.fetch.bind(win)){
   copyBtn.addEventListener('click',async()=>{
     try{await win.navigator.clipboard.writeText(text.value);message('현재 지침을 복사했습니다.');}
     catch{message('복사하지 못했습니다. 지침 칸에서 직접 복사하세요.');}
+  });
+  download.addEventListener('click',async()=>{
+    if(!stored||busy||exporting)return;
+    const expected=stored.id;
+    exporting=true;paint();
+    const latestSaved=await request(null,fetcher);
+    exporting=false;
+    if(!current(latestSaved)){
+      if(latestSaved.status==='signed-out')clear('저장본을 받으려면 다시 로그인하세요.');
+      else {paint();message(copy(latestSaved.error));}
+      return;
+    }
+    if(!stored||stored.id!==expected||latestSaved.id!==expected){
+      // Never hand an old tab a different account's guide as a download.
+      clear(copy('account-changed'));
+      await load({announce:true});
+      if(stored)message(copy('account-changed')+' 현재 계정: '+stored.id);
+      return;
+    }
+    let url,link;
+    try{
+      url=win.URL.createObjectURL(new win.Blob([humanGuideMarkdown(latestSaved.text)],{type:'text/markdown;charset=utf-8'}));
+      link=doc.createElement('a');
+      link.href=url;link.download='market-desk-made-by-human.md';
+      doc.body.append(link);link.click();
+      message(dirty?'이전 저장본을 받았습니다. 편집 중인 초안은 내려받지 않았습니다.':'계정의 최신 저장본을 받았습니다.');
+    }catch{message('파일을 내려받을 수 없습니다. 저장본을 확인한 뒤 지침 복사를 이용하세요.');}
+    finally{
+      link?.remove();
+      if(url)win.setTimeout(()=>win.URL.revokeObjectURL(url),1000);
+      paint();
+    }
   });
   logout.addEventListener('click',async()=>{
     if(busy)return;
