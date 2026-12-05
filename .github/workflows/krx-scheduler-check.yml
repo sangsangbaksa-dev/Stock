@@ -22,7 +22,7 @@ jobs:
         with:
           node-version: '24'
       - name: Run local scheduler fixtures
-        run: node --test test/krx-scheduled-tick.test.js test/krx-auto-feed-gate.test.js test/krx-health-ui.test.js test/krx-windows-doctor.test.js
+        run: node --test test/krx-scheduled-tick.test.js test/krx-auto-feed-gate.test.js test/krx-health-ui.test.js
       - name: Verify the Task Scheduler registration on an isolated runner
         shell: powershell
         run: |
@@ -38,9 +38,6 @@ jobs:
           Set-Content -Path (Join-Path $root 'calendar.json') -Value ($dates | ConvertTo-Json -Compress) -Encoding Ascii
           Set-Content -Path (Join-Path $PWD '.env') -Value 'KRX_AUTO_ENABLED=false' -Encoding Ascii
           try {
-              $before = (./scripts/krx-schedule.ps1 -Mode Doctor) | ConvertFrom-Json
-              if ($before.task.state -ne 'missing') { throw 'Preflight failed to diagnose missing task' }
-              if ($before.local.configuredAutomaticModel -or $before.local.feed.sourceRecorded) { throw 'Fixture unexpectedly allows a model or feed' }
               [xml]$plan = (./scripts/krx-schedule.ps1 -Mode Plan) -join "`n"
               if ($plan.Task.Triggers.TimeTrigger.Repetition.Interval -ne 'PT30M') { throw 'Unexpected repetition interval' }
               if (Get-ScheduledTask | Where-Object TaskName -EQ $taskName) { throw 'Plan unexpectedly installed a task' }
@@ -51,15 +48,6 @@ jobs:
               if ($task.Actions.Arguments -notmatch 'krx-schedule\.mjs$') { throw 'Unexpected task command' }
               if ($info.NextRunTime -lt (Get-Date).AddSeconds(-5)) { throw 'No future run was registered' }
               ./scripts/krx-schedule.ps1 -Mode Status
-              $check = (./scripts/krx-schedule.ps1 -Mode Doctor) | ConvertFrom-Json
-              if ($check.task.state -ne 'matched') {
-                  $flags = @{ principal = $check.task.principalChecks; identitySources = $check.task.identitySources } | ConvertTo-Json -Compress
-                  throw ('Preflight found unexpected drift: ' + ($check.task.issues -join ', ') + '; principal checks: ' + $flags)
-              }
-              if ($check.local.feed.sourceRecorded -or $check.local.feed.externalModelApproved) { throw 'Fixture unexpectedly approved a feed' }
-              Disable-ScheduledTask -TaskName $taskName -TaskPath '\' | Out-Null
-              $disabled = (./scripts/krx-schedule.ps1 -Mode Doctor) | ConvertFrom-Json
-              if ($disabled.task.issues -notcontains 'task-disabled') { throw 'Preflight failed to flag disabled task' }
           } finally {
               if (Get-ScheduledTask | Where-Object TaskName -EQ $taskName) {
                   Unregister-ScheduledTask -TaskName $taskName -TaskPath '\' -Confirm:$false

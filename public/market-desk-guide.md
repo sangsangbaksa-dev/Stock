@@ -185,14 +185,13 @@ npm run kr:universe는 한국투자증권의 국내 상장주 목록과 총종�
 Windows 개인 PC에서 저장소를 최신화하고 PowerShell의 `.\scripts\krx-schedule.ps1 -Mode Plan`으로 확인한 뒤 `-Mode Install`로 등록한다. 이전 예약은 먼저 중지한다. 현재 로그인 계정에서 매시 02분과 32분에 관찰하고, 놓친 회차는 다시 돌리지 않는다. 오류가 나면 같은 시작 구간에서 규칙으로만 한 번 복구한다. 시세·뉴스 자동 이용 권한이 확인되지 않으면 네이버 시세원으로 새 요청을 보내지 않는다. 외부 모델 처리 권한을 확인하고 Claude를 쓰는 경우에만 .env에 KRX_AUTO_ENABLED=true 및 MARKET_DESK_CLAUDE의 공식 실행 경로를 설정한다. 추가 사용량 결제와 API 전환은 하지 않는다.
 
 ```powershell
-.\scripts\krx-schedule.ps1 -Mode Doctor
+.\scripts\krx-schedule.ps1 -Mode Status
 npm run kr:schedule -- --status
 npm run kr:schedule -- --day
 ```
 
-`Doctor`는 30분 관찰용 `MarketDesk-KRX-Observe`의 등록 정의와 로컬 기록을 읽는다. `task.state=matched`는 현재 계정·체크아웃·Node 실행 파일·주기·실행 정책이 맞는 상태이지 실제 시장 점검 성공이 아니다. `launcher-exit-0`도 실행기의 종료 코드다. `task.issues`가 있으면 항목별로 확인하고, `local.receipt`로 마지막 기록의 결과와 신선도를, `local.feed`로 유효한 권한 기록의 유무를 따로 본다. 이 진단은 등록·시작·수리·허가 인증을 하지 않는다.
 
-[운영 → 터미널 점검 상태](/?view=ops)의 `scheduler-status.json`은 마지막 예약 기록, `scheduler/day-report.json`은 장중 회차별 누락과 저장 결과다. 자동 점검 전체(`auto-status.json`), 지정 파일 처리(`auto-provided-status.json`), 모의 5거래일 상태는 따로 읽는다. 예정 회차나 성공한 실행기 종료만으로 시세·모델·모의 검증을 확인했다고 보지 않는다. 브라우저는 Windows PC를 실시간 확인하지 않는다. [자세한 설정과 Doctor 오류 코드](https://github.com/sangsangbaksa-dev/Stock/blob/main/docs/krx-windows-automation.md)
+[운영 → 터미널 점검 상태](/?view=ops)의 `scheduler-status.json`은 마지막 예약 기록, `scheduler/day-report.json`은 장중 회차별 누락과 저장 결과다. 자동 점검 전체(`auto-status.json`), 지정 파일 처리(`auto-provided-status.json`), 모의 5거래일 상태는 따로 읽는다. 예정 회차나 성공한 실행기 종료만으로 시세·모델·모의 검증을 확인했다고 보지 않는다. 브라우저는 Windows PC를 실시간 확인하지 않는다. [자세한 설정](https://github.com/sangsangbaksa-dev/Stock/blob/main/docs/krx-windows-automation.md)
 
 일반은 npm run kr:claim -- full 점검파일.json, 긴급은 npm run kr:claim -- urgent 점검파일.json을 실행한다. claimed일 때만 반환된 symbols를 모델에 보낸다. 수동 긴급은 모델을 실제로 부르기 직전에 npm run kr:start -- 검토권ID 점검파일.json을 실행해 started인지 확인한다. 시작하지 않은 예약은 제한 시간 뒤 신호를 재배정할 수 있지만, 이미 시작했거나 호출 여부를 모르면 자동으로 다시 부르지 않는다.
 

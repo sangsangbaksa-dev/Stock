@@ -56,7 +56,7 @@ test('local health, license, and selected graph evidence are documented as separ
   assert.match(copy,/feed-access\.json/);
   assert.match(copy,/claudeUseApproved/);
   assert.match(copy,/feed-blocked/);
-  assert.match(copy,/krx-schedule\.ps1 -Mode Doctor/);
+  assert.match(copy,/krx-schedule\.ps1 -Mode Status/);
   assert.match(copy,/task\.state=matched.*실제 시장 점검 성공이 아니다/);
   assert.match(copy,/local\.receipt/);
   assert.match(copy,/local\.feed/);

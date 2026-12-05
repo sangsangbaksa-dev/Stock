@@ -28,17 +28,6 @@
 
 ## 결과와 복구
 
-예약을 시작하거나 변경하지 않고 등록 상태를 점검하려면 Stock 폴더의 PowerShell에서 다음 명령을 실행합니다.
-
-```powershell
-.\scripts\krx-schedule.ps1 -Mode Doctor
-```
-
-- `task.state=matched`는 현재 체크아웃, Node 실행 파일, 로그인 계정, 매시 02분·32분 시작, 중복·밀린 실행 차단 설정이 일치한다는 뜻입니다. 이 결과만으로 점검이 실제로 수행됐다는 뜻은 아닙니다.
-- `task.issues`가 있으면 `launcher-mismatch`는 Node·체크아웃·명령 인수, `principal-mismatch`는 로그인 계정과 실행 권한, `trigger-mismatch`는 실행 주기와 시작 시각, `policy-mismatch`는 중복·절전·밀린 실행 조건을 각각 점검하세요. `missing` 또는 `task-disabled`라면 등록 또는 비활성화 상태를 먼저 확인합니다. Doctor는 자동으로 작업을 삭제·덮어쓰거나 시작하지 않습니다.
-- `lastResult`는 [Windows 예약 실행 코드](https://learn.microsoft.com/en-us/windows/win32/taskschd/task-scheduler-error-and-success-constants)입니다. `launcher-exit-0`도 실제 시세나 모델 처리를 보장하지 않습니다. `local.receipt`의 실행 기록과 최신 여부를 따로 확인하세요. `local.feed`는 허용 조건을 기록한 파일의 유효 여부만 표시할 뿐 허가나 실가동을 증명하지 않습니다. 계정 SID, 로컬 경로, 시세원 참조 번호, 토큰은 출력하지 않습니다.
-
-
 ```powershell
 npm run kr:schedule -- --status
 npm run kr:schedule -- --day
