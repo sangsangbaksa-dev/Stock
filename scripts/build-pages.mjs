@@ -107,7 +107,8 @@ export async function buildPages(output,source=fileURLToPath(new URL('../public/
   for(const file of assets){
     const path=join(source,file),info=await lstat(path);
     if(!info.isFile()||info.nlink!==1||info.size<1||info.size>1024*1024)throw Error('Unexpected public asset');
-    const contents=transform(file,await readFile(path,'utf8'));
+    // Windows Git checkouts may use CRLF; source markers and static output are canonical LF.
+    const contents=transform(file,(await readFile(path,'utf8')).replace(/\r\n/g,'\n'));
     const target=file==='index.html'?'desk.html':file;
     await writeFile(join(output,target),contents,{flag:'wx'});
     if(file==='landing.html')await copyFile(join(output,target),join(output,'index.html'));

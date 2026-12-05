@@ -118,3 +118,18 @@ test('disabled Pages still builds, and publication only accepts the authorized p
   await assert.rejects(pagesPublicationStatus(response(403,{})),/Could not verify/);
   await assert.rejects(pagesPublicationStatus(response(200,{public:true,html_url:'https://different.github.io/Stock/'})),/Unexpected GitHub Pages destination/);
 });
+
+
+test('the static office and navigation build identically from a CRLF checkout',async t=>{
+  const temp=await sandbox(t),source=join(temp,'source'),lf=join(temp,'lf'),crlf=join(temp,'crlf');
+  await cp(new URL('../public/',import.meta.url),source,{recursive:true});
+  await buildPages(lf,source);
+  for(const file of await readdir(source)){
+    if(!/\.(html|md|css|js)$/.test(file))continue;
+    const path=join(source,file),data=(await readFile(path,'utf8')).replace(/\r?\n/g,'\r\n');
+    await writeFile(path,data);
+  }
+  await buildPages(crlf,source);
+  for(const file of ['index.html','desk.html','landing.js','office.html','office.js','market-desk-guide.md'])
+    assert.equal(await text(crlf,file),await text(lf,file),file);
+});
