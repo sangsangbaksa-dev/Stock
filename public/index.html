@@ -239,14 +239,16 @@ npm run kr:schedule -- --status</code></pre>
         </div>
         <p id="command-sync-status" class="command-status" role="status">공유 연결을 확인하는 중입니다.</p>
         <p id="command-version" class="command-status" aria-live="polite"></p>
+        <p id="command-last-read" class="command-status"></p>
+        <p id="command-read-state" class="command-status" role="status"></p>
         <div id="command-pc-status" class="command-status" hidden>
           <p id="command-pc-detail" aria-live="polite"></p>
           <div class="commands-actions">
             <button id="command-pc-export" type="button" hidden disabled>저장된 공유본 받기 · PC 반영 확인</button>
           </div>
         </div>
-        <dl class="command-shared-summary" id="command-summary" aria-label="현재 공유 명령" hidden>
-          <div><dt>현재 적용 모드</dt><dd id="command-live-mode"></dd></div>
+        <dl class="command-shared-summary" id="command-summary" aria-label="마지막으로 확인한 공유 명령" aria-describedby="command-read-state command-last-read" hidden>
+          <div><dt>공유본 모드</dt><dd id="command-live-mode"></dd></div>
           <div><dt>제한 종료일 (KST)</dt><dd id="command-live-until"></dd></div>
           <div><dt>공유 검토 메모</dt><dd id="command-live-note"></dd></div>
         </dl>

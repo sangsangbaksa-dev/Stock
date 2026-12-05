@@ -1,9 +1,17 @@
 # Private, read-only bridge. Arguments never carry user-selected data paths.
 $ErrorActionPreference = 'Stop'
 
+function Write-KrxPaperProbePhase([string]$Phase) {
+    if ($env:KRX_WINDOWS_PROBE_DIAGNOSTICS -ceq '1') {
+        [Console]::Error.WriteLine('KRX-PROBE:' + $Phase)
+        [Console]::Error.Flush()
+    }
+}
+
 function Invoke-KrxPaperPathCheck([string]$Frame,
-    [scriptblock]$GetRoots={ Get-KrxPaperDirectLocalRoots },
-    [scriptblock]$InspectEntry={param($Entry) Get-KrxPaperLocalEntryKind $Entry}) {
+    [scriptblock]$GetRoots={param($Trace) Get-KrxPaperDirectLocalRoots -Trace $Trace},
+    [scriptblock]$InspectEntry={param($Entry) Get-KrxPaperLocalEntryKind $Entry},
+    [scriptblock]$Trace={param($Phase)}) {
     if (-not $frame -or $frame.Length -gt 21856 -or $frame -cnotmatch '^KRX1:([A-Za-z0-9+/]+={0,2})$') { throw 'bad-frame' }
     $payload = [Convert]::FromBase64String($Matches[1])
     if ($payload.Length -gt 16384 -or [Convert]::ToBase64String($payload) -cne $Matches[1]) { throw 'bad-frame' }
@@ -13,7 +21,9 @@ function Invoke-KrxPaperPathCheck([string]$Frame,
         @($request.paths).Count -lt 1 -or @($request.paths).Count -gt 24) { throw 'bad-request' }
     $base = ConvertTo-KrxPaperLocalPathSyntax ([string]$request.base) '' -Directory
     if (-not $base -or -not $base.absolute) { throw 'bad-base' }
-    $drives = @(& $GetRoots)
+    & $Trace 'request-validated'
+    $drives = @(& $GetRoots $Trace)
+    & $Trace 'path-check-start'
     $results = @()
     $seen = @{}
     foreach ($item in $request.paths) {
@@ -34,22 +44,33 @@ function Invoke-KrxPaperPathCheck([string]$Frame,
         } else { $null }}
     }
     $response = @{version=1;kind='krx-paper-path-result';paths=$results} | ConvertTo-Json -Depth 5 -Compress
+    & $Trace 'response-encoded'
     return ('KRX1:' + [Convert]::ToBase64String($strict.GetBytes($response)))
 }
 
 try {
+    Write-KrxPaperProbePhase 'helper-entered'
     if ($env:OS -ne 'Windows_NT') { throw 'unsupported-platform' }
     . (Join-Path $PSScriptRoot 'krx-paper-week-windows-local.ps1')
     # Before Add-Type can use compiler temp, check its existing ancestors on
     # the same Windows system drive (an ordinary installed Windows is assumed).
+    Write-KrxPaperProbePhase 'temp-check-start'
     $system = ConvertTo-KrxPaperLocalPathSyntax $env:SystemRoot '' -Directory
     $temp = ConvertTo-KrxPaperLocalPathSyntax $env:TEMP '' -Directory
     if (-not $system -or -not $system.absolute -or -not $temp -or $temp.root -cne $system.root -or
         (Test-KrxPaperLocalPath $temp @($system.root) -Directory) -cne 'ready') {
         throw 'unsafe-compiler-temp'
     }
-    [Console]::Out.WriteLine((Invoke-KrxPaperPathCheck ([Console]::In.ReadLine())))
+    Write-KrxPaperProbePhase 'temp-confirmed'
+    Write-KrxPaperProbePhase 'stdin-wait'
+    $frame = [Console]::In.ReadLine()
+    if ($null -eq $frame) { Write-KrxPaperProbePhase 'stdin-eof' } else { Write-KrxPaperProbePhase 'stdin-received' }
+    $result = Invoke-KrxPaperPathCheck $frame -Trace ${function:Write-KrxPaperProbePhase}
+    [Console]::Out.WriteLine($result)
+    [Console]::Out.Flush()
+    Write-KrxPaperProbePhase 'response-written'
 } catch {
+    Write-KrxPaperProbePhase 'helper-refused'
     [Console]::Error.WriteLine('Windows paper local path preflight unavailable.')
     exit 1
 }

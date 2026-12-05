@@ -4,7 +4,7 @@ import {win32 as path,join} from 'node:path';
 import {mkdtemp,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {checkKrxWindowsPaperLocalRoot,checkKrxWindowsPaperPaths,guardKrxWindowsPaperOutputs,
-  makeKrxWindowsPaperEvidenceReader,prepareKrxWindowsPaperInvocation} from '../lib/krx-paper-windows-preflight.js';
+  makeKrxWindowsPaperEvidenceReader,makeKrxWindowsPaperProbeTrace,prepareKrxWindowsPaperInvocation} from '../lib/krx-paper-windows-preflight.js';
 import {runKrxPaperWeek,validateKrxPaperWeekPlan} from '../lib/krx-paper-week.js';
 
 const basePath='C:\\Stock fixture',root='D:\\Paper fixture\\kr';
@@ -84,4 +84,18 @@ test('an expired evaluation never invokes the freshly gated evidence callback',a
     assert.equal(result.state,'expired');
     assert.equal(result.verifiedDays,0);
   }finally{await rm(temporary,{recursive:true,force:true});}
+});
+
+test('hosted diagnostic parsing retains only bounded approved protocol phases and states',()=>{
+  const trace=makeKrxWindowsPaperProbeTrace();
+  trace.mark('spawned');trace.mark('requestFlushed');trace.mark('arbitrary-private-field');
+  trace.add(Buffer.from('KRX-PROBE:helper-ent'));
+  trace.add(Buffer.from('ered\r\nignored C:\\private\\secret token\r\nKRX-PROBE:private-user-id\r\n'));
+  assert.equal(trace.snapshot().phase,'helper-entered');
+  trace.add(Buffer.from('KRX-PROBE:stdin-wait\r\n'+'a'.repeat(4096)+'\r\nKRX-PROBE:response-written\r\n'));
+  const actual=trace.snapshot();
+  assert.equal(actual.phase,'stdin-wait');assert.equal(actual.capped,true);
+  assert.equal(actual.spawned,true);assert.equal(actual.requestFlushed,true);
+  assert.equal(actual.responseValidated,false);
+  assert.doesNotMatch(JSON.stringify(actual),/private|secret|token/);
 });

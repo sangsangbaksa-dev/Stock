@@ -4,6 +4,7 @@ const key='market-desk-command-draft-v1';
 const modes=new Set(['normal','urgent-only','observe-only']);
 const modeText={normal:'기본 정책대로','urgent-only':'긴급만 허용','observe-only':'시세 관찰만'};
 const formatter=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Seoul',year:'numeric',month:'2-digit',day:'2-digit'});
+const kstReadTime=new Intl.DateTimeFormat('ko-KR',{dateStyle:'medium',timeStyle:'short',timeZone:'Asia/Seoul'});
 const blank=()=>({version:1,mode:'normal',untilDate:null,note:''});
 export const koreanCommandDay=(now=new Date())=>formatter.format(now);
 function calendarDay(day) {
@@ -134,8 +135,9 @@ export function startCommandForm(doc,win) {
     const summary=el('summary'), loadDraft=el('load-draft'), keepLocal=el('keep-local'), accountEntry=el('account-entry'),
       accountHelp=el('account-help'), passkey=el('passkey'), code=el('code'), codeTitle=el('code-title'),
       credentialLabel=el('credential-label'), credentialHelp=el('credential-help'),
-      pcStatus=el('pc-status'), pcDetail=el('pc-detail'), pcExport=el('pc-export');
-    let pcReceipt=null, pcGeneration=0;
+      pcStatus=el('pc-status'), pcDetail=el('pc-detail'), pcExport=el('pc-export'),
+      lastRead=el('last-read'), readState=el('read-state');
+    let pcReceipt=null, pcGeneration=0, sharedRead=null, sharedReadFailed=false;
     let accountInfo;
     async function loadAccount(){
       if (!accountEntry) return;
@@ -143,6 +145,24 @@ export function startCommandForm(doc,win) {
       catch {/* The existing account settings and reader paths remain available. */}
     }
     const canSignIn=()=>!!(accountInfo?.enabled&&(accountInfo.active||accountInfo.pending)&&supportsPasskeys(win));
+    function recordRead(next) {
+      sharedRead={at:Date.now(),revision:next.revision};
+      sharedReadFailed=false;
+    }
+    function earlierLimit(){
+      const command=session?.command;
+      return command?.mode!=='normal'&&calendarDay(command?.untilDate)&&
+        command.untilDate<koreanCommandDay(new Date(Date.now()));
+    }
+    function paintRead(endPassed){
+      if(lastRead)lastRead.textContent=session&&sharedRead?'마지막 공유본 읽기: '+kstReadTime.format(new Date(sharedRead.at))+' KST':'';
+      const state=!session?'':[
+        sharedReadFailed?'공유 상태 재확인 실패 · 이전 기록 표시 중':null,
+        endPassed&&!session.expired?'이 기기 한국시간 기준으로 제한 종료일이 지났습니다.':null,
+        !sharedReadFailed&&sharedRead?.revision!==session.revision?'저장 뒤 이 공유본을 다시 읽지 않았습니다.':null,
+      ].filter(Boolean).join(' ');
+      if(readState&&readState.textContent!==state)readState.textContent=state;
+    }
     function paintPc(){
       if(!pcStatus||!pcDetail||!pcExport)return;
       const owner=session?.role==='owner', listed=pcReceipt?.onRevision===session?.revision?pcReceipt:null;
@@ -155,11 +175,12 @@ export function startCommandForm(doc,win) {
         else if(listed.failed)message='웹에서 PC 반영 보고를 확인하지 못했습니다.';
         else if(!listed.lastApplied)message='웹에서 확인된 PC 반영 보고가 아직 없습니다.';
         else{
-          const appliedAt=new Intl.DateTimeFormat('ko-KR',{dateStyle:'medium',timeStyle:'short',timeZone:'Asia/Seoul'})
-            .format(new Date(listed.lastApplied.receivedAt));
+          const appliedAt=kstReadTime.format(new Date(listed.lastApplied.receivedAt));
           const version=listed.lastApplied.revision;
-          message=(listed.verifiedCurrent&&!session.expired?'현재 공유본 버전의 마지막 PC 반영 보고: ':
-            '현재 적용 상태는 확인되지 않았습니다. 마지막 PC 반영 보고: ')+version+' · '+appliedAt+' KST';
+          const confirmed=listed.verifiedCurrent&&!sharedReadFailed&&!session.expired&&!earlierLimit()&&
+            sharedRead?.revision===session.revision;
+          message=(confirmed?'확인한 공유본 버전의 마지막 PC 반영 보고: ':
+            '현재 PC 적용 상태는 확인되지 않았습니다. 마지막 PC 반영 보고: ')+version+' · '+appliedAt+' KST';
         }
       }
       if(pcDetail.textContent!==message)pcDetail.textContent=message;
@@ -209,16 +230,18 @@ export function startCommandForm(doc,win) {
       unlock.disabled=syncing;
       el('refresh').disabled=syncing;
       el('lock').disabled=syncing;
+      const endPassed=earlierLimit(),command=session?.command;
+      const expired=Boolean(session?.expired||endPassed);
       version.textContent=!session?'':session.updatedAt?
-        (session.expired?'제한 기간이 끝나 현재 모드는 기본값입니다. ':'')+
-        '공유본 저장: '+new Intl.DateTimeFormat('ko-KR',{dateStyle:'medium',timeStyle:'short',
-          timeZone:'Asia/Seoul'}).format(new Date(session.updatedAt))+' KST':'아직 공유된 명령이 없습니다.';
+        '공유본 저장: '+kstReadTime.format(new Date(session.updatedAt))+' KST':'아직 공유된 명령이 없습니다.';
       if(summary){
-        summary.hidden=!session?.command;
-        el('live-mode').textContent=session?.command?modeText[session.effectiveMode]:'';
-        el('live-until').textContent=session?.command?(session.expired?'만료':session.command.untilDate??'제한 없음'):'';
-        el('live-note').textContent=session?.command?(!session.expired&&session.command.note||'없음'):'';
+        summary.hidden=!command;
+        el('live-mode').textContent=!command?'':expired?'이전 제한: '+modeText[command.mode]+' · 종료일 경과':
+          (sharedReadFailed?'마지막 확인: ':'')+modeText[session.effectiveMode];
+        el('live-until').textContent=command?.untilDate??(command?'제한 없음':'');
+        el('live-note').textContent=command?(!session.expired&&command.note||'없음'):'';
       }
+      paintRead(endPassed);
       paintPc();
     }
     async function query(method,body,etag) {
@@ -260,6 +283,8 @@ export function startCommandForm(doc,win) {
       session=null;
       pcReceipt=null;
       pcGeneration++;
+      sharedRead=null;
+      sharedReadFailed=false;
       staleDraft=false;
       if(!keep) {
         show(draft);
@@ -304,9 +329,17 @@ export function startCommandForm(doc,win) {
     }
     async function refresh(options){
       lastChecked=Date.now();
-      const next=await query('GET');
+      let next;
+      try {next=await query('GET');}
+      catch(error) {
+        if(session&&error.status!==401)sharedReadFailed=true;
+        throw error;
+      }
       if(options?.keepDraft&&dirty&&session?.role==='owner'&&next.role==='reader') loseSession();
-      else applySession(next,options);
+      else {
+        recordRead(next);
+        applySession(next,options);
+      }
       if (next.role==='reader') await loadAccount();
       else void refreshPc();
     }
@@ -355,6 +388,8 @@ export function startCommandForm(doc,win) {
         session=null;
         pcReceipt=null;
         pcGeneration++;
+        sharedRead=null;
+        sharedReadFailed=false;
         dirty=false;
         staleDraft=false;
         clearEditBase();
@@ -418,6 +453,7 @@ export function startCommandForm(doc,win) {
         dirty=false;
         clearEditBase();
         show(session.command);
+        sharedReadFailed=false;
         setStatus('공유 저장했습니다.');
         updateSync('같은 계정으로 로그인한 다른 기기에도 반영됩니다.');
         void refreshPc();
@@ -426,7 +462,9 @@ export function startCommandForm(doc,win) {
     const panel=form.closest?.('[data-desk-view="commands"]');
     const visible=()=>!panel?.hidden&&doc.visibilityState!=='hidden';
     function checkVisible(){
-      if(!visible()||polling||(!session&&dirty)||Date.now()-lastChecked<15000) return;
+      if(!visible()) return;
+      if(session)paint();
+      if(polling||(!session&&dirty)||Date.now()-lastChecked<15000) return;
       busy(async()=>{
         try {await refresh({keepDraft:true});}
         catch(error) {
@@ -437,7 +475,9 @@ export function startCommandForm(doc,win) {
       });
     }
     async function poll(){
-      if(!visible()||!session||syncing||polling||Date.now()-lastChecked<25000) return;
+      if(!visible()||!session||syncing||polling) return;
+      paint();
+      if(Date.now()-lastChecked<25000)return;
       const previous=session;
       const stillCurrent=()=>session===previous&&!syncing&&visible();
       polling=true;
@@ -445,6 +485,7 @@ export function startCommandForm(doc,win) {
       try {
         const next=await query('GET');
         if(!stillCurrent()) return;
+        recordRead(next);
         if(next.revision!==previous.revision||next.role!==previous.role||next.effectiveMode!==previous.effectiveMode||next.expired!==previous.expired){
           if(dirty&&previous.role==='owner'&&next.role==='reader'){
             await busy(async()=>{loseSession();await loadAccount();});
@@ -452,12 +493,17 @@ export function startCommandForm(doc,win) {
           }
           applySession(next,{keepDraft:true});
           if(!staleDraft) updateSync('다른 기기의 변경사항 또는 만료 상태를 반영했습니다.');
-          paint();
         }
+        paint();
         void refreshPc();
       }catch(error) {
-        if(error.status===401&&stillCurrent()) await busy(async()=>{loseSession();await loadAccount();});
-        // Preserve the last verified record on a transient connection failure.
+        if(!stillCurrent())return;
+        if(error.status===401)await busy(async()=>{loseSession();await loadAccount();});
+        else {
+          // Keep the last verified snapshot, but mark that it is not current.
+          sharedReadFailed=true;
+          paint();
+        }
       }finally{polling=false;}
     }
     paint();

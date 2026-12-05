@@ -3,6 +3,10 @@ on:
   pull_request:
     paths:
       - 'scripts/krx-paper-week.mjs'
+      - 'scripts/krx-budget-receipt.mjs'
+      - 'lib/krx-budget-receipt.js'
+      - 'lib/krx-paper-week.js'
+      - 'lib/krx-paper-metrics-commit.js'
       - 'scripts/krx-paper-week-windows-local.ps1'
       - 'scripts/krx-paper-week-windows-preflight.ps1'
       - 'lib/krx-paper-windows-preflight.js'
@@ -27,6 +31,7 @@ jobs:
         shell: powershell
         env:
           KRX_RUN_WINDOWS_LOCAL_PROBE_NATIVE: '1'
+          KRX_WINDOWS_PROBE_DIAGNOSTICS: '1'
         run: |
           $ErrorActionPreference = 'Stop'
           ./test/windows/krx-paper-week-runtime-bridge.ps1
