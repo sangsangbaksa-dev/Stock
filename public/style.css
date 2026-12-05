@@ -193,3 +193,7 @@ main,.bottom{width:min(1296px,calc(100% - 48px));margin:auto}.hero{display:flex;
 #ops-budget-receipt-mount .usage-panel{margin:10px 0 0;padding:12px;min-width:0}
 #ops-budget-receipt-mount [role="status"]{min-height:1.4em}
 #ops-budget-receipt-mount ul[hidden]{display:none}
+
+.team-context{max-width:70ch;color:#b7c1b2;margin:.5rem 0 1rem;line-height:1.5}
+.team-context a{display:inline-block;margin-left:.65rem}
+.groups .group details code{display:inline-block;margin:0 .7rem .55rem;color:#9eac9b;font-size:.78rem;overflow-wrap:anywhere}

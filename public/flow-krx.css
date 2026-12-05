@@ -142,7 +142,8 @@
   background: radial-gradient(#3e4d3d 1px,transparent 1px) 0 0 / 22px 22px;
 }
 .krx-network-wires { position: absolute; inset: 0; display: block; width: 100%; height: 100%; pointer-events: none; }
-.krx-network-wire { fill: none; stroke-width: 2; opacity: .67; }
+.krx-network-wire { fill: none; stroke-width: 2; opacity: .67; stroke-linejoin: round; }
+.krx-network-decision-wire { opacity: .88; }
 .krx-network-conditional { stroke-dasharray: 5 7; opacity: .48; }
 .krx-network-wire[data-connected="true"] { stroke-width: 2.6; opacity: 1; }
 .krx-network-node {

@@ -21,24 +21,24 @@ export const krxFlowNodes = {
     '보유 점검이 불완전하거나 구독 여유가 없거나 모델이 실패하면 최신 시세 여부, 급변 신호, 보유 비중과 업종 집중을 로컬에서 확인합니다. Claude 프롬프트 전 인증 점검의 일시 연결 오류만 같은 거래일의 다음 적격 30분 슬롯에서 1회 재시도합니다. 이미 호출했거나 호출 여부가 불확실하면 같은 요청을 재발송하지 않습니다. 추가 결제나 API, 다른 계정으로 전환하지 않습니다.','npm run kr:fallback -- 점검파일.json'),
   rulesDoc:item('규칙 관찰 기록','읽기 전용','비중 변경 없이 기록',
     '원본 점검 파일이 있을 때만 규칙 관찰을 저장합니다. 휴장·시세원 권한 미확인·시세 오류 등으로 점검 파일이 없으면 모델·규칙 관찰 대신 상태만 남깁니다. 수동 규칙 재검토에서 과거 시세를 현재 시세로 바꾸지 않습니다. 모의 비중 변경이나 배심을 만들지 않습니다.','.rules.json'),
-  reserve:item('수동 검토권 확보','요청 시','종목·비용·예산 확인',
-    '보유 전체 검증이 끝나고 일반 또는 긴급 검토권을 확보한 회차만 허용된 종목과 범위에서 진행합니다. 검토권이 없으면 수동 경로를 여기서 종료합니다. 긴급 검토권이 없으면 해당 신호를 일반 검토로 넘기지 않습니다. 수동 검토권은 하나씩 순차로 확보하며, 직전 검토 종료 뒤 실제 /usage를 갱신해야 다음 검토권을 확인할 수 있습니다. 같은 검토를 중복 실행하거나 지난 구간을 소급 실행하지 않습니다. '+slotLimit+'는 부여 상한이며 실제 부여 수는 더 적을 수 있습니다. '+dailyLimit,['npm run kr:claim -- full "점검파일.json"','npm run kr:claim -- urgent "점검파일.json"']),
+  reserve:item('에이전트 심층 검토권','Sonnet · High','종목·비용·예산 확인',
+    '별도로 시작된 심층 검토는 에이전트 총괄이 맡습니다. 보유 전체를 검증하고 크기·시세·예산을 대조한 뒤 권한이 있는 종목만 맡깁니다. 검토권이 없으면 여기서 종료합니다. 긴급 검토권이 없으면 해당 신호를 일반 검토로 넘기지 않습니다. 심층 검토권은 에이전트가 하나씩 순차로 확보하며, 직전 검토 종료 뒤 실제 /usage를 갱신해야 다음 검토권을 확인할 수 있습니다. 같은 검토를 중복 실행하거나 지난 구간을 소급 실행하지 않습니다. '+slotLimit+'는 부여 상한이며 실제 부여 수는 더 적을 수 있습니다. '+dailyLimit,['npm run kr:agent-review -- "점검파일.json"','npm run kr:claim -- full "점검파일.json"','npm run kr:claim -- urgent "점검파일.json"']),
   triage:item('일반 후보 선별','Opus · High','토론 후보 0~'+maxKrxDebates+'종목',
     '보유 전체 확인 후 일반 검토권을 받은 종목 중, 유지 판단을 바꿀 만한 근거가 있는 후보만 최대 '+maxKrxDebates+'종목까지 선별합니다. 후보가 0종목이면 토론·배심과 후속 모델 호출을 생략합니다. 검토권의 종목별 범위에서 관찰 전용, 축소 검토, 확대 검토 가능을 구분합니다. 확대 검토 가능은 승인과 다릅니다.','debate-triage'),
-  debate:item('일반 토론','수동 검토','변경안과 기존 비중 유지 비교',
-    '선별된 종목마다 비중 변경을 뒷받침하는 근거와 유지 쪽의 가장 강한 반론을 대조합니다. 두 판단을 가를 관측과 무효화 조건을 남깁니다. 한 기사나 공시를 여러 곳에서 인용해도 원출처는 하나입니다.'),
-  jury:item('일반 독립 배심','별도 세션','증거 · 위험 · 반론',
-    '토론한 후보에 대해 별도 세션에서 이미 확보한 역할별 표만 사용합니다. 모의 비중을 바꾸려면 같은 방향의 독립 표 2개와 비용 기준이 필요합니다.'),
-  risk:item('긴급 독립 위험 검토','별도 확인','토론·배심 대신 위험 확인',
-    '확인된 긴급 신호 중 최대 한 종목을 독립 경로에서 검토합니다. 토론·배심은 생략하지만 반대 근거, 최신 시세와 거래비용은 확인합니다. 승인한 목표 비중을 기록하고 변경안과 대조합니다. 검토가 막혀도 일반 경로로 넘기지 않습니다. 수동 긴급은 검토권 예약과 시작을 구분합니다. 모델 호출 직전 started를 확인하세요. 시작하지 않은 예약은 만료 뒤 신호가 아직 유효하고 기준을 충족할 때만 재배정합니다.','npm run kr:start -- 검토권ID 점검파일.json'),
+  debate:item('일반 토론','Opus · High','변경안과 기존 비중 유지 비교',
+    'Opus High 찬성·반대 에이전트가 같은 원자료를 별도 세션에서 읽고 변경 근거와 유지 쪽의 가장 강한 반론을 대조합니다. 두 판단을 가를 관측과 무효화 조건을 남깁니다. 한 기사나 공시를 여러 곳에서 인용해도 원출처는 하나입니다.'),
+  jury:item('일반 독립 배심','Opus · High','증거 · 위험 · 반론',
+    'Opus High 증거·위험·반론 배심은 토론 당사자와 분리합니다. 실제 별도 세션에서 확보한 역할별 표만 사용합니다. 모의 비중을 바꾸려면 같은 방향의 독립 표 2개와 비용 기준이 필요합니다.'),
+  risk:item('긴급 독립 위험 검토','Opus · High','토론·배심 대신 위험 확인',
+    '확인된 긴급 신호 중 최대 한 종목을 독립 경로에서 검토합니다. 토론·배심은 생략하지만 반대 근거, 최신 시세와 거래비용은 확인합니다. 승인한 목표 비중을 기록하고 변경안과 대조합니다. 검토가 막혀도 일반 경로로 넘기지 않습니다. 긴급 검토 에이전트는 예약과 실제 시작을 구분하고 호출 직전 started를 확인합니다. 시작하지 않은 예약은 만료 뒤 신호가 아직 유효하고 기준을 충족할 때만 재배정합니다.','npm run kr:start -- 검토권ID 점검파일.json'),
   fable:item('모의 최종 판단','Fable','유지 또는 모의 비중안',
     '비중을 변경할 근거가 남았을 때만 최종 판단을 맡깁니다. 검토권, 비용, 신선도나 필요한 의견이 부족하면 기존 비중을 유지합니다. 실주문을 만들지 않습니다.'),
-  validate:item('수동 결과 검산','로컬 검증','검토권 · 시세 · 비용 · 비중',
+  validate:item('에이전트 결과 검산','로컬 검증','검토권 · 시세 · 비용 · 비중',
     '변경안과 유지 결과 모두 원본 점검과 검토권을 대조합니다. 비중을 바꿀 때는 당시 시세, 근거와 비용, 종목·업종 및 현금 한도를 추가로 확인합니다.','npm run kr:validate -- 결과.json 점검파일.json'),
   hold:item('비중 유지','추가 호출 없음','변경 근거가 부족하면 종료',
-    '후보가 없거나 독립 의견·비용 기준을 충족하지 못하면 기존 비중을 유지합니다. 검토권이 있는 수동 유지 결과도 원장에 남기려면 검산을 거칩니다.'),
+    '후보가 없거나 독립 의견·비용 기준을 충족하지 못하면 기존 비중을 유지합니다. 검토권이 있는 유지 결과도 원장에 남기려면 검산을 거칩니다.'),
   saved:item('모의 판정 기록','검산 통과','유지 또는 승인된 비중 변경',
-    '수동 점검 결과를 회차별 원장에 저장합니다. 같은 결과를 다시 검산하면 기존 기록을 확인할 수 있습니다.'),
+    '에이전트가 제출하고 로컬 검산을 통과한 모의 판정만 회차별 원장에 저장합니다. 같은 결과를 다시 검산하면 기존 기록을 확인할 수 있습니다.'),
   rejected:item('기존 원장 보존','검산 실패','새 판정 기록 없음',
     '자료가 오래됐거나 승인 비중이 다르거나 검토권이 없으면 원장을 갱신하지 않습니다. 자동·규칙 관찰은 각 관찰 파일에 남습니다.'),
   report:item('선택: 최종 보고','Opus','요청 시 검산한 근거 요약',
@@ -95,7 +95,7 @@ export const krxFlowLinks=[
   ['triage','hold','manual',true,[900,373,650,365]],
   ['jury','hold','manual',true,[882,509,710,493]],
   ['risk','hold','manual',true,[650,168,662,393]],
-  ['fable','validate','manual'], ['hold','validate','manual'],
+  ['fable','validate','manual'], ['hold','validate','manual',true],
   ['validate','saved','manual'], ['validate','rejected','manual'],
   ['saved','report','manual',true,[1230,495,1109,104]],
 ];
@@ -104,7 +104,7 @@ export const krxFlowLinkConditions={
   'data:gate':'시세와 근거를 보유 전체 기준으로 대조',
   'gate:sonnet':'일반 검토가 허용되고 예약 한도에 여유가 있을 때',
   'gate:opus':'확인된 긴급 신호가 자동 검토권을 받을 때',
-  'gate:reserve':'수동 검토를 요청하고 비용·명령·한도를 충족할 때',
+  'gate:reserve':'에이전트 심층 경로가 시작되고 비용·명령·한도를 충족할 때',
   'gate:rules':'원본 점검 파일이 있을 때만: 보유 자료가 빠졌거나 모델 검토가 허용되지 않은 경우',
   'sonnet:watch':'일반 검토에서 검증 가능한 관찰이 반환될 때',
   'opus:watch':'긴급 검토에서 검증 가능한 관찰이 반환될 때',
@@ -118,10 +118,10 @@ export const krxFlowLinkConditions={
   'jury:fable':'필요한 독립 의견·비용 조건을 갖춰 변경 근거가 남을 때',
   'risk:fable':'독립 위험 검토를 거쳐 변경 근거가 남을 때',
   'triage:hold':'선별된 토론 후보가 없을 때',
-  'jury:hold':'독립 의견이나 비용 등 변경 조건이 부족할 때',
+   'jury:hold':'독립 의견이나 비용 등 변경 조건이 부족할 때',
   'risk:hold':'긴급 검토에서 비중 변경이 승인되지 않을 때',
   'fable:validate':'모의 비중안 또는 유지 결과를 원본과 대조',
-  'hold:validate':'검토권이 있는 수동 유지 결과를 기록하려는 경우만',
+  'hold:validate':'검토권이 있는 유지 결과를 기록하려는 경우만',
   'validate:saved':'검산을 통과한 결과만 기록',
   'validate:rejected':'검산 실패 시 기존 원장을 그대로 유지',
   'saved:report':'검산 결과에 대한 보고를 별도로 요청할 때',
@@ -134,8 +134,8 @@ const portraitPositions={
 };
 const portraitTitles={
   data:'시장 점검', gate:'보유 전체 검증', sonnet:'일반 자동', opus:'긴급 자동', watch:'Claude 기록',
-  rules:'규칙 관찰', rulesDoc:'규칙 기록', reserve:'수동 검토권', triage:'일반 선별', debate:'일반 토론',
-  jury:'독립 배심', risk:'긴급 위험', fable:'모의 최종 판단', hold:'비중 유지', validate:'수동 검산',
+  rules:'규칙 관찰', rulesDoc:'규칙 기록', reserve:'심층 검토권', triage:'일반 선별', debate:'일반 토론',
+  jury:'독립 배심', risk:'긴급 위험', fable:'모의 최종 판단', hold:'비중 유지', validate:'결과 검산',
   saved:'모의 기록', rejected:'원장 보존', report:'선택 보고',
 };
 // Guide fallback and reporting curves through gaps rather than behind unrelated roles.
@@ -145,12 +145,25 @@ const portraitCurves={
   'opus:watch':[347,146,346,63],
   'opus:rules':[188,109,124,135],
   'risk:hold':[70,304,111,332],
-  'jury:hold':[264,375,239,361],
+    'jury:hold':[264,375,239,361],
   'triage:hold':[206,277,232,293],
-  'jury:fable':[271,451,78,364],
-  'saved:report':[166,491,142,510],
 };
 
+// Explicit source and receiving ports prevent rounded curves from making
+// a cross-map arrow appear to exit the receiving node on small displays.
+export const compactDirectedWires=Object.freeze({
+  'reserve:triage':'M 221 252 L 240 252',
+  'reserve:risk':'M 129 252 L 110 252',
+  'triage:debate':'M 292 275 L 292 297',
+  'debate:jury':'M 292 349 L 292 374',
+  'jury:fable':'M 246 403 L 110 403',
+  'risk:fable':'M 58 275 L 58 374',
+  'fable:validate':'M 104 414 L 112 414 Q 119 414 119 422 L 119 455 Q 119 465 123 465',
+  'hold:validate':'M 175 349 L 175 436',
+  'validate:rejected':'M 155 488 C 155 500 108 490 108 506',
+  'validate:saved':'M 195 488 C 195 500 258 490 258 506',
+  'saved:report':'M 258 558 L 258 566 Q 258 570 252 570 L 38 570 Q 32 570 32 563 L 32 504 Q 32 496 45 496 L 49 496 Q 58 496 58 492',
+});
 const nodeRadius=(key,compact)=>compact?(key==='gate'?57:46):(key==='gate'?101:78);
 
 function anchor(key,toward,positions,compact,extra=0) {
@@ -160,7 +173,8 @@ function anchor(key,toward,positions,compact,extra=0) {
   return [x+dx*t,y+dy*t];
 }
 
-function wirePath(from,to,curve,compact) {
+export function wirePath(from,to,curve,compact) {
+  if(compact&&Object.hasOwn(compactDirectedWires,from+':'+to))return compactDirectedWires[from+':'+to];
   const positions=compact?portraitPositions:krxFlowLayout;
   const [x,y]=positions[from], [u,v]=positions[to], pad=compact?5:9;
   const endOf=(key,toward,extra=0)=>anchor(key,toward,positions,compact,extra);
@@ -207,7 +221,7 @@ function mountKrxFlow(graph, details, legend, badge) {
   svg.classList.add('krx-network-wires');
   const defs=vector('defs');
   for(const [role,color] of Object.entries(paint)) {
-    const marker=vector('marker',{id:'krx-wire-'+role,viewBox:'0 0 9 8',refX:8,refY:4,markerWidth:7,markerHeight:7,orient:'auto'});
+    const marker=vector('marker',{id:'krx-wire-'+role,viewBox:'0 0 9 8',refX:9,refY:4,markerWidth:8,markerHeight:8,markerUnits:'userSpaceOnUse',orient:'auto'});
     marker.append(vector('path',{d:'M 0 0 L 9 4 L 0 8 Z',fill:color}));
     defs.append(marker);
   }
@@ -216,6 +230,7 @@ function mountKrxFlow(graph, details, legend, badge) {
     const edge=vector('path',{stroke:paint[role],'marker-end':'url(#krx-wire-'+role+')',
       'data-from':from,'data-to':to});
     edge.classList.add('krx-network-wire');
+    if(['fable','hold','validate','saved','rejected','report'].includes(to))edge.classList.add('krx-network-decision-wire');
     if(conditional) edge.classList.add('krx-network-conditional');
     svg.append(edge);
     return {edge,from,to,curve};
@@ -223,11 +238,11 @@ function mountKrxFlow(graph, details, legend, badge) {
   canvas.append(svg);
 
   graph.replaceChildren();
-  graph.setAttribute('aria-label','한국장 자동·규칙·수동 분석 경로');
+  graph.setAttribute('aria-label','한국장 자동 관찰·규칙 대체·에이전트 심층 검토');
   const header=el('div',null,'krx-network-tools');
   const intro=el('div',null,'krx-network-intro');
   intro.append(el('strong','한국 주식 분석 맵'),el('span','보유 전 종목을 점검한 뒤 목적에 맞는 경로로 나뉩니다.'),
-    el('span','자동은 관찰 전용이며 기록에서 종료합니다. 모의 판단은 수동 검토 경로에서만 합니다.'),
+    el('span','30분 예약은 관찰 파일에서 끝납니다. 별도로 시작한 심층 검토는 에이전트가 진행하고, 모의 결과를 로컬 규칙이 검산합니다.'),
     el('span','원본 점검 파일이 없으면 모델 호출이나 규칙 관찰을 하지 않고 점검 상태만 남깁니다.'),
     el('span','이 화면에서 기록을 불러와도 점검·모델·주문을 실행하지 않습니다.'));
   const view=el('div',null,'krx-network-view');
@@ -257,7 +272,7 @@ function mountKrxFlow(graph, details, legend, badge) {
     focusVisible(controls.get(key));
   }
   for(const [key,label] of [
-    ['gate','공통 점검'],['sonnet','일반 자동'],['opus','긴급 자동'],['rules','규칙 대체'],['reserve','수동 검토'],
+    ['gate','공통 점검'],['sonnet','일반 자동'],['opus','긴급 자동'],['rules','규칙 대체'],['reserve','에이전트 검토'],
   ]) {
     const target=el('button',label,'krx-network-jump');
     target.type='button';
@@ -353,6 +368,10 @@ function mountKrxFlow(graph, details, legend, badge) {
       command.append(el('code',line));
       overview.append(command);
     }
+    if(key==='reserve'||key==='validate'){
+      const notes=el('a','Made by human 지침 열기','krx-network-detail-link');
+      notes.href='/?view=human-guide';notes.dataset.deskRoute='human-guide';overview.append(notes);
+    }
     if(key==='gate'||key==='reserve') {
       const route=key==='gate'?'commands':'guide';
       const link=el('a',key==='gate'?'운용 명령 열기':'운영 지침 열기','krx-network-detail-link');
@@ -439,7 +458,7 @@ function mountKrxFlow(graph, details, legend, badge) {
   paperOps.href='/?view=ops';
   paperOps.dataset.deskRoute='ops';
   paper.append(el('strong','별도: 모의 5거래일 검증'),
-    el('span','저장된 로컬 자료를 검증합니다. 30분 관찰이나 이 연결도의 수동 결과 검산에서 이어지지 않습니다.'),paperOps);
+    el('span','저장된 로컬 자료를 검증합니다. 30분 관찰이나 이 연결도의 에이전트 결과 검산에서 이어지지 않습니다.'),paperOps);
   const broker=el('aside',null,'krx-network-broker');
   broker.setAttribute('aria-label','실주문 연결 상태');
   broker.append(el('strong','현재 실주문 미연결'),el('span','분석·모의 검토 전용. 증권사로 주문을 전송하지 않습니다.'),
@@ -456,12 +475,12 @@ function mountKrxFlow(graph, details, legend, badge) {
   });
   graph.append(header,routes,paper,selection,recorded.panel,hint,viewport,broker);
   const key=el('ul',null,'krx-network-key');
-  for (const [role,label] of Object.entries({common:'공통',ordinary:'일반',urgent:'긴급',rules:'규칙 대체',manual:'수동·판정'})) {
+  for (const [role,label] of Object.entries({common:'공통',ordinary:'일반',urgent:'긴급',rules:'규칙 대체',manual:'에이전트·판정'})) {
     const entry=el('li',label);
     entry.style.setProperty('--key-tone',paint[role]);
     key.append(entry);
   }
-  legend.replaceChildren(key,el('span','실선: 기본 연결 · 점선: 대체 경로 또는 선택 단계'),el('span','선은 실행 구조입니다. 이중 테두리는 가져온 파일의 해당 기록 표시입니다.'));
+  legend.replaceChildren(key,el('span','실선: 기본 연결 · 점선: 대체 경로 또는 선택 단계'),el('span','화살표 끝이 다음 단계입니다. 이중 테두리만 가져온 파일의 기록입니다.'));
   details.hidden=false;
   const initial=Object.keys(previousAnchors).find(key=>globalThis.location?.hash==='#krx-flow-'+previousAnchors[key])||'gate';
   select(initial);

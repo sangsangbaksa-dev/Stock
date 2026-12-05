@@ -138,3 +138,50 @@ test('weekend and explicitly closed receipts cannot be used as the prior complet
   assert.notEqual(verifyStockHistory({daily:{bars:[{date:'20261203'}]}},result.previousTradingDay).historyStale,true);
   assert.equal(verifyStockHistory({daily:{bars:[{date:'20261206'}]}},result.previousTradingDay).historyStale,true);
 });
+
+test('conflicting completed close aliases quarantine the ticker, even in a duplicate, without affecting another stock',async t=>{
+  const fetch=mock(t,{});
+  for(const rows of [[first,{...near,closePrice:96}],[{...first,closePrice:96},near],
+    [first,near,{...near,localDateTime:'20261204093000',closePrice:96}]]){
+    fetch.mock.mockImplementation(async input=>{
+      const parts=new URL(input).pathname.split('/');
+      if(parts[1]==='news')return Response.json([]);
+      return Response.json(parts.at(-1)==='day'?[d1]:parts.at(-2)===a.symbol?rows:[first,near]);
+    });
+    const [failed,independent]=await Promise.all([loadStock(a,timing),loadStock(b,timing)]);
+    assert.equal(failed.issue,'장중 시세 종가 필드 불일치');
+    assert.deepEqual(failed.bars,[]);
+    assert.equal(independent.issue,null);assert.equal(independent.bars.length,2);
+    const packet=buildDesktopCheck({now:new Date(slot),timing,series:[failed,independent],feed:{items:[]},positions:{},korean:true});
+    assert.equal(packet.draft.rows[0].quoteAt,null);assert.equal(packet.facts[0].fresh,false);
+    assert.equal(packet.draft.rows[0].trigger,undefined);
+    assert.equal(packet.facts[1].fresh,true);
+  }
+});
+test('single, equal, or null-other close aliases stay valid; an unfinished contradictory chart row is ignored',async t=>{
+  const {currentPrice,...withoutCurrent}=near;
+  mock(t,{[a.symbol]:{minute30:[
+    first,{...near,closePrice:currentPrice},
+    {...withoutCurrent,currentPrice:null,closePrice:currentPrice,localDateTime:'20261204093000'},
+    {...tomorrow,closePrice:96},
+  ],day:[d1,{...d1,localDate:'20261204',closePrice:96}]}});
+  const loaded=await loadStock(a,timing);
+  assert.equal(loaded.issue,null);assert.equal(loaded.bars.length,2);
+  assert.equal(loaded.daily.sessions,1);assert.equal(loaded.bars.at(-1).c,currentPrice);
+});
+test('contradictory prior daily close removes ranking evidence while a conflicting benchmark stops or unconfirms its session',async t=>{
+  const fetch=mock(t,{[a.symbol]:{minute30:[first,near],day:[{...d1,closePrice:96}]}});
+  const loaded=await loadStock(a,timing);
+  assert.equal(loaded.issue,'일봉 종가 필드 불일치');assert.equal(loaded.daily,null);assert.equal(loaded.bars.length,2);
+  const older={...first,localDateTime:'202612020900'},prior={...first,localDateTime:'202612030900',closePrice:96};
+  fetch.mock.mockImplementation(async()=>Response.json([older,prior,first,near]));
+  assert.equal((await sessionTiming(new Date(slot))).previousTradingDay,null);
+  fetch.mock.mockImplementation(async()=>Response.json([older,first,{...near,closePrice:96}]));
+  await assert.rejects(sessionTiming(new Date(slot)),/지수 시세.*종가.*불일치/);
+});
+test('an explicitly halted master row remains local and does not fetch chart or news',async t=>{
+  const denied=t.mock.method(globalThis,'fetch',()=>assert.fail('halted row must not contact chart or news'));
+  const result=await loadStock({...a,blocked:'거래정지'},timing);
+  assert.equal(result.issue,'거래정지');assert.deepEqual(result.bars,[]);assert.equal(result.daily,null);
+  assert.equal(denied.mock.callCount(),0);
+});

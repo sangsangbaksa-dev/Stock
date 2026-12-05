@@ -1,11 +1,11 @@
 import {renderKrxObservationPolicy} from './ops-observation-policy.js';
 import {createKrxBudgetReceiptPanel} from './ops-budget-receipt-panel.js';
-import {teams} from './teams.js';
+import {krxReviewTeamGroups} from './krx-review-roles.js';
 import {updateFlow} from './flow.js';
 import {sourceUrl} from './desktop.js';
 import {importedFreshness,keepFlowRecord,noFlowRecords,recordedTime} from './flow-observation.js';
 import {startDesktopFileImport} from './desktop-file-import.js';
-import {performanceAttribution} from './performance-attribution.js';
+import {paperPerformancePresentation,performanceAttribution} from './performance-attribution.js';
 const get=id=>document.getElementById(id);
 const node=(tag,text,cls)=>{const result=document.createElement(tag);result.textContent=text;if(cls)result.className=cls;return result};
 const display=(n,d=2)=>Number.isFinite(n)?n.toLocaleString('en-US',{minimumFractionDigits:d,maximumFractionDigits:d}):'—';
@@ -39,51 +39,56 @@ function render() {
   heartbeat.textContent=state.check?format(new Date(state.check.checkedAt),'Asia/Seoul',true)+' · '+readState:
     state.mode==='setup'?'분석 시작 전':'확인 기록 대기';
   heartbeat.dataset.freshness=heroAge?.status??'unknown';
-  const history = account?.history || [];
+  const paper=paperPerformancePresentation(state.comparison,account);
+  const history=paper.canShowValuation?account.history:[];
   const latest = history.at(-1);
   const cutoff = range && latest ? Date.parse(latest.t)-(range-1)*86400000 : 0;
   chartData = history.filter(point=>Date.parse(point.t)>=cutoff);
-  const hasEquity = Number.isFinite(account?.equity) && Number.isFinite(capital) && capital>0;
+  const hasEquity=paper.canShowValuation&&Number.isFinite(capital)&&capital>0;
   const pnl = hasEquity ? account.equity-capital : 0;
+  get('valuation-label').textContent=paper.historical?'이전 모의 평가액':(hasEquity?'현재 평가액':'모의 평가액');
+  const valuationAsOf=get('valuation-asof');
+  valuationAsOf.hidden=!hasEquity;
+  valuationAsOf.textContent=hasEquity?recordedTime(paper.at):'';
   get('equity').textContent=hasEquity?money.format(account.equity):'—';
   get('pnl').textContent=hasEquity?(pnl>0?'+':'')+money.format(pnl):'—';
   get('return').textContent=hasEquity?pct(pnl/capital*100):'—';
-  get('drawdown').textContent=hasEquity?display(account.drawdown*100)+'%':'—';
+  get('drawdown').textContent=hasEquity&&Number.isFinite(account.drawdown)?display(account.drawdown*100)+'%':'—';
   for (const id of ['pnl','return']) get(id).className=hasEquity?(pnl>=0?'up':'down'):'';
-  renderAttribution(state.comparison,account);
-  get('source').textContent=latest?(heroAge?.status==='historical'?'과거 모의 운용 기록 · ':'모의 운용 기록 · ')+
-    shortDate.format(new Date(latest.t)):'모의 운용 기록 대기';
+  renderAttribution(state.comparison,account,paper);
+  get('source').textContent=paper.openingUnverified?'검증된 초기 체결 없음 · 모의 성과 미산정':
+    paper.at?(paper.historical?'이전 공통 모의 평가 · ':'모의 운용 기록 · ')+recordedTime(paper.at):
+    paper.valuationGap?'검증된 공통 모의 평가가 없습니다.':'모의 운용 기록 대기';
   const reviewed=state.mode==='desktop' ? state.check?.state==='complete' : snapshot?.scans?.some(report=>report.id==='quality');
   get('decision').textContent=state.observationOnly?(state.ruleBased?'규칙 기반 관찰 · 비중 변경 없음':'Claude 자동 관찰 · 비중 변경 없음'):reviewed && snapshot?.decision==='watch'?'모의 거래안 확정':reviewed && snapshot?.decision==='hold'?'보유 유지':'판정 대기';
 
   const groups=get('groups');
-  const opened=[...groups.querySelectorAll('details')].map(detail=>detail.open);
+  const opened=new Set([...groups.querySelectorAll('details[open]')].map(detail=>detail.dataset.reviewRole));
   groups.replaceChildren();
-  let detailIndex=0;
-  for(const team of teams){
-    const group=node('article','','group');group.style.setProperty('--tone',team.color);
-    const header=node('header','');header.append(node('h3',team.name),node('span',team.roles.length+'개 역할'));group.append(header);
-    const reports=snapshot?.scans?.filter(x=>x.id && x.name===team.name) || [];
-    team.roles.forEach(([name,task],i)=>{
-      const report=reports.find(group=>group.rows.some(row=>row.role===name));
-      const row=report?.rows.find(row=>row.role===name);const details=node('details','');details.open=opened[detailIndex++] || false;
-      const summary=node('summary','');summary.append(node('span',name),node('span',row?(report.status==='skipped'?'생략':(row.available ?? report.status==='ok')?(row.status==='watch'?'관찰':'보류'):'미실행'):'대기','role-state'));
-      details.append(summary,node('p',row?.note || task));group.append(details);
-    });
+  for(const team of krxReviewTeamGroups){
+    const group=node('article','','group');group.style.setProperty('--tone',team.tone);
+    const header=node('header','');header.append(node('h3',team.label),node('span',team.roles.length+'개 역할'));group.append(header);
+    for(const role of team.roles){
+      const details=node('details','');details.dataset.reviewRole=role.name;details.open=opened.has(role.name);
+      const summary=node('summary','');
+      const model=role.model==='local'?'모델 없음':role.model+(role.effort?' · '+role.effort[0].toUpperCase()+role.effort.slice(1):'');
+      summary.append(node('span',role.label),node('span',model,'role-state'));
+      details.append(summary,node('p',role.task),node('code',role.name));group.append(details);
+    }
     groups.append(group);
   }
   renderDesk(state);
-  renderComparison(state.comparison);
+  renderComparison(state.comparison,paper);
   renderUsage(state);
-  renderPortfolio(snapshot?.publication, account);
+  renderPortfolio(snapshot?.publication,account,paper);
   updateFlow(state.mode, snapshot, state.market, {
     state:state.check?.state, observationOnly:state.observationOnly, ruleBased:state.ruleBased, records:flowRecords,
   });
   draw();
 }
-function renderAttribution(comparison,account) {
-  const {baselineReturn,baselinePnl,aiDelta,aiDeltaPnl,appliedRounds}=performanceAttribution(comparison,account);
-  const missingInitial=!!comparison&&account===comparison.strategies.ai&&['pending','unfilled'].includes(comparison.initialStatus);
+function renderAttribution(comparison,account,paper) {
+  const {baselineReturn,baselinePnl,aiDelta,aiDeltaPnl,appliedRounds}=performanceAttribution(
+    paper.canShowValuation&&!paper.valuationGap?comparison:null,account);
   get('baseline-pnl').textContent=baselinePnl===null?'—':moneyChange(baselinePnl);
   get('baseline-return').textContent=baselineReturn===null?'—':pct(baselineReturn*100);
   const deltaAmount=get('ai-delta-amount');
@@ -91,7 +96,9 @@ function renderAttribution(comparison,account) {
   get('ai-delta').textContent=aiDelta===null?'—':pctPoint(aiDelta);
   deltaAmount.className=aiDeltaPnl>0?'up':aiDeltaPnl<0?'down':'';
   get('ai-applied').textContent=appliedRounds===null?'—':appliedRounds.toLocaleString('ko-KR')+'회';
-  get('attribution-note').textContent=missingInitial?'검증된 초기 체결이 없습니다. 거래량 또는 거래 근거가 없는 구간은 모의 체결하지 않습니다.':aiDelta===null
+  get('attribution-note').textContent=paper.openingUnverified?'검증된 초기 체결이 없어 손익과 낙폭을 집계하지 않습니다.':
+    paper.valuationGap?'최신 공통 종가 평가가 없습니다. 이전 평가와 이후 모의 체결은 분리합니다.':
+    paper.explicitCash&&appliedRounds===0?'명시적으로 전액 현금에서 시작했고 모의 판단은 아직 반영되지 않았습니다.':aiDelta===null
     ? '같은 종목·시세·비용의 비교 기록이 있어야 기여도를 계산할 수 있습니다.'
     : appliedRounds===0
       ? 'AI 판단은 아직 반영되지 않았습니다. 위 전체 수익률은 초기 배분을 유지한 결과입니다.'
@@ -122,23 +129,26 @@ function renderDesk(state) {
   get('desktop-clear').hidden=!imported&&!flowRecords.length;
 }
 
-function renderComparison(comparison) {
+function renderComparison(comparison,paper) {
   const container=get('comparison-results');
   container.replaceChildren();
   for (const [key,label] of [['ai','AI 토론 전략'],['equal','초기 배분 유지'],['noDebate','토론 생략 전략']]) {
     const result=comparison?.strategies[key];
+    const metrics=paper.canShowValuation?result:null;
     const card=node('article','','comparison-card');
     card.append(node('h3',label),node('small','순수익률'),
-      node('strong',Number.isFinite(result?.netReturn)?pct(result.netReturn*100):'—',Number.isFinite(result?.netReturn)?(result.netReturn>=0?'up':'down'):null),
-      node('p','최대 낙폭 (30분봉 종가) '+(Number.isFinite(result?.drawdown)?display(result.drawdown*100)+'%':'—')),
-      ...(comparison?.market==='KRX'?[node('p','장중 낙폭 (공통 관측) '+(Number.isFinite(result?.intrabarDrawdown)?
+      node('strong',Number.isFinite(metrics?.netReturn)?pct(result.netReturn*100):'—',Number.isFinite(metrics?.netReturn)?(result.netReturn>=0?'up':'down'):null),
+      node('p','최대 낙폭 (30분봉 종가) '+(Number.isFinite(metrics?.drawdown)?display(result.drawdown*100)+'%':'—')),
+      ...(comparison?.market==='KRX'?[node('p','장중 낙폭 (공통 관측) '+(Number.isFinite(metrics?.intrabarDrawdown)?
         display(result.intrabarDrawdown*100)+'% · '+comparison.intrabar.intervalMinutes+'분 간격':'미확인'))]:[]),
-      node('p','누적 거래비용 '+(result?money.format(result.cost):'—')));
+      node('p',(paper.valuationGap?'체결 원장 거래비용 (평가 이후 포함 가능) ':'누적 거래비용 ')+
+        (result?money.format(result.cost):'—')));
     container.append(card);
   }
   get('comparison-period').textContent=comparison
     ? dateLabel(comparison.startedAt)+' ~ '+dateLabel(comparison.asOf)+' · 공통 30분봉 '+comparison.observations+'개'+
-      (comparison.market==='KRX'?' · '+(comparison.symbolCount?'비교 '+comparison.symbolCount+'종목':'전액 현금'):'')
+      (comparison.market==='KRX'?' · '+(comparison.symbolCount?'비교 '+comparison.symbolCount+'종목':'전액 현금'):'')+
+      (paper.historical?' · 이전 공통 평가 '+recordedTime(paper.at):paper.valuationGap?' · 공통 평가 기록 없음':'')
     : '같은 종목과 시작일, 거래비용으로 비교합니다.';
   const limits=comparison?[
     comparison.liquidityConfigured===false?'시가 체결량 참여율 미확인':null,
@@ -154,14 +164,16 @@ function renderComparison(comparison) {
     comparison.halted?'기업행사 확인으로 이후 성과 중지':null,
   ].filter(Boolean):[];
   const unfilled=limits.length?' · '+limits.join(' · '):'';
-  if (comparison?.appliedRounds && Number.isFinite(comparison.strategies.ai.netReturn) && Number.isFinite(comparison.strategies.equal.netReturn)) {
+  if (paper.valuationGap) {
+    get('comparison-note').textContent='최신 공통 종가가 없어 이전 평가와 이후 모의 체결을 분리합니다'+unfilled+'.';
+  } else if (paper.canShowValuation && comparison?.appliedRounds && Number.isFinite(comparison.strategies.ai.netReturn) && Number.isFinite(comparison.strategies.equal.netReturn)) {
     const {ai,equal,noDebate}=comparison.strategies;
     get('comparison-note').textContent='모의 판단 '+comparison.appliedRounds+'회 반영 · 동일비중 보유 대비 순수익률 '+
       display((ai.netReturn-equal.netReturn)*100)+'%p'+
       (noDebate?' · 토론 생략 대비 '+display((ai.netReturn-noDebate.netReturn)*100)+'%p':' · 독립 비교 기록 부족')+unfilled;
   } else {
     get('comparison-note').textContent=comparison
-      ? (['pending','unfilled'].includes(comparison.initialStatus)?'검증된 체결을 보수적으로 계산합니다':'모의 판단을 반영한 체결이 없습니다')+unfilled+'.'
+      ? (paper.openingUnverified?'검증된 초기 체결이 없어 수익률과 낙폭은 표시하지 않습니다':'모의 판단을 반영한 체결이 없습니다')+unfilled+'.'
       : 'Claude 결과에 비교용 시세와 독립 판단 기록이 포함되면 계산을 시작합니다.';
   }
 }
@@ -183,7 +195,7 @@ function renderUsage(state) {
     history.append(row);
   }
 }
-function renderPortfolio(post,account){
+function renderPortfolio(post,account,paper){
   get('publication-time').textContent=post ? dateLabel(post.at) : '게시 대기';
   const allocations=get('allocations');
   allocations.replaceChildren();
@@ -254,6 +266,8 @@ function renderPortfolio(post,account){
   if (!news.length) list.append(node('p','게시된 최신 뉴스가 없습니다.','portfolio-empty'));
   const holdings=get('holdings');
   holdings.replaceChildren();
+  if(paper.valuationGap)holdings.append(node('p',(paper.at?'이전 공통 모의 평가 '+recordedTime(paper.at):'검증된 공통 모의 평가 없음')+
+    ' · 아래 모의 보유·현금과 체결은 그 평가와 시점이 다를 수 있습니다.','portfolio-meta'));
   if (account) holdings.append(node('p','가상 현금 '+money.format(account.cash),'portfolio-meta'));
   const positions=Object.entries(account?.positions || {});
   for (const [symbol,position] of positions) {
@@ -264,7 +278,8 @@ function renderPortfolio(post,account){
       node('p','평가 기준 '+(position.at ? dateLabel(position.at) : '확인 중')));
     holdings.append(row);
   }
-  if (!positions.length) holdings.append(node('p','모의 보유 종목이 없습니다.','portfolio-empty'));
+  if (!positions.length) holdings.append(node('p',!account?'모의 보유 기록 미확인.':
+    paper.openingUnverified?'검증된 초기 편입 체결이 없습니다.':'모의 보유 종목이 없습니다.','portfolio-empty'));
   const fills=get('fills');
   fills.replaceChildren();
   if(typeof account?.reconciled==='boolean') {
@@ -291,7 +306,8 @@ function renderPortfolio(post,account){
         ' · 수수료 '+money.format(item.fee)+' · 세금 '+money.format(item.tax)+' · 슬리피지 '+money.format(item.slippage))]:[]));
     fills.append(row);
   }
-  if (!account?.fills?.length) fills.append(node('p','아직 모의 체결이 없습니다.','portfolio-empty'));
+  if (!account?.fills?.length) fills.append(node('p',Array.isArray(account?.fills)?
+    '아직 모의 체결이 없습니다.':'모의 체결 기록 미확인.','portfolio-empty'));
 }
 function draw(){
   const w=canvas.clientWidth,h=canvas.clientHeight,dpr=window.devicePixelRatio||1;

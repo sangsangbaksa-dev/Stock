@@ -39,3 +39,8 @@
 .command-sync #command-code summary{min-height:44px;padding:11px 0;color:var(--muted);font-size:.875rem;cursor:pointer}
 .command-sync #command-code summary:focus-visible{outline:2px solid var(--lime);outline-offset:3px}
 .command-sync #command-code form{margin-top:9px}
+
+.human-guide-label{display:block;margin:.5rem 0;color:var(--text,#edf5eb);font-weight:700}
+.human-guide textarea{box-sizing:border-box;width:100%;min-height:13rem;resize:vertical;color:#edf5eb;background:#0c120c;border:1px solid #425543;border-radius:.45rem;padding:.85rem;font:inherit;line-height:1.6}
+.human-guide-help{font-size:.88rem;color:#b0bdae;line-height:1.55}
+.human-guide .commands-actions button:disabled{opacity:.55}

@@ -10,7 +10,7 @@ const assets=[
   'flow-krx.css','flow-legacy.js','flow-observation.js','flow-records-panel.js','flow.js',
   'guide.css','guide.html','guide.js','index.html','krx-auto-readiness.js','krx-budget-receipt.js',
   'krx-budget.js','krx-coverage.js','krx-dispatch-record.js','krx-health.js','krx-industry.js',
-  'krx-paper-execution.js','krx-paper-week-evidence.js','krx-result.js','krx-scheduler-report.js',
+  'krx-paper-execution.js','krx-paper-week-evidence.js','krx-result.js','krx-review-roles.js','krx-scheduler-report.js',
   'krx-subinterval-drawdown.js','krx-sweep.js','krx-watch-status.js','landing.css','landing.html',
   'landing.js','market-desk-guide.md','market-scope.js','navigation.js','ops-budget-receipt-panel.js',
   'ops-observation-policy.js','performance-attribution.js','style.css','teams.js','trade-case.js',
@@ -48,7 +48,10 @@ function transform(file,value){
     value=value.replace(/<body\b[^>]*>/,body=>`${body}\n<aside class="pages-status" role="note"><strong>${status}</strong> <span>${note}</span></aside>`);
   }
   if(file==='index.html'){
-    for(const forbidden of ['commands','account'])value=unique(value,`<script type="module" src="${base}${forbidden}.js"></script>`, '');
+    for(const forbidden of ['commands','account','member'])value=unique(value,`<script type="module" src="${base}${forbidden}.js"></script>`, '');
+    value=between(value,'  <div class="desk-view" data-desk-view="human-guide" hidden>',
+      '  <div class="desk-view" data-desk-view="commands" hidden>',
+      privatePanel('human-guide','Made by human','개인 지침은 이 공개 미러에서 읽거나 저장하지 않습니다.'));
     value=between(value,'  <div class="desk-view" data-desk-view="commands" hidden>',
       '  <div class="desk-view" data-desk-view="account" hidden>',
       privatePanel('commands','운용 명령','이 주소에서는 공유 명령을 읽거나 내보내거나 수정하지 않습니다.'));
@@ -56,6 +59,10 @@ function transform(file,value){
       '  <noscript>',privatePanel('account','계정','이 주소에는 로그인 및 패스키 입력 화면이 없습니다.'));
     value=unique(value,'불러온 파일만 이 브라우저에 저장하며 PC를 실시간으로 감시하지 않습니다.',
       '불러온 상태는 이 탭의 메모리에만 표시합니다. 새로고침하거나 탭을 닫으면 사라지며 PC를 실시간으로 감시하지 않습니다.');
+  }else if(file==='landing.html'){
+    value=unique(value,`<script type="module" src="${base}member.js"></script>`, '');
+    value=between(value,'      <section id="member-landing"','      <p class="hero-note">',
+      `      <p><a href="${prod}landing.html#member-landing">원본에서 리서치 계정 만들기 또는 로그인 →</a></p>`);
   }else if(file==='app.js'){
     value=between(value,'async function refresh(){','let desktopHistory=[];',
       "async function refresh(){\n  server={mode:'setup',market:'KRX'};\n  render();\n}");

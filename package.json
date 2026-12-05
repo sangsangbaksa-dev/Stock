@@ -10,6 +10,7 @@
     "kr:universe": "node scripts/krx-check.mjs universe",
     "kr:check": "node scripts/krx-check.mjs check",
     "kr:validate": "node scripts/desktop-check.mjs --validate",
+    "kr:agent-review": "node scripts/krx-agent-review.mjs",
     "kr:claim": "node scripts/desktop-check.mjs --claim-daily",
     "kr:start": "node scripts/desktop-check.mjs --start-urgent",
     "kr:approve-scale": "node scripts/desktop-check.mjs --approve-scale",

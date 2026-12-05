@@ -33,7 +33,9 @@ function master(board){
   h.writeUInt16LE(filename.length,26);return Buffer.concat([h,filename,compressed]);
 }
 
-test('real offline scanner CLI builds a cash-stock reference, KIS-risk rows stay monitored but cannot be added even by rehashing',async t=>{
+for(const closeConflict of [false,true])test(closeConflict?
+  'real offline scanner quarantines a fresh master candidate with contradictory Naver close aliases and keeps an independent stock':
+  'real offline scanner CLI builds a cash-stock reference, KIS-risk rows stay monitored but cannot be added even by rehashing',async t=>{
   const dir=await mkdtemp(join(tmpdir(),'krx-scan-entry-e2e-'));t.after(()=>rm(dir,{recursive:true,force:true}));
   const root=join(dir,'kr');await mkdir(root);
   for(const board of Object.keys(entries))await writeFile(join(dir,board.toLowerCase()+'.zip'),master(board));
@@ -65,6 +67,9 @@ test('real offline scanner CLI builds a cash-stock reference, KIS-risk rows stay
         if(b)return new Response(await readFile(join(sandbox,b+'.zip')));
       }
       if(u.hostname==='api.stock.naver.com'){
+        if(${closeConflict}&&p==='/chart/domestic/item/900001/minute30'){
+          return Response.json([intraday[0],{...intraday[1],closePrice:9900}]);
+        }
         if(p==='/chart/domestic/index/KOSPI/minute30'||/^\\/chart\\/domestic\\/item\\/[0-9A-Z]{6}\\/minute30$/.test(p))return Response.json(intraday);
         if(/^\\/chart\\/domestic\\/item\\/[0-9A-Z]{6}\\/day$/.test(p))return Response.json(history);
         if(/^\\/news\\/stock\\/[0-9A-Z]{6}$/.test(p))return Response.json([]);
@@ -93,11 +98,17 @@ test('real offline scanner CLI builds a cash-stock reference, KIS-risk rows stay
   assert.equal(existing.currentBps,800);
   assert.doesNotThrow(()=>validateKrxEntryEligibility(p,{rows:[{...existing,targetBps:600}]}));
   assert.throws(()=>validateKrxEntryEligibility(p,{rows:[{...existing,targetBps:900}]}));
-  const snap=p.paperReplaySnapshot;assert.deepEqual(snap.holdings.map(r=>r.symbol).sort(),['70000A','900001']);
+  const snap=p.paperReplaySnapshot,ref=snap.holdings.map(r=>r.symbol).sort();
+  assert.deepEqual(ref,closeConflict?['70000A']:['70000A','900001']);
+  if(closeConflict){
+    assert.match(p.issues.find(row=>row.symbol==='900001')?.issue,/장중 시세 종가 필드 불일치/);
+    assert.equal(p.draft.rows.find(row=>row.symbol==='900001').quoteAt,null);
+    assert.equal(p.draft.rows.find(row=>row.symbol==='70000A').quoteAt,'2026-12-04T00:30:00.000Z');
+  }
   const proof=makeKrxPaperWeekEntryProof({day,snapshot:snap,packetBytes:bytes,notAfter:before});
   const bound=await readKrxPaperWeekEntryProof(root,{day,snapshot:snap,proof,notAfter:before});
   assert.deepEqual(bound.symbols,snap.holdings.map(r=>r.symbol));
-  for(const symbol of ['800001','900002','900003']){
+  for(const symbol of ['800001','900002','900003',...(closeConflict?['900001']:[])]){
     const forged=structuredClone(p),row=forged.draft.rows.find(r=>r.symbol===symbol);
     forged.paperBasket.holdings[0]={...forged.paperBasket.holdings[0],symbol,sector:row.sector};
     forged.paperReplaySnapshot.holdings[0]={...forged.paperReplaySnapshot.holdings[0],symbol,sector:row.sector};

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {krxFlowNodes,krxFlowRoutes,krxFlowLayout,krxFlowLinks,krxFlowLinkConditions,updateFlow} from '../public/flow.js';
+import {krxFlowNodes,krxFlowRoutes,krxFlowLayout,krxFlowLinks,krxFlowLinkConditions,compactDirectedWires,wirePath,updateFlow} from '../public/flow.js';
 import {dailyUsage,krxSlotCaps} from '../public/krx-budget.js';
 import {maxKrxDebates,maxKrxHoldings} from '../public/krx-sweep.js';
 import {parseFlowImport} from '../public/flow-observation.js';
@@ -18,6 +18,7 @@ test('KRX graph keeps ordinary/urgent Claude and rules-only lanes separate from 
   assert.deepEqual(krxFlowRoutes.outcomes,[['saved'],['rejected']]);
   assert.deepEqual(krxFlowRoutes.optional,['report']);
   assert.deepEqual(krxFlowNodes.reserve.action,[
+    'npm run kr:agent-review -- "점검파일.json"',
     'npm run kr:claim -- full "점검파일.json"',
     'npm run kr:claim -- urgent "점검파일.json"'
   ]);
@@ -70,8 +71,23 @@ test('network wires make branching, merges and conditional cross-links explicit'
   assert.match(krxFlowLinkConditions['gate:rules'],/원본 점검 파일이 있을 때만/);
   assert.match(krxFlowLinkConditions['opus:rules'],/일반 경로 대신 규칙 관찰/);
   assert.match(krxFlowLinkConditions['opus:rules'],/원본 점검 범위.*검증된 미응답은 해당 요청 종목만/);
-  assert.match(krxFlowLinkConditions['hold:validate'],/수동 유지/);
+  assert.match(krxFlowLinkConditions['hold:validate'],/검토권이 있는 유지/);
   assert.match(krxFlowLinkConditions['reserve:risk'],/시작을 기록/);
+});
+
+test('portrait decision arrows enter their named receiving ports and optional paths are conditional',()=>{
+  const paths={
+    'jury:fable':'M 246 403 L 110 403',
+    'risk:fable':'M 58 275 L 58 374',
+    'hold:validate':'M 175 349 L 175 436',
+  };
+  for(const [link,path] of Object.entries(paths))assert.equal(wirePath(...link.split(':'),null,true),path);
+  assert.match(compactDirectedWires['validate:rejected'],/^M 155 488 C .* 108 506$/);
+  assert.match(compactDirectedWires['validate:saved'],/^M 195 488 C .* 258 506$/);
+  assert.match(compactDirectedWires['saved:report'],/^M 258 558 .* 58 492$/);
+  assert.equal(krxFlowLinks.find(([a,b])=>a==='hold'&&b==='validate')[3],true);
+  assert.equal(krxFlowLinks.find(([a,b])=>a==='saved'&&b==='report')[3],true);
+  assert.match(krxFlowNodes.reserve.label,/에이전트 심층/);
 });
 
 test('the automatic lane terminates with a status and calls neither observer when no packet exists',async()=>{
@@ -157,19 +173,29 @@ test('desktop and portrait share every connection; selecting a role retains an h
     const [,,width,height]=svg.attributes.viewBox.split(' ').map(Number);
     for(const wire of wires){
       const from=wire.attributes['data-from'],to=wire.attributes['data-to'];
-      const [x0,y0,x1,y1,x2,y2,x3,y3]=wire.attributes.d.match(/-?[0-9]+(?:\.[0-9]+)?/g).map(Number);
       const obstacles=nodes.filter(n=>![from,to].includes(n.dataset.flowNode));
-      for(let i=0;i<=100;i++){
-        const t=i/100,a=1-t;
-        const x=a**3*x0+3*a*a*t*x1+3*a*t*t*x2+t**3*x3;
-        const y=a**3*y0+3*a*a*t*y1+3*a*t*t*y2+t**3*y3;
-        assert.ok(x>=2&&x<=width-2&&y>=2&&y<=height-2,from+' → '+to+' leaves the canvas');
-        for(const node of obstacles){
-          const style=node.styleProps;
-          assert.ok(Math.abs(x-parseFloat(style['--node-x']))>=parseFloat(style['--node-width'])/2+1||
-            Math.abs(y-parseFloat(style['--node-y']))>=(compact?23:29)+1,
-            from+' → '+to+' passes behind '+node.dataset.flowNode+' ('+(compact?'portrait':'desktop')+')');
+      let previous=null;
+      for(const [match,op,raw] of wire.attributes.d.matchAll(/([MLCQ])([^MLCQ]*)/g)){
+        const args=raw.trim().split(/[, ]+/).map(Number);
+        if(op==='M'){previous=args;continue;}
+        const samples=op==='L'?2:op==='Q'?4:6;
+        assert.equal(args.length,samples,match);
+        assert.equal(previous?.length,2,match);
+        const end=args.slice(-2);
+        for(let i=0;i<=100;i++){
+          const t=i/100,v=1-t;
+          const [x,y]=[0,1].map(k=>op==='L'?v*previous[k]+t*end[k]:
+            op==='Q'?v*v*previous[k]+2*v*t*args[k]+t*t*end[k]:
+              v**3*previous[k]+3*v*v*t*args[k]+3*v*t*t*args[k+2]+t**3*end[k]);
+          assert.ok(x>=2&&x<=width-2&&y>=2&&y<=height-2,from+' → '+to+' leaves the canvas');
+          for(const node of obstacles){
+            const style=node.styleProps;
+            assert.ok(Math.abs(x-parseFloat(style['--node-x']))>=parseFloat(style['--node-width'])/2+1||
+              Math.abs(y-parseFloat(style['--node-y']))>=(compact?23:29)+1,
+              from+' → '+to+' passes behind '+node.dataset.flowNode+' ('+(compact?'portrait':'desktop')+')');
+          }
         }
+        previous=end;
       }
     }
   };
@@ -215,13 +241,13 @@ test('desktop and portrait share every connection; selecting a role retains an h
 
   assert.equal(svg.attributes.viewBox,'0 0 1160 664');
   const intro=byClass(graph,'krx-network-intro').children.map(node=>node.textContent).join(' ');
-  assert.match(intro,/자동은 관찰 전용.*기록에서 종료.*모의 판단은 수동/);
+  assert.match(intro,/30분 예약은 관찰 파일에서 끝납니다.*심층 검토는 에이전트가 진행/);
   assert.match(intro,/원본 점검 파일이 없으면.*점검 상태만/);
   assert.match(intro,/기록을 불러와도 점검·모델·주문을 실행하지 않습니다/);
   const paper=byClass(graph,'krx-network-paper');
   assert.ok(graph.children.indexOf(paper)<graph.children.indexOf(byClass(graph,'krx-network-viewport')));
   assert.match(paper.children[0].textContent,/별도.*모의 5거래일 검증/);
-  assert.match(paper.children[1].textContent,/수동 결과 검산에서 이어지지 않습니다/);
+  assert.match(paper.children[1].textContent,/에이전트 결과 검산에서 이어지지 않습니다/);
   assert.equal(paper.children[2].href,'/?view=ops');
   assert.equal(paper.children[2].dataset.deskRoute,'ops');
   const viewport=byClass(graph,'krx-network-viewport');
@@ -317,7 +343,7 @@ test('desktop and portrait share every connection; selecting a role retains an h
   updateFlow('setup',null,'KRX');
   assert.equal(importedData.attributes['aria-label'],krxFlowNodes.data.label);
   assert.equal(badge.textContent,'한국장 · 실행 구조');
-  assert.match(legend.children[2].textContent,/선은 실행 구조/);
+  assert.match(legend.children[2].textContent,/화살표 끝이 다음 단계/);
   const importLink=byClass(graph,'krx-network-import');
   assert.equal(importLink.textContent,'기록 불러오기');
   assert.equal(importLink.events.click,undefined);
