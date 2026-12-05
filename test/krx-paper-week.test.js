@@ -102,3 +102,56 @@ test('non-synthetic capture cannot bypass the same-day original direct-equity ga
   await writeFile(join(root,day,'0030Z.json'),derivative);await save(root,record);
   assert.equal((await runKrxPaperWeek(root,plan,{now:after})).days[0].state,'rejected');
 });
+test('v2 preserves five valid daily replays when only the weekly comparison fails',async t=>{
+  const root=await temp(t);
+  for(const [i,day] of days.entries()){
+    const value=fixture(day,i);
+    if(i===4)value.replay.snapshots[0].holdings[0].sector='distinct-fixture';
+    await save(root,value);
+  }
+  const status=await runKrxPaperWeek(root,plan,{now:after});
+  assert.equal(status.version,2);assert.equal(status.state,'waiting');
+  assert.equal(status.comparisonState,'unverified');assert.equal(status.verifiedDays,5);
+  assert.ok(status.days.every(d=>d.state==='verified'&&d.reasonCode===null));
+  await assert.rejects(readFile(join(root,'paper-weeks','week-a','paper-week-metrics.json')),{code:'ENOENT'});
+  const frozen=await runKrxPaperWeek(root,plan,{now:new Date(plan.expiresAt),read:()=>assert.fail('no reread')});
+  assert.equal(frozen.state,'expired');assert.equal(frozen.verifiedDays,5);
+  assert.equal(frozen.comparisonState,'unverified');
+});
+test('v2 reason codes distinguish absent, invalid evidence, temporal gaps and an unobserved expiry without leaks',async t=>{
+  const root=await temp(t);
+  await writeFile(join(root,'samples',days[0]+'.json'),'{PRIVATE_TOKEN');
+  const gap=fixture(days[2]);gap.replay.frames.splice(2,1);await save(root,gap);
+  const future=fixture(days[3]);future.recordedAt='2026-12-11T09:00:00.000Z';await save(root,future);
+  const result=await runKrxPaperWeek(root,plan,{now:new Date('2026-12-10T08:00:00Z')});
+  assert.deepEqual(result.days.map(d=>d.reasonCode),['input-unreadable','file-absent-after-close',
+    'incomplete-session-evidence','input-shape-or-time-invalid','before-close']);
+  assert.doesNotMatch(JSON.stringify(result),/PRIVATE_TOKEN|samples/);
+  assert.equal(result.comparisonState,'pending');
+  const expired=await runKrxPaperWeek(root,plan,{now:new Date(plan.expiresAt),read:()=>assert.fail('no reread')});
+  assert.deepEqual(expired.days.map(d=>d.reasonCode),['input-unreadable','file-absent-after-close',
+    'incomplete-session-evidence','input-shape-or-time-invalid','not-observed-before-deadline']);
+});
+test('a validated legacy final stays immutable and readable after the v2 producer upgrade',async t=>{
+  const root=await temp(t);for(const day of days)await save(root,fixture(day));
+  await runKrxPaperWeek(root,plan,{now:after});
+  const path=join(root,'paper-weeks','week-a','final.json'),frozen=JSON.parse(await readFile(path,'utf8'));
+  const original={...frozen.status,version:1,days:frozen.status.days.map(({day,state})=>({day,state}))};
+  delete original.comparisonState;
+  await writeFile(path,JSON.stringify({...frozen,status:original}));
+  const read=()=>assert.fail('a legacy completed run must not be replayed');
+  assert.deepEqual(await runKrxPaperWeek(root,plan,{now:new Date(plan.expiresAt),read}),original);
+});
+test('legacy waiting receipt freezes as legacy at deadline without recertifying historical counts',async t=>{
+  const root=await temp(t);await save(root,fixture(days[0]));
+  const current=await runKrxPaperWeek(root,plan,{now:after});
+  const {comparisonState,...fields}=current;
+  const original={...fields,version:1,days:fields.days.map(({day,state})=>({day,state}))};
+  const progress=join(root,'paper-weeks','week-a','last-status.json');
+  const historical=JSON.stringify(original);
+  await writeFile(progress,historical);
+  const expired=await runKrxPaperWeek(root,plan,{now:new Date(plan.expiresAt),read:()=>assert.fail('no revalidation after deadline')});
+  assert.equal(expired.version,1);assert.equal(expired.state,'expired');assert.equal(expired.verifiedDays,1);
+  assert.ok(!Object.hasOwn(expired,'comparisonState'));assert.ok(expired.days.every(row=>!Object.hasOwn(row,'reasonCode')));
+  assert.equal(await readFile(progress,'utf8'),historical);
+});

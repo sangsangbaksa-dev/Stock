@@ -158,8 +158,8 @@ npm run kr:paper-week-demo
 ### 5거래일 모의 검증
 
 1. 공식 거래소 일정에서 연속 5거래일을 확인한다. 로컬 계획 `krx-paper-week-plan`에 `weekId`, 거래일별 한국시간 개장·마감, 만료 UTC 시각, 로컬 입력 폴더 이름을 적는다. 마지막 장 마감 뒤 7일 이내에 만료되며, 같은 `weekId`의 계획은 실행 후 바꾸지 않는다. 예제의 날짜를 실제 달력으로 쓰지 않는다.
-2. 지정한 입력 폴더(`.market-desk/kr` 또는 `MARKET_DESK_DIR` 아래 `kr` 기준)에 마감 뒤 완성한 `YYYY-MM-DD.json`을 날짜별로 저장한다. 합성 자료(`synthetic`)와 이용 권한을 확인한 보관 자료(`authorized-local-capture`)를 섞지 않는다. 첫 개장부터 마지막 마감까지 30분봉과 모의 보유 시점, 검증된 개장 체결량·거래정지·기업행사 여부가 필요하다. 누락이나 불일치를 0 또는 정상으로 채우지 않는다. 이 도구에는 시세 자동 수집이나 공급자 권한 확인 기능이 없다.
-3. `npm run kr:paper-week -- "계획.json"`으로 로컬 자료를 확인한다. 5일의 완료 자료가 같은 원금·비용으로 마지막 공통 종가까지 검산돼야 완료다. 만료 뒤에는 새 파일을 읽어 누락을 성공으로 바꾸지 않는다. 계획이 지난 경우 이 명령을 한 번 실행해 최종 상태를 저장할 수 있다.
+2. 지정한 입력 폴더(`.market-desk/kr` 또는 `MARKET_DESK_DIR` 아래 `kr` 기준)에 마감 뒤 완성한 `YYYY-MM-DD.json`을 날짜별로 저장한다. 합성 자료(`synthetic`)와 이용 권한을 확인한 보관 자료(`authorized-local-capture`)를 섞지 않는다. 개장부터 마감까지 30분봉과 당시 보유 기준을 확인한다. 허가된 실제 보관 자료는 같은 날의 원본과 직접 주권 적격성, 종가의 연속성까지만 확인한다. 거래량·거래정지·기업행사를 별도로 입증하는 입력은 아직 없어 실제 자료에서 체결과 손익을 계산하지 않는다. 누락이나 불일치를 0 또는 정상으로 채우지 않는다.
+3. `npm run kr:paper-week -- "계획.json"`으로 로컬 자료를 확인한다. 합성 자료 5일이 같은 원금·비용으로 마지막 공통 종가까지 검산돼야 주간 모의 비교 완료다. 일별 확인이 5일이어도 주간 비교가 검산되지 않으면 성과를 내지 않는다. 만료 뒤에는 새 파일을 읽어 누락을 성공으로 바꾸지 않는다. 계획이 지난 경우 이 명령을 한 번 실행해 최종 상태를 저장할 수 있다. 모의 검증은 `.env`를 읽지 않는다. 기본 저장 폴더를 바꿀 때는 실행 환경에 `MARKET_DESK_DIR`를 지정한다.
 
 Windows에서 일정만 미리 보고 기존 모의 예약 상태를 읽으려면 Stock 폴더의 PowerShell에서 실행한다. 예시 경로는 실제로 준비한 계획 파일의 경로로 바꾼다.
 
@@ -170,7 +170,7 @@ Windows에서 일정만 미리 보고 기존 모의 예약 상태를 읽으려�
 
 - 필요할 때만 별도로 `-Mode Install`을 사용한다. 같은 체크아웃의 기존 모의 작업을 덮어쓰지 않으며 `MarketDesk-KRX-Paper-5`를 **비활성화 상태**로 등록한다. Windows 작업 스케줄러에서 해당 작업을 직접 활성화해야 실행된다. 등록 시점과 바이트가 다른 계획은 실행되지 않는다. 현재 로그인 계정과 깨어 있는 PC가 필요하며, 놓친 회차를 다시 몰아서 실행하지 않는다.
 - 예약은 각 마감 2분 뒤부터 30분 간격으로 최대 3시간 로컬 입력을 확인하고 만료 때 최종 상태만 확정한다. 기존 `MarketDesk-KRX-Observe`나 구독, 계좌는 바꾸지 않는다. `Status`의 `PaperEvaluationProven=false`는 Windows 등록·실행 상태만 읽는다는 뜻이다. 등록 또는 활성화 화면은 다섯 거래일 완료의 증거가 아니다.
-- [운영 → 터미널 점검 상태](/?view=ops)에는 `paper-week-status.json`만 연다. 보고서상 전체 평가 상태와 날짜별 **모의 자료 확인 / 대기 / 자료 없음 / 자료 검증 실패**를 구분해 읽는다. 같은 진행 중인 계획에서 전에 확인됐던 날짜의 자료가 빠지면 표시한다. 별도 `paper-weeks/<weekId>/paper-week-metrics.json`은 완료된 로컬 모의 합계로 이 화면에 올리지 않는다. 상태 파일에 종목·금액·계좌·시세는 없으며, 열어도 PC를 검사하거나 예약을 실행하지 않는다.
+- [운영 → 터미널 점검 상태](/?view=ops)에는 `paper-week-status.json`만 연다. 보고서상 전체 평가 상태와 날짜별 **모의 자료 확인 / 시세 범위만 확인 / 대기 / 자료 없음 / 자료 검증 실패**를 구분해 읽는다. 이전 형식의 기록은 당시 건수만 남기고 현행 기준 통과나 출처·체결·손익의 근거로 쓰지 않는다. 같은 진행 중인 계획에서 전에 확인됐던 날짜의 자료가 빠지면 표시한다. 별도 `paper-weeks/<weekId>/paper-week-metrics.json`은 완료된 로컬 모의 합계로 이 화면에 올리지 않는다. 상태 파일에 종목·금액·계좌·시세는 없으며, 열어도 PC를 검사하거나 예약을 실행하지 않는다.
 
 [5거래일 입력 형식](https://github.com/sangsangbaksa-dev/Stock/blob/main/docs/krx-paper-week.md) · [모의 Windows 예약 설정](https://github.com/sangsangbaksa-dev/Stock/blob/main/docs/krx-paper-week-windows-plan.md) · [보유별 원본 입력 감사](https://github.com/sangsangbaksa-dev/Stock/blob/main/docs/krx-paper-input-audit.md)
 
@@ -201,7 +201,7 @@ kr:validate는 이 점검의 검토권 없는 변경이나 범위를 넘긴 종�
 
 ### 증권사 연결 범위
 
-[허가된 KIS 읽기 전용 캡처](https://github.com/sangsangbaksa-dev/Stock/blob/main/docs/krx-kis-readonly-capture.md)는 직접 지정한 종목의 읽기 요청만 한다. 별도 승인과 만료가 남은 사전 토큰이 필요하다. 기존 시세원을 바꾸지 않으며 자동 갱신이나 주문을 하지 않는다.
+[허가된 KIS 읽기 전용 캡처](https://github.com/sangsangbaksa-dev/Stock/blob/main/docs/krx-kis-readonly-capture.md)는 직접 지정한 종목의 읽기 요청만 한다. 별도 승인과 만료가 남은 사전 토큰이 필요하다. 기존 시세원을 바꾸지 않으며 자동 갱신이나 주문을 하지 않는다. [연결 전 로컬 준비 점검](https://github.com/sangsangbaksa-dev/Stock/blob/main/docs/krx-kis-readiness.md)은 자격 파일을 열거나 증권사에 요청하지 않는다.
 
 모의 5거래일 검증과 30분 관찰은 계좌 연결이 필요 없다. 이 버전에는 국내 증권사 실주문·정정·취소 기능이 없으며, 모의 결과가 증권사로 전송되지 않는다. 선택 기능인 잔고는 아래의 읽기 전용 경로로만 확인하며 공개 대시보드에 계좌 정보와 키를 올리지 않는다.
 

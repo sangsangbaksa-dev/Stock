@@ -95,12 +95,21 @@ const receipt=(state='waiting',verifiedDays=2,generatedAt='2026-12-08T07:01:00.0
   expectedDays:days,days:days.map((day,i)=>({day,state:i<verifiedDays?'verified':state==='expired'?'missing':'waiting'})),
   verifiedDays,noLiveOrders:true,
 });
+const modern=(state='waiting',verifiedDays=2,generatedAt='2026-12-08T07:01:00.000Z',
+  comparisonState=state==='complete'?'complete':'pending')=>{
+  const v1=receipt(state,verifiedDays,generatedAt);
+  return {...v1,version:2,comparisonState,
+    days:v1.days.map(row=>({...row,reasonCode:row.state==='verified'?null:
+      row.state==='waiting'?'before-close':'not-observed-before-deadline'}))};
+};
 const local=(progress=receipt())=>({binding:ok({digest}),final:missing,progress:ok(progress),published:ok(progress)});
 const check=(files=local(),now=new Date('2026-12-08T07:02Z'))=>inspectKrxPaperWeekWindowsReceipt(files,{plan,normalizedDigest:digest,now});
 
-test('observes canonical partial state and distinguishes a missed expiry wake from success',()=>{
-  assert.deepEqual(check(),{state:'waiting',published:'matches',verifiedDays:2,coverageOnlyDays:0,comparisonState:null,expectedDays:5});
-  assert.deepEqual(check(local(),new Date(expiresAt)),{state:'reconcile-required',published:'matches',verifiedDays:2,coverageOnlyDays:0,comparisonState:null,expectedDays:5});
+test('valid legacy progress is historical before and after expiry, not current verification',()=>{
+  const historical={state:'legacy',published:'matches',verifiedDays:null,legacyVerifiedDays:2,
+    coverageOnlyDays:0,comparisonState:null,expectedDays:5};
+  assert.deepEqual(check(),historical);
+  assert.deepEqual(check(local(),new Date(expiresAt)),historical);
   assert.equal(check({...local(),published:missing}).published,'missing');
   assert.equal(check({...local(),published:ok({...receipt(),weekId:'other-plan'})}).published,'out-of-sync');
   const reordered=Object.fromEntries(Object.entries(receipt()).reverse());
@@ -110,8 +119,8 @@ test('observes canonical partial state and distinguishes a missed expiry wake fr
 test('wave-two coverage-only days never count as replay and cannot be booked before that session closes',()=>{
   const mixed=receipt('waiting',1);
   mixed.days[1].state='coverage-only';
-  assert.deepEqual(check(local(mixed)),{state:'waiting',published:'matches',verifiedDays:1,coverageOnlyDays:1,
-    comparisonState:null,expectedDays:5});
+  assert.deepEqual(check(local(mixed)),{state:'legacy',published:'matches',verifiedDays:null,legacyVerifiedDays:1,
+    coverageOnlyDays:1,comparisonState:null,expectedDays:5});
   assert.equal(check({...local(mixed),published:ok(receipt('waiting',1))}).published,'out-of-sync');
   assert.equal(check(local({...mixed,generatedAt:'2026-12-08T06:59:00.000Z'})).state,'invalid');
 });
@@ -121,8 +130,14 @@ test('accepts only matching terminal receipt with actual calendar and state, not
   const frozen=receipt('complete',5,'2026-12-11T06:31:00.000Z');
   const expired=receipt('expired',2,'2026-12-12T00:03:00.000Z');
   const files=terminal=>({...local(),final:ok({digest,status:terminal}),published:ok(terminal)});
-  assert.deepEqual(check(files(frozen),at),{state:'complete',published:'matches',verifiedDays:5,coverageOnlyDays:0,comparisonState:null,expectedDays:5});
-  assert.deepEqual(check(files(expired),at),{state:'expired',published:'matches',verifiedDays:2,coverageOnlyDays:0,comparisonState:null,expectedDays:5});
+  const legacy=(count)=>({state:'legacy',published:'matches',verifiedDays:null,legacyVerifiedDays:count,
+    coverageOnlyDays:0,comparisonState:null,expectedDays:5});
+  const historical=check(files(frozen),at);
+  assert.deepEqual(historical,legacy(5));
+  assert.deepEqual(check(files(expired),at),legacy(2));
+  assert(!JSON.stringify(historical).includes(plan.weekId));
+  assert(!JSON.stringify(historical).includes(digest));
+  assert.equal(check(files({...frozen,comparisonState:'complete'}),at).state,'invalid');
   assert.equal(check({...local(),binding:missing,published:ok(frozen)},at).verifiedDays,null);
   assert.equal(check({...files(expired),binding:ok({digest:'d'.repeat(64)})},at).state,'binding-mismatch');
   assert.equal(check({...files(expired),final:ok({digest:'d'.repeat(64),status:expired})},at).state,'binding-mismatch');
@@ -130,4 +145,21 @@ test('accepts only matching terminal receipt with actual calendar and state, not
   assert.equal(check(files({...expired,generatedAt:'2026-12-11T23:55:00.000Z'}),at).state,'invalid');
   assert.equal(check(files({...frozen,generatedAt:'2026-12-11T06:29:00.000Z'}),at).state,'invalid');
   assert.equal(check({...files(frozen),final:{state:'unreadable'}},at).verifiedDays,null);
+});
+
+test('version two distinguishes comparison completion, incomplete evidence, and missed expiry without upgrading history',()=>{
+  const partial=modern();
+  assert.deepEqual(check(local(partial)),{state:'waiting',published:'matches',verifiedDays:2,legacyVerifiedDays:null,
+    coverageOnlyDays:0,comparisonState:'pending',expectedDays:5});
+  assert.equal(check(local(partial),new Date(expiresAt)).state,'reconcile-required');
+  const at=new Date('2026-12-12T01:00Z');
+  const complete=modern('complete',5,'2026-12-11T06:31:00.000Z');
+  const unverified=modern('expired',5,'2026-12-12T00:03:00.000Z','unverified');
+  const terminal=(value,published=value)=>({...local(),final:ok({digest,status:value}),published:ok(published)});
+  assert.deepEqual(check(terminal(complete),at),{state:'complete',published:'matches',verifiedDays:5,legacyVerifiedDays:null,
+    coverageOnlyDays:0,comparisonState:'complete',expectedDays:5});
+  assert.deepEqual(check(terminal(unverified),at),{state:'expired',published:'matches',verifiedDays:5,legacyVerifiedDays:null,
+    coverageOnlyDays:0,comparisonState:'unverified',expectedDays:5});
+  assert.equal(check(terminal(complete,receipt('complete',5,complete.generatedAt)),at).published,'out-of-sync');
+  assert.equal(check(terminal(complete,{...complete,generatedAt:'2026-12-11T06:31:00.001Z'}),at).published,'out-of-sync');
 });

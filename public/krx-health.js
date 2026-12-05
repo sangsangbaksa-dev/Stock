@@ -1,7 +1,7 @@
 import {normaliseKrxModelReview} from './krx-watch-status.js';
 import {parseKrxSchedulerReceipt,parseKrxSchedulerDay,scheduleOutcomeLabels,schedulerDayStates} from './krx-scheduler-report.js';
 import {krxReadinessLabel,normaliseKrxAutoReadiness} from './krx-auto-readiness.js';
-import {parseKrxPaperWeekEvidence} from './krx-paper-week-evidence.js';
+import {krxPaperDayReasonLabel,parseKrxPaperWeekEvidence} from './krx-paper-week-evidence.js';
 
 const fields=['version','kind','market','source','state','startedAt','finishedAt'];
 const states=new Map([
@@ -21,6 +21,7 @@ function noReceiptFileSource(value) {
   return value.source;
 }
 const storageKey='market-desk.krx-health.v1';
+const paperDetailKey='market-desk.krx-paper-week.v2';
 const kstClock=new Intl.DateTimeFormat('ko-KR',{timeZone:'Asia/Seoul',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
 const kst=new Intl.DateTimeFormat('ko-KR',{timeZone:'Asia/Seoul',dateStyle:'short',timeStyle:'medium'});
 const minute=60000;
@@ -41,11 +42,17 @@ const stable=value=>JSON.stringify(value,(_,item)=>item&&typeof item==='object'&
   Object.fromEntries(Object.keys(item).sort().map(key=>[key,item[key]])):item);
 
 const paperWeekLabels=new Map([
-  ['waiting','보고서상 평가 진행 중'],['complete','보고서상 5일 자료 확인'],['expired','보고서상 평가 기한 종료'],
+  ['waiting','보고서상 평가 진행 중'],['complete','보고서상 합성 모의 비교 검산 통과'],['expired','보고서상 평가 기한 종료'],
 ]);
 const paperDayLabels=new Map([
   ['coverage-only','시세·종목 자료 확인 · 체결과 손익 미검증'],
-  ['waiting','대기'],['verified','모의 자료 확인'],['missing','자료 없음'],['rejected','자료 검증 실패'],
+  ['waiting','대기'],['verified','합성 모의 검증 완료'],['missing','자료 없음'],['rejected','자료 검증 실패'],
+]);
+
+const historicalPaperDayLabels=new Map([
+  ['waiting','당시 대기로 기록'],['verified','당시 확인으로 기록 · 출처 미검증'],
+  ['missing','당시 자료 없음으로 기록'],['rejected','당시 자료 검증 실패로 기록'],
+  ['coverage-only','당시 자료만 확인 · 출처·체결·손익 미확인'],
 ]);
 
 const dayFilters=new Map([
@@ -58,12 +65,12 @@ export function krxDayFilterAllows(filter,state) {
 }
 
 function paperHistory(week,previous){
-  const samePlan=previous?.weekId===week.weekId&&Array.isArray(previous.expectedDays)&&
+  const samePlan=(previous?.version??1)===week.version&&previous?.weekId===week.weekId&&Array.isArray(previous.expectedDays)&&
     previous.expectedDays.length===week.expectedDays.length&&week.expectedDays.every((day,i)=>previous.expectedDays[i]===day);
   const seen=new Set(samePlan&&Array.isArray(previous.verifiedDays)?previous.verifiedDays:[]);
   for(const record of week.days)if(record.state==='verified')seen.add(record.day);
   // Keep only the current plan's five possible dates. This is local display history.
-  return {weekId:week.weekId,expectedDays:week.expectedDays,verifiedDays:week.expectedDays.filter(day=>seen.has(day))};
+  return {version:week.version,weekId:week.weekId,expectedDays:week.expectedDays,verifiedDays:week.expectedDays.filter(day=>seen.has(day))};
 }
 
 function rowEvidence(row,state,age){
@@ -93,6 +100,10 @@ export function parseKrxHealth(value,{now=Date.now()}={}) {
   return {...record,...(modelReview?{modelReview}:{}),...(readiness?{readiness}:{})};
 }
 
+const paperFacts=({version,comparisonState,days,...base})=>({
+  ...base,days:days.map(({day,state})=>({day,state})),
+});
+
 const cacheKey=record=>record.kind==='krx-scheduler-receipt'?'scheduler':record.kind==='krx-scheduler-day'?'day':
   record.kind==='krx-paper-week'?'paperWeek':record.source;
 
@@ -106,7 +117,14 @@ export function acceptKrxHealth(records,next) {
     }
     const at=next.finishedAt??next.generatedAt,existingAt=current.finishedAt??current.generatedAt;
     if(at<existingAt)throw Error('더 최신 점검 상태를 이미 불러왔습니다.');
-    if(at===existingAt&&stable(current)!==stable(next))throw Error('같은 시각의 기록이 서로 달라 기존 기록을 유지했습니다.');
+    if(at===existingAt) {
+      if(key==='paperWeek'&&current.version!==next.version&&stable(paperFacts(current))===stable(paperFacts(next))) {
+        // A richer copy of these same facts can replace v1, never the other way round.
+        if(next.version===1)return records;
+      } else if(stable(current)!==stable(next)) {
+        throw Error('같은 시각의 기록이 서로 달라 기존 기록을 유지했습니다.');
+      }
+    }
   }
   return {...records,[key]:next,...(key==='paperWeek'?{paperWeekHistory:paperHistory(next,records.paperWeekHistory)}:{})};
 }
@@ -144,7 +162,22 @@ export function startKrxHealthPanel(doc, win,{clock=Date.now}={}) {
         }
       }
       catch { /* Invalid evaluation status remains absent. */ }
-      return {area,records,clearId:validClearId(raw?.clearId)?raw.clearId:null,present:encoded!=null};
+      const clearId=validClearId(raw?.clearId)?raw.clearId:null;
+      // An older tab preserves the known reset ID but does not understand a v2 paper report.
+      // A missing legacy key or unknown/reset epoch must never reveal a leftover detail file.
+      if(encoded!=null&&clearId){
+        try {
+          const detail=JSON.parse(area.getItem(paperDetailKey)||'null');
+          if(detail?.clearId===clearId&&Object.keys(detail).length===3&&
+            Object.hasOwn(detail,'paperWeek')&&Object.hasOwn(detail,'paperWeekHistory')){
+            const report=parseKrxPaperWeekEvidence(detail.paperWeek,{now:clock()});
+            if(report.version===2&&(!records.paperWeek||report.generatedAt>=records.paperWeek.generatedAt)){
+              records={...records,paperWeek:report,paperWeekHistory:paperHistory(report,detail.paperWeekHistory)};
+            }
+          }
+        } catch { /* Leave valid legacy evidence intact on an invalid detail record. */ }
+      }
+      return {area,records,clearId,present:encoded!=null};
     } catch {return null;}
   }
 
@@ -224,15 +257,24 @@ export function startKrxHealthPanel(doc, win,{clock=Date.now}={}) {
       const verifiedBefore=new Set(records.paperWeekHistory?.verifiedDays??[]);
       const regressed=new Set((week?.days??[]).filter(({day,state})=>state!=='verified'&&verifiedBefore.has(day)).map(({day})=>day));
       const note=regressed.size?' · 이전 파일 대비 미확인 '+regressed.size+'일':'';
-      paperSummary.textContent=week?'모의 5거래일 · '+paperWeekLabels.get(week.state)+' · '+week.verifiedDays+'/5일 · 생성 '+kstStamp(week.generatedAt)+' · '+age.label+note:'';
-      rowEvidence(paperSummary,undefined,age);
+      const olderSchema=week?.version===1;
+      const incompleteComparison=week?.comparisonState==='unverified'?' · 주간 합성 모의 비교 검산 미통과':'';
+      const stateLabel=olderSchema&&week.state==='complete'?'보고서상 이전 비교 기록':paperWeekLabels.get(week?.state);
+      const provenance=olderSchema?' · 이전 형식 · 출처 미검증':'';
+      paperSummary.textContent=week?'모의 5거래일 · '+stateLabel+provenance+' · '+(olderSchema?'당시 기록 ':'합성 모의 검증 ')+
+        week.verifiedDays+'/5일 · 생성 '+kstStamp(week.generatedAt)+' · '+age.label+incompleteComparison+note:'';
+      rowEvidence(paperSummary,olderSchema?'historical':undefined,age);
       if(renderedWeek!==week){
         renderedWeek=week;
-        paperDays.replaceChildren(...(week?.days??[]).map(({day,state})=>{
+        paperDays.replaceChildren(...(week?.days??[]).map(({day,state,reasonCode})=>{
           const row=doc.createElement('li');
-          row.textContent=day+' KST · '+paperDayLabels.get(state)+
-            (regressed.has(day)?' · 이 브라우저의 이전 파일에서는 확인됨':'');
-          rowEvidence(row,state);
+          const label=(olderSchema?historicalPaperDayLabels:paperDayLabels).get(state);
+          const reason=krxPaperDayReasonLabel(reasonCode);
+          row.textContent=day+' KST · '+label+(reason&&reason!==label?' · '+reason:'')+
+            (regressed.has(day)?(olderSchema?' · 이 브라우저의 이전 파일에는 확인으로 기록됨':
+              ' · 이 브라우저의 이전 파일에서는 확인됨'):'');
+          row.dataset.reportedState=state;
+          rowEvidence(row,olderSchema?'historical':state);
           return row;
         }));
       }
@@ -263,7 +305,7 @@ export function startKrxHealthPanel(doc, win,{clock=Date.now}={}) {
   }
 
   win.addEventListener?.('storage',event=>{
-    if(event.key!==null&&event.key!==storageKey)return;
+    if(event.key!==null&&event.key!==storageKey&&event.key!==paperDetailKey)return;
     const snapshot=readLocal();
     if(!snapshot||event.storageArea&&event.storageArea!==snapshot.area)return;
     // Read the current value rather than restoring state from a queued event.
@@ -302,7 +344,21 @@ export function startKrxHealthPanel(doc, win,{clock=Date.now}={}) {
       records=acceptKrxHealth(records,status);
       render();
       try {
-        win.localStorage.setItem(storageKey,JSON.stringify({...records,...(clearId?{clearId}:{})}));
+        const area=win.localStorage;
+        const supportsDetail=records.paperWeek?.version===2;
+        const nextId=clearId??(supportsDetail?globalThis.crypto.randomUUID():null);
+        const legacy={...records};
+        if(supportsDetail){
+          area.setItem(paperDetailKey,JSON.stringify({clearId:nextId,paperWeek:records.paperWeek,
+            paperWeekHistory:records.paperWeekHistory}));
+          delete legacy.paperWeek;
+          delete legacy.paperWeekHistory;
+        }
+        area.setItem(storageKey,JSON.stringify({...legacy,...(nextId?{clearId:nextId}:{})}));
+        if(status.kind==='krx-paper-week'&&!supportsDetail){
+          try {area.removeItem(paperDetailKey);} catch { /* An older stored detail will not override a newer report. */ }
+        }
+        clearId=nextId;
         present=true;
         suppressOldStorage=false;
         unsaved.clear();
@@ -327,6 +383,7 @@ export function startKrxHealthPanel(doc, win,{clock=Date.now}={}) {
     try {
       const nextId=globalThis.crypto.randomUUID();
       win.localStorage.setItem(storageKey,JSON.stringify({clearId:nextId}));
+      try {win.localStorage.removeItem(paperDetailKey);} catch { /* The old epoch cannot display it. */ }
       clearId=nextId;
       present=true;
       suppressOldStorage=false;
@@ -334,6 +391,7 @@ export function startKrxHealthPanel(doc, win,{clock=Date.now}={}) {
     } catch {
       try {
         win.localStorage.removeItem(storageKey);
+        try {win.localStorage.removeItem(paperDetailKey);} catch { /* No legacy anchor remains. */ }
         clearId=null;
         present=false;
         suppressOldStorage=false;
