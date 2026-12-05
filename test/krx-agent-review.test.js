@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {prepareKrxAgentReview,krxReviewRoles} from '../lib/krx-agent-review.js';
 import {krxEntryPolicy} from '../lib/krx-universe.js';
+import {krxReviewPolicy} from '../public/trade-case.js';
 const now=new Date('2026-12-04T00:34:00.000Z'),at='2026-12-04T00:32:00.000Z',quote='2026-12-04T00:30:00.000Z';
 const day='2026-12-04',ids=['005930','000660'];
 const command={mode:'normal'};
@@ -43,6 +44,49 @@ test('missing holdings and older files cannot become verified reviews',()=>{
   assert.equal(prepareKrxAgentReview(packet,command,now).route,'rules');
   assert.equal(prepareKrxAgentReview(base(),command,new Date('2026-12-04T01:01:00.000Z')).route,'rules');
   assert.equal(prepareKrxAgentReview({mode:'data'},command,now).route,'status-only');
+});
+
+function dataPacket(){
+  const packet=base(), symbols=Array.from({length:10},(_,i)=>String(i+1).padStart(6,'0'));
+  const row=symbol=>({symbol,route:'skip',quoteAt:quote,currentBps:500,listingMarket:'KOSPI'});
+  packet.mode='data';
+  packet.draft={...packet.draft,reviewPolicy:krxReviewPolicy,rows:symbols.slice(0,9).map(row)};
+  packet.portfolioBaseline={version:1,source:'configured',symbols};
+  packet.facts=symbols.slice(0,9).map(symbol=>({symbol,fresh:true,move:-.05}));
+  packet.daily=symbols.slice(0,9).map(symbol=>({symbol,sessions:25}));
+  packet.draft.rows[0]={...row(symbols[0]),route:'urgent',trigger:'price'};
+  packet.routePlan={sweep:{expected:10,verified:10,complete:true}}; // A cached plan is not evidence.
+  return packet;
+}
+test('a data-only packet reports nine checked, an absent holding, and verified local urgency without opening claims',()=>{
+  const packet=dataPacket(), plan=prepareKrxAgentReview(packet,command,now);
+  assert.deepEqual([plan.route,plan.expectedHoldings,plan.checkedHoldings],['status-only',10,9]);
+  assert.match(plan.reason,/모델 검토를 보류/);
+  assert.deepEqual(plan.holdingAlerts,{source:'configured',verifiedUrgent:[{symbol:'000001',trigger:'price'}],
+    unverified:[{symbol:'000010',reason:'목록에서 누락'}]});
+  assert.equal(plan.noLiveOrders,true);
+  assert.equal(plan.claimReserved,false);
+  assert.equal(plan.modelInvoked,false);
+  for(const key of ['claimMode','candidates','stages']) assert.equal(Object.hasOwn(plan,key),false);
+
+  packet.daily=packet.daily.slice(1);
+  const incomplete=prepareKrxAgentReview(packet,{mode:'urgent-only'},now);
+  assert.deepEqual([incomplete.route,incomplete.expectedHoldings,incomplete.checkedHoldings],['status-only',10,8]);
+  assert.deepEqual(incomplete.holdingAlerts.verifiedUrgent,[]);
+  assert.deepEqual(incomplete.holdingAlerts.unverified[0],{symbol:'000001',reason:'완료 일봉 또는 자료 미확인'});
+});
+
+test('stale, future, malformed and other-market data-only inputs retain the no-new-packet fallback',()=>{
+  const unchanged=prepareKrxAgentReview({mode:'data'},command,now);
+  assert.deepEqual(prepareKrxAgentReview(dataPacket(),command,new Date('2026-12-04T01:02:00.000Z')),unchanged);
+  assert.deepEqual(prepareKrxAgentReview(dataPacket(),command,new Date('2026-12-04T00:31:00.000Z')),unchanged);
+  for(const alter of [
+    p=>{p.portfolioBaseline.symbols[9]='000001';},p=>{p.draft.state='error';},
+    p=>{p.draft.reviewPolicy--;},p=>{p.draft.rows.push(p.draft.rows[0]);},p=>{p.draft.market='US';},
+  ]){
+    const packet=dataPacket(); alter(packet);
+    assert.deepEqual(prepareKrxAgentReview(packet,command,now),unchanged);
+  }
 });
 test('role instructions and checked-in model defaults match the plan',async()=>{
   for(const {name,model,effort} of Object.values(krxReviewRoles).filter(role=>role.model!=='local')){

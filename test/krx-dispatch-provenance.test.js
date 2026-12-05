@@ -57,7 +57,7 @@ test('only connected watch evidence reveals requested model; plain or mismatchin
   const dispatchTrace=trace();
   assert.equal(parseFlowImport({...normal,dispatchTrace}).record.dispatch,null);
   assert.equal(parseFlowImport({...observed,dispatchTrace}).record.dispatch,null);
-  const watch={...observed,modelReview:{requested:1,responded:1},dispatchTrace};
+  const watch={...observed,modelReview:{requested:1,responded:1},dispatchId:dispatchTrace.dispatchId,dispatchTrace};
   assert.equal(parseFlowImport(watch).record.dispatch.requestedModel,model);
   assert.equal(parseFlowImport({...watch,dispatchTrace:{...dispatchTrace,responseCount:0}}).record.dispatch,null);
   assert.equal(parseFlowImport({...watch,dispatchTrace:{...dispatchTrace,startedAt:'2026-12-04T00:00:00.000Z'}}).record.dispatch,null);
@@ -85,7 +85,7 @@ test('the attached CLI request must match the observed symbol route and cannot e
   const ordinary=annotateWatch({draft:checked},{symbols:[symbol]},reply);
   const dispatchTrace=trace();
   const modelReview={requested:1,responded:1};
-  const wrong=parseFlowImport({...ordinary,modelReview,dispatchTrace},{now:wall+6000}).record;
+  const wrong=parseFlowImport({...ordinary,modelReview,dispatchId:dispatchTrace.dispatchId,dispatchTrace},{now:wall+6000}).record;
   assert.equal(wrong.dispatch,null);
   assert.deepEqual(wrong.rows[0].nodes,['data','watch']);
   assert.equal(normaliseKrxDispatchRecord({...dispatchTrace,responseCount:2}),null);

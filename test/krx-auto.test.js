@@ -1,10 +1,10 @@
 import {krxEntryPolicy} from '../lib/krx-universe.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtemp,readFile,readdir,rm,writeFile} from 'node:fs/promises';
+import {mkdir,mkdtemp,readFile,readdir,rm,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {runKrxAutomatic,runKrxScreenedAutomatic} from '../lib/krx-auto.js';
+import {annotateWatch,runKrxAutomatic,runKrxScreenedAutomatic} from '../lib/krx-auto.js';
 import {runKrxAutoCycle} from '../lib/krx-auto-cycle.js';
 import {readKrxBudgetStatus} from '../lib/krx-budget-store.js';
 import {saveRuleObservation} from '../lib/krx-fallback.js';
@@ -361,10 +361,13 @@ test('native subprocess receives no API or broker keys and has only one prompt t
 test('actual automatic phase records only a sanitized request trace without leaking it to health',async t=>{
   const {normaliseKrxDispatchRecord}=await import('../public/krx-dispatch-record.js');
   const now=new Date(start+2*m);
+  const ids=new Set();
   for(const respond of [true,false]){
     const folder=await mkdtemp(join(tmpdir(),'krx-private-dispatch-trace-'));
     t.after(()=>rm(folder,{recursive:true,force:true}));
-    const input=join(folder,'source.json');
+    const dayDir=join(folder,seoulDay(now));
+    const input=join(dayDir,'0030Z.json');
+    await mkdir(dayDir);
     await writeFile(input,JSON.stringify(packet(now,true)));
     await writeFile(join(folder,seoulDay(now)+'-usage.json'),JSON.stringify({checkedAt:now.toISOString(),
       sessionPct:10,weeklyPct:10,fableWeeklyPct:10,observedBps:0}));
@@ -372,16 +375,45 @@ test('actual automatic phase records only a sanitized request trace without leak
       runClaude:file=>runKrxAutomatic(folder,file,{now,clientFactory:()=>({verify(){},
         ask(){return respond?[{symbol:code,thesis:'근거',risk:'위험',invalidation:'조건'}]:[];}})}),
       rulesOnly:(file,opts)=>saveRuleObservation(file,{...opts,now})});
-    const traceFile=join(folder,Math.floor(+now/(30*m))+(respond?'.watch.json':'.dispatch.json'));
+    const traceFile=join(dayDir,Math.floor(+now/(30*m))+(respond?'.watch.json':'.dispatch.json'));
     const stored=JSON.parse(await readFile(traceFile,'utf8'));
     const trace=normaliseKrxDispatchRecord(respond?stored.dispatchTrace:stored);
     assert.ok(trace);
+    assert.equal(trace.version,2);
+    assert.match(trace.dispatchId,/^[0-9a-f]{32}$/);
+    assert.equal(stored.dispatchId,trace.dispatchId);
+    assert.ok(!ids.has(trace.dispatchId));
+    ids.add(trace.dispatchId);
+    assert.equal('dispatchId' in execution.health,false);
     assert.equal(trace.requestedModel,'claude-opus-5-5');
     assert.equal(trace.responseCount,respond?1:0);
     assert.equal(execution.health.state,respond?'watched':'no-opinion');
+    assert.equal('reviewScope' in execution.health,false);
+    if(respond) {
+      const raw=await readFile(input,'utf8');
+      const {createHash}=await import('node:crypto');
+      const packetHash=createHash('sha256').update(raw).digest('hex');
+      const packetProof=createHash('sha256').update('krx-watch-scope/v2\0'+trace.dispatchId+':'+packetHash).digest('hex');
+      assert.deepEqual(stored.reviewScope,{packetProof,symbols:[code],unansweredSymbols:[]});
+      assert.ok(!JSON.stringify(stored).includes(packetHash));
+      const {recoverKrxSlot}=await import('../lib/krx-auto-recovery.js');
+      assert.deepEqual(await recoverKrxSlot(folder,input,new Date(+now+5000)),{action:'complete'});
+      const altered={...stored,dispatchTrace:{...stored.dispatchTrace,dispatchId:'c'.repeat(32)},dispatchId:'d'.repeat(32)};
+      await writeFile(traceFile,JSON.stringify(altered));
+      assert.equal((await recoverKrxSlot(folder,input,new Date(+now+5000))).action,'rules-only');
+    } else assert.ok(!Object.hasOwn(stored,'reviewScope'));
     assert.equal('dispatchTrace' in execution.health,false);
-    assert.equal(JSON.stringify(trace).includes(code),false);
+    assert.equal(Object.keys(trace).includes('symbol'),false);
+    assert.equal(Object.keys(trace).includes('rows'),false);
   }
+});
+
+test('watch annotation cannot inherit a completed request binding from packet metadata',()=>{
+  const input=packet(new Date(start+2*m),true);
+  Object.assign(input.draft,{dispatchId:'a'.repeat(32),dispatchTrace:{version:2,dispatchId:'a'.repeat(32)},reviewScope:{packetHash:'a'.repeat(64)}});
+  const watch=annotateWatch(input,{symbols:[code]},[]);
+  assert.equal(Object.hasOwn(watch,'dispatchId'),false);
+  assert.equal(Object.hasOwn(watch,'dispatchTrace'),false);
 });
 
 test('terminal auto screen keeps legacy or excluded new entries local before reserving Claude',async t=>{

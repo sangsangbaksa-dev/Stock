@@ -7,7 +7,7 @@ import {request} from 'node:http';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {createOfficeServer,officeHookSettings} from '../scripts/krx-office.mjs';
+import {checkOfficeSetup,createOfficeServer,officeHookSettings} from '../scripts/krx-office.mjs';
 import {normalizeOfficeHook,officeBucketLimit,officeEventFolder,officeEventLimit,officeFreshMs,officeHookEvents,
   officeInputLimit,officeRetentionMs,readOfficeState,recordOfficeHook} from '../lib/krx-office-events.js';
 
@@ -34,7 +34,16 @@ test('uses only fixed session, role and lifecycle metadata and never emits hook 
   assert.match(events[0].run,/^[a-f0-9]{16}$/);
   assert.equal(events[0].run,events[1].run);
   assert.notEqual(events[0].run,normalizeOfficeHook(base,Buffer.alloc(32,2),now)[0].run);
-  assert.deepEqual(Object.keys(events[0]).sort(),['at','kind','role','run']);
+  assert.deepEqual(Object.keys(events[0]).sort(),['actor','at','kind','role','run']);
+  assert.match(events[0].actor,/^[a-f0-9]{16}$/);
+  assert.equal(events[1].actor,undefined);
+  const endForActor=normalizeOfficeHook({...base,hook_event_name:'SubagentStop'},key,now)[0];
+  assert.equal(events[0].actor,endForActor.actor);
+  for(const change of [{agent_id:'another-agent'},{session_id:'another-session'},{agent_type:'krx-debate-con'}]){
+    assert.notEqual(normalizeOfficeHook({...base,...change},key,now)[0].actor,events[0].actor);
+  }
+  assert.notEqual(normalizeOfficeHook(base,Buffer.alloc(32,2),now)[0].actor,events[0].actor);
+  assert.deepEqual(normalizeOfficeHook({...base,agent_id:'bad agent'},key,now),[]);
   assert.doesNotMatch(JSON.stringify(events),/raw-|431|claude.jsonl|prompt|Bash|retain/);
   assert.deepEqual(normalizeOfficeHook({...base,agent_type:'general-purpose'},key,now),[]);
   assert.deepEqual(normalizeOfficeHook({...base,agent_type:'kr:validate'},key,now),[]);
@@ -76,10 +85,12 @@ test('synthetic official CLI inputs survive separate concurrent processes while 
   assert.deepEqual(await Promise.all(separate),Array(8).fill(0));
   assert.equal((await readOfficeState(folder)).events.filter(e=>e.role==='krx-debate-con').length,8);
   await Promise.all(Array.from({length:12},(_,i)=>recordOfficeHook(folder,
-    payload('SubagentStart',{agent_type:'krx-debate-pro',session_id:'test-concurrent-'+i}),now))).then(v=>assert.ok(v.every(Boolean)));
+    payload('SubagentStart',{agent_type:'krx-debate-pro',agent_id:'test-actor-'+i,session_id:'test-concurrent-'+i}),now))).then(v=>assert.ok(v.every(Boolean)));
   const concurrent=(await readOfficeState(folder,now)).events;
   assert.equal(concurrent.length,24);
   assert.equal(new Set(concurrent.map(e=>e.run)).size,12);
+  assert.equal(new Set(concurrent.filter(e=>e.kind==='start').map(e=>e.actor)).size,12);
+  assert.ok(concurrent.filter(e=>e.kind==='handoff').every(e=>e.actor===undefined));
   for(let i=0;i<24;i+=2){assert.equal(concurrent[i].kind,'start');assert.equal(concurrent[i].run,concurrent[i+1].run);}
 });
 
@@ -162,4 +173,27 @@ test('hook opt-in settings use official shell-free command handlers and never in
   }
   const r=spawnSync(process.execPath,[fileURLToPath(new URL('../scripts/krx-office.mjs',import.meta.url)),'--settings'],{encoding:'utf8'});
   assert.equal(r.status,0);assert.deepEqual(JSON.parse(r.stdout),settings);assert.equal(r.stderr,'');
+});
+
+test('local office setup check reads only expected hooks and reports activity without exposing settings',async t=>{
+  const d=await work(t), config=join(d,'.claude','settings.local.json');
+  const options={projectDir:d,clock:()=>now};
+  assert.equal((await checkOfficeSetup(options)).setup,'missing');
+  await mkdir(join(d,'.claude'));
+  await writeFile(config,'not JSON');
+  assert.equal((await checkOfficeSetup(options)).setup,'unreadable');
+  const wanted=officeHookSettings();
+  await writeFile(config,JSON.stringify({...wanted,disableAllHooks:true}));
+  assert.equal((await checkOfficeSetup(options)).setup,'disabled');
+  await writeFile(config,JSON.stringify({hooks:{SessionStart:wanted.hooks.SessionStart},SECRET:'never-output-this'}));
+  const partial=await checkOfficeSetup(options);
+  assert.equal(partial.setup,'partial');assert.equal(partial.matched,1);
+  assert.equal(partial.activity,'none');
+  assert.doesNotMatch(JSON.stringify(partial),/never-output-this/);
+  await writeFile(config,JSON.stringify(wanted));
+  await recordOfficeHook(officeEventFolder(d),payload('SessionStart'),now);
+  const current=await checkOfficeSetup(options);
+  assert.equal(current.setup,'configured');assert.equal(current.matched,current.expected);
+  assert.equal(current.activity,'recent');assert.equal(current.lastEventAt,now.toISOString());
+  assert.equal((await checkOfficeSetup({...options,clock:()=>new Date(+now+officeFreshMs+1)})).activity,'older');
 });

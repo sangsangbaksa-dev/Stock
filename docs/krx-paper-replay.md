@@ -11,7 +11,7 @@ npm run kr:replay -- replay-input.json
 - `source`: 데이터 출처와 표본 종류. 예시를 만들었다면 합성이라고 명시합니다.
 - `initialKrw`: 원화 모의 원금. `feeBps`는 편도 수수료, `slippageBps`는 불리한 편도 슬리피지, `sellTaxBps`는 종목코드별 매도세(bp)입니다. 실제 세율은 적용 시장과 시점을 검증합니다.
 - `participationBps`: 각 시가 체결량 중 사용할 최대 비율(bp, 1~1,000)입니다. 일일 총 거래량이나 종가로 시가 체결량을 만들어 넣지 않습니다.
-- `snapshots`: 점검 JSON의 `paperReplaySnapshot`을 당시 그대로 시간순으로 모은 배열. 각 항목은 `observedAt`, 마스터를 취득한 `universeAsOf`, `holdings: [{symbol,sector,paperBps:800}]`를 포함합니다. 처음부터 확인한 전액 현금이라면 `holdings: []`를 명시합니다.
+- `snapshots`: 점검 JSON의 `paperReplaySnapshot`을 당시 그대로 시간순으로 모은 배열. 각 항목은 `observedAt`, 마스터를 취득한 `universeAsOf`, `holdings: [{symbol,sector,paperBps:800}]`를 포함합니다. 처음부터 확인한 전액 현금이라면 `holdings: []`를 명시합니다. 업종당 최대 3종목을 검사할 때 글자 폭과 공백 표기가 같은 업종을 별도로 세지 않습니다. 원본 기록과 해시는 바꾸지 않습니다.
 - `calendar`: 확인한 거래일별 현지 장 시간(예: `{"2026-12-04":{"open":"09:00","close":"15:30"}}`)을 선택적으로 제공합니다. 제공할 때는 누락일과 `null`인 날을 거래 가능일로 간주하지 않습니다. 생략하면 정규 평일 장 시간만 사용하므로 휴장·단축·지연 개장 기록은 공식 일정과 대조해 명시하세요.
 - `frames`: `{at,closeAt,quotes}`를 겹치지 않게 시간순으로 배치합니다. 시각에는 반드시 시간대를 포함합니다. `quotes`는 종목코드를 키로 하며 값은 `{open,close,openVolume,halted,corporateAction}`입니다. 가격은 원화 정수, `openVolume`은 개장 체결량(주), 마지막 두 값은 확인한 불리언입니다. 값을 모르면 그대로 누락시켜 거래·평가 보류로 집계합니다. 정지나 기업행사 여부를 모르면 해당 종목의 quote 행 자체를 빼세요.
 

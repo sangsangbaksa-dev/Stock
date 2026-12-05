@@ -1,3 +1,4 @@
+import {mountOfficeChat} from './office-chat.js';
 import {mountOfficeScene} from './office-scene.js';
 import {officeRoles,officeRole,eventLabels,statusLabels,readOfficeSnapshot,officeRuns,reduceOffice,officeAllRuns,
   officeDemoEvents,officeDemoSeconds,officeIsLoopback,officeReplayByteLimit,makeOfficeReplay,readOfficeReplay} from './office-state.js';
@@ -12,7 +13,8 @@ export function startOffice(doc,win,{fetcher=win.fetch.bind(win),makeScene=mount
   let demoEpoch=0,demoMillis=0,clockAnchor=0,demoPaused=false,requesting=false,healthy=false,controller;
   let lastRenderedLog=null,lastRunList=null;
   const stateText=(node,msg)=>{if(node.textContent!==msg)node.textContent=msg;};
-  const scene=makeScene(el('scene'),{onSelect:select});
+  const chat=el('chat')?mountOfficeChat(el('chat')):null;
+  const scene=makeScene(el('scene'),{onSelect:select,onInspect:role=>chat?.openDM(role)});
   const localLink=el('local-link');
   if(loopback){
     localLink.hidden=true;el('live').hidden=false;
@@ -92,6 +94,7 @@ export function startOffice(doc,win,{fetcher=win.fetch.bind(win),makeScene=mount
       stateText(mark,a.error?'오류':statusLabels[a.status]??'대기');
     }
     scene.update({...visible,selected,paused:mode==='file'||!!replay||(mode==='demo'&&demoPaused)});
+    chat?.update({mode:visible.mode,events:visible.events});
     const runList=JSON.stringify([mode,...runs.map(([id])=>id)]);
     if(lastRunList!==runList){
       lastRunList=runList;
@@ -186,7 +189,7 @@ export function startOffice(doc,win,{fetcher=win.fetch.bind(win),makeScene=mount
   win.addEventListener('pagehide',event=>{
     if(event.persisted)return;
     disposed=true;controller?.abort();win.clearInterval(ticker);
-    if(polling)win.clearInterval(polling);doc.removeEventListener('visibilitychange',refresh);scene.dispose();
+    if(polling)win.clearInterval(polling);doc.removeEventListener('visibilitychange',refresh);scene.dispose();chat?.destroy();
   });
   return {select};
 }

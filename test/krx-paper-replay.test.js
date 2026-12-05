@@ -160,3 +160,22 @@ test('terminal emits aligned risk and net-of-cost figures under base and adverse
   assert.ok(stress.result.latestAligned.differenceKrw<base.latestAligned.differenceKrw);
   assert.ok(stress.result.alignedRisk.strategyDrawdownPct>base.alignedRisk.strategyDrawdownPct);
 });
+
+test('sector whitespace aliases cannot create a fourth holding or defeat the cap during rotation',()=>{
+  const f=fixture(), c='005380', d='000270', symbols=[a,b,c,d];
+  f.sellTaxBps[c]=20;f.sellTaxBps[d]=20;
+  const aliased=(snapshot)=>({
+    ...snapshot,holdings:snapshot.holdings.map(item=>({...item,sector:item.symbol===d?'전기　 전자':'전기 전자'})),
+  });
+  f.snapshots=[aliased(plan('01',symbols))];
+  f.frames=[q('01',Object.fromEntries(symbols.map(symbol=>[symbol,quote()])))];
+  assert.throws(()=>replayKrxBasket(f),/같은 업종이 3개/);
+  f.snapshots=[aliased(plan('01',[a,b,c])),aliased(plan('02',[b,c,d]))];
+  f.snapshots[1].holdings[0].sector='  전기   전자  ';
+  f.frames=[q('01',Object.fromEntries([a,b,c].map(symbol=>[symbol,quote()]))),
+    q('02',{[a]:quote(10000,10000,200),[b]:quote(),[c]:quote(),[d]:quote()})];
+  const result=replayKrxBasket(f);
+  assert.equal(Object.keys(result.strategy.positions).length,3);
+  assert.equal(result.strategy.positions[d],undefined);
+  assert.ok(result.strategy.positions[a]>0);
+});

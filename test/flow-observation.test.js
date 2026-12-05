@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {annotateWatch} from '../lib/krx-auto.js';
+import {buildRuleObservation} from '../lib/krx-fallback.js';
 import {runKrxAutoCycle} from '../lib/krx-auto-cycle.js';
 import {importedFreshness,keepFlowRecord,noFlowRecords,parseFlowImport} from '../public/flow-observation.js';
 
@@ -75,4 +76,35 @@ test('past KST dates stay importable with calendar age; same-time conflicts are 
   assert.deepEqual(stored,[second,first]);
   assert.equal(keepFlowRecord(stored,first),stored);
   assert.ok(Object.isFrozen(stored));
+});
+
+test('whole-book rules preserve a 9/10 sweep and distinguish urgent facts from a present but unverified row',()=>{
+  const symbols=Array.from({length:10},(_,i)=>String(i+1).padStart(6,'0'));
+  const at='2026-12-04T00:32:00.000Z', now=new Date('2026-12-04T00:34:00.000Z');
+  const draft={version:1,market:'KRX',reviewPolicy:4,state:'complete',checkedAt:at,
+    rows:symbols.map((symbol,i)=>({symbol,route:i<2?'urgent':'skip',quoteAt:at,
+      ...(i<2?{trigger:'price'}:{}),currentBps:800}))};
+  const packet={mode:'data',draft,portfolioBaseline:{version:1,source:'configured',symbols},
+    facts:symbols.map(symbol=>({symbol,fresh:true})),daily:symbols.filter(symbol=>symbol!==symbols[1]).map(symbol=>({symbol,sessions:20}))};
+  const rule=buildRuleObservation(packet,{now});
+  const recordFor=artifact=>parseFlowImport(artifact,{now:+now}).record;
+  const {holdingSweep,rows}=recordFor(rule);
+  assert.equal(holdingSweep.expected,10);
+  assert.equal(holdingSweep.verified,9);
+  assert.equal(holdingSweep.complete,false);
+  assert.deepEqual(holdingSweep.verifiedUrgent,[{symbol:symbols[0],trigger:'price'}]);
+  assert.deepEqual(holdingSweep.unverified,[{symbol:symbols[1],reason:'완료 일봉 또는 자료 미확인'}]);
+  assert.ok(rows.every(x=>x.nodes.every(n=>n==='data'||n==='rulesDoc')));
+  assert.equal(parseFlowImport(rule,{now:+now-1}).record.holdingSweep,undefined);
+  for (const patch of [
+    {scope:'unanswered-model-symbols'},
+    {portfolioSweep:{...rule.ruleReport.portfolioSweep,verified:10}},
+    {holdingAlerts:{...rule.ruleReport.holdingAlerts,verifiedUrgent:[{symbol:symbols[1],trigger:'price'}]}},
+  ]) assert.equal(recordFor({...rule,ruleReport:{...rule.ruleReport,...patch}}).holdingSweep,undefined);
+  // An omitted holding must be readable even when it has no row to select in the graph.
+  packet.draft.rows=packet.draft.rows.filter(row=>row.symbol!==symbols[1]);
+  const missing=recordFor(buildRuleObservation(packet,{now}));
+  assert.equal(missing.holdingSweep.verified,9);
+  assert.deepEqual(missing.holdingSweep.unverified,[{symbol:symbols[1],reason:'목록에서 누락'}]);
+  assert.ok(!missing.rows.some(row=>row.symbol===symbols[1]));
 });

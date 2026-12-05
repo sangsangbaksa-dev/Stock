@@ -161,6 +161,21 @@ test('approved fresh scheduled model stand-in produces one sealed watch; reopeni
 });
 
 
+test('scheduled restart with a substituted watch trace preserves the watch and runs only local rules',async t=>{
+  const f=await prepare(t),first=f.run(true);
+  assert.equal(first.health.state,'watched');
+  const stored=JSON.parse(await readFile(first.file,'utf8'));
+  const swapped={...stored,dispatchTrace:{...stored.dispatchTrace,dispatchId:stored.dispatchId.replace(/^./,c=>c==='a'?'b':'a')}};
+  const saved=JSON.stringify(swapped);
+  await writeFile(first.file,saved);
+  const duplicate=f.run(false);
+  assert.equal(duplicate.health.state,'rules');
+  assert.equal(duplicate.recovered,'rules');
+  assert.deepEqual(await f.calls(),['preflight','prompt']);
+  assert.equal((await f.claims()).length,1);
+  assert.equal(await readFile(first.file,'utf8'),saved);
+});
+
 test('missing, malformed or changed scanner bytes stay local without exposing the pin or claiming a model',async t=>{
   for(const mutation of ['before-read','just-one-byte','missing-pin','invalid-pin']){
     const f=await prepare(t,{mutation});

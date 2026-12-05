@@ -52,6 +52,11 @@ test('static mirror keeps navigable project-prefixed assets, offline panels and 
   assert.match(desk,/\?view=human-guide/);
   assert.match(landing,/href="\/Stock\/office.html"/);
   assert.match(desk,/href="\/Stock\/office.html"/);
+  const office=await text(target,'office.html');
+  assert.match(office,/href="\.\/office-chat\.css"/);
+  assert.match(office,/id="office-chat"/);
+  assert.match(await text(target,'office.js'),/from '\.\/office-chat\.js'/);
+  assert.match(await text(target,'office-chat.js'),/export function mountOfficeChat/);
   assert.doesNotMatch(await text(target,'office.html'),/href="http:\/\/127\.0\.0\.1/);
   assert.match(await text(target,'market-desk-guide.md'),/\]\(\/Stock\/office.html\)/);
   assert.match(desk,/불러온 상태는 이 탭의 메모리에만 표시합니다/);

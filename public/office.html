@@ -8,6 +8,7 @@
 <title>3D 에이전트 사무실 | Market Desk</title>
 <link rel="stylesheet" href="./office.css">
 <link rel="stylesheet" href="./office-scene.css">
+<link rel="stylesheet" href="./office-chat.css">
 <script type="module" src="./office.js"></script>
 </head>
 <body class="office-body">
@@ -19,22 +20,23 @@
   <header class="office-intro">
     <div><p class="office-kicker">MARKET DESK / AGENT OPERATIONS</p>
        <h1>에이전트 사무실<span>.</span></h1>
-       <p>역할들이 어디서 일하고 누구에게 검토를 넘기는지 한눈에 확인하세요.</p></div>
+       <p>세 층의 업무 공간을 둘러보고, 각 모니터에서 역할과 최근 인계 신호를 확인하세요.</p></div>
     <p class="office-badge" id="office-mode" data-mode="waiting">연결 대기</p>
   </header>
   <div class="office-layout">
     <section class="office-panel office-floor" aria-labelledby="office-floor-title">
-      <div class="office-panel-head"><div><p class="office-kicker">FLOOR 01</p><h2 id="office-floor-title">워크 플로어</h2></div>
+      <div class="office-panel-head"><div><p class="office-kicker">MARKET DESK HQ</p><h2 id="office-floor-title">회사 둘러보기</h2></div>
         <div class="office-controls" id="office-controls"><button id="office-demo" type="button">데모 재생</button>
           <button id="office-pause" type="button" hidden>일시정지</button><button id="office-live" type="button" hidden>실시간 보기</button></div></div>
       <div class="office-scene-wrap" id="office-scene" aria-label="3D 에이전트 좌석과 역할"></div>
-      <p class="office-caption"><span aria-hidden="true">◉</span> 캐릭터 동작은 이벤트를 시각화한 연출입니다. 자리 이동·대화 연출이 말의 내용이나 새로운 투자를 뜻하지 않습니다.</p>
+      <p class="office-caption"><span aria-hidden="true">◉</span> 사장 1인칭에서는 직접 이동과 점프가 가능합니다. 봇의 이동·타자·인계는 활동 신호를 시각화한 것이며 화면에 실제 대화 전문이나 주문은 표시하지 않습니다.</p>
     </section>
     <aside class="office-panel office-detail" aria-labelledby="office-detail-title">
       <div class="office-panel-head"><div><p class="office-kicker">ROLE DIRECTORY</p><h2 id="office-detail-title">역할과 상태</h2></div></div>
       <div class="office-role-detail"><h3 id="office-role-title">Claude Code 세션</h3><p id="office-role-model"></p><p id="office-role-task"></p></div>
       <ul class="office-roles" id="office-roles" aria-label="역할 선택"></ul>
     </aside>
+    <section class="office-panel office-chat" id="office-chat" aria-label="사무실 채팅"></section>
     <section class="office-panel office-timeline" aria-labelledby="office-log-title">
       <div class="office-panel-head"><div><p class="office-kicker">RUN LOG</p><h2 id="office-log-title">활동 타임라인</h2></div>
         <div class="office-logs-controls">
