@@ -125,7 +125,7 @@ global.Date=class extends RealDate {constructor(...args){super(...(args.length?a
 global.fetch=async()=>{throw Error('unexpected network request')};`);
   const cli=fileURLToPath(new URL('../scripts/krx-schedule.mjs',import.meta.url));
   const env={...process.env,MARKET_DESK_DIR:root,KRX_AUTO_ENABLED:'true',
-    MARKET_DESK_CLAUDE:join(root,'must-not-run-claude.exe'),NODE_OPTIONS:'--require="'+preload+'"'};
+    MARKET_DESK_CLAUDE:join(root,'must-not-run-claude.exe'),NODE_OPTIONS:'--import='+pathToFileURL(preload).href};
   const invoke=async(...args)=>JSON.parse((await exec(process.execPath,[cli,...args],{env})).stdout);
   const r=await invoke();
   assert.equal(r.state,'completed');
@@ -152,7 +152,7 @@ global.Date=class extends RealDate {constructor(...args){super(...(args.length?a
 const {appendFileSync}=await import('node:fs');
 global.fetch=async()=>{appendFileSync(${JSON.stringify(probe)},'fetch\\n');throw Error('feed outage')};`);
   const cli=fileURLToPath(new URL('../scripts/krx-schedule.mjs',import.meta.url));
-  const env={...process.env,MARKET_DESK_DIR:root,KRX_AUTO_ENABLED:'false',NODE_OPTIONS:'--require="'+preload+'"'};
+  const env={...process.env,MARKET_DESK_DIR:root,KRX_AUTO_ENABLED:'false',NODE_OPTIONS:'--import='+pathToFileURL(preload).href};
   const invoke=async(...args)=>JSON.parse((await exec(process.execPath,[cli,...args],{env})).stdout);
   assert.deepEqual((await invoke()).attempts,[{mode:'normal',state:'rules',ok:true}]);
   assert.deepEqual((await invoke()).attempts,[{mode:'normal',state:'duplicate',ok:true}]);
