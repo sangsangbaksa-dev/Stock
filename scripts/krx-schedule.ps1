@@ -15,6 +15,7 @@ if ($Mode -eq 'Doctor') {
     $node = (Get-Command node.exe -CommandType Application | Select-Object -First 1).Source
     $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
     $sid = $identity.User.Value
+    . (Join-Path $PSScriptRoot 'krx-windows-doctor-common.ps1')
     . (Join-Path $PSScriptRoot 'krx-observe-doctor.ps1')
     $snapshot = Get-KrxTaskDoctorSnapshot | ConvertTo-Json -Depth 7 -Compress
     Invoke-KrxDoctor $node (Join-Path $PSScriptRoot 'krx-windows-doctor.mjs') $sid $snapshot

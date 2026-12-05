@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [ValidateSet('Plan','Install','Status')][string]$Mode = 'Plan',
+    [ValidateSet('Plan','Install','Status','Doctor')][string]$Mode = 'Plan',
     [string]$Manifest
 )
 
@@ -23,6 +23,68 @@ function Get-PaperWeekTaskStatus {
         NumberOfMissedRuns = $info.NumberOfMissedRuns
         PaperEvaluationProven = $false
     }
+}
+
+function Get-PaperWeekDoctorSnapshot {
+    try {
+        $same = @(Get-ScheduledTask -ErrorAction Stop | Where-Object {
+            $_.TaskName -eq $taskName -and $_.TaskPath -eq $taskPath
+        })
+        if ($same.Count -eq 0) { return @{ state = 'missing' } }
+        if ($same.Count -ne 1) { return @{ state = 'unavailable' } }
+        [xml]$xml = Export-ScheduledTask -TaskName $taskName -TaskPath $taskPath -ErrorAction Stop
+        $definition = $xml.Task
+        $actions = @($definition.Actions.ChildNodes | Where-Object NodeType -EQ 'Element')
+        $principals = @($definition.Principals.ChildNodes | Where-Object NodeType -EQ 'Element')
+        $triggers = @($definition.Triggers.ChildNodes | Where-Object NodeType -EQ 'Element' | Select-Object -First 8 |
+            ForEach-Object {
+                @{
+                    id = $_.GetAttribute('id'); type = $_.LocalName
+                    enabled = [string]$_.Enabled
+                    startAt = [string]$_.StartBoundary
+                    endAt = [string]$_.EndBoundary
+                    repetition = [bool]$_.Repetition
+                    interval = [string]$_.Repetition.Interval
+                    duration = [string]$_.Repetition.Duration
+                    stopAtDurationEnd = [string]$_.Repetition.StopAtDurationEnd
+                }
+            })
+        $action = $definition.Actions.Exec
+        $principal = $definition.Principals.Principal
+        $normalizedPrincipal = Convert-KrxDoctorPrincipal $principal $same[0].Principal $sid $identity
+        $settings = $definition.Settings
+        return @{
+            state = 'installed'
+            runtimeState = [string]$same[0].State
+            definition = @{
+                uri = [string]$definition.RegistrationInfo.URI
+                actionCount = $actions.Count
+                actionType = if ($actions.Count -eq 1) { [string]$actions[0].LocalName } else { '' }
+                actionContext = [string]$definition.Actions.Context
+                node = [string]$action.Command
+                workingDirectory = [string]$action.WorkingDirectory
+                arguments = [string]$action.Arguments
+                principalCount = $principals.Count
+                principalId = [string]$principal.id
+                principalSid = [string]$normalizedPrincipal.userSid
+                logonType = [string]$normalizedPrincipal.logonType
+                runLevel = [string]$normalizedPrincipal.runLevel
+                triggers = $triggers
+                settings = @{
+                    multipleInstances = [string]$settings.MultipleInstancesPolicy
+                    onDemand = [string]$settings.AllowStartOnDemand
+                    disallowBatteryStart = [string]$settings.DisallowStartIfOnBatteries
+                    stopOnBattery = [string]$settings.StopIfGoingOnBatteries
+                    catchUp = [string]$settings.StartWhenAvailable
+                    wake = [string]$settings.WakeToRun
+                    runOnlyWhenIdle = [string]$settings.RunOnlyIfIdle
+                    runOnlyWithNetwork = [string]$settings.RunOnlyIfNetworkAvailable
+                    restartOnFailure = [bool]($settings.RestartOnFailure -and ([string]$settings.RestartOnFailure.Count) -ne '0')
+                    maxRuntime = [string]$settings.ExecutionTimeLimit
+                }
+            }
+        }
+    } catch { return @{ state = 'unavailable' } }
 }
 
 function Test-PaperWeekRegistration($Envelope, [string]$ManifestPath, [string]$ExpectedNode,
@@ -81,6 +143,20 @@ function Test-PaperWeekRegistration($Envelope, [string]$ManifestPath, [string]$E
 if ($Mode -eq 'Status') { Get-PaperWeekTaskStatus; return }
 if (-not $Manifest) { $Manifest = Join-Path $checkout '.market-desk\kr\paper-week-plan.json' }
 $manifestPath = [IO.Path]::GetFullPath($Manifest)
+if ($Mode -eq 'Doctor') {
+    $node = (Get-Command node.exe -CommandType Application | Select-Object -First 1).Source
+    $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
+    $sid = $identity.User.Value
+    . (Join-Path $PSScriptRoot 'krx-windows-doctor-common.ps1')
+    # Do not follow mapped network drives or query their contents.
+    $drives = @([IO.DriveInfo]::GetDrives() | Where-Object {
+        $_.DriveType -in @([IO.DriveType]::Fixed, [IO.DriveType]::Removable)
+    } | ForEach-Object { $_.Name })
+    $request = @{ manifestPath = $manifestPath; localDrives = $drives; snapshot = Get-PaperWeekDoctorSnapshot } |
+        ConvertTo-Json -Depth 8 -Compress
+    Invoke-KrxDoctor $node (Join-Path $PSScriptRoot 'krx-paper-week-windows-doctor.mjs') $sid $request
+    return
+}
 if ($manifestPath -notmatch '^[a-zA-Z]:\\' -or $manifestPath.Substring(2).Contains(':') -or
     -not (Test-Path -LiteralPath $manifestPath -PathType Leaf)) { throw 'A local paper-week JSON manifest is required.' }
 $node = (Get-Command node.exe -CommandType Application | Select-Object -First 1).Source

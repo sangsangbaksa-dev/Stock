@@ -80,3 +80,34 @@ test('the Windows launch command pins one exact lowercase SHA-256 digest without
   assert.ok(xml.includes('--manifest-sha256='+manifestSha256+'</Arguments>'));
   assert.equal((xml.match(/--manifest-sha256=/g)||[]).length,1);
 });
+
+test('an expiry less than one second after the final post-close start cannot silently create expiry-only work',()=>{
+  const finalDay=days.at(-1);
+  // Use a shifted publisher close, not a fixed regular-session constant.
+  const firstFinalRun=Date.parse(finalDay+'T07:32:00.000Z');
+  const planned=slack=>{
+    const plan=input(new Date(firstFinalRun+slack).toISOString());
+    plan.calendar[finalDay].close='16:30';
+    return plan;
+  };
+  const now=new Date(firstFinalRun-60_000);
+  for(const slack of [0,1,250,999]){
+    assert.throws(()=>krxPaperWeekWindowsTriggers(planned(slack),now),undefined,'slack='+slack);
+    assert.throws(()=>krxPaperWeekWindowsTaskXml({...options,now,plan:planned(slack)}),undefined,'XML slack='+slack);
+  }
+  for(const slack of [1000,1001]){
+    const plan=planned(slack);
+    const triggers=krxPaperWeekWindowsTriggers(plan,now);
+    assert.deepEqual(triggers[0],{day:finalDay,startAt:finalDay+'T07:32:00Z',endAt:plan.expiresAt,
+      repeatMinutes:null,durationMinutes:null});
+    assert.equal(triggers.length,2);
+    assert.equal(triggers[1].expiryOnly,true);
+    assert.ok(Date.parse(triggers[1].startAt)>=plan.expires);
+  }
+  const validPlan=planned(1001);
+  // Missing all previously allowed launches is a separate state: keep the
+  // intentional one-shot expiry reconciliation, not a backdated evidence run.
+  const reconcile=krxPaperWeekWindowsTriggers(validPlan,new Date(firstFinalRun));
+  assert.equal(reconcile.length,1);
+  assert.equal(reconcile[0].expiryOnly,true);
+});

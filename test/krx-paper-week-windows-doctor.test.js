@@ -1,0 +1,133 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {krxPaperWeekWindowsTriggers} from '../lib/krx-paper-week-windows.js';
+import {inspectKrxPaperWeekWindowsReceipt,inspectKrxPaperWeekWindowsTask,
+  matchesKrxPaperWeekWindowsSchedule} from '../lib/krx-paper-week-windows-doctor.js';
+
+const days=['2026-12-07','2026-12-08','2026-12-09','2026-12-10','2026-12-11'];
+const expiresAt='2026-12-12T00:00:00.007Z';
+const plan={weekId:'local-operator-do-not-disclose',days,expiresAt,expires:Date.parse(expiresAt),
+  calendar:Object.fromEntries(days.map((d,i)=>[d,{open:'09:00',close:i===1?'16:00':'15:30'}])),evidenceDirectory:'private'};
+const early=new Date('2026-12-07T06:29Z'),later=new Date('2026-12-08T08:03Z');
+const privateValues={manifestPath:'C:\\운영\\private fixture.json',rawSha:'b'.repeat(64),plan,
+  userSid:'S-1-5-21-10-11-12-1000',nodePath:'C:\\Program Files\\nodejs\\node.exe',root:'C:\\운영\\Stock',now:early};
+const format=trigger=>({
+  type:'TimeTrigger',id:trigger.expiryOnly?'PaperExpiryReconcile':'',enabled:'true',
+  startAt:trigger.startAt,endAt:trigger.endAt,repetition:!!trigger.repeatMinutes,
+  interval:trigger.repeatMinutes?'PT30M':'',duration:trigger.durationMinutes?'PT'+trigger.durationMinutes+'M':'',
+  stopAtDurationEnd:trigger.repeatMinutes?'false':'',
+});
+const task=(at=early)=>({state:'installed',runtimeState:'Disabled',definition:{
+  uri:'\\MarketDesk-KRX-Paper-5',actionCount:1,actionType:'Exec',actionContext:'Operator',
+  node:privateValues.nodePath,workingDirectory:privateValues.root,
+  arguments:'scripts/krx-paper-week.mjs "'+privateValues.manifestPath+'" --manifest-sha256='+privateValues.rawSha,
+  principalCount:1,principalId:'Operator',principalSid:privateValues.userSid,logonType:'InteractiveToken',
+  runLevel:'LeastPrivilege',triggers:krxPaperWeekWindowsTriggers(plan,at).map(format),
+  settings:{multipleInstances:'IgnoreNew',onDemand:'false',disallowBatteryStart:'false',stopOnBattery:'false',
+    catchUp:'false',wake:'false',restartOnFailure:false,maxRuntime:'PT4M'},
+}});
+
+test('reports the disabled registry state and exact manifest bind without revealing the local action, SHA, path or identity',()=>{
+  const result=inspectKrxPaperWeekWindowsTask(task(),privateValues);
+  assert.deepEqual(result,{definition:'matches',runtime:'Disabled',pin:'matches',remainingSchedule:'matches-remaining',issues:[]});
+  for(const name of ['manifestPath','rawSha','userSid','nodePath','root'])assert(!JSON.stringify(result).includes(privateValues[name]));
+  assert.equal(inspectKrxPaperWeekWindowsTask({state:'missing'},privateValues).definition,'missing');
+  assert.equal(inspectKrxPaperWeekWindowsTask({state:'unavailable'},privateValues).definition,'unavailable');
+});
+
+test('native omitted concurrency uses the documented safe IgnoreNew default; explicit alternatives fail',()=>{
+  const fallback=task(); delete fallback.definition.settings.multipleInstances;
+  assert.equal(inspectKrxPaperWeekWindowsTask(fallback,privateValues).definition,'matches');
+  fallback.definition.settings.multipleInstances='Parallel';
+  assert.deepEqual(inspectKrxPaperWeekWindowsTask(fallback,privateValues).issues,['policy-mismatch']);
+});
+
+test('distinguishes changed exact bytes from a different/missing manifest and never accepts an extra launch path',()=>{
+  const rawDiff=inspectKrxPaperWeekWindowsTask(task(),{...privateValues,rawSha:'c'.repeat(64)});
+  assert.equal(rawDiff.pin,'mismatch');
+  assert.deepEqual(rawDiff.issues,['manifest-bytes-changed']);
+  const changed=task();
+  changed.definition.arguments=changed.definition.arguments.replace(privateValues.manifestPath,'\\\\remote\\other.json');
+  assert.deepEqual(inspectKrxPaperWeekWindowsTask(changed,privateValues).issues,['launcher-mismatch']);
+  const outside=task();
+  outside.definition.actionCount=2;
+  outside.definition.settings.catchUp='true';
+  outside.definition.principalId='Admin';
+  assert.deepEqual(inspectKrxPaperWeekWindowsTask(outside,privateValues).issues,
+    ['launcher-mismatch','principal-mismatch','policy-mismatch']);
+  assert.equal(inspectKrxPaperWeekWindowsTask(task(),{...privateValues,rawSha:null,plan:null}).definition,'unverified');
+});
+
+test('permits planned second-day partial windows after earlier wakes elapsed, but blocks omitted future ticks',()=>{
+  const original=task().definition.triggers;
+  const laterDef=task(later).definition.triggers;
+  assert(matchesKrxPaperWeekWindowsSchedule(original,plan,later));
+  assert(matchesKrxPaperWeekWindowsSchedule(laterDef,plan,later));
+  assert(!matchesKrxPaperWeekWindowsSchedule(laterDef,plan,early));
+  assert(!matchesKrxPaperWeekWindowsSchedule(original.filter((_,i)=>i!==2),plan,early));
+  assert(!matchesKrxPaperWeekWindowsSchedule(original.filter(t=>t.id==='PaperExpiryReconcile'),plan,early));
+});
+
+test('checks session, completion boundary and bounded nonrepeating expiry reconciliation',()=>{
+  const all=task().definition.triggers;
+  const last=all.at(-1);
+  assert.equal(last.startAt,'2026-12-12T00:00:01Z');
+  const normalized=all.map(t=>({...t,interval:t.interval==='PT30M'?'P0DT1800S':t.interval,
+    startAt:t.startAt.replace('Z','+00:00')}));
+  assert(matchesKrxPaperWeekWindowsSchedule(normalized,plan,early));
+  for(const mutation of [
+    t=>t[0].endAt='2026-12-12T00:00:00.000Z',
+    t=>t[1].startAt='2026-12-08T06:32:00Z',
+    t=>t[1].interval='PT29M',
+    t=>t[0].duration='PT211M',
+    t=>t[0].enabled='false',
+    t=>t.at(-1).repetition=true,
+    t=>t.at(-1).endAt='2026-12-12T00:05:01Z',
+  ]){
+    const clone=structuredClone(all);mutation(clone);
+    assert(!matchesKrxPaperWeekWindowsSchedule(clone,plan,early));
+  }
+});
+
+const digest='c'.repeat(64),ok=value=>({state:'ok',value}),missing={state:'missing'};
+const receipt=(state='waiting',verifiedDays=2,generatedAt='2026-12-08T07:01:00.000Z')=>({
+  version:1,kind:'krx-paper-week',mode:'paper-only',state,weekId:plan.weekId,generatedAt,
+  expectedDays:days,days:days.map((day,i)=>({day,state:i<verifiedDays?'verified':state==='expired'?'missing':'waiting'})),
+  verifiedDays,noLiveOrders:true,
+});
+const local=(progress=receipt())=>({binding:ok({digest}),final:missing,progress:ok(progress),published:ok(progress)});
+const check=(files=local(),now=new Date('2026-12-08T07:02Z'))=>inspectKrxPaperWeekWindowsReceipt(files,{plan,normalizedDigest:digest,now});
+
+test('observes canonical partial state and distinguishes a missed expiry wake from success',()=>{
+  assert.deepEqual(check(),{state:'waiting',published:'matches',verifiedDays:2,coverageOnlyDays:0,comparisonState:null,expectedDays:5});
+  assert.deepEqual(check(local(),new Date(expiresAt)),{state:'reconcile-required',published:'matches',verifiedDays:2,coverageOnlyDays:0,comparisonState:null,expectedDays:5});
+  assert.equal(check({...local(),published:missing}).published,'missing');
+  assert.equal(check({...local(),published:ok({...receipt(),weekId:'other-plan'})}).published,'out-of-sync');
+  const reordered=Object.fromEntries(Object.entries(receipt()).reverse());
+  assert.equal(check({...local(),published:ok(reordered)}).published,'matches');
+});
+
+test('wave-two coverage-only days never count as replay and cannot be booked before that session closes',()=>{
+  const mixed=receipt('waiting',1);
+  mixed.days[1].state='coverage-only';
+  assert.deepEqual(check(local(mixed)),{state:'waiting',published:'matches',verifiedDays:1,coverageOnlyDays:1,
+    comparisonState:null,expectedDays:5});
+  assert.equal(check({...local(mixed),published:ok(receipt('waiting',1))}).published,'out-of-sync');
+  assert.equal(check(local({...mixed,generatedAt:'2026-12-08T06:59:00.000Z'})).state,'invalid');
+});
+
+test('accepts only matching terminal receipt with actual calendar and state, not the global latest alone',()=>{
+  const at=new Date('2026-12-12T01:00Z');
+  const frozen=receipt('complete',5,'2026-12-11T06:31:00.000Z');
+  const expired=receipt('expired',2,'2026-12-12T00:03:00.000Z');
+  const files=terminal=>({...local(),final:ok({digest,status:terminal}),published:ok(terminal)});
+  assert.deepEqual(check(files(frozen),at),{state:'complete',published:'matches',verifiedDays:5,coverageOnlyDays:0,comparisonState:null,expectedDays:5});
+  assert.deepEqual(check(files(expired),at),{state:'expired',published:'matches',verifiedDays:2,coverageOnlyDays:0,comparisonState:null,expectedDays:5});
+  assert.equal(check({...local(),binding:missing,published:ok(frozen)},at).verifiedDays,null);
+  assert.equal(check({...files(expired),binding:ok({digest:'d'.repeat(64)})},at).state,'binding-mismatch');
+  assert.equal(check({...files(expired),final:ok({digest:'d'.repeat(64),status:expired})},at).state,'binding-mismatch');
+  assert.equal(check(files({...frozen,generatedAt:'2026-12-12T00:05:00.000Z'}),at).state,'invalid');
+  assert.equal(check(files({...expired,generatedAt:'2026-12-11T23:55:00.000Z'}),at).state,'invalid');
+  assert.equal(check(files({...frozen,generatedAt:'2026-12-11T06:29:00.000Z'}),at).state,'invalid');
+  assert.equal(check({...files(frozen),final:{state:'unreadable'}},at).verifiedDays,null);
+});
