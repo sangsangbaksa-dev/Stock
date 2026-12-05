@@ -4,6 +4,7 @@ on:
     paths:
       - 'public/**'
       - 'scripts/build-pages.mjs'
+      - 'scripts/market-desk-pages-status.mjs'
       - 'test/pages-mirror.test.js'
       - 'test/member-account.test.js'
       - 'test/krx-agent-review.test.js'
@@ -21,6 +22,7 @@ on:
       - 'lib/competition.js'
       - 'build.mjs'
       - 'scripts/build-pages.mjs'
+      - 'scripts/market-desk-pages-status.mjs'
       - 'test/pages-mirror.test.js'
       - 'test/member-account.test.js'
       - 'test/krx-agent-review.test.js'
@@ -38,6 +40,8 @@ concurrency:
   cancel-in-progress: false
 jobs:
   build:
+    outputs:
+      publish: ${{ steps.pages.outputs.ready }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -48,12 +52,15 @@ jobs:
         with:
           node-version: '24'
       - run: node build.mjs && node --test test/pages-mirror.test.js test/member-account.test.js test/krx-agent-review.test.js test/flow-krx.test.js && node scripts/build-pages.mjs _site
-      - if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+      - id: pages
+        if: github.repository == 'sangsangbaksa-dev/Stock' && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        run: node scripts/market-desk-pages-status.mjs
+      - if: steps.pages.outputs.ready == 'true'
         uses: actions/upload-pages-artifact@v3
         with:
           path: _site
   deploy:
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    if: needs.build.outputs.publish == 'true'
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 8

@@ -5,6 +5,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {buildPages} from '../scripts/build-pages.mjs';
+import {pagesPublicationStatus} from '../scripts/market-desk-pages-status.mjs';
 
 async function sandbox(t){
   const folder=await mkdtemp(join(tmpdir(),'market-desk-pages-'));
@@ -102,4 +103,14 @@ test('mirror refuses an existing output or an untrusted projected public file',a
   else await symlink(marker,asset);
   await assert.rejects(buildPages(join(folder,'new'),source),/Unexpected public asset/);
   assert.equal(await readFile(marker,'utf8'),'my file');
+});
+
+test('disabled Pages still builds, and publication only accepts the authorized public project',async()=>{
+  const source='https://sangsangbaksa-dev.github.io/Stock/';
+  const response=(status,body)=>async()=>new Response(JSON.stringify(body),{status});
+  assert.equal((await pagesPublicationStatus(response(404,{}))).ready,false);
+  assert.equal((await pagesPublicationStatus(response(200,{public:true,html_url:source,build_type:'legacy'}))).ready,false);
+  assert.equal((await pagesPublicationStatus(response(200,{public:true,html_url:source,build_type:'workflow'}))).ready,true);
+  await assert.rejects(pagesPublicationStatus(response(403,{})),/Could not verify/);
+  await assert.rejects(pagesPublicationStatus(response(200,{public:true,html_url:'https://different.github.io/Stock/'})),/Unexpected GitHub Pages destination/);
 });
