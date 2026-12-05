@@ -3,6 +3,7 @@ import {join,resolve} from 'node:path';
 import {mkdir} from 'node:fs/promises';
 import {acquireKrxSchedulerLock} from '../lib/krx-scan-lock.js';
 import {krxSchedulerDayReport,archiveKrxScheduledTick} from '../lib/krx-scheduler-day.js';
+import {hasKrxFeedAccess} from '../lib/krx-feed-access.js';
 import {readKrxOperatingCalendar} from '../lib/krx-market-calendar.js';
 import {seoulDay} from '../lib/krx-universe.js';
 import {fileURLToPath} from 'node:url';
@@ -45,8 +46,11 @@ try {
       console.log(JSON.stringify(result));
     } finally {release();}
   } else if(args.length===1&&args[0]==='--status'){
-    const receipt=await readKrxSchedulerReceipt(root);
-    console.log(JSON.stringify({receipt,freshness:krxSchedulerFreshness(receipt)}));
+    const now=new Date(),receipt=await readKrxSchedulerReceipt(root);
+    const [sourceRecorded,externalModelApproved]=await Promise.all([hasKrxFeedAccess(root,now),
+      hasKrxFeedAccess(root,now,{forModel:true})]);
+    console.log(JSON.stringify({receipt,freshness:krxSchedulerFreshness(receipt,now),
+      feed:{sourceRecorded,externalModelApproved}}));
   } else if(args[0]==='--day'&&args.length<=2){
     const calendar=await readKrxOperatingCalendar(root);
     console.log(JSON.stringify(await krxSchedulerDayReport(root,{day:args[1],calendar})));

@@ -2,7 +2,7 @@ const minute=60000;
 export const schedulerSlotMs=30*minute, schedulerDelayMs=2*minute, schedulerCutoffMs=8*minute;
 export const scheduleOutcomeLabels=new Map([
   ['closed','휴장 또는 장외'],['busy','다른 점검 진행 또는 잠금 확인 필요'],['no-data','자료 없음'],
-  ['duplicate','기존 결과 유지'],['stale','과거 자료'],['check-error','시세 점검 실패'],['rules-error','규칙 저장 실패'],
+  ['feed-blocked','시세원 자동 이용 권한 미확인'],['duplicate','기존 결과 유지'],['stale','과거 자료'],['check-error','시세 점검 실패'],['rules-error','규칙 저장 실패'],
   ['rules','규칙 관찰 저장'],['watched','Claude 관찰 저장'],['no-opinion','Claude 의견 없음'],
   ['partial-watch','일부 종목 관찰'],['unverified','실행 결과 미확인'],
 ]);
@@ -12,7 +12,7 @@ const exactKeys=(value,keys)=>value&&typeof value==='object'&&!Array.isArray(val
 const timestamp=s=>typeof s==='string'&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(s)&&
   Number.isFinite(Date.parse(s))&&new Date(s).toISOString()===s;
 export const scheduleAttemptOk=(state,exitCode)=>exitCode===0&&scheduleOutcomeLabels.has(state)&&
-  !['check-error','rules-error','busy','unverified'].includes(state);
+  !['feed-blocked','check-error','rules-error','busy','unverified'].includes(state);
 export const scheduleReceiptState=attempt=>attempt.ok?'completed':attempt.state==='busy'?'busy':'degraded';
 
 export function parseKrxSchedulerReceipt(value,{now=Date.now()}={}){
