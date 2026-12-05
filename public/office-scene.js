@@ -389,7 +389,7 @@ export function mountOfficeScene(host,{onSelect,onInspect}={}){
     closeMon=button('모니터 닫기'),floorButtons=[];
   root.setAttribute('aria-label','마켓 데스크 3층 사무실');
   canvas.setAttribute('aria-label','3층 회사 전경. 사장 1인칭 모드에서는 이 영역에 초점을 두고 이동할 수 있습니다.');
-  canvas.tabIndex=0;canvas.setAttribute('role','group');reticle.setAttribute('aria-hidden','true');
+  canvas.tabIndex=0;canvas.setAttribute('role','group');canvas.setAttribute('aria-describedby','office-walk-hint');reticle.setAttribute('aria-hidden','true');
   selector.setAttribute('aria-label','사무실 역할 선택');monitorPane.setAttribute('aria-label','선택한 자리 모니터');monitorPane.hidden=true;reticle.hidden=badge.hidden=true;
   viewTools.setAttribute('aria-label','보기 방식');floorTools.setAttribute('aria-label','층 선택');
   const options=new Map();for(const s of seats){const op=node('option',null,labels.get(s.key));op.value=s.key;selector.append(op);options.set(s.key,op);}
@@ -399,7 +399,8 @@ export function mountOfficeScene(host,{onSelect,onInspect}={}){
   const touchActions=[['turnL','왼쪽 회전','↶'],['forward','앞으로','↑'],['turnR','오른쪽 회전','↷'],['left','왼쪽 이동','←'],['back','뒤로','↓'],['right','오른쪽 이동','→']];
   const moveButtons=new Map();for(const [a,label,icon] of touchActions){const b=button(icon);b.title=label;b.setAttribute('aria-label',label);walkTools.append(b);moveButtons.set(b,a);}
   const jumpBtn=button('점프','md-at-jump');walkTools.append(jumpBtn);walkTools.hidden=true;
-  hint.textContent='WASD 이동 · ← → 회전 · Space 점프 · E 가까운 모니터 · 캔버스를 드래그해 둘러보세요. 모바일은 이동 버튼을 길게 누르세요.';
+  hint.id='office-walk-hint';
+  hint.textContent='WASD 이동 · ← → 회전 · Space 점프 · E 가까운 모니터 · Esc 나가기. 모바일은 화면을 드래그하고 이동 버튼을 길게 누르세요.';
   hint.hidden=true;
   const monHead=node('header');monHead.append(monTitle,closeMon);monitorPane.append(monHead,monMode,monRole,monList,monFoot);
   bar.append(viewTools,floorTools,seatTools,info);root.append(stage,bar,hint,walkTools,monitorPane);host.append(root);
@@ -453,17 +454,19 @@ export function mountOfficeScene(host,{onSelect,onInspect}={}){
     return seats.filter(s=>s.floor===floor).map(s=>({s,dist:Math.hypot(eye.x-s.x,eye.z-s.z-.30)}))
       .filter(v=>v.dist<3.8).sort((a,b)=>a.dist-b.dist)[0]?.s;
   }
+  let monitorReturn=null;
   function inspect(k=chosen){
     if(!seatFor.has(k))return;
+    monitorReturn=view==='walk'&&doc.activeElement===canvas?canvas:monBtn;
     setSelected(k);monOpen=true;ui();onInspect?.(k);
     if(win.CustomEvent)host.dispatchEvent(new win.CustomEvent('office-monitor-open',{bubbles:true,detail:{role:k,floor:seatFor.get(k).floor}}));
-    closeMon.focus({preventScroll:true});
+    closeMon.focus();
   }
-  function returnFocus(){monOpen=false;ui();monBtn.focus({preventScroll:true});}
+  function returnFocus(){monOpen=false;ui();(monitorReturn??monBtn).focus();monitorReturn=null;}
   function jump(){if(view==='walk'&&eye.jump<=0&&eye.vy===0){eye.vy=3.75;schedule();}}
   listen(allBtn,'click',()=>{view='all';focus=false;down.clear();hover='';lastCache='';ui();schedule();});
   listen(walkBtn,'click',()=>{floor=view==='all'?seatFor.get(chosen)?.floor??1:floor;setFloor(floor,true);canvas.focus({preventScroll:true});});
-  for(const [i,b] of floorButtons.entries())listen(b,'click',()=>setFloor(i+1));
+  for(const [i,b] of floorButtons.entries())listen(b,'click',()=>{setFloor(i+1);if(view==='walk')canvas.focus({preventScroll:true});});
   listen(selector,'change',()=>{const k=selector.value;if(view==='walk'&&seatFor.get(k)?.floor!==floor)setFloor(seatFor.get(k).floor,true);setSelected(k);});
   listen(orbitBtn,'click',()=>{rotation=(rotation+1)%angleViews.length;lastCache='';schedule();});
   listen(focusBtn,'click',()=>{view='floor';floor=seatFor.get(chosen)?.floor??floor;focus=!focus;lastCache='';ui();schedule();});
@@ -476,12 +479,13 @@ export function mountOfficeScene(host,{onSelect,onInspect}={}){
   }
   listen(jumpBtn,'click',jump);
   const mapKeys={KeyW:'forward',ArrowUp:'forward',KeyS:'back',ArrowDown:'back',KeyA:'left',KeyD:'right',ArrowLeft:'turnL',ArrowRight:'turnR'};
+  listen(monitorPane,'keydown',e=>{if(e.code==='Escape'){e.preventDefault();returnFocus();}});
   listen(canvas,'keydown',e=>{
     if(view!=='walk'||e.ctrlKey||e.altKey||e.metaKey)return;
     if(mapKeys[e.code]){e.preventDefault();down.add(mapKeys[e.code]);schedule();}
     else if(e.code==='Space'){e.preventDefault();if(!e.repeat)jump();}
     else if(e.code==='KeyE'&&!e.repeat){const target=nearMonitor();if(target){e.preventDefault();inspect(target.key);}}
-    else if(e.code==='Escape'){if(monOpen)returnFocus();else allBtn.click();}
+    else if(e.code==='Escape'){e.preventDefault();if(monOpen)returnFocus();else{allBtn.click();allBtn.focus();}}
   });
   listen(canvas,'keyup',e=>{const a=mapKeys[e.code];if(a){if(view==='walk')e.preventDefault();down.delete(a);}});
   listen(canvas,'blur',()=>down.clear());listen(win,'blur',()=>{down.clear();drag=null;});

@@ -347,6 +347,8 @@ npm run kr:command -- --clear
 
 위 메뉴의 [3D 사무실](/office.html)은 **공개 데모**입니다. 예시 재생은 실제 Claude 활동이나 시세를 뜻하지 않습니다. 실시간 화면은 Claude가 켜져 있는 컴퓨터에서만 엽니다.
 
+**회사 전체**에서 세 층을 보고, **사장 1인칭**으로 걸어 다닐 수 있습니다. PC는 WASD·방향키·Space(점프)·Esc(나가기), 모바일은 화면의 이동·점프 버튼을 사용합니다. 모니터에는 역할과 최근 활동 신호가 표시됩니다. 전체 봇·DM·채팅방의 예시 대화는 모의이며, 작성한 메모는 이 탭에만 남고 Claude에게 전송되지 않습니다.
+
 1. Stock 폴더에서 본인 구독으로 공식 Claude Code에 로그인합니다. 이 기능은 별도 모델 API나 API 키를 쓰지 않습니다.
 2. `node scripts/krx-office.mjs --settings`로 확인한 후크를 프로젝트의 `.claude/settings.local.json`에 병합합니다. 기존 설정을 덮어쓰지 마세요.
 3. 첫 터미널에서 `npm run kr:office`를 실행하고 같은 PC의 브라우저에 `http://127.0.0.1:4397/office.html`을 입력합니다.
