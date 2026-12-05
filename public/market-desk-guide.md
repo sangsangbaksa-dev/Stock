@@ -161,6 +161,8 @@ npm run kr:paper-week-demo
 2. 지정한 입력 폴더(`.market-desk/kr` 또는 `MARKET_DESK_DIR` 아래 `kr` 기준)에 마감 뒤 완성한 `YYYY-MM-DD.json`을 날짜별로 저장한다. 합성 자료(`synthetic`)와 이용 권한을 확인한 보관 자료(`authorized-local-capture`)를 섞지 않는다. 개장부터 마감까지 30분 경계와 당시 보유 기준을 확인한다. 허가된 실제 보관 자료는 [종가 전용 입력](https://github.com/sangsangbaksa-dev/Stock/blob/main/docs/krx-paper-coverage-day.md)을 쓰고, 같은 날의 로컬 원본과 직접 주권 적격성, 종가 표시의 연속성까지만 확인한다. 일반 관찰이 시작되기 전 개장 구간은 소급하지 않고 미검증으로 표시한다. 거래량·거래정지·기업행사를 별도로 입증하는 입력은 아직 없어 실제 자료에서 체결과 손익을 계산하지 않는다. 누락이나 불일치를 0 또는 정상으로 채우지 않는다.
 3. `npm run kr:paper-week -- "계획.json"`으로 로컬 자료를 확인한다. 합성 자료 5일이 같은 원금·비용으로 마지막 공통 종가까지 검산돼야 주간 모의 비교 완료다. 일별 확인이 5일이어도 주간 비교가 검산되지 않으면 성과를 내지 않는다. 만료 뒤에는 새 파일을 읽어 누락을 성공으로 바꾸지 않는다. 만료 예약을 놓친 경우는 [Windows 지침](https://github.com/sangsangbaksa-dev/Stock/blob/main/docs/krx-paper-week-windows-plan.md)대로 등록할 때 보존한 계획 SHA로만 최종 상태를 정리한다. 바뀐 파일을 다시 해시하지 않는다. 모의 검증은 `.env`를 읽지 않는다. 기본 저장 폴더를 바꿀 때는 실행 환경에 `MARKET_DESK_DIR`를 지정한다.
 
+Windows에서 모의 계산 경로만 먼저 확인하려면 Stock 폴더에서 `node scripts/krx-paper-self-check.mjs`를 실행한다. 가상 5일의 로컬 시연이며 예약 설치·활성화, 시세 요청, Claude 실행, 증권사 연결을 하지 않는다.
+
 Windows에서 일정만 미리 보고 기존 모의 예약 상태를 읽으려면 Stock 폴더의 PowerShell에서 실행한다. 예시 경로는 실제로 준비한 계획 파일의 경로로 바꾼다.
 
 ```powershell

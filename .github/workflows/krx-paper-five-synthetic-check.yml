@@ -2,8 +2,10 @@ name: KRX paper five synthetic sessions fixture
 on:
   pull_request:
     paths:
+      - 'scripts/krx-paper-self-check.mjs'
       - 'scripts/krx-paper-week.mjs'
       - 'scripts/krx-paper-week-windows-*.ps1'
+      - 'lib/krx-paper-synthetic-fixture.js'
       - 'lib/krx-paper-week.js'
       - 'lib/krx-paper-windows-preflight.js'
       - 'lib/krx-paper-metrics-commit.js'
