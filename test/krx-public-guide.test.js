@@ -57,9 +57,9 @@ test('local health, license, and selected graph evidence are documented as separ
   assert.match(copy,/claudeUseApproved/);
   assert.match(copy,/feed-blocked/);
   assert.match(copy,/krx-schedule\.ps1 -Mode Status/);
-  assert.match(copy,/task\.state=matched.*실제 시장 점검 성공이 아니다/);
-  assert.match(copy,/local\.receipt/);
-  assert.match(copy,/local\.feed/);
+  assert.match(copy,/예정 회차나 성공한 실행기 종료만으로 시세·모델·모의 검증을 확인했다고 보지 않는다/);
+  assert.match(copy,/scheduler-status\.json/);
+  assert.match(copy,/브라우저는 Windows PC를 실시간 확인하지 않는다/);
   const recorded=textFor(section('대시보드에 표시할 판단 기록'));
   assert.match(recorded,/불러온 실행 기록.*회차.*종목/);
   assert.match(recorded,/배정만으로 실제 실행을 증명하지 않는다/);
