@@ -1,0 +1,44 @@
+name: Market Desk 3D office
+on:
+  pull_request:
+    paths:
+      - 'public/office*'
+      - 'public/krx-review-roles.js'
+      - 'lib/krx-office-events.js'
+      - 'lib/krx-auto.js'
+      - 'lib/claude-subscription.js'
+      - 'scripts/krx-office*.mjs'
+      - 'scripts/build-pages.mjs'
+      - 'test/*office*.test.js'
+      - 'docs/krx-office.md'
+      - 'docs/krx-automation-benchmarks.md'
+      - '.github/workflows/market-desk-office.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'public/office*'
+      - 'lib/krx-office-events.js'
+      - 'scripts/krx-office*.mjs'
+      - '.github/workflows/market-desk-office.yml'
+permissions:
+  contents: read
+jobs:
+  local-observer:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: node --test test/office-state.test.js test/krx-office-events.test.js test/krx-office-automatic.test.js test/krx-auto-external-consent.test.js
+      - run: node scripts/krx-office.mjs --settings
+      - run: node build.mjs
+      - run: node --test test/pages-mirror.test.js
+      - run: node scripts/build-pages.mjs _office_demo

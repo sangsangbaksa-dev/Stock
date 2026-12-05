@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<meta name="referrer" content="no-referrer">
+<title>3D 에이전트 사무실 | Market Desk</title>
+<link rel="stylesheet" href="./office.css">
+<link rel="stylesheet" href="./office-scene.css">
+<script type="module" src="./office.js"></script>
+</head>
+<body class="office-body">
+<header class="office-top">
+  <a class="office-wordmark" href="/" data-office-public><span aria-hidden="true">◈</span> MARKET DESK</a>
+  <nav aria-label="Market Desk"><a href="/?view=overview" data-office-public>대시보드</a><a href="/?view=flow" data-office-public>연결도</a><a href="/?view=guide" data-office-public>운영 지침</a></nav>
+</header>
+<main class="office-main">
+  <header class="office-intro">
+    <div><p class="office-kicker">MARKET DESK / AGENT OPERATIONS</p>
+       <h1>에이전트 사무실<span>.</span></h1>
+       <p>역할들이 어디서 일하고 누구에게 검토를 넘기는지 한눈에 확인하세요.</p></div>
+    <p class="office-badge" id="office-mode" data-mode="waiting">연결 대기</p>
+  </header>
+  <div class="office-layout">
+    <section class="office-panel office-floor" aria-labelledby="office-floor-title">
+      <div class="office-panel-head"><div><p class="office-kicker">FLOOR 01</p><h2 id="office-floor-title">워크 플로어</h2></div>
+        <div class="office-controls" id="office-controls"><button id="office-demo" type="button">데모 재생</button>
+          <button id="office-pause" type="button" hidden>일시정지</button><button id="office-live" type="button" hidden>실시간 보기</button></div></div>
+      <div class="office-scene-wrap" id="office-scene" aria-label="3D 에이전트 좌석과 역할"></div>
+      <p class="office-caption"><span aria-hidden="true">◉</span> 캐릭터 동작은 이벤트를 시각화한 연출입니다. 자리 이동·대화 연출이 말의 내용이나 새로운 투자를 뜻하지 않습니다.</p>
+    </section>
+    <aside class="office-panel office-detail" aria-labelledby="office-detail-title">
+      <div class="office-panel-head"><div><p class="office-kicker">ROLE DIRECTORY</p><h2 id="office-detail-title">역할과 상태</h2></div></div>
+      <div class="office-role-detail"><h3 id="office-role-title">Claude Code 세션</h3><p id="office-role-model"></p><p id="office-role-task"></p></div>
+      <ul class="office-roles" id="office-roles" aria-label="역할 선택"></ul>
+    </aside>
+    <section class="office-panel office-timeline" aria-labelledby="office-log-title">
+      <div class="office-panel-head"><div><p class="office-kicker">RUN LOG</p><h2 id="office-log-title">활동 타임라인</h2></div>
+        <div class="office-logs-controls">
+          <label>세션 <select id="office-run" disabled><option>기록 없음</option></select></label>
+          <label>이벤트 <select id="office-filter"><option value="">전체</option><option value="work">작업</option><option value="handoff">인계</option><option value="error">오류</option></select></label>
+        </div></div>
+      <p class="office-caption" id="office-source" role="status">아직 확인된 활동이 없습니다.</p>
+      <p id="office-log-summary" class="office-caption"></p>
+      <div class="office-replay" id="office-replay" hidden><span id="office-replay-label"></span><button type="button" id="office-replay-exit">현재로 돌아가기</button></div>
+      <ol class="office-events" id="office-events"></ol>
+    </section>
+    <section class="office-panel office-setup" aria-labelledby="office-setup-title">
+      <p class="office-kicker">SUBSCRIPTION / LOCAL ONLY</p>
+      <h2 id="office-setup-title">내 Claude Code 연결</h2>
+      <p>실시간 상태는 Claude Code가 실행 중인 컴퓨터에만 표시합니다. 모델 API, 프롬프트·답변·터미널 출력 업로드는 사용하지 않습니다.</p>
+      <div class="office-local-address" id="office-local-link"><code id="office-local-url">http://127.0.0.1:4397/office.html</code><button type="button" id="office-copy-address">주소 복사</button><span id="office-copy-status" role="status"></span></div>
+      <p class="office-caption"><a href="/?view=guide" data-office-public>운영 지침의 설치 절차</a>를 따른 뒤 열면 됩니다. 모의 검토 화면이며 증권사 주문을 보내지 않습니다.</p>
+      <p class="office-caption"><a href="https://github.com/sangsangbaksa-dev/Stock/blob/main/docs/krx-automation-benchmarks.md">자동매매 도구 비교와 적용한 기능 ↗</a></p>
+    </section>
+  </div>
+  <noscript>3D 화면과 이벤트 목록을 보려면 JavaScript를 켜세요.</noscript>
+</main>
+</body>
+</html>
