@@ -1,0 +1,34 @@
+name: KRX paper five synthetic sessions fixture
+on:
+  pull_request:
+    paths:
+      - 'scripts/krx-paper-week.mjs'
+      - 'scripts/krx-paper-week-windows-*.ps1'
+      - 'lib/krx-paper-week.js'
+      - 'lib/krx-paper-windows-preflight.js'
+      - 'lib/krx-paper-metrics-commit.js'
+      - 'lib/krx-paper-replay.js'
+      - 'public/krx-paper-execution.js'
+      - 'public/krx-paper-week-evidence.js'
+      - 'test/windows/krx-paper-week-five-sessions-native.mjs'
+      - '.github/workflows/krx-paper-five-synthetic-check.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  completed-synthetic-local:
+    runs-on: windows-latest
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Verify five synthetic KST sessions using the original plan pin
+        shell: powershell
+        timeout-minutes: 4
+        env:
+          KRX_RUN_WINDOWS_FIVE_SYNTHETIC_FIXTURE: '1'
+        run: node --test test/windows/krx-paper-week-five-sessions-native.mjs

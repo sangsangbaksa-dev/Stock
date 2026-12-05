@@ -90,6 +90,8 @@ Claude Code는 구독 계정으로 로그인하고 추가 사용량 결제를 �
 
 `npm run kr:kis-capture`로 적법하게 저장한 KIS 분봉 캡처를 오프라인 검증합니다. [입력과 주의사항](docs/krx-kis-capture.md). 허가·사전 발급 토큰을 확인하는 [선택적 읽기 전용 요청 도구](docs/krx-kis-readonly-capture.md)는 공급자 자동 전환, 토큰 갱신, 실계좌 주문을 지원하지 않습니다. [오프라인 연결 준비 점검](docs/krx-kis-readiness.md)은 토큰이나 계정을 열지 않고 로컬 설정만 읽습니다.
 
+[검토권 기록](docs/krx-budget-receipt.md)은 로컬 예약 건수와 기록 시각만 화면에 불러옵니다. 실제 호출이나 청구량을 표시하지 않습니다.
+
 ### 5거래일 모의 검증
 
 `npm run kr:paper-week-demo`는 합성 자료만 사용하는 안전한 시연입니다. 적법한 로컬 입력과 확인한 5거래일 계획을 한 번 설정하면 수동 회차 검토 없이 처리합니다. [계획·입력·결과 안내](docs/krx-paper-week.md).

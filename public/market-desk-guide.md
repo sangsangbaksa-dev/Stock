@@ -191,7 +191,7 @@ npm run kr:schedule -- --day
 ```
 
 
-[운영 → 터미널 점검 상태](/?view=ops)의 `scheduler-status.json`은 마지막 예약 기록, `scheduler/day-report.json`은 장중 회차별 누락과 저장 결과다. 자동 점검 전체(`auto-status.json`), 지정 파일 처리(`auto-provided-status.json`), 모의 5거래일 상태는 따로 읽는다. 예정 회차나 성공한 실행기 종료만으로 시세·모델·모의 검증을 확인했다고 보지 않는다. 브라우저는 Windows PC를 실시간 확인하지 않는다. [자세한 설정](https://github.com/sangsangbaksa-dev/Stock/blob/main/docs/krx-windows-automation.md)
+[운영 → 터미널 점검 상태](/?view=ops)의 `scheduler-status.json`은 마지막 예약 기록, `scheduler/day-report.json`은 장중 회차별 누락과 저장 결과다. 자동 점검 전체(`auto-status.json`), 지정 파일 처리(`auto-provided-status.json`), 모의 5거래일 상태는 따로 읽는다. 예정 회차나 성공한 실행기 종료만으로 시세·모델·모의 검증을 확인했다고 보지 않는다. [검토권 기록](https://github.com/sangsangbaksa-dev/Stock/blob/main/docs/krx-budget-receipt.md)은 운영 화면에서 확인용 JSON만 열며 카드나 탭을 닫으면 사라진다. 실제 호출 횟수나 청구량은 아니다. 브라우저는 Windows PC를 실시간 확인하지 않는다. [자세한 설정](https://github.com/sangsangbaksa-dev/Stock/blob/main/docs/krx-windows-automation.md)
 
 일반은 npm run kr:claim -- full 점검파일.json, 긴급은 npm run kr:claim -- urgent 점검파일.json을 실행한다. claimed일 때만 반환된 symbols를 모델에 보낸다. 수동 긴급은 모델을 실제로 부르기 직전에 npm run kr:start -- 검토권ID 점검파일.json을 실행해 started인지 확인한다. 시작하지 않은 예약은 제한 시간 뒤 신호를 재배정할 수 있지만, 이미 시작했거나 호출 여부를 모르면 자동으로 다시 부르지 않는다.
 

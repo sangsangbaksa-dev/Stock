@@ -38,6 +38,8 @@ test('KRX graph keeps ordinary/urgent Claude and rules-only lanes separate from 
   assert.equal(krxFlowNodes.fable.tag,'Fable');
   assert.match(krxFlowNodes.gate.detail,new RegExp('기존 보유 전체.*최대 '+maxKrxHoldings+'종목'));
   assert.match(krxFlowNodes.gate.detail,/누락되거나.*모델을 호출하지 않습니다/);
+  assert.match(krxFlowNodes.gate.detail,/이상급등·위험 경보.*당일 위험 상태를 확인하지 못한.*신규 편입·확대를 보류/);
+  assert.match(krxFlowNodes.gate.detail,/기존 보유를 감시 대상에서 제외하지 않으며, 모의 축소는 별도로 검토/);
   assert.equal(krxFlowNodes.triage.summary,'토론 후보 0~'+maxKrxDebates+'종목');
   assert.match(krxFlowNodes.triage.detail,/후보가 0종목이면 토론·배심과 후속 모델 호출을 생략/);
   assert.match(krxFlowNodes.opus.detail,/토론·배심은 생략.*같은 신호를 일반 경로로 넘기지 않습니다/);
@@ -215,6 +217,7 @@ test('desktop and portrait share every connection; selecting a role retains an h
   const intro=byClass(graph,'krx-network-intro').children.map(node=>node.textContent).join(' ');
   assert.match(intro,/자동은 관찰 전용.*기록에서 종료.*모의 판단은 수동/);
   assert.match(intro,/원본 점검 파일이 없으면.*점검 상태만/);
+  assert.match(intro,/기록을 불러와도 점검·모델·주문을 실행하지 않습니다/);
   const paper=byClass(graph,'krx-network-paper');
   assert.ok(graph.children.indexOf(paper)<graph.children.indexOf(byClass(graph,'krx-network-viewport')));
   assert.match(paper.children[0].textContent,/별도.*모의 5거래일 검증/);
@@ -316,6 +319,8 @@ test('desktop and portrait share every connection; selecting a role retains an h
   assert.equal(badge.textContent,'한국장 · 실행 구조');
   assert.match(legend.children[2].textContent,/선은 실행 구조/);
   const importLink=byClass(graph,'krx-network-import');
+  assert.equal(importLink.textContent,'기록 불러오기');
+  assert.equal(importLink.events.click,undefined);
   assert.equal(importLink.href,'/?view=latest-decision');
   assert.equal(importLink.dataset.deskRoute,'latest-decision');
   const broker=byClass(graph,'krx-network-broker');

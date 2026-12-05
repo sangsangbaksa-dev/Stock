@@ -10,7 +10,7 @@ export const krxFlowNodes = {
   data:item('공개 시장 데이터 점검','로컬 터미널','시세원 이용 조건 · 완료 시세 · 관련 뉴스',
     '시세·뉴스 자동 이용 조건을 확인한 경로만 새로 조회합니다. 한국 주식 전체를 대상으로 연결된 국내 상장주 목록을 불러옵니다. 장외·비상장 주식은 검증된 시세가 없어 자동 분석에서 보류합니다. 신규 후보를 검토하기 전에 기존 보유나 모의 바스켓의 전 종목을 먼저 확인합니다. 완료 시세와 필수 일봉, 출처를 확인하며 오래되거나 상충하는 자료는 검토 근거로 쓰지 않습니다.','npm run kr:check'),
   gate:item('보유 전체 검증 후 검토','로컬 제한','보유 전체 · 운용 명령 · 비용·한도',
-    '기존 보유 전체(최대 '+maxKrxHoldings+'종목), 또는 설정된 보유가 없으면 모의 바스켓 전 종목을 검증합니다. 일부 보유가 누락되거나 최신 완료 시세·필수 일봉·필요한 보유 비중을 확인할 수 없으면 모델을 호출하지 않습니다. 검증 후에도 운용 명령, 거래비용과 Claude 사용량 기준을 충족해야 합니다. '+dailyLimit),
+    '기존 보유 전체(최대 '+maxKrxHoldings+'종목), 또는 설정된 보유가 없으면 모의 바스켓 전 종목을 검증합니다. 일부 보유가 누락되거나 최신 완료 시세·필수 일봉·필요한 보유 비중을 확인할 수 없으면 모델을 호출하지 않습니다. 이상급등·위험 경보가 있거나 당일 위험 상태를 확인하지 못한 종목은 신규 편입·확대를 보류합니다. 그 이유만으로 기존 보유를 감시 대상에서 제외하지 않으며, 모의 축소는 별도로 검토합니다. 검증 후에도 운용 명령, 거래비용과 Claude 사용량 기준을 충족해야 합니다. '+dailyLimit),
   sonnet:item('일반 자동 관찰','Sonnet','짧은 관찰 메모',
     '일반 검토 조건과 예약 한도를 충족한 종목만 전달합니다. 긴급으로 분류됐거나 확인이 보류된 긴급 신호는 일반 경로에서 제외합니다. 사용량이 빠듯하면 한 종목만 확인합니다. '+slotLimit+'를 적용하며, 실제 부여 횟수는 사용량과 자료에 따라 더 적을 수 있습니다.'),
   opus:item('긴급 자동 관찰','Opus','독립 위험 확인 · 토론·배심 없음',
@@ -228,7 +228,8 @@ function mountKrxFlow(graph, details, legend, badge) {
   const intro=el('div',null,'krx-network-intro');
   intro.append(el('strong','한국 주식 분석 맵'),el('span','보유 전 종목을 점검한 뒤 목적에 맞는 경로로 나뉩니다.'),
     el('span','자동은 관찰 전용이며 기록에서 종료합니다. 모의 판단은 수동 검토 경로에서만 합니다.'),
-    el('span','원본 점검 파일이 없으면 모델 호출이나 규칙 관찰을 하지 않고 점검 상태만 남깁니다.'));
+    el('span','원본 점검 파일이 없으면 모델 호출이나 규칙 관찰을 하지 않고 점검 상태만 남깁니다.'),
+    el('span','이 화면에서 기록을 불러와도 점검·모델·주문을 실행하지 않습니다.'));
   const view=el('div',null,'krx-network-view');
   view.setAttribute('role','group');
   view.setAttribute('aria-label','마인드맵 크기');
@@ -266,7 +267,7 @@ function mountKrxFlow(graph, details, legend, badge) {
     jumpButtons.set(key,target);
     routes.append(target);
   }
-  const importLink=el('a','결과 불러오기','krx-network-import');
+  const importLink=el('a','기록 불러오기','krx-network-import');
   importLink.href='/?view=latest-decision';
   importLink.dataset.deskRoute='latest-decision';
   routes.append(importLink);
