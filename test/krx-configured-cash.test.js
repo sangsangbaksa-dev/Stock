@@ -1,7 +1,7 @@
 import {krxEntryPolicy} from '../lib/krx-universe.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {mkdir,mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
+import {mkdir,mkdtemp,readdir,readFile,rm,writeFile} from 'node:fs/promises';
 import {spawnSync} from 'node:child_process';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
@@ -11,7 +11,7 @@ import {krxPortfolioBaseline,planKrxPortfolio} from '../public/krx-sweep.js';
 import {krxBarMs,krxReviewPolicy,priceOrigin} from '../public/trade-case.js';
 import {matchesInstalledHoldings} from '../lib/krx-budget-store.js';
 import {createHash} from 'node:crypto';
-import {prepareKrxScaleApproval,saveKrxScaleApproval} from '../lib/krx-manual-proof.js';
+import {pinKrxIndependentEvidence,prepareKrxScaleApproval,saveKrxScaleApproval} from '../lib/krx-manual-proof.js';
 
 const symbol='005930', day='2026-12-04', checkedAt=day+'T00:32:00.000Z', now=new Date(day+'T00:32:01.000Z');
 const usage={checkedAt,sessionPct:10,weeklyPct:10,fableWeeklyPct:10,observedBps:0};
@@ -152,4 +152,87 @@ test('urgent review remains observation-only for a fully cash configured paper p
   const denied=run('--validate',output,source);
   assert.equal(denied.status,1);
   assert.match(denied.stderr,/첫 모의 편입은 일반 수동 검토/);
+});
+
+test('paper liquidation is not an account update; fresh confirmed cash can re-enter by ordinary review, never by urgent review',async t=>{
+  const root=await mkdtemp(join(tmpdir(),'stock-cash-re-entry-'));
+  t.after(()=>rm(root,{recursive:true,force:true}));
+  const scope=join(root,'kr'),installed=join(scope,'positions.json'),input=join(root,'packet.json'),proposal=join(root,'result.json');
+  await mkdir(scope);
+  const put=(path,data)=>writeFile(path,JSON.stringify(data));
+  const read=async path=>JSON.parse(await readFile(path,'utf8'));
+  const run=(date,...args)=>{
+    const preload='data:text/javascript,'+encodeURIComponent(`
+      const D=Date,at=${JSON.stringify(date+'T00:32:01.000Z')};
+      globalThis.Date=class extends D{constructor(...a){super(...(a.length?a:[at]));} static now(){return D.parse(at)}};
+      globalThis.fetch=()=>{throw Error('Synthetic CLI fixture must not contact external services')};
+    `);
+    return spawnSync(process.execPath,['--import',preload,cli,...args],{encoding:'utf8',timeout:5000,env:{MARKET_DESK_DIR:root,
+      ...(process.platform==='win32'&&process.env.SystemRoot?{SystemRoot:process.env.SystemRoot}:{})}});
+  };
+  const success=r=>{assert.ifError(r.error);assert.equal(r.status,0,r.stderr);return JSON.parse(r.stdout);};
+  const stage=async(date,weights,urgent=false)=>{
+    const p=packet(weights),fictional='9F1234',origin=priceOrigin(fictional);
+    const check=date+'T00:32:00.000Z',quote=date+'T00:30:00.000Z',filingId=date.replaceAll('-','')+'999999';
+    const currentBps=weights[fictional]??0;
+    p.draft.checkedAt=check;
+    const row=Object.assign(p.draft.rows[0],{symbol:fictional,quoteAt:quote,currentBps});
+    p.paperBasket={holdings:[{symbol:fictional,paperBps:800}]};
+    p.review=[fictional];p.universe.dates.KOSPI=date;
+    p.entryEligibility={[fictional]:{policy:krxEntryPolicy,market:'KOSPI',group:'ST',day:date,block:null}};
+    p.facts=[{symbol:fictional,fresh:true,move:currentBps?-.025:.025}];p.daily=[{symbol:fictional,sessions:25}];
+    p.roundTripCostBps={[fictional]:20};p.priceEvidenceIds={[fictional]:origin};
+    const filing={filingId,symbol:fictional,corpCode:'99999999',publishedDate:date,title:'합성 회귀 공시',
+      url:'https://dart.fss.or.kr/dsaf001/main.do?rcpNo='+filingId};
+    p.independentEvidence=pinKrxIndependentEvidence([row],[{version:1,source:'OpenDART',complete:true,day:date,
+      checkedAt:quote,currentMaterial:[filing]}],check);
+    const independentId=p.independentEvidence[fictional][0].id;
+    const targetBps=currentBps?0:500;
+    if(urgent){p.mode='urgent';Object.assign(row,{route:'urgent',trigger:'price'});}
+    const decision={...row,route:urgent?'urgent':'debate',targetBps,reason:'합성 판단',invalidate:'합성 근거 변경',
+      tradeCase:{horizonSessions:5,roundTripCostBps:20,grossEdgeBps:40,basis:'합성 비교'},
+      ...(urgent?{riskReview:{role:'독립 위험',verdict:'allow',origin,targetBps,note:'모의 자료'}}:{
+        evidenceBasis:{priceId:origin,independentId,support:'합성 독립 자료'},
+        votes:['증거','위험'].map(voter=>({voter,action:currentBps?'sell':'buy',origins:[origin]}))})};
+    const raw=JSON.stringify(p);await writeFile(input,raw);
+    await put(join(scope,date+'-usage.json'),{...usage,checkedAt:check});
+    return {p,decision,raw,fictional};
+  };
+  const friday='2026-12-04',monday='2026-12-07',tuesday='2026-12-08',held={'9F1234':800};
+  const claim=(date,mode='full')=>run(date,'--claim-daily',mode,input);
+  const validate=date=>run(date,'--validate',proposal,input);
+
+  await put(installed,held);
+  const exit=await stage(friday,held);
+  const exitClaim=success(claim(friday));assert.equal(exitClaim.mode,'claimed');
+  await put(proposal,{...exit.p.draft,claimId:exitClaim.claimId,rows:[exit.decision]});
+  const exitPath=success(validate(friday)).ledger,exitLedger=await read(exitPath);
+  assert.deepEqual(exitLedger.result.rows.map(r=>[r.currentBps,r.targetBps]),[[800,0]]);
+  assert.deepEqual(await read(installed),held); // A recorded proposal does not install or fill a position.
+  const stale=claim(monday);
+  assert.equal(stale.status,1);assert.match(stale.stderr,/새 한국장 점검/); // Friday's input cannot authorize Monday.
+
+  const urgent=await stage(monday,{},true);
+  assert.equal(success(claim(monday,'urgent')).mode,'observe'); // Still configured as holding.
+  await rm(installed);
+  assert.equal(success(claim(monday,'urgent')).mode,'observe'); // Missing account is not cash.
+  await put(installed,{}); // Independently confirmed paper baseline, not derived from the proposal.
+  const emergency=success(claim(monday,'urgent'));assert.equal(emergency.mode,'claimed');
+  success(run(monday,'--start-urgent',emergency.claimId,input));
+  await put(proposal,{...urgent.p.draft,claimId:emergency.claimId,rows:[urgent.decision]});
+  assert.match(validate(monday).stderr,/첫 모의 편입은 일반 수동 검토/);
+  assert.equal((await readdir(join(scope,'decisions'))).length,1);
+
+  const entry=await stage(tuesday,{}),entryClaim=success(claim(tuesday));assert.equal(entryClaim.mode,'claimed');
+  assert.notEqual(entryClaim.claimId,exitClaim.claimId);
+  await put(proposal,{...entry.p.draft,claimId:entryClaim.claimId,rows:[entry.decision]});
+  assert.match(validate(tuesday).stderr,/범위를 벗어났거나 승인이 없습니다/);
+  const receipt={claimId:entryClaim.claimId,packetHash:createHash('sha256').update(entry.raw).digest('hex'),claimedSymbols:[entry.fictional]};
+  await saveKrxScaleApproval(scope,prepareKrxScaleApproval(entry.raw,{
+    claimId:receipt.claimId,symbol:entry.fictional,minTargetBps:500,maxTargetBps:500,reviewNote:'합성 독립 위험 승인',
+  },receipt,new Date(tuesday+'T00:32:01.000Z')));
+  const entryPath=success(validate(tuesday)).ledger;
+  assert.deepEqual((await read(entryPath)).result.rows.map(r=>[r.currentBps,r.targetBps]),[[0,500]]);
+  assert.notEqual(entryPath,exitPath);assert.deepEqual(await read(exitPath),exitLedger);
+  assert.deepEqual(await read(installed),{}); // Re-entry is also only a paper proposal.
 });
