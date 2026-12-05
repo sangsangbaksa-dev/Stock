@@ -12,7 +12,8 @@ if ($Mode -eq 'Status') {
     return
 }
 $node = (Get-Command node.exe -CommandType Application | Select-Object -First 1).Source
-$sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+$identity = [Security.Principal.WindowsIdentity]::GetCurrent()
+$sid = $identity.User.Value
 
 function Convert-KrxTaskTime($Value) {
     if (-not $Value) { return $null }
@@ -23,6 +24,35 @@ function Convert-KrxTaskTime($Value) {
         return ([DateTimeOffset]::Parse([string]$Value, [Globalization.CultureInfo]::InvariantCulture,
             [Globalization.DateTimeStyles]::AssumeLocal)).ToUniversalTime().ToString('o')
     } catch { return $null }
+}
+
+# Normalize only native scheduler representations of the exact current
+# principal. Never resolve a name supplied by a registered task.
+function Convert-KrxDoctorPrincipal($XmlPrincipal, $NativePrincipal, [string]$CurrentSid, $CurrentIdentity) {
+    $ids = @([string]$XmlPrincipal.UserId, [string]$NativePrincipal.UserId) | Where-Object { $_ }
+    $matchingUser = @($ids).Count -gt 0
+    $name = $null
+    foreach ($id in $ids) {
+        if ($id -ieq $CurrentSid) { continue }
+        # Only compare a qualified account name returned by the current
+        # Windows token. A short name, group, or foreign SID is not resolved.
+        if ($id -notmatch '^[^\\]+\\[^\\]+$') { $matchingUser = $false; break }
+        if ($null -eq $name) { $name = [string]$CurrentIdentity.Name }
+        if (-not $name -or $id -ine $name) { $matchingUser = $false; break }
+    }
+    $xmlLogon = [string]$XmlPrincipal.LogonType
+    $nativeLogon = [string]$NativePrincipal.LogonType
+    $xmlLevel = [string]$XmlPrincipal.RunLevel
+    $nativeLevel = [string]$NativePrincipal.RunLevel
+    $interactive = (($xmlLogon -ceq 'InteractiveToken') -or (-not $xmlLogon -and $nativeLogon)) -and
+        (-not $nativeLogon -or $nativeLogon -cin @('Interactive', 'InteractiveToken', '3'))
+    $limited = (($xmlLevel -ceq 'LeastPrivilege') -or (-not $xmlLevel -and $nativeLevel)) -and
+        (-not $nativeLevel -or $nativeLevel -cin @('Limited', 'LeastPrivilege', '0'))
+    @{
+        userSid = if ($matchingUser) { $CurrentSid } else { '' }
+        logonType = if ($interactive) { 'InteractiveToken' } else { '' }
+        runLevel = if ($limited) { 'LeastPrivilege' } else { '' }
+    }
 }
 
 function Get-KrxTaskDoctorSnapshot {
@@ -40,7 +70,7 @@ function Get-KrxTaskDoctorSnapshot {
         $principals = @($definition.Principals.ChildNodes | Where-Object NodeType -EQ 'Element')
         $action = $definition.Actions.Exec
         $trigger = $definition.Triggers.TimeTrigger
-        $principal = $definition.Principals.Principal
+        $principal = Convert-KrxDoctorPrincipal $definition.Principals.Principal $task.Principal $sid $identity
         $settings = $definition.Settings
         $info = Get-ScheduledTaskInfo -TaskName $taskName -TaskPath $taskPath -ErrorAction Stop
         return @{

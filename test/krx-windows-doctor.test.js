@@ -19,6 +19,7 @@ test('matched definition reports native result separately and does not disclose 
   const result=examine({nodePath:'c:/Program Files/nodejs/NODE.EXE',workingDirectory:'D:/stock & desk/'});
   assert.equal(result.state,'matched');
   assert.deepEqual(result.issues,[]);
+  assert.deepEqual(result.principalChecks,{single:true,identity:true,interactive:true,leastPrivilege:true});
   assert.deepEqual(result.lastResult,{state:'scheduler-never-run',code:'0x00041303'});
   assert.equal(result.lastRunAt,null);
   assert.equal(result.nextRunAt,'2026-12-07T00:32:00.000Z');
@@ -44,6 +45,10 @@ test('doctor detects wrong checkout, pasted arguments, extra actions, and elevat
   for(const change of [
     {principalCount:2},{userSid:'S-1-5-21-9999-9999-9999-1000'},{logonType:'Password'},{runLevel:'HighestAvailable'},
   ]) assert.deepEqual(examine(change).issues,['principal-mismatch']);
+  const system=inspectKrxWindowsTask({...installed,definition:{...definition,userSid:'S-1-5-18'}},
+    {...expected,userSid:'S-1-5-18'});
+  assert.deepEqual(system.principalChecks,{single:true,identity:false,interactive:true,leastPrivilege:true});
+  assert.deepEqual(system.issues,['principal-mismatch']);
 });
 
 test('doctor accepts equivalent ISO durations but rejects skipped, shifted, or catch-up policy',()=>{

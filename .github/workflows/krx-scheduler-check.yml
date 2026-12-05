@@ -52,7 +52,10 @@ jobs:
               if ($info.NextRunTime -lt (Get-Date).AddSeconds(-5)) { throw 'No future run was registered' }
               ./scripts/krx-schedule.ps1 -Mode Status
               $check = (./scripts/krx-schedule.ps1 -Mode Doctor) | ConvertFrom-Json
-              if ($check.task.state -ne 'matched') { throw ('Preflight found unexpected drift: ' + ($check.task.issues -join ', ')) }
+              if ($check.task.state -ne 'matched') {
+                  $flags = $check.task.principalChecks | ConvertTo-Json -Compress
+                  throw ('Preflight found unexpected drift: ' + ($check.task.issues -join ', ') + '; principal checks: ' + $flags)
+              }
               if ($check.local.feed.sourceRecorded -or $check.local.feed.externalModelApproved) { throw 'Fixture unexpectedly approved a feed' }
               Disable-ScheduledTask -TaskName $taskName -TaskPath '\' | Out-Null
               $disabled = (./scripts/krx-schedule.ps1 -Mode Doctor) | ConvertFrom-Json
