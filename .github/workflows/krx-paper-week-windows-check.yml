@@ -1,0 +1,89 @@
+name: KRX paper week Windows fixture
+on:
+  pull_request:
+    paths:
+      - 'lib/krx-paper-week*.js'
+      - 'scripts/krx-paper-week*'
+      - 'test/krx-paper-week*.test.js'
+      - '.github/workflows/krx-paper-week-windows-check.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Run paper-window fixtures
+        run: node --test test/krx-paper-week-windows.test.js
+      - name: Verify isolated disabled registration, duplicate rejection and no evaluation launch
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $name = 'MarketDesk-KRX-Paper-5'
+          $path = '\'
+          $created = $false
+          if (Get-ScheduledTask | Where-Object TaskName -EQ $name) { throw 'Unexpected existing paper task in isolated runner' }
+          $fixture = Join-Path $env:RUNNER_TEMP 'paper week manifest & fixture.json'
+          $env:MARKET_DESK_DIR = Join-Path $env:RUNNER_TEMP 'paper-evaluation-no-launch'
+          $calendar = [ordered]@{}
+          $date = [DateTime]::UtcNow.AddHours(9).Date.AddDays(10)
+          while ($calendar.Count -lt 5) {
+              if ($date.DayOfWeek -ne 'Saturday' -and $date.DayOfWeek -ne 'Sunday') {
+                  $calendar[$date.ToString('yyyy-MM-dd')] = @{ open='09:00'; close='15:30' }
+              }
+              $date = $date.AddDays(1)
+          }
+          $deadline = $date.ToString('yyyy-MM-dd') + 'T00:00:00.000Z'
+          @{
+              version=1
+              kind='krx-paper-week-plan'
+              weekId='windows-ci-no-launch'
+              calendar=$calendar
+              expiresAt=$deadline
+              evidenceDirectory='paper-ci-evidence'
+          } | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $fixture -Encoding Ascii
+          $digest = (Get-FileHash -LiteralPath $fixture -Algorithm SHA256).Hash.ToLowerInvariant()
+          try {
+              [xml]$plan = (./scripts/krx-paper-week-windows-plan.ps1 -Manifest $fixture) -join "`n"
+              if ($plan.Task.Settings.Enabled -ne 'false' -or (Get-ScheduledTask | Where-Object TaskName -EQ $name)) {
+                  throw 'Default Plan did not remain disabled/read-only'
+              }
+              $status = ./scripts/krx-paper-week-windows-plan.ps1 -Mode Install -Manifest $fixture
+              $created = $true
+              if ($status.TaskName -ne $name -or $status.Enabled -or $status.State -ne 'Disabled' -or $status.PaperEvaluationProven) {
+                  throw 'Install did not report a disabled, non-proven registration'
+              }
+              $task = Get-ScheduledTask -TaskName $name -TaskPath $path
+              $fixedArguments = 'scripts/krx-paper-week.mjs "' + [IO.Path]::GetFullPath($fixture) + '" --manifest-sha256=' + $digest
+              if (@($task.Actions).Count -ne 1 -or $task.Actions.Arguments -cne $fixedArguments) {
+                  throw 'An unexpected action was registered'
+              }
+              $readback = ./scripts/krx-paper-week-windows-plan.ps1 -Mode Status
+              if ($readback.State -ne 'Disabled' -or $readback.Enabled) { throw 'Status did not match native disabled task' }
+              $duplicateRejected = $false
+              try { ./scripts/krx-paper-week-windows-plan.ps1 -Mode Install -Manifest $fixture }
+              catch { $duplicateRejected = $_.Exception.Message -match 'already exists' }
+              if (-not $duplicateRejected) { throw 'An attempted duplicate was not rejected' }
+              # Change bytes but not parsed JSON. Manual invocation with the
+              # registered pin must fail before writing any evaluation state.
+              Add-Content -LiteralPath $fixture -Value ' ' -Encoding Ascii
+              $originalErrorAction = $ErrorActionPreference
+              try {
+                  $ErrorActionPreference = 'Continue'
+                  & node.exe scripts/krx-paper-week.mjs $fixture "--manifest-sha256=$digest" 2>$null | Out-Null
+                  $mismatchExit = $LASTEXITCODE
+              } finally { $ErrorActionPreference = $originalErrorAction }
+              if ($mismatchExit -eq 0) { throw 'A substituted manifest was accepted by the pinned call' }
+              if (Test-Path $env:MARKET_DESK_DIR) { throw 'The paper evaluator unexpectedly ran' }
+          } finally {
+              if ($created -or (Get-ScheduledTask | Where-Object TaskName -EQ $name)) {
+                  Unregister-ScheduledTask -TaskName $name -TaskPath $path -Confirm:$false
+              }
+          }

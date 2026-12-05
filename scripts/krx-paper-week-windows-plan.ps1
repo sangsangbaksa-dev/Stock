@@ -1,0 +1,139 @@
+[CmdletBinding()]
+param(
+    [ValidateSet('Plan','Install','Status')][string]$Mode = 'Plan',
+    [string]$Manifest
+)
+
+$ErrorActionPreference = 'Stop'
+if ($env:OS -ne 'Windows_NT') { throw 'A Windows PowerShell session is required.' }
+$taskName = 'MarketDesk-KRX-Paper-5'
+$taskPath = '\'
+$checkout = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
+
+function Get-PaperWeekTaskStatus {
+    $task = Get-ScheduledTask -TaskName $taskName -TaskPath $taskPath -ErrorAction Stop
+    $info = Get-ScheduledTaskInfo -TaskName $taskName -TaskPath $taskPath -ErrorAction Stop
+    [PSCustomObject]@{
+        TaskName = $taskName
+        State = [string]$task.State
+        Enabled = [string]$task.State -ne 'Disabled'
+        LastRunTime = $info.LastRunTime
+        LastTaskResult = $info.LastTaskResult
+        NextRunTime = $info.NextRunTime
+        NumberOfMissedRuns = $info.NumberOfMissedRuns
+        PaperEvaluationProven = $false
+    }
+}
+
+function Test-PaperWeekRegistration($Envelope, [string]$ManifestPath, [string]$ExpectedNode,
+    [string]$ExpectedSid, [string]$ExpectedCheckout, [string]$ExpectedName) {
+    # Prefix avoids PowerShell's automatic JSON ISO-date conversion, which
+    # otherwise loses the exact text (and fractional seconds) in some versions.
+    $expiryToken = [string]$Envelope.expiryToken
+    $manifestHash = [string]$Envelope.manifestSha256
+    if ($Envelope.version -ne 1 -or $Envelope.kind -cne 'krx-paper-week-registration' -or
+        $Envelope.taskName -cne $ExpectedName -or $manifestHash.Length -ne 64 -or $manifestHash -cnotmatch '^[a-f0-9]{64}$' -or
+        $expiryToken -cnotmatch '^utc@\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{3})?Z$') { return $false }
+    try {
+        [xml]$xml = [string]$Envelope.xml
+        $definition = $xml.Task
+        $settings = $definition.Settings
+        $actions = @($definition.Actions.ChildNodes | Where-Object NodeType -EQ 'Element')
+        $principals = @($definition.Principals.ChildNodes | Where-Object NodeType -EQ 'Element')
+        $triggers = @($definition.Triggers.ChildNodes | Where-Object NodeType -EQ 'Element')
+        $expiresAt = $expiryToken.Substring(4)
+        $deadline = [DateTimeOffset]::Parse($expiresAt, [Globalization.CultureInfo]::InvariantCulture)
+        $current = [DateTimeOffset]::UtcNow
+        if ($deadline -le $current -or $deadline -gt $current.AddDays(29) -or $actions.Count -ne 1 -or
+            $actions[0].LocalName -cne 'Exec' -or $principals.Count -ne 1 -or $triggers.Count -lt 1 -or $triggers.Count -gt 7) { return $false }
+        $exec = $actions[0]
+        $principal = $principals[0]
+        $arguments = 'scripts/krx-paper-week.mjs "' + $ManifestPath + '" --manifest-sha256=' + $manifestHash
+        if ([string]$definition.RegistrationInfo.URI -cne ('\' + $ExpectedName) -or
+            [string]$exec.Command -ine $ExpectedNode -or [string]$exec.WorkingDirectory -ine $ExpectedCheckout -or
+            [string]$exec.Arguments -cne $arguments -or [string]$principal.UserId -cne $ExpectedSid -or
+            [string]$principal.LogonType -cne 'InteractiveToken' -or [string]$principal.RunLevel -cne 'LeastPrivilege' -or
+            [string]$settings.Enabled -cne 'false' -or [string]$settings.AllowStartOnDemand -cne 'false' -or
+            [string]$settings.WakeToRun -cne 'false' -or [string]$settings.StartWhenAvailable -cne 'false' -or
+            [string]$settings.MultipleInstancesPolicy -cne 'IgnoreNew' -or [string]$settings.ExecutionTimeLimit -cne 'PT4M') { return $false }
+        $terminalCount = 0
+        $reconcileStart = [DateTimeOffset]::FromUnixTimeSeconds([long][Math]::Ceiling($deadline.ToUnixTimeMilliseconds()/1000))
+        foreach ($trigger in $triggers) {
+            if ($trigger.LocalName -cne 'TimeTrigger' -or
+                [string]$trigger.StartBoundary -cnotmatch '^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$' -or
+                [string]$trigger.Enabled -cne 'true') { return $false }
+            $at = [DateTimeOffset]::Parse([string]$trigger.StartBoundary, [Globalization.CultureInfo]::InvariantCulture)
+            $triggerId = $trigger.GetAttribute('id')
+            if ($at -lt $current.AddSeconds(-5)) { return $false }
+            if ($triggerId -ceq 'PaperExpiryReconcile') {
+                $terminalCount++
+                $end = [DateTimeOffset]::Parse([string]$trigger.EndBoundary, [Globalization.CultureInfo]::InvariantCulture)
+                if ($at -ne $reconcileStart -or $end -ne $reconcileStart.AddMinutes(4) -or $trigger.Repetition) { return $false }
+            } elseif ($triggerId -or [string]$trigger.EndBoundary -cne $expiresAt -or $at -ge $deadline) { return $false }
+            elseif ($trigger.Repetition -and ([string]$trigger.Repetition.Interval -cne 'PT30M' -or
+                [string]$trigger.Repetition.Duration -cnotmatch '^PT(?:31|61|91|121|151|181)M$' -or
+                [string]$trigger.Repetition.StopAtDurationEnd -cne 'false')) { return $false }
+        }
+        return $terminalCount -eq 1
+    } catch { return $false }
+}
+
+if ($Mode -eq 'Status') { Get-PaperWeekTaskStatus; return }
+if (-not $Manifest) { $Manifest = Join-Path $checkout '.market-desk\kr\paper-week-plan.json' }
+$manifestPath = [IO.Path]::GetFullPath($Manifest)
+if ($manifestPath -notmatch '^[a-zA-Z]:\\' -or $manifestPath.Substring(2).Contains(':') -or
+    -not (Test-Path -LiteralPath $manifestPath -PathType Leaf)) { throw 'A local paper-week JSON manifest is required.' }
+$node = (Get-Command node.exe -CommandType Application | Select-Object -First 1).Source
+$sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+$encoding = [Console]::OutputEncoding
+try {
+    [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false)
+    $planner = Join-Path $PSScriptRoot 'krx-paper-week-windows-plan.mjs'
+    if ($Mode -eq 'Plan') {
+        & $node $planner $sid $manifestPath
+        if ($LASTEXITCODE -ne 0) { throw 'Could not create the disabled Windows paper week plan.' }
+        return
+    }
+    $lines = & $node $planner $sid $manifestPath '--registration-envelope'
+    if ($LASTEXITCODE -ne 0 -or -not $lines) { throw 'Could not create the disabled Windows paper week plan.' }
+    $envelope = ($lines -join "`n") | ConvertFrom-Json
+} finally { [Console]::OutputEncoding = $encoding }
+
+$executor = Join-Path $checkout 'scripts\krx-paper-week.mjs'
+$executorItem = Get-Item -LiteralPath $executor -ErrorAction Stop
+if ($executorItem.PSIsContainer -or ($executorItem.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0 -or
+    -not (Test-PaperWeekRegistration $envelope $manifestPath $node $sid $checkout $taskName)) {
+    throw 'The paper week task definition was not eligible for registration. Nothing was changed.'
+}
+$existing = @(Get-ScheduledTask -ErrorAction Stop | Where-Object {
+    if ($_.TaskName -eq $taskName) { return $true }
+    foreach ($action in $_.Actions) {
+        $where = ([string]$action.WorkingDirectory).TrimEnd([char[]]@([char]92,[char]47))
+        if ($where -ieq $checkout.TrimEnd([char[]]@([char]92,[char]47)) -and
+            [string]$action.Arguments -match '(?:^|[\s"])scripts[\\/]krx-paper-week\.mjs(?:[\s"]|$)') { return $true }
+    }
+    return $false
+})
+if ($existing.Count -gt 0) { throw 'A paper week task already exists. It was not changed.' }
+if ((Get-FileHash -Algorithm SHA256 -LiteralPath $manifestPath).Hash -ine $envelope.manifestSha256) {
+    throw 'The paper week manifest changed while preparing registration. Nothing was changed.'
+}
+
+# TASK_CREATE refuses an existing task even if it appears after the read-only
+# duplicate check. Ignore registration triggers defensively; the XML is disabled.
+$service = New-Object -ComObject 'Schedule.Service'
+$service.Connect()
+$folder = $service.GetFolder($taskPath)
+$createOnly = 0x2 -bor 0x20
+$interactiveToken = 3
+try {
+    $registered = $folder.RegisterTask($taskName, [string]$envelope.xml, $createOnly, $sid, $null, $interactiveToken, $null)
+} catch {
+    throw 'The disabled paper week task could not be registered. Existing tasks were not overwritten.'
+}
+if ($null -eq $registered) { throw 'Registration could not be confirmed. Check Status before retrying.' }
+if ($registered.Enabled) {
+    $registered.Enabled = $false
+    throw 'Windows did not preserve the disabled definition. Check Status before continuing.'
+}
+Get-PaperWeekTaskStatus

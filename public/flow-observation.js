@@ -26,6 +26,7 @@ export function importedFreshness(value,now=Date.now()) {
 
 const healthOutcomes={
   closed:'거래 시간 외 또는 휴장으로 점검하지 않음',busy:'다른 점검 진행 중',duplicate:'이미 확인한 구간',
+  'feed-blocked':'시세원 이용 권한 미확인으로 확인을 중단함',
   'no-data':'새 점검 자료 없음','check-error':'시세 점검 실패','rules-error':'규칙 관찰 파일 생성 실패',
   stale:'과거 자료로 규칙 관찰',rules:'규칙 관찰 파일 저장',watched:'자동 관찰 파일 저장',
   'partial-watch':'일부 요청에만 자동 관찰 응답','no-opinion':'Claude가 관찰 의견을 남기지 않음',
@@ -81,8 +82,9 @@ export function parseFlowImport(input,{now=Date.now()}={}) {
     const health=parseKrxHealth(input,{now});
     // No time- or filename-based joins: the status file carries no reliable symbol/result identity.
     return {state:null,record:freeze({
-      kind:'health',label:'자동 점검 상태',at:health.finishedAt,rows:[],nodes:[],
-      status:healthOutcomes[health.state],model:health.modelReview||null,
+      kind:'health',label:health.source==='provided'?'지정 파일 점검 상태':'자동 점검 상태',at:health.finishedAt,rows:[],nodes:[],
+      status:healthOutcomes[health.state]??'확인 가능한 결과 기록 없음',model:health.modelReview||null,
+      healthSource:health.source,readiness:health.readiness||null,
       startedAt:health.startedAt,finishedAt:health.finishedAt,
       cycleSeconds:Math.floor((Date.parse(health.finishedAt)-Date.parse(health.startedAt))/1000),
     })};
