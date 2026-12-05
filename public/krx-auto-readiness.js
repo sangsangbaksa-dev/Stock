@@ -4,6 +4,7 @@ const fields=['state','nextSlotAt','usageExpiresAt','recoveryPending','failureKi
 const labels=new Map([
   ['disabled','자동 모델 꺼짐'],['stopped','오늘 자동 모델 중지'],['schedule-unknown','확인된 다음 슬롯 없음'],
   ['usage-required','다음 슬롯 전 사용량 기록 갱신 필요'],['budget-blocked','다음 슬롯의 로컬 한도 또는 운용 조건 미충족'],
+  ['feed-blocked','시세원의 자동 조회·외부 모델 이용 조건 확인 필요'],
   ['conditional','다음 슬롯에서 신호·인증·한도 재확인 필요'],['unavailable','로컬 운영 상태 확인 불가'],
 ]);
 const failures=new Map([

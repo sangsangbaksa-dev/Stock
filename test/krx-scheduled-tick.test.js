@@ -261,3 +261,45 @@ global.fetch=async()=>{throw Error('unexpected network request')};`);
   assert.equal(control.health.readiness.failureKind,'auth-error',JSON.stringify(control));
   assert.ok((await readdir(kr)).includes('2026-12-04-auto-stop.json'));
 });
+
+test('a scheduled scan with no valid provider grant records a blocked slot, with zero network or model attempts',async t=>{
+  const root=await mkdtemp(join(tmpdir(),'krx-feed-permission-'));
+  t.after(()=>rm(root,{recursive:true,force:true}));
+  const kr=join(root,'kr'),preload=join(root,'time.mjs'),network=join(root,'fetch.log');
+  await mkdir(kr,{recursive:true});
+  await writeFile(preload,`
+import {appendFileSync} from 'node:fs';
+const RealDate=Date;const fixed=RealDate.parse('2026-12-04T00:32:00.000Z');
+global.Date=class extends RealDate {constructor(...args){super(...(args.length?args:[fixed]));}static now(){return fixed;}};
+global.fetch=async()=>{appendFileSync(${JSON.stringify(network)},'unexpected');throw Error('unexpected network request')};`);
+  const cli=fileURLToPath(new URL('../scripts/krx-schedule.mjs',import.meta.url));
+  const env={...process.env,MARKET_DESK_DIR:root,KRX_AUTO_ENABLED:'true',
+    MARKET_DESK_CLAUDE:process.execPath,NODE_OPTIONS:'--import='+pathToFileURL(preload).href};
+  const {hasKrxFeedAccess}=await import('../lib/krx-feed-access.js');
+  const now=new Date('2026-12-04T00:32:00.000Z'),file=join(kr,'feed-access.json');
+  const ref={version:1,provider:'naver-stock',scope:'automated-quotes-and-news-analysis',
+    authorizationRef:'fictional fixture, not a live grant',validThrough:'2026-12-04',claudeUseApproved:false};
+  assert.equal(await hasKrxFeedAccess(kr,now),false);
+  for (const bad of [
+    {...ref,validThrough:'2026-12-03'}, {...ref,validThrough:'2026-11-31'}, {...ref,scope:'manual only'},
+    {...ref,authorizationRef:' '}, {...ref,provider:'unknown'}, {...ref,claudeUseApproved:'true'},
+  ]){
+    await writeFile(file,JSON.stringify(bad));
+    assert.equal(await hasKrxFeedAccess(kr,now),false);
+  }
+  const parsed=await exec(process.execPath,[cli],{env}).catch(e=>e);
+  assert.equal(parsed.code,1);
+  assert.deepEqual(JSON.parse(parsed.stdout).attempts,[{mode:'normal',state:'feed-blocked',ok:false}]);
+  const health=JSON.parse(await readFile(join(kr,'auto-status.json'),'utf8'));
+  assert.equal(health.state,'feed-blocked');assert.equal(health.readiness.state,'feed-blocked');
+  await assert.rejects(readFile(network),{code:'ENOENT'});
+  assert.ok(!(await readdir(kr)).some(f=>f.endsWith('auto-stop.json')));
+  await writeFile(file,JSON.stringify(ref));
+  assert.equal(await hasKrxFeedAccess(kr,now),true);
+  assert.equal(await hasKrxFeedAccess(kr,now,{forModel:true}),false);
+  const status=JSON.parse((await exec(process.execPath,[cli,'--status'],{env})).stdout);
+  assert.deepEqual(status.feed,{sourceRecorded:true,externalModelApproved:false});
+  assert.doesNotMatch(JSON.stringify(status),/fictional fixture/);
+  await writeFile(file,JSON.stringify({...ref,claudeUseApproved:true}));
+  assert.equal(await hasKrxFeedAccess(kr,now,{forModel:true}),true);
+});

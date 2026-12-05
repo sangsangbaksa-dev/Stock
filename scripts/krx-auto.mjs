@@ -1,6 +1,7 @@
 import {execFileSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {resolve} from 'node:path';
+import {hasKrxFeedAccess} from '../lib/krx-feed-access.js';
 import {saveRuleObservation} from '../lib/krx-fallback.js';
 import {runKrxScreenedAutomatic} from '../lib/krx-auto.js';
 import {recoverKrxSlot} from '../lib/krx-auto-recovery.js';
@@ -19,8 +20,12 @@ if (extra.length||file?.startsWith('--')) {
     file,
     checkMarket:()=>JSON.parse(execFileSync(process.execPath,[fileURLToPath(new URL('./krx-check.mjs',import.meta.url)),'check'],
       {encoding:'utf8',timeout:240000,stdio:['ignore','pipe','inherit']})),
-    runClaude:enabled&&!rulesOnly ? packet=>runKrxScreenedAutomatic(root,packet) : null,
-    getReadiness:input=>readKrxAutoReadiness(root,{...input,enabled}),
+    runClaude:enabled&&!rulesOnly ? async packet=>{
+      if(!file&&!await hasKrxFeedAccess(root,new Date(),{forModel:true}))return {mode:'observe',reason:'시세원 자동 이용 권한 미확인 · 보관 자료는 로컬 규칙만 사용'};
+      return runKrxScreenedAutomatic(root,packet);
+    } : null,
+    getReadiness:async input=>readKrxAutoReadiness(root,{...input,enabled,
+      feedBlocked:input.source==='scheduled'&&!await hasKrxFeedAccess(root,input.now,{forModel:enabled})}),
     rulesOnly:saveRuleObservation,
     recoverDuplicate:(packet,current)=>recoverKrxSlot(root,packet,current),
   });
@@ -33,7 +38,8 @@ if (extra.length||file?.startsWith('--')) {
   }
   if (!statusSaved) process.exitCode=1;
   if (failed) {
-    console.error(health.state==='check-error'?'시세 점검이 실패했습니다. 같은 슬롯은 재시도할 수 있습니다.':
+    console.error(health.state==='feed-blocked'?'자동 이용 권한이 확인된 시세원이 없어 조회하지 않았습니다.':
+      health.state==='check-error'?'시세 점검이 실패했습니다. 같은 슬롯은 재시도할 수 있습니다.':
       '규칙 관찰 파일을 만들지 못했습니다. 입력한 점검 파일과 로컬 저장 권한을 확인하세요.');
     process.exitCode=1;
   }

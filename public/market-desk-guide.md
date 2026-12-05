@@ -152,7 +152,7 @@ claude
 
 npm run kr:universe는 한국투자증권의 국내 상장주 목록과 총종목 수을 확인한다. npm run kr:sectors는 KRX KIND에서 업종을 불러온다. kr:check는 이를 자동 대조하고 국내 주식 후보별 30분봉·완료 일봉·최근 기사 목록을 확인한다. 직접 지정한 업종 예외는 .market-desk/kr/sectors.json, 현재 모의 비중은 positions.json에 적는다. 파일이 없으면 참고 바스켓만 사용한다. 빈 객체({}) 또는 전 종목 비중 0은 확인한 전액 현금으로 처리한다. 첫 모의 편입은 일반 수동 검토권과 기존 비용·독립 검증을 통과한 경우에만 가능하다. 업종 누락은 임의 보완하지 않는다. 당시 바스켓이 있으면 점검 JSON의 paperReplaySnapshot을 보존한다.
 
-Windows 개인 PC에서 저장소를 최신화하고 PowerShell의 `.\scripts\krx-schedule.ps1 -Mode Plan`으로 확인한 뒤 `-Mode Install`로 등록한다. 이전 예약은 먼저 중지한다. 현재 로그인 계정에서 매시 02분과 32분에 관찰하고, 놓친 회차는 다시 돌리지 않는다. 오류가 나면 같은 시작 구간에서 규칙으로만 한 번 복구한다. Claude를 쓰는 경우에만 .env에 KRX_AUTO_ENABLED=true 및 MARKET_DESK_CLAUDE의 공식 실행 경로를 설정한다. 추가 사용량 결제와 API 전환은 하지 않는다.
+Windows 개인 PC에서 저장소를 최신화하고 PowerShell의 `.\scripts\krx-schedule.ps1 -Mode Plan`으로 확인한 뒤 `-Mode Install`로 등록한다. 이전 예약은 먼저 중지한다. 현재 로그인 계정에서 매시 02분과 32분에 관찰하고, 놓친 회차는 다시 돌리지 않는다. 오류가 나면 같은 시작 구간에서 규칙으로만 한 번 복구한다. 시세·뉴스 자동 이용 권한이 확인되지 않으면 네이버 시세원으로 새 요청을 보내지 않는다. 외부 모델 처리 권한을 확인하고 Claude를 쓰는 경우에만 .env에 KRX_AUTO_ENABLED=true 및 MARKET_DESK_CLAUDE의 공식 실행 경로를 설정한다. 추가 사용량 결제와 API 전환은 하지 않는다.
 
 `npm run kr:schedule -- --status`는 마지막 예약 기록, `npm run kr:schedule -- --day`는 장중 회차별 누락과 저장 결과를 보여 준다. 터미널 점검 상태에서는 scheduler-status.json과 scheduler/day-report.json을 불러올 수 있지만, 브라우저가 Windows PC를 실시간 확인하지는 않는다. 예약은 주문이나 비중 변경을 하지 않는다. [자세한 설정](https://github.com/sangsangbaksa-dev/Stock/blob/main/docs/krx-windows-automation.md)
 

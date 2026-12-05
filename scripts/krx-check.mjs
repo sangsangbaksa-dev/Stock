@@ -15,6 +15,7 @@ import {fetchKindIndustries,listingIndustry} from '../lib/krx-industries.js';
 import {claimedKrxSignals,readKrxBudgetStatus} from '../lib/krx-budget-store.js';
 import {krxCoverage} from '../lib/krx-coverage.js';
 import {buildSearchUniverse} from '../lib/krx-market-catalog.js';
+import {hasKrxFeedAccess} from '../lib/krx-feed-access.js';
 import {readKrxOperatingCalendar} from '../lib/krx-market-calendar.js';
 import {acquireKrxScanLock,acquireKrxUsageLock} from '../lib/krx-scan-lock.js';
 import {krxPortfolioBaseline,planKrxPortfolio,validKrxPositions} from '../public/krx-sweep.js';
@@ -88,6 +89,7 @@ async function scan() {
     // has become unavailable in the meantime. Recovery revalidates its contents.
     const entries=await readdir(folder);
     if(entries.includes(basename(slotFile)))return {mode:'duplicate',file:slotFile,nextModelSlotAt};
+    if(!await hasKrxFeedAccess(root,now))return {mode:'feed-blocked',nextModelSlotAt};
     const timing=await sessionTiming(now,calendar);
     const {dates,listings,counts,universeCapturedAt}=await loadUniverse();
     if (Object.values(dates).some(date=>date!==timing.day)) throw Error('연결된 국내 상장주 목록의 거래일이 모두 오늘이어야 합니다.');

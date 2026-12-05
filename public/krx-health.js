@@ -5,7 +5,7 @@ import {krxReadinessLabel,normaliseKrxAutoReadiness} from './krx-auto-readiness.
 const fields=['version','kind','market','source','state','startedAt','finishedAt'];
 const states=new Map([
   ['closed','시장 시간 외 또는 휴장'],['busy','다른 점검이 진행 중'],['duplicate','이미 점검한 슬롯'],
-  ['no-data','새 점검에 쓸 데이터 없음'],['check-error','시세 점검 실패'],['rules-error','규칙 관찰 파일 생성 실패'],
+  ['feed-blocked','시세원 자동 이용 권한 미확인'],['no-data','새 점검에 쓸 데이터 없음'],['check-error','시세 점검 실패'],['rules-error','규칙 관찰 파일 생성 실패'],
   ['stale','과거 자료의 규칙 관찰'],['rules','규칙 관찰 저장'],['watched','Claude 관찰 저장'],
   ['partial-watch','Claude 일부 종목만 관찰'],['no-opinion','Claude 의견 없음'],
 ]);

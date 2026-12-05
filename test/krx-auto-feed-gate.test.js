@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
-import {mkdtemp,readFile,readdir,rm,writeFile} from 'node:fs/promises';
+import {mkdtemp,mkdir,readFile,readdir,rm,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {fileURLToPath,pathToFileURL} from 'node:url';
@@ -9,6 +9,9 @@ import {fileURLToPath,pathToFileURL} from 'node:url';
 test('a conflicting completed index bar stops the real scheduled CLI before creating a slot file',async t=>{
   const dir=await mkdtemp(join(tmpdir(),'krx-auto-feed-'));
   t.after(()=>rm(dir,{recursive:true,force:true}));
+  await mkdir(join(dir,'kr'),{recursive:true});
+  await writeFile(join(dir,'kr','feed-access.json'),JSON.stringify({version:1,provider:'naver-stock',
+    scope:'automated-quotes-and-news-analysis',claudeUseApproved:false,validThrough:'2026-12-31',authorizationRef:'fixture only'}));
   const preload=join(dir,'feed.mjs'),trace=join(dir,'requests.log');
   await writeFile(preload,`
     import {appendFileSync} from 'node:fs';
@@ -44,7 +47,7 @@ test('a conflicting completed index bar stops the real scheduled CLI before crea
   assert.equal(output.health.state,'check-error');
   assert.equal(output.health.source,'scheduled');
   assert.equal(output.statusSaved,true);
-  assert.deepEqual((await readdir(join(dir,'kr'))).sort(),['2026-12-04','auto-status.json']);
+  assert.deepEqual((await readdir(join(dir,'kr'))).sort(),['2026-12-04','auto-status.json','feed-access.json']);
   assert.deepEqual(await readdir(join(dir,'kr','2026-12-04')),['.scan-lock.sqlite']);
   assert.deepEqual(JSON.parse(await readFile(join(dir,'kr','auto-status.json'),'utf8')),output.health);
   assert.equal((await readFile(trace,'utf8')).trim(),'/chart/domestic/index/KOSPI/minute30');
