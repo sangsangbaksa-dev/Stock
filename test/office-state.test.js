@@ -1,0 +1,73 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {officeAllRuns,officeDemoEvents,officeIsLoopback,officeRuns,readOfficeSnapshot,reduceOffice} from '../public/office-state.js';
+const start=Date.parse('2026-12-05T12:30:00.000Z');
+const at=seconds=>new Date(start+1000*seconds).toISOString();
+const event=(sec,role,kind,run='fixture',target)=>({at:at(sec),role,kind,run,...(target?{target}:{})});
+const state=(events,sec,extra)=>reduceOffice(events,{mode:'live',run:'fixture',now:start+sec*1000,...extra});
+const role=(s,n)=>s.agents.find(a=>a.role===n);
+test('loopback only, reject protocol lookalikes and ignore unknown or future private payloads',()=>{
+  for(const link of ['https://stock-market-desk-phi.vercel.app/office.html','http://localhost:4397/',
+    'http://127.0.0.1:4398/','https://127.0.0.1:4397/','http://127.0.0.1.evil.test:4397/']){
+    assert.equal(officeIsLoopback(new URL(link)),false);
+  }
+  assert.equal(officeIsLoopback(new URL('http://127.0.0.1:4397/office.html')),true);
+  const piece=event(1,'session','work');
+  const raw={version:1,mode:'live',source:'claude-code-hooks',serverAt:at(5),events:[
+    {...piece,tool_input:{account:'NEVER DISPLAY'},transcript_path:'PRIVATE.TXT'},
+    event(6,'fake-role','work'),event(5,'session','fake'),
+    event(12,'session','work'),event(3,'session','handoff','fixture','unknown'),
+  ]};
+  assert.deepEqual(readOfficeSnapshot(raw)?.events,[piece]);
+  assert.equal(readOfficeSnapshot({...raw,mode:'demo'}),null);
+  assert.equal(readOfficeSnapshot({...raw,serverAt:'bad'}),null);
+});
+test('observed role motion, actual handoff, and uncertain or ended runs render differently',()=>{
+  const events=[event(0,'session','start'),event(2,'evidence-juror','start'),
+    event(5,'evidence-juror','work'),event(7,'evidence-juror','handoff','fixture','session')];
+  assert.equal(role(state(events,3),'evidence-juror').status,'walking');
+  assert.equal(role(state(events,6),'evidence-juror').status,'working');
+  assert.deepEqual(state(events,8).lastHandoff,{from:'evidence-juror',to:'session',at:at(7)});
+  assert.equal(role(state(events,8),'evidence-juror').status,'talking');
+  assert.equal(role(state(events,8,{stale:true}),'evidence-juror').status,'stale');
+  assert.equal(state(events,8,{stale:true}).lastHandoff,null);
+  assert.equal(state(events,70).lastHandoff,null);
+  assert.equal(role(state(events,100),'session').status,'idle');
+  assert.equal(role(state([...events,event(9,'session','work')],100),'session').status,'stale');
+  const ended=state([...events,event(15,'session','end')],18,{stale:true});
+  assert.equal(role(ended,'session').status,'stopped');
+  assert.equal(role(ended,'evidence-juror').status,'stopped');
+});
+test('session scoping prevents other runs and replay future events contaminating a snapshot',()=>{
+  const first='fixture',next='later';
+  const e=[event(8,'evidence-juror','work',first),event(9,'scheduled-normal','start',next),
+    event(10,'scheduled-normal','end',next)];
+  assert.deepEqual(officeRuns(e).map(row=>row[0]),[next,first]);
+  assert.equal(role(state(e,10),'scheduled-normal').status,'idle');
+  assert.equal(role(state(e,9,{run:next}),'scheduled-normal').status,'walking');
+  assert.equal(role(reduceOffice(e.slice(0,2),{mode:'replay',run:next,now:start+9000}),'scheduled-normal').status,'walking');
+});
+test('no demo work before opt-in and every demo record is confined to a dedicated run',()=>{
+  assert.deepEqual(reduceOffice([],{mode:'waiting'}).events,[]);
+  assert.equal(reduceOffice([],{mode:'waiting'}).agents.every(a=>a.status==='idle'),true);
+  const e=officeDemoEvents(start,40);
+  assert.ok(e.some(row=>row.kind==='handoff'));
+  assert.ok(e.every(row=>row.run==='demo'));
+  assert.deepEqual(officeDemoEvents(start,-1),[]);
+  assert.equal(e.at(-1)?.kind,'end');
+});
+
+
+test('combined office view shows simultaneous validated roles without ending unrelated runs',()=>{
+  const manual='fixture',automatic='other';
+  const events=[event(0,'session','start',manual),event(5,'risk-juror','work',manual),
+    event(6,'scheduled-normal','start',automatic),event(7,'scheduled-normal','end',automatic)];
+  const all=state(events,8,{run:officeAllRuns});
+  assert.equal(role(all,'scheduled-normal').status,'stopped');
+  assert.equal(role(all,'risk-juror').status,'working');
+  assert.equal(all.events.length,4);
+  assert.equal(role(state(events,98,{run:officeAllRuns}),'risk-juror').status,'stale');
+  const e=[...events,event(9,'evidence-juror','start','third'),event(10,'session','end',manual)];
+  assert.equal(role(state(e,10,{run:officeAllRuns}),'evidence-juror').status,'walking');
+  assert.equal(role(state(e,10,{run:officeAllRuns}),'risk-juror').status,'stopped');
+});

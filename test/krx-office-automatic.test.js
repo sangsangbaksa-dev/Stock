@@ -1,0 +1,108 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {once} from 'node:events';
+import {EventEmitter} from 'node:events';
+import {mkdtemp,rm,writeFile} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {setTimeout as wait} from 'node:timers/promises';
+import {runKrxAutomatic} from '../lib/krx-auto.js';
+import {seoulDay} from '../lib/krx-universe.js';
+import {readOfficeState} from '../lib/krx-office-events.js';
+import {subscriptionClient} from '../lib/claude-subscription.js';
+
+const now=new Date('2026-12-03T09:32:00.000+09:00'), symbol='005930';
+const validReply=[{symbol,thesis:'제한된 모의 관찰',risk:'대안 신호',invalidation:'가격 기준'}];
+function officeToggle(t,enabled){
+  const prior=process.env.MARKET_DESK_OFFICE_ENABLED;
+  if(enabled===undefined)delete process.env.MARKET_DESK_OFFICE_ENABLED;
+  else process.env.MARKET_DESK_OFFICE_ENABLED=enabled?'true':'false';
+  t.after(()=>{if(prior===undefined)delete process.env.MARKET_DESK_OFFICE_ENABLED;else process.env.MARKET_DESK_OFFICE_ENABLED=prior;});
+}
+async function setup(t,urgent=false){
+  const folder=await mkdtemp(join(tmpdir(),'krx-office-scheduled-'));
+  t.after(()=>rm(folder,{recursive:true,force:true}));
+  const file=join(folder,'point-in-time.json'),out=join(folder,'office-events');
+  const packet={mode:urgent?'urgent':'full',reviewPolicy:4,budgetPolicy:'subscription-local-v4',
+    portfolioBaseline:{version:1,source:'paper',symbols:[symbol]},paperBasket:{holdings:[{symbol}]},
+    review:[symbol],roundTripCostBps:{[symbol]:30},facts:[{symbol,fresh:true}],daily:[{symbol,sessions:22}],
+    draft:{market:'KRX',version:1,reviewPolicy:4,state:'complete',checkedAt:now.toISOString(),
+      rows:[{symbol,currentBps:0,route:urgent?'urgent':'skip',quoteAt:new Date(+now-2*60000).toISOString(),
+        ...(urgent?{trigger:'price'}:{})}]}};
+  await writeFile(file,JSON.stringify(packet));
+  await writeFile(join(folder,seoulDay(now)+'-usage.json'),JSON.stringify({
+    checkedAt:now.toISOString(),sessionPct:10,weeklyPct:20,fableWeeklyPct:30,usedToday:0,
+  }));
+  const end=new Date(+now+10_000);
+  return {exec:(clientFactory,options={})=>runKrxAutomatic(folder,file,{now,clientFactory,...options}),
+    state:()=>readOfficeState(out,end),folder};
+}
+
+test('opted-in ordinary dispatch publishes once on actual spawn, only later ends, and is not duplicated by the same slot',async t=>{
+  officeToggle(t,true);
+  const {exec,state}=await setup(t),ready=new EventEmitter();
+  let calls=0,resolveReply,invoked;
+  const started=once(ready,'actual-lifecycle-fixture');
+  const factory=()=>({verify(){},ask(model,prompt,onSpawn){
+    calls++;invoked=model;
+    assert.equal(typeof onSpawn,'function');
+    assert.match(prompt.task,/paper watchlist/);
+    onSpawn();onSpawn(); // idempotent even if the adapter reports twice.
+    ready.emit('actual-lifecycle-fixture');
+    return new Promise(resolve=>{resolveReply=resolve;});
+  }});
+  const run=exec(factory);
+  await Promise.race([started,run.then(()=>{throw Error('fixture never launched');})]);
+  let first;
+  for(let i=0;i<25;i++){
+    first=await state();if(first.events.length)break;await wait(10);
+  }
+  assert.deepEqual(first.events.map(e=>[e.role,e.kind]),[['scheduled-normal','start']]);
+  resolveReply(validReply);
+  assert.equal((await run).mode,'watched');
+  assert.equal(invoked,'claude-sonnet-5-5');
+  const complete=(await state()).events;
+  assert.deepEqual(complete.map(e=>[e.role,e.kind]),[['scheduled-normal','start'],['scheduled-normal','end']]);
+  assert.equal(complete[0].run,complete[1].run);
+  assert.doesNotMatch(JSON.stringify(complete),/005930|대안 신호|가격 기준|point-in-time|claude-sonnet/);
+  assert.equal((await exec(factory)).mode,'observe');
+  assert.equal(calls,1);assert.deepEqual((await state()).events,complete);
+});
+
+test('no schedule intent, auth probe, disabled opt-in, or rejected spawn creates activity',async t=>{
+  officeToggle(t,undefined);
+  const disabled=await setup(t),denied=await setup(t),missing=await setup(t);
+  assert.equal((await disabled.exec(()=>({verify(){},ask(model,prompt,onSpawn){
+    assert.equal(onSpawn,undefined);return validReply;
+  }}))).mode,'watched');
+  assert.deepEqual((await disabled.state()).events,[]);
+  process.env.MARKET_DESK_OFFICE_ENABLED='true';
+  assert.equal((await denied.exec(()=>({verify(){},ask(){assert.fail('permission denial must block dispatch');}}),
+    {authorizeDispatch:()=>false})).mode,'observe');
+  assert.deepEqual((await denied.state()).events,[]);
+  assert.equal((await missing.exec(()=>({verify(){},ask(){throw Error('could not spawn');}}))).failureKind,'dispatch-uncertain');
+  assert.deepEqual((await missing.state()).events,[]);
+});
+
+test('opted-in urgent CLI process with an invalid response is labeled an error without payload',async t=>{
+  officeToggle(t,true);
+  const {exec,state}=await setup(t,true);
+  const result=await exec(()=>({verify(){},ask(model,_prompt,onSpawn){
+    assert.equal(model,'claude-opus-5-5');onSpawn();
+    return {unexpected:'raw response field cannot appear'};
+  }}));
+  assert.equal(result.failureKind,'response-error');
+  const {events}=await state();
+  assert.deepEqual(events.map(e=>[e.role,e.kind]),[['scheduled-urgent','start'],['scheduled-urgent','error']]);
+  assert.equal(events[0].run,events[1].run);
+  assert.doesNotMatch(JSON.stringify(events),/unexpected|raw response|claude-opus/);
+});
+
+test('process adapter signals OS spawn separately from successful Claude response',async t=>{
+  const {folder}=await setup(t);
+  let actualSpawned=0,missingSpawned=0;
+  await assert.rejects(subscriptionClient({binary:process.execPath}).ask('claude-sonnet-5-5',{},()=>actualSpawned++));
+  await assert.rejects(subscriptionClient({binary:join(folder,process.platform==='win32'?'absent.exe':'absent')})
+    .ask('claude-sonnet-5-5',{},()=>missingSpawned++));
+  assert.deepEqual([actualSpawned,missingSpawned],[1,0]);
+});

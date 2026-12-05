@@ -21,10 +21,10 @@ test('static mirror keeps navigable project-prefixed assets, offline panels and 
   await writeFile(join(source,'.env'),'PRIVATE_TEST_FILE');
   await buildPages(target,source);
   const names=new Set(await readdir(target));
-  for(const forbidden of ['latest-export.json','.env','api','account.js','commands.js','owner-passkey-client.js','member.js'])
+  for(const forbidden of ['latest-export.json','.env','api','account.js','commands.js','owner-passkey-client.js','member.js','office-state','krx-office.mjs','krx-office-hook.mjs'])
     assert.equal(names.has(forbidden),false);
   assert.ok(names.has('.nojekyll'));
-  for(const file of ['index.html','desk.html','guide.html']){
+  for(const file of ['index.html','desk.html','guide.html','office.html']){
     const html=await text(target,file);
     assert.match(html,/GitHub Pages 미러 · 정적 읽기 전용/);
     assert.match(html,/form-action 'none'; connect-src 'self'/);
@@ -50,6 +50,10 @@ test('static mirror keeps navigable project-prefixed assets, offline panels and 
   assert.match(desk,/https:\/\/stock-market-desk-phi\.vercel\.app\/\?view=account/);
   assert.doesNotMatch(desk+landing,/<form|type="password"|id="command-unlock"/);
   assert.match(desk,/\?view=human-guide/);
+  assert.match(landing,/href="\/Stock\/office.html"/);
+  assert.match(desk,/href="\/Stock\/office.html"/);
+  assert.doesNotMatch(await text(target,'office.html'),/href="http:\/\/127\.0\.0\.1/);
+  assert.match(await text(target,'market-desk-guide.md'),/\]\(\/Stock\/office.html\)/);
   assert.match(desk,/불러온 상태는 이 탭의 메모리에만 표시합니다/);
   assert.match(await text(target,'app.js'),/server=\{mode:'setup',market:'KRX'\};/);
   assert.match(await text(target,'market-desk-guide.md'),/\]\(\/Stock\/desk.html\?view=flow\)/);
@@ -113,4 +117,19 @@ test('disabled Pages still builds, and publication only accepts the authorized p
   assert.equal((await pagesPublicationStatus(response(200,{public:true,html_url:source,build_type:'workflow'}))).ready,true);
   await assert.rejects(pagesPublicationStatus(response(403,{})),/Could not verify/);
   await assert.rejects(pagesPublicationStatus(response(200,{public:true,html_url:'https://different.github.io/Stock/'})),/Unexpected GitHub Pages destination/);
+});
+
+
+test('the static office and navigation build identically from a CRLF checkout',async t=>{
+  const temp=await sandbox(t),source=join(temp,'source'),lf=join(temp,'lf'),crlf=join(temp,'crlf');
+  await cp(new URL('../public/',import.meta.url),source,{recursive:true});
+  await buildPages(lf,source);
+  for(const file of await readdir(source)){
+    if(!/\.(html|md|css|js)$/.test(file))continue;
+    const path=join(source,file),data=(await readFile(path,'utf8')).replace(/\r?\n/g,'\r\n');
+    await writeFile(path,data);
+  }
+  await buildPages(crlf,source);
+  for(const file of ['index.html','desk.html','landing.js','office.html','office.js','market-desk-guide.md'])
+    assert.equal(await text(crlf,file),await text(lf,file),file);
 });

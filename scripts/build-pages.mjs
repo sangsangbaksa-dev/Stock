@@ -12,7 +12,8 @@ const assets=[
   'krx-budget.js','krx-coverage.js','krx-dispatch-record.js','krx-health.js','krx-industry.js',
   'krx-paper-execution.js','krx-paper-week-evidence.js','krx-result.js','krx-review-roles.js','krx-scheduler-report.js',
   'krx-subinterval-drawdown.js','krx-sweep.js','krx-watch-status.js','landing.css','landing.html',
-  'landing.js','market-desk-guide.md','market-scope.js','navigation.js','ops-budget-receipt-panel.js',
+  'landing.js','market-desk-guide.md','market-scope.js','navigation.js','office.html','office.css','office.js',
+  'office-state.js','office-scene.js','office-scene.css','ops-budget-receipt-panel.js',
   'ops-observation-policy.js','performance-attribution.js','style.css','teams.js','trade-case.js',
   'universe.css','universe.js',
 ];
@@ -91,7 +92,7 @@ function transform(file,value){
   }else if(file==='flow.js'){
     value=value.replaceAll("'/?view=",`'${base}desk.html?view=`);
   }else if(file==='market-desk-guide.md'){
-    value=value.replaceAll('](/?view=',`](${base}desk.html?view=`);
+    value=value.replaceAll('](/?view=',`](${base}desk.html?view=`).replaceAll('](/office.html)',`](${base}office.html)`);
   }else if(file==='landing.js'){
     value=unique(value,"  if(url.pathname!=='/' || url.searchParams.has('view')) return null;\n  const view=legacySections.get(url.hash.slice(1));",
       `  if(!['${base}','${base}index.html','${base}landing.html'].includes(url.pathname)) return null;\n  const view=legacySections.get(url.searchParams.get('view'))??legacySections.get(url.hash.slice(1));`);
@@ -106,7 +107,8 @@ export async function buildPages(output,source=fileURLToPath(new URL('../public/
   for(const file of assets){
     const path=join(source,file),info=await lstat(path);
     if(!info.isFile()||info.nlink!==1||info.size<1||info.size>1024*1024)throw Error('Unexpected public asset');
-    const contents=transform(file,await readFile(path,'utf8'));
+    // Windows Git checkouts may use CRLF; source markers and static output are canonical LF.
+    const contents=transform(file,(await readFile(path,'utf8')).replace(/\r\n/g,'\n'));
     const target=file==='index.html'?'desk.html':file;
     await writeFile(join(output,target),contents,{flag:'wx'});
     if(file==='landing.html')await copyFile(join(output,target),join(output,'index.html'));

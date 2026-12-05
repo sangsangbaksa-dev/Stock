@@ -2,3 +2,4 @@
 .vercel/
 node_modules/
 .market-desk/
+.claude/settings.local.json
