@@ -20,3 +20,17 @@ export function performanceAttribution(comparison,account) {
   return {baselineReturn:baselinePnl/initialCapital,baselinePnl,
     aiDelta:aiDeltaPnl===null?null:aiDeltaPnl/initialCapital,aiDeltaPnl,appliedRounds};
 }
+
+// Classify the evidence shown by the renderer without changing any replay result.
+export function paperPerformancePresentation(comparison,book,{now=Date.now()}={}) {
+  const krx=comparison?.market==='KRX';
+  const openingUnverified=krx&&['pending','unfilled'].includes(comparison.initialStatus);
+  const explicitCash=krx&&comparison.initialStatus==='cash';
+  const latest=book?.history?.at(-1), stamp=Date.parse(latest?.t), age=now-stamp;
+  const canShowValuation=!!book&&!openingUnverified&&Number.isFinite(book.equity)&&
+    Number.isFinite(age)&&age>=0&&(!krx||latest.t===comparison.asOf&&latest.value===book.equity);
+  const valuationGap=krx&&book?.valuationCurrent===false&&!openingUnverified;
+  return {openingUnverified,explicitCash,canShowValuation,valuationGap,
+    historical:canShowValuation&&(valuationGap||age>=30*60*1000),
+    at:canShowValuation?latest.t:null};
+}

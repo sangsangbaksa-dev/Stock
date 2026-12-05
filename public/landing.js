@@ -2,7 +2,7 @@
 // the bare root is served this landing page, without routing arbitrary fragments.
 const legacySections=new Map([
   ['overview','overview'],['performance','overview'],['universe','universe'],['latest-decision','latest-decision'],
-  ['comparison','comparison'],['portfolio','portfolio'],['flow','flow'],['team','team'],['ops','ops'],['guide','guide'],['commands','commands'],['account','account'],
+  ['comparison','comparison'],['portfolio','portfolio'],['flow','flow'],['team','team'],['ops','ops'],['guide','guide'],['human-guide','human-guide'],['commands','commands'],['account','account'],
 ]);
 
 export function legacyLandingTarget(href){

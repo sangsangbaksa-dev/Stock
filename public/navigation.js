@@ -2,7 +2,7 @@ const overview = 'overview';
 const flowAnchors = new Set(['#krx-flow-common','#krx-flow-auto','#krx-flow-rules','#krx-flow-manual']);
 const legacy = new Map([['performance', overview], ['latest-decision', 'latest-decision'],
   ['universe', 'universe'], ['comparison', 'comparison'], ['portfolio', 'portfolio'],
-  ['flow', 'flow'], ['team', 'team'], ['ops', 'ops'], ['guide', 'guide'], ['commands', 'commands']]);
+  ['flow', 'flow'], ['team', 'team'], ['ops', 'ops'], ['guide', 'guide'], ['human-guide', 'human-guide'], ['commands', 'commands']]);
 
 export function readDeskView(url, available) {
   const query = url.searchParams.get('view');

@@ -20,7 +20,7 @@ test('static mirror keeps navigable project-prefixed assets, offline panels and 
   await writeFile(join(source,'.env'),'PRIVATE_TEST_FILE');
   await buildPages(target,source);
   const names=new Set(await readdir(target));
-  for(const forbidden of ['latest-export.json','.env','api','account.js','commands.js','owner-passkey-client.js'])
+  for(const forbidden of ['latest-export.json','.env','api','account.js','commands.js','owner-passkey-client.js','member.js'])
     assert.equal(names.has(forbidden),false);
   assert.ok(names.has('.nojekyll'));
   for(const file of ['index.html','desk.html','guide.html']){
@@ -47,7 +47,8 @@ test('static mirror keeps navigable project-prefixed assets, offline panels and 
   assert.equal((landing.match(/href="\/Stock\/desk.html\?view=/g)||[]).length>=11,true);
   assert.match(desk,/https:\/\/stock-market-desk-phi\.vercel\.app\/\?view=commands/);
   assert.match(desk,/https:\/\/stock-market-desk-phi\.vercel\.app\/\?view=account/);
-  assert.doesNotMatch(desk,/<form|type="password"|id="command-unlock"/);
+  assert.doesNotMatch(desk+landing,/<form|type="password"|id="command-unlock"/);
+  assert.match(desk,/\?view=human-guide/);
   assert.match(desk,/불러온 상태는 이 탭의 메모리에만 표시합니다/);
   assert.match(await text(target,'app.js'),/server=\{mode:'setup',market:'KRX'\};/);
   assert.match(await text(target,'market-desk-guide.md'),/\]\(\/Stock\/desk.html\?view=flow\)/);

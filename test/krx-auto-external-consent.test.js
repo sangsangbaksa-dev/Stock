@@ -10,11 +10,12 @@ import {krxReviewPolicy} from '../public/trade-case.js';
 import {krxBudgetId} from '../public/krx-budget.js';
 import {krxEntryPolicy} from '../lib/krx-universe.js';
 
-const date='2026-12-04',checkedAt=date+'T00:32:00.000Z',quoteAt=date+'T00:30:00.000Z',symbol='9F0001';
+const date='2026-12-04',normalCheckedAt=date+'T00:32:00.000Z',quoteAt=date+'T00:30:00.000Z',symbol='9F0001';
 const cli=fileURLToPath(new URL('../scripts/krx-auto.mjs',import.meta.url));
 const fixtureGrant={version:1,provider:'naver-stock',scope:'automated-quotes-and-news-analysis',
   authorizationRef:'local-record-for-synthetic-fixture',validThrough:date,claudeUseApproved:true};
 async function prepare(t,{grant=fixtureGrant,revocation,mutation}={}){
+  const checkedAt=mutation==='late-slot'?date+'T00:59:59.900Z':normalCheckedAt;
   const root=await mkdtemp(join(tmpdir(),'krx-model-scope-'));
   t.after(()=>rm(root,{recursive:true,force:true}));
   const folder=join(root,'kr'),daily=join(folder,date),file=join(daily,'0030Z.json'),approval=join(folder,'feed-access.json');
@@ -23,6 +24,11 @@ async function prepare(t,{grant=fixtureGrant,revocation,mutation}={}){
   const put=(path,v)=>writeFile(path,JSON.stringify(v),{mode:0o600});
   if(grant!==null)await put(approval,grant);
   await put(join(folder,'positions.json'),{[symbol]:800});
+  const update=mutation==='late-holdings'?{[symbol]:0}:mutation==='late-command'?
+    {version:1,mode:'observe-only',untilDate:date,note:''}:{version:1,mode:'normal',untilDate:null,note:'새 가상 메모'};
+  const installFile=join(root,'new-command.json');
+  if(mutation==='late-command'||mutation==='late-memo')await put(installFile,update);
+  if(mutation==='late-memo')await put(join(folder,'operator-command.json'),{...update,note:'이전 가상 메모'});
   await put(join(folder,date+'-usage.json'),{checkedAt,sessionPct:10,weeklyPct:10,fableWeeklyPct:10,observedBps:0});
   await put(file,{mode:'full',budgetPolicy:krxBudgetId,reviewPolicy:krxReviewPolicy,review:[symbol],
     portfolioBaseline:{version:1,source:'configured',symbols:[symbol]},facts:[{symbol,fresh:true,move:.021}],
@@ -30,11 +36,14 @@ async function prepare(t,{grant=fixtureGrant,revocation,mutation}={}){
     entryEligibility:{[symbol]:{policy:krxEntryPolicy,market:'KOSPI',group:'ST',day:date,block:null}},
     draft:{version:1,market:'KRX',reviewPolicy:krxReviewPolicy,state:'complete',checkedAt,
       rows:[{symbol,route:'skip',currentBps:800,quoteAt,listingMarket:'KOSPI'}]}});
+  const checkCLI=fileURLToPath(new URL('../scripts/krx-check.mjs',import.meta.url));
+  const commandCLI=fileURLToPath(new URL('../scripts/krx-command.mjs',import.meta.url));
   const rootHash=createHash('sha256').update(await readFile(file)).digest('hex');
   // This preload is confined to the spawned test CLI. It replaces fresh acquisition
   // and Claude transport with inert synthetic responses, not a production override.
   await writeFile(preload,`
     import cp from 'node:child_process';
+    import fs from 'node:fs/promises';
     import {syncBuiltinESMExports} from 'node:module';
     import {appendFileSync,unlinkSync,writeFileSync} from 'node:fs';
     import assert from 'node:assert/strict';
@@ -43,7 +52,8 @@ async function prepare(t,{grant=fixtureGrant,revocation,mutation}={}){
       packetFile=${JSON.stringify(file)},pin=${JSON.stringify(rootHash)},mutation=${JSON.stringify(mutation??null)};
     const mutatePath=()=>{const packet=JSON.parse(readFileSync(packetFile,'utf8'));packet.facts[0].move=.341;
       writeFileSync(packetFile,JSON.stringify(packet));};
-    global.Date=class extends D {constructor(...a){super(...(a.length?a:[stamp]));}static now(){return D.parse(stamp);}};
+    let fakeNow=D.parse(stamp);
+    global.Date=class extends D {constructor(...a){super(...(a.length?a:[fakeNow]));}static now(){return fakeNow;}};
     global.fetch=()=>{appendFileSync(log,'unexpected-network\\n');throw Error('This fixture has no network');};
     const real=cp.execFileSync;
     cp.execFileSync=(bin,args,opts)=>{
@@ -66,12 +76,34 @@ async function prepare(t,{grant=fixtureGrant,revocation,mutation}={}){
           if(${JSON.stringify(revocation??null)}==='expired')writeFileSync(approval,JSON.stringify(${JSON.stringify({...fixtureGrant,validThrough:'2026-12-03'})}));
           queueMicrotask(()=>done(null,JSON.stringify({loggedIn:true,authMethod:'claude.ai'})));
         }else{
-          const names=JSON.parse(body).rows;
+          const prompt=JSON.parse(body),names=prompt.rows;
+          if(mutation==='late-memo')assert.equal(prompt.operatorMemo,'새 가상 메모');
           assert.equal(names[0].move,.021); // Only the verified in-memory bytes may supply the prompt.
           queueMicrotask(()=>done(null,JSON.stringify({type:'result',subtype:'success',is_error:false,
             result:JSON.stringify(names.map(({symbol})=>({symbol,thesis:'가상 관찰',risk:'가상 위험',invalidation:'가상 조건'}))) })));
         }
       }}};
+    };
+    let authorizationReads=0;
+    const read=fs.readFile;
+    fs.readFile=async(path,...args)=>{
+      if(path===approval&&++authorizationReads===2&&mutation?.startsWith('late-')){
+        if(mutation==='late-holdings'){
+          const target=${JSON.stringify(join(folder,'positions.json'))};
+          await fs.writeFile(target+'.test-tmp',JSON.stringify(${JSON.stringify(update)}));
+          await fs.rename(target+'.test-tmp',target);
+        }else if(mutation==='late-slot'){
+          fakeNow=D.parse('2026-12-04T01:00:00.000Z');
+        }else{
+          // Same filesystem commit as a legitimate concurrent terminal operation.
+          const args=mutation==='late-meter'?[${JSON.stringify(checkCLI)},'usage','10','99','10']:
+            [${JSON.stringify(commandCLI)},${JSON.stringify(installFile)}];
+          const written=JSON.parse(real(process.execPath,args,{encoding:'utf8',timeout:5000}));
+          assert.equal(mutation==='late-meter'?written.weeklyPct:written.mode,
+            mutation==='late-meter'?99:mutation==='late-command'?'observe-only':'normal');
+        }
+      }
+      return read(path,...args);
     };
     syncBuiltinESMExports();
   `);
@@ -146,4 +178,27 @@ test('a post-open pathname edit cannot replace the exact bytes already admitted 
   assert.equal(JSON.parse(await readFile(f.file,'utf8')).facts[0].move,.341);
   assert.doesNotMatch(JSON.stringify(admitted),new RegExp('packetSha256|'+f.rootHash));
   assert.doesNotMatch(await readFile(admitted.file,'utf8'),new RegExp('packetSha256|'+f.rootHash));
+});
+
+
+test('scheduled dispatch revalidates local usage, operator mode, holdings and slot after the asynchronous supply authorization',async t=>{
+  for(const [mutation,reason] of [['late-meter',/구독 여유/],['late-command',/규칙 관찰만/],
+    ['late-holdings',/보유 목록이나 시세/],['late-slot',/현재 슬롯/]]){
+    const f=await prepare(t,{mutation}),result=f.run(true);
+    assert.equal(result.health.state,'rules');
+    assert.match(result.reason,reason);
+    assert.deepEqual(await f.calls(),['preflight']);
+    assert.deepEqual(await f.claims(),[]);
+    assert.ok((await readdir(f.daily)).every(name=>!name.endsWith('.watch.json')&&!name.endsWith('.dispatch.json')));
+    await assert.rejects(readFile(join(f.folder,date+'-auto-stop.json')),{code:'ENOENT'});
+  }
+});
+
+test('a memo installed during final supply authorization supplies only the current memo to the single scheduled prompt',async t=>{
+  const f=await prepare(t,{mutation:'late-memo'}),result=f.run(true);
+  assert.equal(result.health.state,'watched');
+  assert.deepEqual(await f.calls(),['preflight','prompt']);
+  assert.equal((await f.claims()).length,1);
+  assert.doesNotMatch(JSON.stringify(result),/이전 가상 메모|새 가상 메모/);
+  assert.doesNotMatch(await readFile(result.file,'utf8'),/이전 가상 메모|새 가상 메모/);
 });
