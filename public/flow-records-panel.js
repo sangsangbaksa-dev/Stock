@@ -1,4 +1,5 @@
 import {importedFreshness,noFlowRecords,recordedTime} from './flow-observation.js';
+import {krxReadinessLabel} from './krx-auto-readiness.js';
 
 const routes={debate:'일반 토론 배정',urgent:'긴급 경로 배정',skip:'토론 생략'};
 const responseSummary=row=>row.response?'응답 기록 있음':row.requestStatus==='requested'?'요청했으나 응답 없음':
@@ -42,7 +43,8 @@ export function createFlowRecordsPanel(doc,highlight) {
   function field(label,value) {
     const entry=el('div');
     const description=el('dd',typeof value==='string'?value:null);
-    if(typeof value!=='string') description.append(value);
+    if(value==null)description.textContent='확인 가능한 기록 없음';
+    else if(typeof value!=='string') description.append(value);
     entry.append(el('dt',label),description);
     body.append(entry);
   }
@@ -59,7 +61,9 @@ export function createFlowRecordsPanel(doc,highlight) {
     age.dataset.freshness=freshness?.status||'unknown';
     field('파일에 기록된 결과',entry.status);
     if(entry.model) field('회차 전체 자동 검토 수',entry.model.requested+'종목 요청 · '+entry.model.responded+'종목 응답 기록');
-    if(entry.startedAt) field('자동 점검 전체 소요',entry.cycleSeconds+'초 · '+recordedTime(entry.startedAt)+' 시작');
+    if(entry.startedAt) field(entry.healthSource==='provided'?'지정 파일 점검 소요':'자동 점검 전체 소요',
+      entry.cycleSeconds+'초 · '+recordedTime(entry.startedAt)+' 시작');
+    if(entry.readiness)field('시세원·한도 조건 (기록 당시)',krxReadinessLabel(entry.readiness,Date.parse(entry.finishedAt)));
     if(entry.generatedAt) field('규칙 기록 생성',recordedTime(entry.generatedAt));
     if(entry.ruleScope==='unanswered') field('규칙 확인 범위',entry.rows.length+'종목 · 이 파일의 미응답 보완 범위만 표시합니다. 보유 전체 점검이나 원래 요청과의 연결을 증명하지 않습니다.');
     if(entry.ledgerAt) field('원장 저장 시각',recordedTime(entry.ledgerAt));

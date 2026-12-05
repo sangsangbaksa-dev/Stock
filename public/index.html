@@ -128,13 +128,17 @@
     <div><small>모델 실행</small><strong id="budget">—</strong></div>
     <div><small>운영 모드</small><strong>모의 관찰</strong></div>
   </section>
-  <details class="terminal-guide"><summary>터미널에서 시작하기</summary><p>Node.js 24와 Claude Code를 준비한 뒤 다음 명령을 실행하세요.</p><pre>git clone https://github.com/sangsangbaksa-dev/Stock.git
-cd Stock
-npm run kr:universe
-npm run kr:check</pre><p>full 또는 urgent이면 <code>claude</code>를 열고 출력된 점검 파일의 분석을 요청하세요. <code>CLAUDE.md</code>에 구독 사용량 확인과 결과 검증 절차가 있습니다.</p><a href="https://github.com/sangsangbaksa-dev/Stock#readme">터미널 운영 지침</a> · <a href="/?view=guide" data-desk-route="guide">Markdown 운영 지침 보기</a></details>
+  <details class="terminal-guide"><summary>Windows 예약과 로컬 기록 확인</summary>
+    <p>예약을 처음 등록하거나 기존 예약을 교체하기 전에 <a href="https://github.com/sangsangbaksa-dev/Stock/blob/main/docs/krx-windows-automation.md">Windows 설치·교체 안내</a>를 확인하세요. 설정과 파일은 Stock을 실행하는 PC에 있습니다.</p>
+    <p>Stock 폴더의 PowerShell에서 다음 명령으로 예약 정의와 상태를 확인할 수 있습니다. 이 두 명령은 예약을 설치하거나 Claude를 실행하지 않습니다.</p>
+    <pre><code>.\scripts\krx-schedule.ps1 -Mode Plan
+npm run kr:schedule -- --status</code></pre>
+    <p>시세원 자동 이용 허가가 없으면 새 조회를 하지 않습니다. 파일을 이 화면에 열어도 PC, Claude, 증권사에서 실행되는 작업은 없습니다.</p>
+    <p><a href="/?view=guide" data-desk-route="guide">Markdown 운영 지침 보기</a></p>
+  </details>
   <section class="usage-panel ops-health" aria-labelledby="ops-health-title">
     <div class="heading"><h2 id="ops-health-title">터미널 점검 상태</h2></div>
-    <p id="ops-health-note"><code>scheduler-status.json</code>으로 예약 결과를, <code>auto-status.json</code> 또는 <code>auto-provided-status.json</code>으로 점검 결과를 확인하세요. 날짜별 누락은 <code>day-report.json</code>으로 확인합니다. 불러온 파일만 이 브라우저에 저장하며 PC를 실시간으로 감시하지 않습니다.</p>
+    <p id="ops-health-note"><code>scheduler-status.json</code>으로 예약 결과를, <code>auto-status.json</code> 또는 <code>auto-provided-status.json</code>으로 점검 결과를 확인하세요. 날짜별 누락은 <code>day-report.json</code>으로 확인합니다. 모의 5거래일 상태 JSON도 여기에서 열 수 있습니다. 불러온 파일만 이 브라우저에 저장하며 PC를 실시간으로 감시하지 않습니다.</p>
     <div class="ops-health-actions">
       <label class="ops-health-label" for="ops-health-file">상태 JSON 선택</label>
       <input id="ops-health-file" type="file" accept=".json,application/json" aria-describedby="ops-health-note">
@@ -142,13 +146,28 @@ npm run kr:check</pre><p>full 또는 urgent이면 <code>claude</code>를 열고 
     </div>
     <p id="ops-health-message" role="status"></p>
     <ul aria-label="불러온 점검 상태">
-      <li id="ops-health-scheduler">예약 기록: 불러온 기록 없음</li>
-      <li id="ops-health-scheduled">현재 시점 자동 점검: 불러온 기록 없음</li>
-      <li id="ops-health-provided">지정 파일로 실행: 불러온 기록 없음</li>
+      <li id="ops-health-scheduler">예약 기록: 불러온 기록 없음 · 예약 실행 미확인</li>
+      <li id="ops-health-scheduled">자동 점검 기록: 불러온 기록 없음 · PC 상태 미확인</li>
+      <li id="ops-health-provided">지정 파일 실행 기록: 불러온 기록 없음 · PC 상태 미확인</li>
     </ul>
     <details id="ops-health-day" hidden>
       <summary id="ops-health-day-summary">일별 예약 기록</summary>
+      <div class="ops-health-day-tools" id="ops-health-day-tools" hidden>
+        <label for="ops-health-day-filter">회차 상태</label>
+        <select id="ops-health-day-filter" aria-controls="ops-health-day-slots">
+          <option value="all">전체</option>
+          <option value="problems">미확인·오류</option>
+          <option value="pending">보고서상 대기·예정</option>
+          <option value="completed">실행 종료</option>
+        </select>
+        <p id="ops-health-day-count" role="status"></p>
+      </div>
       <ol id="ops-health-day-slots" aria-label="한국시간 회차별 자동 관찰 기록"></ol>
+    </details>
+    <details class="ops-health-paper-week" id="ops-paper-week" hidden>
+      <summary id="ops-paper-week-summary">모의 5거래일 상태</summary>
+      <p>불러온 모의 평가 파일 내용입니다. 이 기록은 실제 보유, 실주문 여부, 수익률 또는 PC의 실시간 동작을 확인하지 않습니다.</p>
+      <ol id="ops-paper-week-days" aria-label="한국시간 모의 평가 대상 거래일"></ol>
     </details>
   </section>
   <section class="usage-panel" aria-labelledby="usage-title">

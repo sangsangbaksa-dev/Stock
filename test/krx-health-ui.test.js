@@ -46,8 +46,8 @@ test('the Operations panel shows returned counts and not a completion label for 
     ['partial-watch',1,/Claude 일부 종목만 관찰 · 요청 2종목 \/ 의견 1종목/],
     ['no-opinion',0,/Claude 의견 없음 · 요청 2종목 \/ 의견 0종목/],
   ]){
-    const now=Date.now();
-    const {health}=await runKrxAutoCycle({checkMarket:()=>({mode:'closed'}),now:()=>new Date(now)});
+    const stamp=Date.parse('2026-12-04T00:30:00.000Z')+(responded?0:1000);
+    const {health}=await runKrxAutoCycle({checkMarket:()=>({mode:'closed'}),now:()=>new Date(stamp)});
     const content=JSON.stringify({...health,state,modelReview:{requested:2,responded}});
     input.files=[{size:Buffer.byteLength(content),text:async()=>content}];
     await input.listeners.change();

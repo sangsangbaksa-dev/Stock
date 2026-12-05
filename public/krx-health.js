@@ -1,6 +1,7 @@
 import {normaliseKrxModelReview} from './krx-watch-status.js';
 import {parseKrxSchedulerReceipt,parseKrxSchedulerDay,scheduleOutcomeLabels,schedulerDayStates} from './krx-scheduler-report.js';
 import {krxReadinessLabel,normaliseKrxAutoReadiness} from './krx-auto-readiness.js';
+import {parseKrxPaperWeekEvidence} from './krx-paper-week-evidence.js';
 
 const fields=['version','kind','market','source','state','startedAt','finishedAt'];
 const states=new Map([
@@ -9,10 +10,57 @@ const states=new Map([
   ['stale','과거 자료의 규칙 관찰'],['rules','규칙 관찰 저장'],['watched','Claude 관찰 저장'],
   ['partial-watch','Claude 일부 종목만 관찰'],['no-opinion','Claude 의견 없음'],
 ]);
-const sources=new Map([['scheduled','현재 시점 자동 점검'],['provided','지정 파일로 실행']]);
+const sources=new Map([['scheduled','자동 점검 기록'],['provided','지정 파일 실행 기록']]);
 const storageKey='market-desk.krx-health.v1';
 const kstClock=new Intl.DateTimeFormat('ko-KR',{timeZone:'Asia/Seoul',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
 const kst=new Intl.DateTimeFormat('ko-KR',{timeZone:'Asia/Seoul',dateStyle:'short',timeStyle:'medium'});
+const minute=60000;
+const historyThreshold=30*minute;
+const kstStamp=stamp=>kst.format(new Date(stamp))+' KST';
+
+export function krxSnapshotAge(stamp,now=Date.now()) {
+  const age=now-Date.parse(stamp);
+  if(!Number.isFinite(age))return {state:'unknown',label:'기록 시각 미확인'};
+  if(age<0) return {state:'ahead',label:'기기 시계 차이 확인 필요'};
+  if(age<minute) return {state:'local',label:'1분 미만 전 기록'};
+  const minutes=Math.floor(age/minute);
+  const elapsed=minutes<60?minutes+'분':minutes<1440?Math.floor(minutes/60)+'시간':Math.floor(minutes/1440)+'일';
+  return {state:age>=historyThreshold?'older':'local',label:elapsed+' 전 '+(age>=historyThreshold?'이전 기록':'기록')};
+}
+
+const stable=value=>JSON.stringify(value,(_,item)=>item&&typeof item==='object'&&!Array.isArray(item)?
+  Object.fromEntries(Object.keys(item).sort().map(key=>[key,item[key]])):item);
+
+const paperWeekLabels=new Map([
+  ['waiting','보고서상 평가 진행 중'],['complete','보고서상 5일 자료 확인'],['expired','보고서상 평가 기한 종료'],
+]);
+const paperDayLabels=new Map([
+  ['waiting','대기'],['verified','모의 자료 확인'],['missing','자료 없음'],['rejected','자료 검증 실패'],
+]);
+
+const dayFilters=new Map([
+  ['problems',new Set(['busy','degraded','missing','unreadable'])],
+  ['pending',new Set(['pending','upcoming'])],
+  ['completed',new Set(['completed'])],
+]);
+export function krxDayFilterAllows(filter,state) {
+  return dayFilters.get(filter)?.has(state)??true;
+}
+
+function paperHistory(week,previous){
+  const samePlan=previous?.weekId===week.weekId&&Array.isArray(previous.expectedDays)&&
+    previous.expectedDays.length===week.expectedDays.length&&week.expectedDays.every((day,i)=>previous.expectedDays[i]===day);
+  const seen=new Set(samePlan&&Array.isArray(previous.verifiedDays)?previous.verifiedDays:[]);
+  for(const record of week.days)if(record.state==='verified')seen.add(record.day);
+  // Keep only the current plan's five possible dates. This is local display history.
+  return {weekId:week.weekId,expectedDays:week.expectedDays,verifiedDays:week.expectedDays.filter(day=>seen.has(day))};
+}
+
+function rowEvidence(row,state,age){
+  if(!row?.dataset)return;
+  row.dataset.healthState=state??'';
+  row.dataset.recordAge=age?.state??'';
+}
 
 export function parseKrxHealth(value,{now=Date.now()}={}) {
   if (!value || typeof value!=='object' || Array.isArray(value) ||
@@ -36,97 +84,174 @@ export function parseKrxHealth(value,{now=Date.now()}={}) {
 }
 
 export function acceptKrxHealth(records,next) {
-  const key=next.kind==='krx-scheduler-receipt'?'scheduler':next.kind==='krx-scheduler-day'?'day':next.source;
+  const key=next.kind==='krx-scheduler-receipt'?'scheduler':next.kind==='krx-scheduler-day'?'day':
+    next.kind==='krx-paper-week'?'paperWeek':next.source;
   const current=records[key];
-  if (current&&(key!=='day'||current.day===next.day)&&
-    (next.finishedAt??next.generatedAt)<(current.finishedAt??current.generatedAt)) throw Error('더 최신 점검 상태를 이미 불러왔습니다.');
-  return {...records,[key]:next};
+  const sameGroup=key==='day'?current?.day===next.day:key==='paperWeek'?current?.weekId===next.weekId:true;
+  if(current&&sameGroup){
+    if(key==='paperWeek'&&next.expectedDays.some((day,i)=>day!==current.expectedDays[i])){
+      throw Error('같은 모의 평가의 거래일 목록이 바뀌어 기존 기록을 유지했습니다.');
+    }
+    const at=next.finishedAt??next.generatedAt,existingAt=current.finishedAt??current.generatedAt;
+    if(at<existingAt)throw Error('더 최신 점검 상태를 이미 불러왔습니다.');
+    if(at===existingAt&&stable(current)!==stable(next))throw Error('같은 시각의 기록이 서로 달라 기존 기록을 유지했습니다.');
+  }
+  return {...records,[key]:next,...(key==='paperWeek'?{paperWeekHistory:paperHistory(next,records.paperWeekHistory)}:{})};
 }
 
-export function startKrxHealthPanel(doc, win) {
+export function startKrxHealthPanel(doc, win,{clock=Date.now}={}) {
   const get=id=>doc.getElementById(id);
   const input=get('ops-health-file'), clear=get('ops-health-clear'), message=get('ops-health-message');
   if (!input || !clear || !message) return;
   const scheduler=get('ops-health-scheduler'),dayPanel=get('ops-health-day'),daySummary=get('ops-health-day-summary'),daySlots=get('ops-health-day-slots');
+  const dayTools=get('ops-health-day-tools'),dayFilter=get('ops-health-day-filter'),dayCount=get('ops-health-day-count');
+  const paperPanel=get('ops-paper-week'),paperSummary=get('ops-paper-week-summary'),paperDays=get('ops-paper-week-days');
   let records={};
   try {
     const raw=JSON.parse(win.localStorage.getItem(storageKey)||'{}');
     for (const source of sources.keys()) {
       if (!raw?.[source]) continue;
       try {
-        const status=parseKrxHealth(raw[source]);
+        const status=parseKrxHealth(raw[source],{now:clock()});
         if (status.source===source) records=acceptKrxHealth(records,status);
       } catch { /* Invalid local data is not a current status. */ }
     }
-    try { if(raw?.scheduler)records=acceptKrxHealth(records,parseKrxSchedulerReceipt(raw.scheduler)); }
+    try { if(raw?.scheduler)records=acceptKrxHealth(records,parseKrxSchedulerReceipt(raw.scheduler,{now:clock()})); }
     catch { /* Invalid latest receipt does not erase successfully restored health. */ }
-    try { if(raw?.day)records=acceptKrxHealth(records,parseKrxSchedulerDay(raw.day)); }
+    try { if(raw?.day)records=acceptKrxHealth(records,parseKrxSchedulerDay(raw.day,{now:clock()})); }
     catch { /* Invalid day status remains absent. */ }
+    try {
+      if(raw?.paperWeek){
+        records=acceptKrxHealth(records,parseKrxPaperWeekEvidence(raw.paperWeek,{now:clock()}));
+        records.paperWeekHistory=paperHistory(records.paperWeek,raw.paperWeekHistory);
+      }
+    }
+    catch { /* Invalid evaluation status remains absent. */ }
   } catch { /* Private browsing or unparseable saved data. */ }
 
+  let selection=0,renderedWeek,renderedDay,renderedDayRows=[];
   function render() {
+    const now=clock();
     for (const [source,title] of sources) {
+      const row=get('ops-health-'+source);
+      if(!row)continue;
       const status=records[source];
       const model=status?.modelReview;
       const counts=model?' · 요청 '+model.requested+'종목 / 의견 '+model.responded+'종목':'';
-      const readiness=status?.readiness?' · '+krxReadinessLabel(status.readiness):'';
-      get('ops-health-'+source).textContent=status?
-        title+': '+states.get(status.state)+counts+' · '+kst.format(new Date(status.finishedAt))+' KST'+readiness:
-        title+': 불러온 기록 없음';
-      get('ops-health-'+source).dataset.healthState=status?.state??'';
+      const age=status?krxSnapshotAge(status.finishedAt,now):null;
+      const readiness=status?.readiness?' · 기록 당시: '+krxReadinessLabel(status.readiness,Date.parse(status.finishedAt)):'';
+      const elapsedSlot=status?.readiness?.nextSlotAt&&Date.parse(status.readiness.nextSlotAt)<=now?' · 후보 슬롯 시각 지남':'';
+      row.textContent=status?
+        title+': '+states.get(status.state)+counts+' · 종료 '+kstStamp(status.finishedAt)+' · '+age.label+readiness+elapsedSlot:
+        title+': 불러온 기록 없음 · PC 상태 미확인';
+      rowEvidence(row,status?.state,age);
     }
     if(scheduler){
       const s=records.scheduler;
       if(s){
         const attempts=s.attempts.map(a=>scheduleOutcomeLabels.get(a.state)).join(' → ');
         const label=s.state==='busy'?'겹치는 작업 확인':s.state==='degraded'?'완료되지 않음':'예약 작업 종료';
-        scheduler.textContent='예약 기록: '+label+' · '+attempts+' · '+kst.format(new Date(s.slotAt))+' KST 회차';
-        scheduler.dataset.healthState=s.state;
+        const age=krxSnapshotAge(s.finishedAt,now);
+        const retry=s.attempts.length>1?' · 두 번째 시도는 규칙 전용':'';
+        scheduler.textContent='예약 기록: '+label+' · '+attempts+' · '+kstStamp(s.slotAt)+' 회차 · 종료 '+kstStamp(s.finishedAt)+' · '+age.label+retry;
+        rowEvidence(scheduler,s.state,age);
       } else {
-        scheduler.textContent='예약 기록: 불러온 기록 없음';
-        scheduler.dataset.healthState='';
+        scheduler.textContent='예약 기록: 불러온 기록 없음 · 예약 실행 미확인';
+        rowEvidence(scheduler);
       }
     }
     if(dayPanel&&daySummary&&daySlots){
       const day=records.day;
       dayPanel.hidden=!day;
-      daySummary.textContent=day?day.day+' KST · '+(day.calendar==='confirmed-closed'?'휴장':(
-        '관찰 '+day.summary.observed+'/'+day.summary.planned+' · 미확인·오류 '+day.summary.problems+' · 대기 '+day.summary.pending)):'';
-      daySlots.replaceChildren(...(day?.slots??[]).map(slot=>{
-        const row=doc.createElement('li');
+      const age=day?krxSnapshotAge(day.generatedAt,now):null;
+      daySummary.textContent=day?day.day+' KST · '+(day.calendar==='confirmed-closed'?'휴장 (보고서 기준)':(
+        '관찰 '+day.summary.observed+'/'+day.summary.planned+' · 미확인·오류 '+day.summary.problems+' · 대기·예정 '+day.summary.pending+' (보고서 기준)'))+
+        ' · 생성 '+kstStamp(day.generatedAt)+' · '+age.label:'';
+      rowEvidence(daySummary,undefined,age);
+      if(renderedDay!==day){
+        if(dayFilter&&renderedDay?.day!==day?.day)dayFilter.value='all';
+        renderedDay=day;
+        renderedDayRows=(day?.slots??[]).map(slot=>{
+          const row=doc.createElement('li');
+          rowEvidence(row,slot.state);
+          return row;
+        });
+        daySlots.replaceChildren(...renderedDayRows);
+      }
+      let visible=0;
+      for(const [i,slot] of (day?.slots??[]).entries()){
+        const row=renderedDayRows[i];
+        row.hidden=!krxDayFilterAllows(dayFilter?.value,slot.state);
+        if(!row.hidden)visible++;
         const outcome=slot.outcome?' · '+scheduleOutcomeLabels.get(slot.outcome):'';
-        row.textContent=kstClock.format(new Date(slot.at))+' · '+schedulerDayStates.get(slot.state)+outcome;
-        row.dataset.healthState=slot.state;
-        return row;
-      }));
+        const passed=['pending','upcoming'].includes(slot.state)&&Date.parse(slot.dueAt)<=now?' · 예정 시각 지남 · 후속 기록 미확인':'';
+        const description=kstClock.format(new Date(slot.at))+' · '+schedulerDayStates.get(slot.state)+outcome+passed;
+        if(row.textContent!==description)row.textContent=description;
+      }
+      if(dayTools)dayTools.hidden=!day?.slots.length;
+      if(dayCount){
+        const count=day?.slots.length?(visible?'전체 '+day.slots.length+'개 중 '+visible+'개 표시':'선택한 상태의 회차가 없습니다.'):'';
+        if(dayCount.textContent!==count)dayCount.textContent=count;
+      }
+    }
+    if(paperPanel&&paperSummary&&paperDays){
+      const week=records.paperWeek;
+      paperPanel.hidden=!week;
+      const age=week?krxSnapshotAge(week.generatedAt,now):null;
+      const verifiedBefore=new Set(records.paperWeekHistory?.verifiedDays??[]);
+      const regressed=new Set((week?.days??[]).filter(({day,state})=>state!=='verified'&&verifiedBefore.has(day)).map(({day})=>day));
+      const note=regressed.size?' · 이전 파일 대비 미확인 '+regressed.size+'일':'';
+      paperSummary.textContent=week?'모의 5거래일 · '+paperWeekLabels.get(week.state)+' · '+week.verifiedDays+'/5일 · 생성 '+kstStamp(week.generatedAt)+' · '+age.label+note:'';
+      rowEvidence(paperSummary,undefined,age);
+      if(renderedWeek!==week){
+        renderedWeek=week;
+        paperDays.replaceChildren(...(week?.days??[]).map(({day,state})=>{
+          const row=doc.createElement('li');
+          row.textContent=day+' KST · '+paperDayLabels.get(state)+
+            (regressed.has(day)?' · 이 브라우저의 이전 파일에서는 확인됨':'');
+          rowEvidence(row,state);
+          return row;
+        }));
+      }
     }
     clear.hidden=!Object.keys(records).length;
   }
 
+  dayFilter?.addEventListener('change',render);
   input.addEventListener('change',async()=>{
     const file=input.files?.[0];
     if (!file) return;
+    const token=++selection;
+    message.textContent='선택한 파일 형식을 확인하는 중입니다.';
     try {
       if (file.size>16384) throw Error('16KB 이하의 예약 보고서 또는 점검 상태 JSON을 선택하세요.');
-      const value=JSON.parse(await file.text());
+      let raw;
+      try { raw=await file.text(); }
+      catch {throw Error('선택한 파일을 읽을 수 없습니다.');}
+      if(token!==selection)return;
+      const value=JSON.parse(raw);
       if(value?.kind!=='krx-scheduler-day'&&file.size>4096)throw Error('점검 상태 JSON은 4KB 이하여야 합니다.');
-      const status=value?.kind==='krx-scheduler-receipt'?parseKrxSchedulerReceipt(value):
-        value?.kind==='krx-scheduler-day'?parseKrxSchedulerDay(value):parseKrxHealth(value);
+      const time={now:clock()};
+      const status=value?.kind==='krx-scheduler-receipt'?parseKrxSchedulerReceipt(value,time):
+        value?.kind==='krx-scheduler-day'?parseKrxSchedulerDay(value,time):
+        value?.kind==='krx-paper-week'?parseKrxPaperWeekEvidence(value,time):parseKrxHealth(value,time);
       records=acceptKrxHealth(records,status);
       render();
       try {
         win.localStorage.setItem(storageKey,JSON.stringify(records));
-        message.textContent='이 브라우저에 점검 상태를 불러왔습니다.';
+        message.textContent='파일 기록을 이 브라우저에 불러왔습니다. PC 실시간 상태는 확인하지 않습니다.';
       } catch {
-        message.textContent='점검 상태를 불러왔지만 브라우저에 저장하지 못했습니다.';
+        message.textContent='파일 기록은 표시되지만 브라우저에 저장하지 못했습니다.';
       }
     } catch(error) {
-      message.textContent='불러오지 못했습니다. '+(error instanceof SyntaxError?'유효한 JSON 파일인지 확인하세요.':error.message);
+      if(token===selection)message.textContent='불러오지 못했습니다. '+(error instanceof SyntaxError?'유효한 JSON 파일인지 확인하세요.':error.message);
     } finally {
-      input.value='';
+      if(token===selection)input.value='';
     }
   });
   clear.addEventListener('click',()=>{
+    selection++;
+    input.value='';
     records={};
     render();
     input.focus();
@@ -138,6 +263,8 @@ export function startKrxHealthPanel(doc, win) {
     }
   });
   render();
+  win.setInterval?.(()=>{if(!doc.hidden&&Object.keys(records).length)render();},minute);
+  doc.addEventListener?.('visibilitychange',()=>{if(!doc.hidden&&Object.keys(records).length)render();});
 }
 
 if (typeof document!=='undefined' && typeof window!=='undefined') startKrxHealthPanel(document,window);

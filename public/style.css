@@ -179,7 +179,12 @@ main,.bottom{width:min(1296px,calc(100% - 48px));margin:auto}.hero{display:flex;
 .ops-health-actions button{min-height:44px;padding:0 10px}
 .ops-health ul{margin:9px 0 0;padding-left:20px}
 .ops-health [data-health-state$="-error"]{color:var(--orange)}
-.ops-health #ops-health-day{margin:12px 0 0;padding-top:8px;border-top:1px solid var(--line)}
-.ops-health #ops-health-day summary{cursor:pointer;min-height:44px;line-height:1.5;padding:11px 0;font-size:13px;font-weight:650}
-.ops-health #ops-health-day-slots{margin:.25rem 0 .4rem;padding-left:20px;display:grid;gap:4px;font-variant-numeric:tabular-nums}
-.ops-health :is([data-health-state="missing"],[data-health-state="degraded"],[data-health-state="unreadable"],[data-health-state="feed-blocked"]){color:var(--orange)}
+.ops-health :is(#ops-health-day,.ops-health-paper-week){margin:12px 0 0;padding-top:8px;border-top:1px solid var(--line)}
+.ops-health :is(#ops-health-day,.ops-health-paper-week) summary{cursor:pointer;min-height:44px;line-height:1.5;padding:11px 0;font-size:13px;font-weight:650}
+.ops-health-day-tools{display:flex;align-items:center;flex-wrap:wrap;gap:6px 10px;margin:0 0 8px}
+.ops-health-day-tools[hidden]{display:none}
+.ops-health-day-tools label{font-size:13px}
+.ops-health-day-tools select{min-height:44px;max-width:100%;padding:4px 8px;color:var(--text);background:var(--bg);border:1px solid var(--line);font:inherit}
+.ops-health-day-tools select:focus-visible{outline:2px solid currentColor;outline-offset:2px}
+.ops-health :is(#ops-health-day-slots,#ops-paper-week-days){margin:.25rem 0 .4rem;padding-left:20px;display:grid;gap:4px;font-variant-numeric:tabular-nums}
+.ops-health :is([data-health-state="missing"],[data-health-state="degraded"],[data-health-state="unreadable"],[data-health-state="feed-blocked"],[data-health-state="rejected"]){color:var(--orange)}

@@ -1,0 +1,100 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {mkdtemp,mkdir,readFile,writeFile,rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {createHash} from 'node:crypto';
+import {join} from 'node:path';
+import {runKrxPaperWeek,validateKrxPaperWeekPlan,readKrxPaperWeekFile} from '../lib/krx-paper-week.js';
+const days=['2026-12-07','2026-12-08','2026-12-09','2026-12-10','2026-12-11'];
+const plan={version:1,kind:'krx-paper-week-plan',weekId:'week-a',calendar:Object.fromEntries(days.map(d=>[d,{open:'09:00',close:'15:30'}])),
+  expiresAt:'2026-12-12T00:00:00.000Z',evidenceDirectory:'samples'};
+const after=new Date('2026-12-11T07:00:00Z');
+const fixture=(day,i=0)=>{
+  const start=Date.parse(day+'T00:00:00Z'),at=n=>new Date(start+n*1800000).toISOString();
+  const symbol='005930',price=10000+i*100;
+  return {version:1,kind:'krx-paper-week-day',day,source:'synthetic',recordedAt:at(13),
+    replay:{initialKrw:1000000,feeBps:10,slippageBps:15,sellTaxBps:{[symbol]:10},participationBps:100,
+      snapshots:[{observedAt:new Date(start+60000).toISOString(),universeAsOf:at(0),holdings:[{symbol,sector:'fixture',paperBps:800}]}],
+      frames:Array.from({length:13},(_,x)=>({at:at(x),closeAt:at(x+1),quotes:{[symbol]:{open:price,close:price,openVolume:1000,halted:false,corporateAction:false}}}))}};
+};
+async function temp(t){
+  const root=await mkdtemp(join(tmpdir(),'paper-week-'));
+  t.after(()=>rm(root,{recursive:true,force:true}));await mkdir(join(root,'samples'));
+  return root;
+}
+async function save(root,value){await writeFile(join(root,'samples',value.day+'.json'),JSON.stringify(value));}
+test('weekly plan is exactly five dated sessions with bounded KST deadline and no order path',()=>{
+  assert.deepEqual(validateKrxPaperWeekPlan(plan).days,days);
+  for(const bad of [{...plan,account:'unsafe'},{...plan,evidenceDirectory:'../..'},{...plan,expiresAt:'2026-12-11T06:30:00.000Z'},
+    {...plan,calendar:{...plan.calendar,'2026-12-12':{open:'09:00',close:'15:30'}}},
+    {...plan,calendar:{...plan.calendar,[days[0]]:{open:'09:07',close:'15:30'}}}]) assert.throws(()=>validateKrxPaperWeekPlan(bad));
+});
+test('a frozen complete run uses five actual local input files and publishes only a sanitized status',async t=>{
+  const root=await temp(t);for(const [i,day] of days.entries())await save(root,fixture(day,i));
+  const result=await runKrxPaperWeek(root,plan,{now:after});
+  assert.equal(result.state,'complete');assert.equal(result.verifiedDays,5);
+  const raw=await readFile(join(root,'paper-week-status.json'),'utf8');
+  assert.doesNotMatch(raw,/005930|balance|samples/);
+  const metrics=JSON.parse(await readFile(join(root,'paper-weeks','week-a','paper-week-metrics.json'),'utf8'));
+  assert.equal(metrics.sample,'synthetic');assert.equal(metrics.mode,'paper-only');assert.equal(metrics.noLiveOrders,true);
+  assert.equal(metrics.latestAligned.at,'2026-12-11T06:30:00.000Z');
+  const never=()=>assert.fail('closed runs must not load evidence again');
+  assert.deepEqual(await runKrxPaperWeek(root,plan,{now:new Date(plan.expiresAt),read:never}),result);
+  await assert.rejects(runKrxPaperWeek(root,{...plan,evidenceDirectory:'different'},{now:after}),/plan-changed/);
+});
+test('sessions with missing, incomplete, or future evidence do not count or revive after deadline',async t=>{
+  const root=await temp(t);await save(root,fixture(days[0]));
+  const gap=fixture(days[2]);gap.replay.frames.splice(5,1);await save(root,gap);
+  const future=fixture(days[3]);future.recordedAt='2026-12-11T09:00:00.000Z';await save(root,future);
+  const before=await runKrxPaperWeek(root,plan,{now:after});
+  assert.deepEqual(before.days.map(r=>r.state),['verified','missing','rejected','rejected','missing']);
+  for(const day of days)await save(root,fixture(day));
+  const never=()=>assert.fail('expired runs must not read new submissions');
+  const expired=await runKrxPaperWeek(root,plan,{now:new Date(plan.expiresAt),read:never});
+  assert.equal(expired.state,'expired');assert.equal(expired.verifiedDays,1);
+  await assert.rejects(readFile(join(root,'paper-weeks','week-a','paper-week-metrics.json')),{code:'ENOENT'});
+});
+test('a future trading day does not load evidence prematurely',async t=>{
+  const root=await temp(t);
+  const result=await runKrxPaperWeek(root,plan,{now:new Date('2026-12-06T23:55:00Z'),read:()=>assert.fail('too early')});
+  assert.deepEqual(result.days.map(x=>x.state),Array(5).fill('waiting'));
+});
+
+test('the scheduler hash pins exact validated bytes and refuses a changed manifest',async t=>{
+  const root=await temp(t), file=join(root,'plan.json'), bytes=JSON.stringify(plan);
+  const sha=createHash('sha256').update(bytes).digest('hex');
+  await writeFile(file,bytes);
+  assert.deepEqual(await readKrxPaperWeekFile(file,16384,sha),plan);
+  await writeFile(file,bytes+'\n');
+  await assert.rejects(readKrxPaperWeekFile(file,16384,sha),/manifest-mismatch/);
+  assert.deepEqual(await readKrxPaperWeekFile(file,16384),plan);
+});
+test('non-synthetic capture cannot bypass the same-day original direct-equity gate',async t=>{
+  const root=await temp(t);
+  const {makeKrxPaperWeekEntryProof}=await import('../lib/krx-paper-week-entry-proof.js');
+  const {krxEntryPolicy}=await import('../lib/krx-universe.js');
+  const {krxReviewPolicy}=await import('../public/trade-case.js');
+  const day=days[0],record=fixture(day),symbol='005930',type='KOSPI';
+  record.source='authorized-local-capture';
+  const key=label=>day+'T'+label+':00.000Z';
+  const snapshot={observedAt:key('00:33'),universeAsOf:key('00:32'),holdings:record.replay.snapshots[0].holdings};
+  const packet={reviewPolicy:krxReviewPolicy,draft:{version:1,state:'complete',market:'KRX',checkedAt:key('00:32'),
+    reviewPolicy:krxReviewPolicy,rows:[{symbol,sector:'fixture',listingMarket:type,quoteAt:key('00:30'),currentBps:0}]},
+    issues:[],entryEligibility:{[symbol]:{policy:krxEntryPolicy,market:type,group:'ST',day,block:null}},
+    universe:{dates:Object.fromEntries(['KOSPI','KOSDAQ','KONEX'].map(board=>[board,day]))},
+    paperBasket:{type:'equal-weight-paper-reference',targetHoldings:10,cashBps:9200,holdings:snapshot.holdings},
+    paperReplaySnapshot:snapshot};
+  record.replay.snapshots=[snapshot];
+  const bytes=Buffer.from(JSON.stringify(packet)+'\n');
+  await mkdir(join(root,day)); await writeFile(join(root,day,'0030Z.json'),bytes);
+  await save(root,record);
+  assert.equal((await runKrxPaperWeek(root,plan,{now:after})).days[0].state,'rejected');
+  record.entryProofs=[makeKrxPaperWeekEntryProof({day,snapshot,packetBytes:bytes,notAfter:new Date(record.recordedAt)})];
+  await save(root,record);
+  assert.equal((await runKrxPaperWeek(root,plan,{now:after})).days[0].state,'verified');
+  packet.entryEligibility[symbol].group='EF';
+  const derivative=JSON.stringify(packet)+'\n';
+  record.entryProofs[0].packetSha256=createHash('sha256').update(derivative).digest('hex');
+  await writeFile(join(root,day,'0030Z.json'),derivative);await save(root,record);
+  assert.equal((await runKrxPaperWeek(root,plan,{now:after})).days[0].state,'rejected');
+});
