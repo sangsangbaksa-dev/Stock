@@ -38,14 +38,3 @@ test('hosted ordinary-path runtime validates original pin and reconciles a synth
     assert.equal(existsSync(join(dataRoot,'kr','unopened-inputs')),false);
   }finally{await rm(temporary,{recursive:true,force:true});}
 });
-
-test('hosted bootstrap-only local probe with fixed system module discovery',{
-  skip:process.platform!=='win32'||process.env.KRX_RUN_WINDOWS_LOCAL_PROBE_BOOTSTRAP!=='1',
-},async()=>{
-  const configured=process.env.RUNNER_TEMP;
-  assert.equal(typeof configured,'string');
-  const checked=await checkKrxWindowsPaperLocalRoot(configured);
-  // Only one ordinary disposable path is verified; no plan or task is created.
-  assert.equal(checked.toLowerCase()===configured.replaceAll('/','\\').replace(/\\$/,'').toLowerCase(),true,
-    'Hosted ordinary root did not round-trip.');
-});

@@ -53,14 +53,12 @@ try {
     Write-KrxPaperProbePhase 'os-check-start'
     if ($env:OS -ne 'Windows_NT') { throw 'unsupported-platform' }
     Write-KrxPaperProbePhase 'os-confirmed'
-    if ($env:KRX_WINDOWS_PROBE_DIAGNOSTICS -ceq '1' -and $env:KRX_WINDOWS_PROBE_SYSTEM_MODULES -ceq '1') {
-        Write-KrxPaperProbePhase 'system-modules-fix-start'
-        # Fix only the current diagnostic process's search roots *after*
-        # startup. WinPS 5.1 can expand a parent-supplied PSModulePath.
-        $fixedModules = [IO.Path]::Combine($env:SystemRoot, 'System32\WindowsPowerShell\v1.0\Modules')
-        [Environment]::SetEnvironmentVariable('PSModulePath',$fixedModules,[EnvironmentVariableTarget]::Process)
-        Write-KrxPaperProbePhase 'system-modules-fixed'
-    }
+    Write-KrxPaperProbePhase 'system-modules-fix-start'
+    # Use only Windows' own modules, for this child process and after startup.
+    # WinPS 5.1 can expand a parent-supplied PSModulePath before a script runs.
+    $fixedModules = [IO.Path]::Combine($env:SystemRoot, 'System32\WindowsPowerShell\v1.0\Modules')
+    [Environment]::SetEnvironmentVariable('PSModulePath',$fixedModules,[EnvironmentVariableTarget]::Process)
+    Write-KrxPaperProbePhase 'system-modules-fixed'
     Write-KrxPaperProbePhase 'static-path-start'
     $localHelper = [IO.Path]::Combine($PSScriptRoot, 'krx-paper-week-windows-local.ps1')
     Write-KrxPaperProbePhase 'static-path-ready'

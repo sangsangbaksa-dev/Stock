@@ -28,7 +28,6 @@ jobs:
         with:
           node-version: '24'
       - name: Verify the mocked PowerShell frame and ordinary isolated local runtime
-        id: ordinary-runtime
         shell: powershell
         env:
           KRX_RUN_WINDOWS_LOCAL_PROBE_NATIVE: '1'
@@ -37,11 +36,3 @@ jobs:
           $ErrorActionPreference = 'Stop'
           ./test/windows/krx-paper-week-runtime-bridge.ps1
           node --test test/krx-paper-windows-preflight.test.js test/windows/krx-paper-week-runtime-native.mjs
-      - name: Compare bootstrap with fixed system module discovery after a failure
-        if: failure() && steps.ordinary-runtime.outcome == 'failure'
-        shell: powershell
-        env:
-          KRX_RUN_WINDOWS_LOCAL_PROBE_BOOTSTRAP: '1'
-          KRX_WINDOWS_PROBE_DIAGNOSTICS: '1'
-          KRX_WINDOWS_PROBE_SYSTEM_MODULES: '1'
-        run: node --test test/windows/krx-paper-week-runtime-native.mjs
