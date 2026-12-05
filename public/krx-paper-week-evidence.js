@@ -1,6 +1,6 @@
 const topFields=['version','kind','mode','state','weekId','generatedAt','expectedDays','days','verifiedDays','noLiveOrders'];
 const states=new Set(['waiting','complete','expired']);
-const dayStates=new Set(['waiting','verified','missing','rejected']);
+const dayStates=new Set(['waiting','verified','coverage-only','missing','rejected']);
 const stamp=/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
 const date=/^\d{4}-\d{2}-\d{2}$/;
 const exact=(value,fields)=>value&&typeof value==='object'&&!Array.isArray(value)&&
@@ -26,7 +26,7 @@ export function parseKrxPaperWeekEvidence(value,{now=Date.now()}={}){
   });
   const days=value.days.map((record,index)=>{
     if(!exact(record,['day','state'])||record.day!==expectedDays[index]||!dayStates.has(record.state)||
-      (record.state==='verified'&&record.day>asOfKstDay))throw invalid();
+      (['verified','coverage-only'].includes(record.state)&&record.day>asOfKstDay))throw invalid();
     return {day:record.day,state:record.state};
   });
   const verifiedDays=days.filter(record=>record.state==='verified').length;

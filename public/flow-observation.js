@@ -130,7 +130,7 @@ export function parseFlowImport(input,{now=Date.now()}={}) {
       sources:row.sources,conditions:row.invalidate,stop,response,requestStatus,nodes};
   });
   return {state,record:freeze({kind,
-    label:rules?.scope==='unanswered'?'미응답 규칙 보완':
+    label:failed?'점검 실패':rules?.scope==='unanswered'?'미응답 규칙 보완':
       ({ledger:'수동 판정 원장',rules:'규칙 관찰',watch:'자동 관찰',result:'가져온 분석 결과'})[kind],
     at,rows,nodes:[],status,ledgerAt,generatedAt:rules?.generatedAt||null,ruleScope:rules?.scope||null,model:watch?.model||null,dispatch,
   })};

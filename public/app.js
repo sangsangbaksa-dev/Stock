@@ -2,7 +2,8 @@ import {krxSlotCaps} from './krx-budget.js';
 import {teams} from './teams.js';
 import {updateFlow} from './flow.js';
 import {sourceUrl} from './desktop.js';
-import {importedFreshness,keepFlowRecord,noFlowRecords,parseFlowImport,recordedTime} from './flow-observation.js';
+import {importedFreshness,keepFlowRecord,noFlowRecords,recordedTime} from './flow-observation.js';
+import {startDesktopFileImport} from './desktop-file-import.js';
 import {performanceAttribution} from './performance-attribution.js';
 const get=id=>document.getElementById(id);
 const node=(tag,text,cls)=>{const result=document.createElement(tag);result.textContent=text;if(cls)result.className=cls;return result};
@@ -358,54 +359,31 @@ async function refresh(){
   catch{server={...server,mode:'offline'};}
   render();
 }
-const importKey='market-desk.desktop.v1';
-const logKey='market-desk.desktop.debates.v1';
 let desktopHistory=[];
 function feedback(message) {
   const element=get('import-feedback');
   element.textContent=message;
   element.hidden=!message;
 }
-try {
-  desktopHistory=JSON.parse(localStorage.getItem(logKey)||'[]') || [];
-  if(!Array.isArray(desktopHistory)) desktopHistory=[];
-  const saved=localStorage.getItem(importKey);
-  if(saved) {
-    const parsed=parseFlowImport(JSON.parse(saved));
-    if(parsed.state) imported=parsed.state;
+startDesktopFileImport({
+  input:get('desktop-file'),clear:get('desktop-clear'),getStorage:()=>window.localStorage,feedback,
+  apply(parsed){
     flowRecords=keepFlowRecord(flowRecords,parsed.record);
-  }
-} catch { /* The dashboard can still load its server view. */ }
-get('desktop-file').addEventListener('change',async event=>{
-  const file=event.target.files[0];
-  if(!file) return;
-  try {
-    if(file.size>4*1024*1024) throw Error('4MB 이하의 결과 파일을 선택하세요.');
-    const content=await file.text();
-    const parsed=parseFlowImport(JSON.parse(content));
-    flowRecords=keepFlowRecord(flowRecords,parsed.record);
-    if(!parsed.state) {
-      feedback('이 탭의 연결도에 자동 점검 상태를 추가했습니다. 투자 현황은 그대로입니다.');
-      render();
-      return;
+    if(parsed.state) {
+      imported=parsed.state;
+      const {publication}=imported.snapshot;
+      desktopHistory=[...desktopHistory.filter(entry=>entry.at!==publication.at || entry.market!==imported.market),{at:publication.at,market:imported.market,
+        debate:publication.routing.filter(row=>row.route==='debate').length,
+        urgent:publication.routing.filter(row=>row.route==='urgent'&&!row.waiting).length}]
+        .sort((a,b)=>a.at.localeCompare(b.at)).slice(-20);
     }
-    imported=parsed.state;
-    const {publication}=imported.snapshot;
-    desktopHistory=[...desktopHistory.filter(entry=>entry.at!==publication.at || entry.market!==imported.market),{at:publication.at,market:imported.market,
-      debate:publication.routing.filter(row=>row.route==='debate').length,
-      urgent:publication.routing.filter(row=>row.route==='urgent'&&!row.waiting).length}]
-      .sort((a,b)=>a.at.localeCompare(b.at)).slice(-20);
-    try{localStorage.setItem(importKey,content);localStorage.setItem(logKey,JSON.stringify(desktopHistory));feedback('이 브라우저에 터미널 기록을 불러왔습니다. 연결도에서 회차별 기록을 볼 수 있습니다.');}
-    catch{feedback('터미널 기록을 불러왔습니다. 브라우저 저장 공간 부족으로 새로고침하면 사라질 수 있습니다.');}
     render();
-  } catch(error){feedback('결과를 불러오지 못했습니다. '+error.message);}
-  finally {event.target.value='';}
+  },
+  reset(){
+    imported=null;
+    flowRecords=noFlowRecords;
+    desktopHistory=[];
+    render();
+  },
 });
-get('desktop-clear').onclick=()=>{
-  imported=null;
-  flowRecords=noFlowRecords;
-  try{localStorage.removeItem(importKey);}catch{}
-  feedback('');
-  render();
-};
 render();refresh();setInterval(refresh,60000);

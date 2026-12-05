@@ -88,7 +88,7 @@ Claude Code는 구독 계정으로 로그인하고 추가 사용량 결제를 �
 
 ### KIS 읽기 전용 시세 파일 검증
 
-`npm run kr:kis-capture`로 적법하게 저장한 KIS 분봉 캡처를 오프라인 검증합니다. [입력과 주의사항](docs/krx-kis-capture.md).
+`npm run kr:kis-capture`로 적법하게 저장한 KIS 분봉 캡처를 오프라인 검증합니다. [입력과 주의사항](docs/krx-kis-capture.md). 허가·사전 발급 토큰을 확인하는 [선택적 읽기 전용 요청 도구](docs/krx-kis-readonly-capture.md)는 공급자 자동 전환, 토큰 갱신, 실계좌 주문을 지원하지 않습니다.
 
 ### 5거래일 모의 검증
 

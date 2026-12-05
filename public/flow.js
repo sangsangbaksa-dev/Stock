@@ -7,8 +7,8 @@ const item = (label, tag, summary, detail, action=null) => ({label,tag,summary,d
 const slotLimit='30분 구간 상한 일반 '+krxSlotCaps.full+'회 / 긴급 '+krxSlotCaps.urgent+'회';
 const dailyLimit='거래일 사용량은 주간 한도의 '+(dailyUsage.cap/100)+'% 보호 한도를 우선 적용합니다.';
 export const krxFlowNodes = {
-  data:item('공개 시장 데이터 점검','로컬 터미널','상장주 목록 · 완료 시세 · 관련 뉴스',
-    '한국 주식 전체를 대상으로 연결된 국내 상장주 목록을 불러옵니다. 장외·비상장 주식은 검증된 시세가 없어 자동 분석에서 보류합니다. 신규 후보를 검토하기 전에 기존 보유나 모의 바스켓의 전 종목을 먼저 확인합니다. 완료 시세와 필수 일봉, 출처를 확인하며 오래되거나 상충하는 자료는 검토 근거로 쓰지 않습니다.','npm run kr:check'),
+  data:item('공개 시장 데이터 점검','로컬 터미널','시세원 이용 조건 · 완료 시세 · 관련 뉴스',
+    '시세·뉴스 자동 이용 조건을 확인한 경로만 새로 조회합니다. 한국 주식 전체를 대상으로 연결된 국내 상장주 목록을 불러옵니다. 장외·비상장 주식은 검증된 시세가 없어 자동 분석에서 보류합니다. 신규 후보를 검토하기 전에 기존 보유나 모의 바스켓의 전 종목을 먼저 확인합니다. 완료 시세와 필수 일봉, 출처를 확인하며 오래되거나 상충하는 자료는 검토 근거로 쓰지 않습니다.','npm run kr:check'),
   gate:item('보유 전체 검증 후 검토','로컬 제한','보유 전체 · 운용 명령 · 비용·한도',
     '기존 보유 전체(최대 '+maxKrxHoldings+'종목), 또는 설정된 보유가 없으면 모의 바스켓 전 종목을 검증합니다. 일부 보유가 누락되거나 최신 완료 시세·필수 일봉·필요한 보유 비중을 확인할 수 없으면 모델을 호출하지 않습니다. 검증 후에도 운용 명령, 거래비용과 Claude 사용량 기준을 충족해야 합니다. '+dailyLimit),
   sonnet:item('일반 자동 관찰','Sonnet','짧은 관찰 메모',
@@ -108,8 +108,8 @@ export const krxFlowLinkConditions={
   'gate:rules':'보유 자료가 빠졌거나 모델 검토가 허용되지 않을 때',
   'sonnet:watch':'일반 검토에서 검증 가능한 관찰이 반환될 때',
   'opus:watch':'긴급 검토에서 검증 가능한 관찰이 반환될 때',
-  'sonnet:rules':'모델 오류·미응답 시 해당 종목만 규칙으로 점검',
-  'opus:rules':'모델 오류·미응답 시 일반 경로가 아닌 규칙으로 점검',
+  'sonnet:rules':'모델 실행 실패 시 원본 점검 범위로 규칙 대체 가능. 검증된 미응답은 해당 요청 종목만',
+  'opus:rules':'일반 경로 대신 규칙 관찰. 모델 실행 실패 시 원본 점검 범위, 검증된 미응답은 해당 요청 종목만',
   'rules:rulesDoc':'원본 점검 파일이 있을 때만 저장',
   'reserve:triage':'일반 검토권을 받은 뒤',
   'reserve:risk':'긴급 검토권을 받고 실제 시작을 기록한 뒤',
@@ -183,7 +183,7 @@ function vector(tag,attrs={}) {
   return node;
 }
 
-function mountKrxFlow(graph, details, legend) {
+function mountKrxFlow(graph, details, legend, badge) {
   const controls=new Map(), jumpButtons=new Map();
   const mast=document.querySelector?.('.desk-mast');
   let active=null, actual=false, compact=null, scale=1;
@@ -240,8 +240,9 @@ function mountKrxFlow(graph, details, legend) {
     return button;
   });
   header.append(intro,view);
-  const hint=el('p','역할을 누르면 연결 관계를 볼 수 있어요. 좁은 화면에서는 확대 후 지도를 밀어서 이동하세요.','krx-network-hint');
+  const hint=el('p',null,'krx-network-hint');
   hint.id='krx-network-hint';
+  hint.setAttribute('role','status');
   const routes=el('nav',null,'krx-network-jumps');
   routes.setAttribute('aria-label','경로 바로가기');
   function focusVisible(target,block='nearest') {
@@ -404,6 +405,10 @@ function mountKrxFlow(graph, details, legend) {
     scene.style.setProperty('--map-height',box.height*scale+'px');
     canvas.style.setProperty('--map-scale',String(scale));
     viewport.dataset.mode=actual?'actual':'fit';
+    const mapHint=actual
+      ? '확대 보기입니다. 지도를 밀거나 지도 영역에 초점을 두고 방향키로 이동하세요. Esc를 누르면 전체 보기로 돌아갑니다.'
+      : (canZoom?'전체 보기입니다. ':'')+'역할을 누르면 연결 관계를 볼 수 있어요.';
+    if(hint.textContent!==mapHint) hint.textContent=mapHint;
   }
   function center(key) {
     const [x,y]=(compact?portraitPositions:krxFlowLayout)[key];
@@ -415,17 +420,31 @@ function mountKrxFlow(graph, details, legend) {
     size();
     center(key);
   }
+  // Reset a zoomed scroll region without Tab-ing through all map nodes to the toolbar.
+  viewport.addEventListener('keydown',event=>{
+    if(!actual||event.defaultPrevented||event.isComposing||event.key!=='Escape'||
+      event.altKey||event.ctrlKey||event.metaKey||event.shiftKey) return;
+    const target=event.target, key=target?.dataset?.flowNode;
+    if(target!==viewport&&!controls.has(key)) return;
+    event.preventDefault();
+    setZoom(false,key||active||'gate');
+    // Fit removes the internal scrollbar; keep the focused role visible in the page.
+    if(key) focusVisible(target);
+  });
   const broker=el('aside',null,'krx-network-broker');
   broker.setAttribute('aria-label','실주문 연결 상태');
   broker.append(el('strong','현재 실주문 미연결'),el('span','분석·모의 검토 전용. 증권사로 주문을 전송하지 않습니다.'));
-  const recorded=createFlowRecordsPanel(document,nodes=>{
+  const recorded=createFlowRecordsPanel(document,(nodes,playback)=>{
+    if(badge.textContent!==playback.label)badge.textContent=playback.label;
+    badge.title=playback.detail;
+    badge.dataset.evidenceFreshness=playback.freshness;
     for(const [id,button] of controls) {
       const present=nodes.includes(id);
       button.dataset.recorded=String(present);
       paintNodeName(id,button);
     }
   });
-  graph.append(header,routes,selection,recorded.panel,viewport,hint,broker);
+  graph.append(header,routes,selection,recorded.panel,hint,viewport,broker);
   const key=el('ul',null,'krx-network-key');
   for (const [role,label] of Object.entries({common:'공통',ordinary:'일반',urgent:'긴급',rules:'규칙 대체',manual:'수동·판정'})) {
     const entry=el('li',label);
@@ -466,25 +485,17 @@ export function updateFlow(mode, nextSnapshot, market, imported) {
   if (display!==next) {
     mounted?.destroy();
     display=next;
+    badge.removeAttribute('title');
+    delete badge.dataset.evidenceFreshness;
     graph.dataset.flowMarket=next;
     if (next==='US') {
       graph.setAttribute('aria-label','미국장 이전 모의 분석 전달 구조');
       legend.replaceChildren(el('span','실선 · 입력 또는 검토 전달'),el('span','점선 · 선택한 단계가 보내는 추가 정보'));
       mounted=mountLegacyFlow(graph,details,badge);
     } else {
-      mounted=mountKrxFlow(graph,details,legend);
+      mounted=mountKrxFlow(graph,details,legend,badge);
     }
   }
   if (next==='US') mounted.update(mode,nextSnapshot);
-  else {
-    mounted.updateRecords(imported?.records);
-    const kind=mode!=='desktop' || !nextSnapshot ? null :
-      imported?.state==='error' ? '불러온 기록: 점검 실패' :
-      imported?.state!=='complete' ? null :
-      imported.observationOnly===true ?
-        (imported.ruleBased===true?'불러온 기록: 규칙 관찰':'불러온 기록: 비중 변경 없는 관찰') :
-        '불러온 기록: 모의 분석';
-    const label=kind ?? '한국장 · 실행 구조';
-    if (badge.textContent!==label) badge.textContent=label;
-  }
+  else mounted.updateRecords(imported?.records);
 }

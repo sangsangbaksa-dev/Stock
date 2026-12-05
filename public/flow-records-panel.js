@@ -6,7 +6,16 @@ const responseSummary=row=>row.response?'응답 기록 있음':row.requestStatus
   row.requestStatus==='not-requested'?'요청 대상 아님':'응답 기록 없음';
 const responseDetail=row=>row.response?'응답이 파일에 기록됨':row.requestStatus==='requested'?'파일상 요청 대상이지만 응답 기록 없음':
   row.requestStatus==='not-requested'?'파일상 요청 대상 아님':'확인할 수 있는 응답 기록 없음';
-export function createFlowRecordsPanel(doc,highlight) {
+export function flowPlaybackBadge(entry,row,freshness) {
+  if(!entry)return {label:'한국장 · 실행 구조',detail:'불러온 회차 기록 없음',freshness:'none'};
+  const age=freshness?.status??'unknown';
+  const kind=({historical:'과거 파일',today:'오늘 파일',future:'시각 확인 필요'})[age]??'불러온 파일';
+  const scope=row?'선택 종목 '+row.symbol:'회차 기록 · 종목 연결 근거 없음';
+  return {label:kind+' · '+entry.label,detail:(freshness?recordedTime(entry.at):'시각 확인 불가')+' · '+scope,
+    freshness:age};
+}
+
+export function createFlowRecordsPanel(doc,highlight,{clock=Date.now}={}) {
   const el=(tag,text,cls)=>{
     const node=doc.createElement(tag);
     if(text) node.textContent=text;
@@ -48,15 +57,15 @@ export function createFlowRecordsPanel(doc,highlight) {
     entry.append(el('dt',label),description);
     body.append(entry);
   }
-  function draw(now=Date.now()) {
+  function draw(now=clock()) {
     const entry=records[index];
     const row=entry?.rows.find(item=>item.symbol===symbol.value);
     empty.hidden=!!entry;
     view.hidden=!entry;
     body.replaceChildren();
-    highlight(row?.nodes||entry?.nodes||[]);
+    const freshness=entry?importedFreshness(entry.at,now):null;
+    highlight(row?.nodes||entry?.nodes||[],flowPlaybackBadge(entry,row,freshness));
     if(!entry) return;
-    const freshness=importedFreshness(entry.at,now);
     age.textContent=recordedTime(entry.at)+' · '+(freshness?.text||'시각 확인 불가');
     age.dataset.freshness=freshness?.status||'unknown';
     field('파일에 기록된 결과',entry.status);
@@ -113,7 +122,7 @@ export function createFlowRecordsPanel(doc,highlight) {
     draw();
   });
   symbol.addEventListener('change',()=>draw());
-  return {panel,update(next=noFlowRecords,now=Date.now()){
+  return {panel,update(next=noFlowRecords,now=clock()){
     const today=importedFreshness(new Date(now).toISOString(),now)?.day;
     const activeAge=importedFreshness(records[index]?.at,now)?.status||'unknown';
     if(records===next&&today===lastDay&&activeAge===(age.dataset.freshness||'unknown')) return;
@@ -122,7 +131,9 @@ export function createFlowRecordsPanel(doc,highlight) {
       if(!records.length&&next.length) panel.open=true;
       const prior=records[index], priorSymbol=symbol.value;
       records=next;
-      const retained=records.indexOf(prior);
+      const sameObject=records.indexOf(prior);
+      const identity=prior&&sameObject<0?JSON.stringify(prior):null;
+      const retained=identity?records.findIndex(record=>JSON.stringify(record)===identity):sameObject;
       index=Math.max(0,retained);
       round.replaceChildren(...records.map((entry,i)=>option((i+1)+'. '+recordedTime(entry.at)+' · '+entry.label,i)));
       round.value=String(index);
