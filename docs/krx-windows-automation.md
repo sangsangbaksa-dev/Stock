@@ -20,10 +20,12 @@
 .\scripts\krx-schedule.ps1 -Mode Plan
 .\scripts\krx-schedule.ps1 -Mode Install
 .\scripts\krx-schedule.ps1 -Mode Status
+.\scripts\krx-schedule.ps1 -Mode Doctor
 ```
 
 - 등록은 현재 로그인 계정, 최소 권한으로 수행합니다. 암호나 구독 토큰을 예약에 저장하지 않습니다. 매시 02분과 32분에 시작하며, 절전 상태를 깨우거나 로그아웃 중에 실행하거나 놓친 회차를 몰아서 실행하지 않습니다.
 - 스크립트 실행이 Windows 정책에 막히면 정책을 우회하지 말고 작업 스케줄러에서 `-Mode Plan`과 같은 실행 파일·인수·폴더를 등록하세요. 프로그램은 Node.js 24, 인수는 `--env-file-if-exists=.env scripts/krx-schedule.mjs`입니다.
+- `Doctor`는 예약을 시작하거나 바꾸지 않습니다. 운영 PC에서 현재 설치된 실행 명령·폴더, 30분 주기, 중복 실행 방지, 실행 계정, 최근 로컬 저장 기록을 대조합니다. 결과에 원본 파일 경로·계정·키를 표시하지 않습니다. `matched`는 예약 설정이 맞다는 뜻일 뿐, 시세 수집이나 분석 완료를 보증하지 않습니다. `review` 또는 `unavailable`이면 출력을 확인하세요. 약칭만 보이는 회사 계정처럼 현재 Windows 로그인과 일치하는지 확인할 수 없는 경우는 일치로 처리하지 않습니다.
 - 등록 후 첫 예약이 실행되면 `-Mode Status`의 마지막·다음 실행 시각과 아래의 로컬 기록을 모두 확인합니다. 작업을 끄려면 Windows 작업 스케줄러에서 `MarketDesk-KRX-Observe`를 비활성화합니다.
 
 ## 결과와 복구
