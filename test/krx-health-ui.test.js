@@ -75,3 +75,34 @@ test('health UI lives in Operations with independent JSON input and no upload fo
   assert.doesNotMatch(ops,/<form|id="desktop-file"/);
   assert.match(html,/src="\/krx-health.js"/);
 });
+
+test('a scheduler receipt is imported independently and does not prove prices, holdings, or model execution',async()=>{
+  const {runKrxScheduledTick}=await import('../lib/krx-scheduled-tick.js');
+  const {parseKrxSchedulerReceipt}=await import('../public/krx-scheduler-report.js');
+  const time=new Date('2026-12-04T05:32:00.000Z'),ticks=()=>time;
+  const {health}=await runKrxAutoCycle({checkMarket:()=>({mode:'closed'}),now:ticks});
+  const receipt=await runKrxScheduledTick({now:ticks,run:()=>({exitCode:0,result:{statusSaved:true,health}})});
+  assert.deepEqual(parseKrxSchedulerReceipt(receipt),receipt);
+  for(const changed of [
+    {...receipt,account:{}},{...receipt,state:'degraded'},{...receipt,slotAt:'2026-12-04T05:31:00.000Z'},
+    {...receipt,attempts:[{...receipt.attempts[0],symbols:['005930']}]},
+    {...receipt,attempts:[{...receipt.attempts[0],state:'busy'}]},
+  ])assert.throws(()=>parseKrxSchedulerReceipt(changed));
+  const keys=['file','clear','message','scheduled','provided','scheduler'];
+  const ui=Object.fromEntries(keys.map(key=>['ops-health-'+key,{
+    dataset:{},listeners:{},addEventListener(name,callback){this.listeners[name]=callback;},
+  }]));
+  const doc={getElementById:id=>ui[id]},data=new Map();
+  const win={localStorage:{getItem:key=>data.get(key),setItem:(key,value)=>data.set(key,value)}};
+  startKrxHealthPanel(doc,win);
+  const input=ui['ops-health-file'];
+  for(const value of [health,receipt]){
+    const raw=JSON.stringify(value);
+    input.files=[{size:Buffer.byteLength(raw),text:async()=>raw}];
+    await input.listeners.change();
+  }
+  assert.match(ui['ops-health-scheduler'].textContent,/예약 작업 종료 · 휴장 또는 장외/);
+  assert.match(ui['ops-health-scheduled'].textContent,/시장 시간 외 또는 휴장/);
+  assert.match(ui['ops-health-provided'].textContent,/불러온 기록 없음/);
+  assert.doesNotMatch(ui['ops-health-scheduler'].textContent,/Claude 관찰 저장/);
+});

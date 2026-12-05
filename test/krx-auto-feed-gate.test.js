@@ -44,7 +44,8 @@ test('a conflicting completed index bar stops the real scheduled CLI before crea
   assert.equal(output.health.state,'check-error');
   assert.equal(output.health.source,'scheduled');
   assert.equal(output.statusSaved,true);
-  assert.deepEqual(await readdir(join(dir,'kr')),['auto-status.json']);
+  assert.deepEqual((await readdir(join(dir,'kr'))).sort(),['2026-12-04','auto-status.json']);
+  assert.deepEqual(await readdir(join(dir,'kr','2026-12-04')),['.scan-lock.sqlite']);
   assert.deepEqual(JSON.parse(await readFile(join(dir,'kr','auto-status.json'),'utf8')),output.health);
   assert.equal((await readFile(trace,'utf8')).trim(),'/chart/domestic/index/KOSPI/minute30');
 });

@@ -30,6 +30,7 @@ if (extra.length) {
   } catch {
     console.error('자동 점검 상태를 저장하지 못했습니다. 로컬 저장 폴더의 쓰기 권한을 확인하세요.');
   }
+  if (!statusSaved) process.exitCode=1;
   if (failed) {
     console.error(health.state==='check-error'?'시세 점검이 실패했습니다. 같은 슬롯은 재시도할 수 있습니다.':
       '규칙 관찰 파일을 만들지 못했습니다. 입력한 점검 파일과 로컬 저장 권한을 확인하세요.');

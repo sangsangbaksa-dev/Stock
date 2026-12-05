@@ -1,8 +1,8 @@
 import {mkdir,readFile,readdir,rename,rm,writeFile} from 'node:fs/promises';
-import {join,resolve} from 'node:path';
+import {basename,join,resolve} from 'node:path';
 import {randomUUID} from 'node:crypto';
 import {candidateRotation,fetchUniverse,krxEntryPolicy,markets,seoulDay,selectCoverage} from '../lib/krx-universe.js';
-import {loadStock,sessionTiming,ordinarySlots,verifyStockHistory} from '../lib/krx-feed.js';
+import {krxSessionWindow,loadStock,sessionTiming,ordinarySlots,verifyStockHistory} from '../lib/krx-feed.js';
 import {buildDesktopCheck} from '../lib/desktop-check.js';
 import {loadKrxIndependentEvidence} from '../lib/krx-manual-proof.js';
 import {krxSymbol} from '../public/krx-result.js';
@@ -15,6 +15,8 @@ import {fetchKindIndustries,listingIndustry} from '../lib/krx-industries.js';
 import {claimedKrxSignals,readKrxBudgetStatus} from '../lib/krx-budget-store.js';
 import {krxCoverage} from '../lib/krx-coverage.js';
 import {buildSearchUniverse} from '../lib/krx-market-catalog.js';
+import {readKrxOperatingCalendar} from '../lib/krx-market-calendar.js';
+import {acquireKrxScanLock} from '../lib/krx-scan-lock.js';
 import {krxPortfolioBaseline,planKrxPortfolio,validKrxPositions} from '../public/krx-sweep.js';
 
 const root=resolve(process.env.MARKET_DESK_DIR || '.market-desk','kr');
@@ -56,31 +58,39 @@ async function scan() {
     await save(file,official);
     return {mode:'sectors',counts:official.counts,checkedAt:official.checkedAt,file};
   }
-  const timing=op==='check'?await sessionTiming(now,await optional('calendar.json',{})):null;
-  if (op==='check' && !timing) return {mode:'closed',nextAt:null};
-  // Same-day slot boundary only; the closing check does not dispatch a model.
-  const nextModelSlotAt=timing&&timing.slot+krxBarMs<timing.session.end
-    ? new Date(timing.slot+krxBarMs).toISOString():null;
-  const {dates,listings}=await fetchUniverse();
-  const universeCapturedAt=new Date().toISOString();
-  const counts=Object.fromEntries(markets.map(m=>[m,listings.filter(row=>row.market===m).length]));
-  const file=join(root,'universe.json');
-  await save(file,{source:'한국투자증권 종목 마스터',dates,counts,listings});
-  if (op==='universe') {
+  const loadUniverse=async()=>{
+    const {dates,listings}=await fetchUniverse();
+    const universeCapturedAt=new Date().toISOString();
+    const counts=Object.fromEntries(markets.map(m=>[m,listings.filter(row=>row.market===m).length]));
+    const file=join(root,'universe.json');
+    await save(file,{source:'한국투자증권 종목 마스터',dates,counts,listings});
+    return {dates,listings,universeCapturedAt,counts,file};
+  };
+  if(op==='universe'){
+    const {dates,listings,counts,file}=await loadUniverse();
     const {scope,referenceListings}=buildSearchUniverse({dates,listings},process.env.MARKET_DESK_KOTC_CATALOG_JSON,now);
     const catalogFile=join(root,'market-catalog.json');
     await save(catalogFile,{scope,referenceListings});
     return {mode:'universe',dates,counts,total:listings.length,scope,
       referenceCount:referenceListings.length,file,catalogFile};
   }
-  if (Object.values(dates).some(date=>date!==timing.day)) throw Error('연결된 국내 상장주 목록의 거래일이 모두 오늘이어야 합니다.');
-  const folder=join(root,timing.day), slotFile=join(folder,new Date(timing.slot).toISOString().slice(11,16).replace(':','')+'Z.json');
+  const calendar=await readKrxOperatingCalendar(root);
+  const session=krxSessionWindow(now,calendar);
+  if(!session)return {mode:'closed',nextAt:null};
+  const nextModelSlotAt=session.slot+krxBarMs<session.end
+    ? new Date(session.slot+krxBarMs).toISOString():null;
+  const folder=join(root,session.day),slotFile=join(folder,new Date(session.slot).toISOString().slice(11,16).replace(':','')+'Z.json');
   await mkdir(folder,{recursive:true,mode:0o700});
-  const lock=join(folder,'.checking');
-  try { await mkdir(lock); } catch(e) { if (e.code==='EEXIST') return {mode:'busy',nextModelSlotAt}; throw e; }
+  const release=await acquireKrxScanLock(folder);
+  if(!release)return {mode:'busy',nextModelSlotAt};
   try {
-    const entries=(await readdir(folder)).filter(f=>/^\d{4}Z\.json$/.test(f));
-    if (entries.some(f=>join(folder,f)===slotFile)) return {mode:'duplicate',file:slotFile,nextModelSlotAt};
+    // Resume an atomically saved packet even if the quote or universe provider
+    // has become unavailable in the meantime. Recovery revalidates its contents.
+    const entries=await readdir(folder);
+    if(entries.includes(basename(slotFile)))return {mode:'duplicate',file:slotFile,nextModelSlotAt};
+    const timing=await sessionTiming(now,calendar);
+    const {dates,listings,counts,universeCapturedAt}=await loadUniverse();
+    if (Object.values(dates).some(date=>date!==timing.day)) throw Error('연결된 국내 상장주 목록의 거래일이 모두 오늘이어야 합니다.');
     const seen=await claimedKrxSignals(root,timing.day);
     const savedPositions=await optional('positions.json',undefined);
     if (savedPositions!==undefined&&!validKrxPositions(savedPositions)) throw Error('positions.json 보유 비중 오류');
@@ -160,6 +170,6 @@ async function scan() {
     return {mode:packet.mode,file:slotFile,total:listings.length,review:packet.review,routePlan:packet.routePlan,issues:packet.issues,usage:usage??null,budget:packet.budget,coverage:packet.draft.coverage,sectorCoverage:packet.sectorCoverage,downsideScenarios:packet.downsideScenarios,reviewWindow:packet.reviewWindow,remainingOrdinaryWindows:packet.remainingOrdinaryWindows,historyQuality:packet.historyQuality,basketSummary:{
       holdings:packet.paperBasket.holdings.length,cashBps:packet.paperBasket.cashBps,...packet.paperBasket.capacity
     },nextAt:null,nextModelSlotAt};
-  } finally { await rm(lock,{recursive:true,force:true}); }
+  } finally { release(); }
 }
 try { console.log(JSON.stringify(await scan())); } catch(e) { console.error(JSON.stringify({mode:'error',message:e.message})); process.exitCode=1; }

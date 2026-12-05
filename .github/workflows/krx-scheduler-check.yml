@@ -1,0 +1,55 @@
+name: KRX scheduler validation
+on:
+  pull_request:
+    paths:
+      - 'lib/krx-*.js'
+      - 'public/krx-*.js'
+      - 'scripts/krx-*'
+      - 'test/krx-*.test.js'
+      - '.github/workflows/krx-scheduler-check.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Run local scheduler fixtures
+        run: node --test test/krx-scheduled-tick.test.js test/krx-auto-feed-gate.test.js test/krx-health-ui.test.js
+      - name: Verify the Task Scheduler registration on an isolated runner
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $taskName = 'MarketDesk-KRX-Observe'
+          $root = Join-Path $PWD '.market-desk\kr'
+          New-Item -ItemType Directory -Path $root -Force | Out-Null
+          $kst = [DateTime]::UtcNow.AddHours(9)
+          $dates = @{}
+          for ($offset = -1; $offset -le 1; $offset++) {
+              $dates[$kst.AddDays($offset).ToString('yyyy-MM-dd')] = $null
+          }
+          Set-Content -Path (Join-Path $root 'calendar.json') -Value ($dates | ConvertTo-Json -Compress) -Encoding Ascii
+          Set-Content -Path (Join-Path $PWD '.env') -Value 'KRX_AUTO_ENABLED=false' -Encoding Ascii
+          try {
+              [xml]$plan = (./scripts/krx-schedule.ps1 -Mode Plan) -join "`n"
+              if ($plan.Task.Triggers.TimeTrigger.Repetition.Interval -ne 'PT30M') { throw 'Unexpected repetition interval' }
+              if (Get-ScheduledTask | Where-Object TaskName -EQ $taskName) { throw 'Plan unexpectedly installed a task' }
+              ./scripts/krx-schedule.ps1 -Mode Install
+              $task = Get-ScheduledTask -TaskName $taskName -TaskPath '\'
+              $info = Get-ScheduledTaskInfo -InputObject $task
+              if ($task.Settings.MultipleInstances -ne 'IgnoreNew') { throw 'Concurrent task runs were not disabled' }
+              if ($task.Actions.Arguments -notmatch 'krx-schedule\.mjs$') { throw 'Unexpected task command' }
+              if ($info.NextRunTime -lt (Get-Date).AddSeconds(-5)) { throw 'No future run was registered' }
+              ./scripts/krx-schedule.ps1 -Mode Status
+          } finally {
+              if (Get-ScheduledTask | Where-Object TaskName -EQ $taskName) {
+                  Unregister-ScheduledTask -TaskName $taskName -TaskPath '\' -Confirm:$false
+              }
+          }
