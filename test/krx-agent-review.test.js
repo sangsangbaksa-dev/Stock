@@ -52,3 +52,25 @@ test('role instructions and checked-in model defaults match the plan',async()=>{
     assert.match(md,new RegExp('^effort: '+effort,'m'));
   }
 });
+
+test('review help and both agent roles explain the existing ordinary scale gate',async()=>{
+  for(const name of ['../docs/krx-agent-review.md','../public/market-desk-guide.md',
+    '../.claude/agents/krx-review-coordinator.md','../.claude/agents/final-judge.md']){
+    const text=await readFile(new URL(name,import.meta.url),'utf8');
+    assert.match(text,/kr:approve-scale/,name);
+    assert.match(text,/운영자.*확인|운영자가 대화형 터미널/,name);
+    assert.match(text,/없으면.{0,30}유지/,name);
+  }
+});
+
+test('headless coordinator cannot submit the interactive scale confirmation',async()=>{
+  const {spawnSync}=await import('node:child_process');
+  const {fileURLToPath}=await import('node:url');
+  const cli=fileURLToPath(new URL('../scripts/desktop-check.mjs',import.meta.url));
+  const result=spawnSync(process.execPath,[cli,'--approve-scale','point-in-time.json','requested-range.json'],{
+    input:'승인 005930\n',encoding:'utf8',timeout:3000,
+  });
+  assert.equal(result.status,1);
+  assert.match(result.stderr,/본인이 대화형 터미널에서 확인/);
+  assert.equal(result.stdout,'');
+});
