@@ -12,8 +12,8 @@ const root=resolve(process.env.MARKET_DESK_DIR||'.market-desk','kr');
 const args=process.argv.slice(2);
 const auto=fileURLToPath(new URL('./krx-auto.mjs',import.meta.url));
 const run=mode=>new Promise(resolveAttempt=>{
-  const env=mode==='rules-only'?{...process.env,KRX_AUTO_ENABLED:'false'}:process.env;
-  execFile(process.execPath,[auto],{env,windowsHide:true,timeout:360000,maxBuffer:1024*1024,encoding:'utf8'},
+  const args=mode==='rules-only'?[auto,'--rules-only']:[auto];
+  execFile(process.execPath,args,{env:process.env,windowsHide:true,timeout:360000,maxBuffer:1024*1024,encoding:'utf8'},
     (error,stdout)=>{
       try {
         const result=JSON.parse(stdout);

@@ -8,9 +8,10 @@ import {runKrxAutoCycle,saveKrxAutoHealth} from '../lib/krx-auto-cycle.js';
 import {readKrxAutoReadiness} from '../lib/krx-auto-readiness.js';
 
 const root=resolve(process.env.MARKET_DESK_DIR||'.market-desk','kr');
-const [file,...extra]=process.argv.slice(2);
-if (extra.length) {
-  console.error('사용법: npm run kr:auto -- [점검파일.json]');
+const args=process.argv.slice(2),rulesOnly=args[0]==='--rules-only';
+const [file,...extra]=rulesOnly?args.slice(1):args;
+if (extra.length||file?.startsWith('--')) {
+  console.error('사용법: npm run kr:auto -- [--rules-only] [점검파일.json]');
   process.exitCode=1;
 } else {
   const enabled=process.env.KRX_AUTO_ENABLED==='true';
@@ -18,7 +19,7 @@ if (extra.length) {
     file,
     checkMarket:()=>JSON.parse(execFileSync(process.execPath,[fileURLToPath(new URL('./krx-check.mjs',import.meta.url)),'check'],
       {encoding:'utf8',timeout:240000,stdio:['ignore','pipe','inherit']})),
-    runClaude:enabled ? packet=>runKrxScreenedAutomatic(root,packet) : null,
+    runClaude:enabled&&!rulesOnly ? packet=>runKrxScreenedAutomatic(root,packet) : null,
     getReadiness:input=>readKrxAutoReadiness(root,{...input,enabled}),
     rulesOnly:saveRuleObservation,
     recoverDuplicate:(packet,current)=>recoverKrxSlot(root,packet,current),

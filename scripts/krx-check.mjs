@@ -16,7 +16,7 @@ import {claimedKrxSignals,readKrxBudgetStatus} from '../lib/krx-budget-store.js'
 import {krxCoverage} from '../lib/krx-coverage.js';
 import {buildSearchUniverse} from '../lib/krx-market-catalog.js';
 import {readKrxOperatingCalendar} from '../lib/krx-market-calendar.js';
-import {acquireKrxScanLock} from '../lib/krx-scan-lock.js';
+import {acquireKrxScanLock,acquireKrxUsageLock} from '../lib/krx-scan-lock.js';
 import {krxPortfolioBaseline,planKrxPortfolio,validKrxPositions} from '../public/krx-sweep.js';
 
 const root=resolve(process.env.MARKET_DESK_DIR || '.market-desk','kr');
@@ -39,8 +39,8 @@ async function scan() {
   const usageFile=seoulDay(now)+'-usage.json';
   if (op==='usage') {
     if (rest.length<2 || rest.length>3 || rest.some(s=>!/^\d+(?:\.\d+)?$/.test(s) || Number(s)>100)) throw Error('사용법: npm run kr:usage -- 세션% 주간% [모델주간%] (숫자만)');
-    const lock=join(root,'.usage-lock');
-    await mkdir(lock);
+    const release=await acquireKrxUsageLock(root);
+    if(!release)throw Error('다른 프로세스가 사용률을 기록 중입니다.');
     try {
       const previous=await optional(usageFile,null);
       const [sessionPct,weeklyPct,fableWeeklyPct]=rest.map(Number);
@@ -49,7 +49,7 @@ async function scan() {
         observedBps,usedToday:observedBps/100};
       await save(join(root,usageFile),usage);
       return {mode:'usage',...usage,budget:await readKrxBudgetStatus(root,now)};
-    } finally { await rm(lock,{recursive:true,force:true}); }
+    } finally { release(); }
   }
   if (op==='budget') return readKrxBudgetStatus(root,now);
   if (op==='sectors') {
