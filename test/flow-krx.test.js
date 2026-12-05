@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {krxFlowNodes,krxFlowRoutes,krxFlowLayout,krxFlowLinks,krxFlowLinkConditions,compactDirectedWires,wirePath,updateFlow} from '../public/flow.js';
+import {krxFlowNodes,krxFlowRoutes,krxFlowLayout,krxFlowLinks,krxFlowLinkConditions,compactDirectedWires,deepReviewLanes,wirePath,updateFlow} from '../public/flow.js';
 import {dailyUsage,krxSlotCaps} from '../public/krx-budget.js';
 import {maxKrxDebates,maxKrxHoldings} from '../public/krx-sweep.js';
 import {parseFlowImport} from '../public/flow-observation.js';
@@ -364,4 +364,17 @@ test('desktop and portrait share every connection; selecting a role retains an h
   assert.equal(graph.dataset.flowMarket,'KRX');
   assert.equal(disconnected,2);
   assert.equal(flatten(graph).filter(n=>n.dataset.flowNode).length,Object.keys(krxFlowNodes).length);
+});
+
+
+test('text route guide only exposes true direction ordered in the graph',()=>{
+  for(const lane of deepReviewLanes){
+    assert.equal(lane.nodes[0],'reserve');
+    assert.equal(lane.nodes.at(-1),'saved');
+    for(let i=1;i<lane.nodes.length;i++)
+      assert.ok(krxFlowLinks.some(([from,to])=>from===lane.nodes[i-1]&&to===lane.nodes[i]));
+  }
+  const urgent=deepReviewLanes.find(lane=>lane.role==='urgent');
+  assert.ok(urgent.nodes.includes('risk'));
+  assert.ok(!urgent.nodes.some(node=>['triage','debate','jury'].includes(node)));
 });

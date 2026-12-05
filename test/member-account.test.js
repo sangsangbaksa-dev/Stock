@@ -97,3 +97,17 @@ test('a different tab logging in cannot submit a previous account draft even if 
   assert.equal((await b('GET',null,token(second))).body.text,'');
   assert.equal((await a('GET',null,token(first))).body.text,'');
 });
+
+test('concurrent device saves pick one writer and retrying the same accepted text is idempotent',async()=>{
+  const store=memory(),a=server(store),b=server(store);
+  const created=await a('POST',{action:'signup',id:'concurrent-guide',password:synthetic});
+  const signed=await b('POST',{action:'login',id:'concurrent-guide',password:synthetic});
+  const make=text=>({action:'guide-save',accountId:'concurrent-guide',text,revision:created.body.revision});
+  const attempts=await Promise.all([a('POST',make('first device'),token(created)),b('POST',make('second device'),token(signed))]);
+  assert.deepEqual(attempts.map(x=>x.status).sort((x,y)=>x-y),[200,409]);
+  const saved=attempts.find(attempt=>attempt.status===200);
+  const retried=await a('POST',make(saved.body.text),token(created));
+  assert.equal(retried.status,200);
+  assert.equal(retried.body.revision,saved.body.revision);
+  assert.equal((await b('GET',null,token(signed))).body.text,saved.body.text);
+});
