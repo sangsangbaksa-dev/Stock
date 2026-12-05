@@ -3,7 +3,9 @@ on:
   pull_request:
     paths:
       - 'lib/krx-paper-week*.js'
+      - 'lib/krx-windows-pipe.js'
       - 'scripts/krx-paper-week*'
+      - 'scripts/krx-windows-doctor-common.ps1'
       - 'test/krx-paper-week*.test.js'
       - '.github/workflows/krx-paper-week-windows-check.yml'
   workflow_dispatch:
@@ -21,7 +23,7 @@ jobs:
         with:
           node-version: '24'
       - name: Run paper-window fixtures
-        run: node --test test/krx-paper-week-windows.test.js
+        run: node --test test/krx-paper-week-windows.test.js test/krx-paper-week-windows-doctor.test.js
       - name: Verify isolated disabled registration, duplicate rejection and no evaluation launch
         shell: powershell
         run: |
@@ -55,6 +57,10 @@ jobs:
               if ($plan.Task.Settings.Enabled -ne 'false' -or (Get-ScheduledTask | Where-Object TaskName -EQ $name)) {
                   throw 'Default Plan did not remain disabled/read-only'
               }
+              $before = (./scripts/krx-paper-week-windows-plan.ps1 -Mode Doctor -Manifest $fixture) | ConvertFrom-Json
+              if ($before.task.definition -ne 'missing' -or $before.manifest.state -ne 'ready' -or $before.receipt.state -ne 'missing') {
+                  throw 'Doctor could not distinguish a local plan from a missing scheduled task and receipt'
+              }
               $status = ./scripts/krx-paper-week-windows-plan.ps1 -Mode Install -Manifest $fixture
               $created = $true
               if ($status.TaskName -ne $name -or $status.Enabled -or $status.State -ne 'Disabled' -or $status.PaperEvaluationProven) {
@@ -67,6 +73,15 @@ jobs:
               }
               $readback = ./scripts/krx-paper-week-windows-plan.ps1 -Mode Status
               if ($readback.State -ne 'Disabled' -or $readback.Enabled) { throw 'Status did not match native disabled task' }
+              $checkJson = ./scripts/krx-paper-week-windows-plan.ps1 -Mode Doctor -Manifest $fixture
+              if ($checkJson -match [regex]::Escape([IO.Path]::GetFileName($fixture)) -or $checkJson -match $digest) {
+                  throw 'Doctor exposed private launcher details'
+              }
+              $check = $checkJson | ConvertFrom-Json
+              if ($check.task.definition -ne 'matches' -or $check.task.runtime -ne 'Disabled' -or $check.task.pin -ne 'matches' -or
+                  $check.task.remainingSchedule -ne 'matches-remaining' -or $check.receipt.state -ne 'missing') {
+                  throw ('Doctor did not match exact disabled definition and continuing schedule: ' + ($check.task.issues -join ', '))
+              }
               $duplicateRejected = $false
               try { ./scripts/krx-paper-week-windows-plan.ps1 -Mode Install -Manifest $fixture }
               catch { $duplicateRejected = $_.Exception.Message -match 'already exists' }
@@ -74,6 +89,10 @@ jobs:
               # Change bytes but not parsed JSON. Manual invocation with the
               # registered pin must fail before writing any evaluation state.
               Add-Content -LiteralPath $fixture -Value ' ' -Encoding Ascii
+              $changed = (./scripts/krx-paper-week-windows-plan.ps1 -Mode Doctor -Manifest $fixture) | ConvertFrom-Json
+              if ($changed.task.pin -ne 'mismatch' -or $changed.task.runtime -ne 'Disabled' -or $changed.receipt.verifiedDays -ne $null) {
+                  throw 'Doctor accepted a byte-changed plan or inferred evaluation from task registration'
+              }
               $originalErrorAction = $ErrorActionPreference
               try {
                   $ErrorActionPreference = 'Continue'

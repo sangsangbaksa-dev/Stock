@@ -3,12 +3,16 @@ $ErrorActionPreference = 'Stop'
 $scriptPath = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../../scripts/krx-observe-doctor.ps1'))
 $tokens = $null
 $errors = $null
-$ast = [Management.Automation.Language.Parser]::ParseFile($scriptPath, [ref]$tokens, [ref]$errors)
-if ($errors.Count) { throw 'The observation scheduler script has syntax errors.' }
+$common = Join-Path ([IO.Path]::GetDirectoryName($scriptPath)) 'krx-windows-doctor-common.ps1'
+$asts = @()
+foreach ($source in @($scriptPath, $common)) {
+    $asts += [Management.Automation.Language.Parser]::ParseFile($source, [ref]$tokens, [ref]$errors)
+    if ($errors.Count) { throw 'The observation scheduler script has syntax errors.' }
+}
 foreach ($name in @('Convert-KrxTaskTime', 'Convert-KrxDoctorPrincipal', 'Get-KrxTaskDoctorSnapshot')) {
-    $definition = $ast.Find({ param($item)
+    $definition = $asts | ForEach-Object { $_.Find({ param($item)
         $item -is [Management.Automation.Language.FunctionDefinitionAst] -and $item.Name -eq $name
-    }, $false)
+    }, $false) } | Where-Object { $_ } | Select-Object -First 1
     if (-not $definition) { throw ('Scheduler bridge function not found: ' + $name) }
     . ([scriptblock]::Create($definition.Extent.Text))
 }
