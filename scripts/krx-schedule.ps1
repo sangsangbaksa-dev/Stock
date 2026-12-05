@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([ValidateSet('Plan','Install','Status')][string]$Mode = 'Plan')
+param([ValidateSet('Plan','Install','Status','Doctor')][string]$Mode = 'Plan')
 
 $ErrorActionPreference = 'Stop'
 if ($env:OS -ne 'Windows_NT') { throw 'Windows Task Scheduler is required.' }
@@ -11,6 +11,16 @@ if ($Mode -eq 'Status') {
     $task | Get-ScheduledTaskInfo | Select-Object LastRunTime, LastTaskResult, NextRunTime, NumberOfMissedRuns
     return
 }
+if ($Mode -eq 'Doctor') {
+    $node = (Get-Command node.exe -CommandType Application | Select-Object -First 1).Source
+    $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
+    $sid = $identity.User.Value
+    . (Join-Path $PSScriptRoot 'krx-observe-doctor.ps1')
+    $snapshot = Get-KrxTaskDoctorSnapshot | ConvertTo-Json -Depth 7 -Compress
+    Invoke-KrxDoctor $node (Join-Path $PSScriptRoot 'krx-windows-doctor.mjs') $sid $snapshot
+    return
+}
+
 $node = (Get-Command node.exe -CommandType Application | Select-Object -First 1).Source
 $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
 $encoding = [Console]::OutputEncoding
