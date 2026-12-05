@@ -5,6 +5,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {fileURLToPath,pathToFileURL} from 'node:url';
+import {createHash} from 'node:crypto';
 import {krxReviewPolicy} from '../public/trade-case.js';
 import {krxBudgetId} from '../public/krx-budget.js';
 import {krxEntryPolicy} from '../lib/krx-universe.js';
@@ -13,7 +14,7 @@ const date='2026-12-04',checkedAt=date+'T00:32:00.000Z',quoteAt=date+'T00:30:00.
 const cli=fileURLToPath(new URL('../scripts/krx-auto.mjs',import.meta.url));
 const fixtureGrant={version:1,provider:'naver-stock',scope:'automated-quotes-and-news-analysis',
   authorizationRef:'local-record-for-synthetic-fixture',validThrough:date,claudeUseApproved:true};
-async function prepare(t,{grant=fixtureGrant,revocation}={}){
+async function prepare(t,{grant=fixtureGrant,revocation,mutation}={}){
   const root=await mkdtemp(join(tmpdir(),'krx-model-scope-'));
   t.after(()=>rm(root,{recursive:true,force:true}));
   const folder=join(root,'kr'),daily=join(folder,date),file=join(daily,'0030Z.json'),approval=join(folder,'feed-access.json');
@@ -29,19 +30,29 @@ async function prepare(t,{grant=fixtureGrant,revocation}={}){
     entryEligibility:{[symbol]:{policy:krxEntryPolicy,market:'KOSPI',group:'ST',day:date,block:null}},
     draft:{version:1,market:'KRX',reviewPolicy:krxReviewPolicy,state:'complete',checkedAt,
       rows:[{symbol,route:'skip',currentBps:800,quoteAt,listingMarket:'KOSPI'}]}});
+  const rootHash=createHash('sha256').update(await readFile(file)).digest('hex');
   // This preload is confined to the spawned test CLI. It replaces fresh acquisition
   // and Claude transport with inert synthetic responses, not a production override.
   await writeFile(preload,`
     import cp from 'node:child_process';
     import {syncBuiltinESMExports} from 'node:module';
     import {appendFileSync,unlinkSync,writeFileSync} from 'node:fs';
-    const D=Date,stamp=${JSON.stringify(checkedAt)},log=${JSON.stringify(log)},approval=${JSON.stringify(approval)};
+    import assert from 'node:assert/strict';
+    import {readFileSync} from 'node:fs';
+    const D=Date,stamp=${JSON.stringify(checkedAt)},log=${JSON.stringify(log)},approval=${JSON.stringify(approval)},
+      packetFile=${JSON.stringify(file)},pin=${JSON.stringify(rootHash)},mutation=${JSON.stringify(mutation??null)};
+    const mutatePath=()=>{const packet=JSON.parse(readFileSync(packetFile,'utf8'));packet.facts[0].move=.341;
+      writeFileSync(packetFile,JSON.stringify(packet));};
     global.Date=class extends D {constructor(...a){super(...(a.length?a:[stamp]));}static now(){return D.parse(stamp);}};
     global.fetch=()=>{appendFileSync(log,'unexpected-network\\n');throw Error('This fixture has no network');};
     const real=cp.execFileSync;
     cp.execFileSync=(bin,args,opts)=>{
-      if(process.env.FIXTURE_FRESH==='true'&&bin===process.execPath&&args[0].endsWith('krx-check.mjs'))
-        return JSON.stringify({mode:'full',file:${JSON.stringify(file)}});
+      if(process.env.FIXTURE_FRESH==='true'&&bin===process.execPath&&args[0].endsWith('krx-check.mjs')){
+        if(mutation==='before-read')mutatePath();
+        if(mutation==='just-one-byte')appendFileSync(packetFile,' ');
+        return JSON.stringify({mode:'full',file:packetFile,
+          ...(mutation==='missing-pin'?{}:{packetSha256:mutation==='invalid-pin'?pin.toUpperCase():pin})});
+      }
       return real(bin,args,opts);
     };
     cp.execFile=(exe,args,opts,done)=>{
@@ -50,11 +61,13 @@ async function prepare(t,{grant=fixtureGrant,revocation}={}){
       return {stdin:{on(){},end(body){
         appendFileSync(log,auth?'preflight\\n':'prompt\\n');
         if(auth){
+          if(mutation==='after-read')mutatePath();
           if(${JSON.stringify(revocation??null)}==='removed')unlinkSync(approval);
           if(${JSON.stringify(revocation??null)}==='expired')writeFileSync(approval,JSON.stringify(${JSON.stringify({...fixtureGrant,validThrough:'2026-12-03'})}));
           queueMicrotask(()=>done(null,JSON.stringify({loggedIn:true,authMethod:'claude.ai'})));
         }else{
           const names=JSON.parse(body).rows;
+          assert.equal(names[0].move,.021); // Only the verified in-memory bytes may supply the prompt.
           queueMicrotask(()=>done(null,JSON.stringify({type:'result',subtype:'success',is_error:false,
             result:JSON.stringify(names.map(({symbol})=>({symbol,thesis:'가상 관찰',risk:'가상 위험',invalidation:'가상 조건'}))) })));
         }
@@ -73,7 +86,7 @@ async function prepare(t,{grant=fixtureGrant,revocation}={}){
     if(e.code==='ENOENT')return [];throw e;
   });
   const claims=async()=>readdir(join(daily,'claims')).catch(e=>{if(e.code==='ENOENT')return [];throw e;});
-  return {run,file,daily,calls,claims};
+  return {run,file,daily,calls,claims,rootHash,folder};
 }
 test('supplied files and recovered same-slot packets stay rules-only even with a current affirmative grant',async t=>{
   const provided=await prepare(t);
@@ -113,4 +126,24 @@ test('approved fresh scheduled model stand-in produces one sealed watch; reopeni
   const duplicate=f.run(false);
   assert.equal(duplicate.health.state,'duplicate');assert.deepEqual(await f.calls(),['preflight','prompt']);
   assert.deepEqual(await readFile(first.file),saved);assert.equal((await f.claims()).length,1);
+});
+
+
+test('missing, malformed or changed scanner bytes stay local without exposing the pin or claiming a model',async t=>{
+  for(const mutation of ['before-read','just-one-byte','missing-pin','invalid-pin']){
+    const f=await prepare(t,{mutation});
+    const result=f.run(true);
+    assert.equal(result.health.state,'rules');
+    assert.match(result.reason,mutation.endsWith('-pin')?/바이트 확인값이 없어/:/바이트가 일치하지 않아/);
+    assert.deepEqual(await f.calls(),[]);assert.deepEqual(await f.claims(),[]);
+    assert.doesNotMatch(JSON.stringify(result),new RegExp('packetSha256|'+f.rootHash));
+    assert.doesNotMatch(await readFile(join(f.folder,'auto-status.json'),'utf8'),new RegExp('packetSha256|'+f.rootHash));
+  }
+});
+test('a post-open pathname edit cannot replace the exact bytes already admitted for the synthetic prompt',async t=>{
+  const f=await prepare(t,{mutation:'after-read'}),admitted=f.run(true);
+  assert.equal(admitted.health.state,'watched');assert.deepEqual(await f.calls(),['preflight','prompt']);
+  assert.equal(JSON.parse(await readFile(f.file,'utf8')).facts[0].move,.341);
+  assert.doesNotMatch(JSON.stringify(admitted),new RegExp('packetSha256|'+f.rootHash));
+  assert.doesNotMatch(await readFile(admitted.file,'utf8'),new RegExp('packetSha256|'+f.rootHash));
 });

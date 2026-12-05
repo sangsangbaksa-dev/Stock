@@ -1,13 +1,13 @@
 import {execFile} from 'node:child_process';
-import {join,resolve} from 'node:path';
-import {mkdir} from 'node:fs/promises';
+import {resolve} from 'node:path';
+import {mkdir,stat} from 'node:fs/promises';
 import {acquireKrxSchedulerLock} from '../lib/krx-scan-lock.js';
-import {krxSchedulerDayReport,archiveKrxScheduledTick} from '../lib/krx-scheduler-day.js';
+import {krxSchedulerDayReport,persistKrxScheduledTick,repairKrxSchedulerDayReport,validKrxSchedulerDay} from '../lib/krx-scheduler-day.js';
 import {hasKrxFeedAccess} from '../lib/krx-feed-access.js';
 import {readKrxOperatingCalendar} from '../lib/krx-market-calendar.js';
 import {seoulDay} from '../lib/krx-universe.js';
 import {fileURLToPath} from 'node:url';
-import {krxSchedulerFreshness,readKrxSchedulerReceipt,runKrxScheduledTick,saveKrxSchedulerReceipt,saveKrxSchedulerData} from '../lib/krx-scheduled-tick.js';
+import {krxSchedulerFreshness,readKrxSchedulerReceipt,runKrxScheduledTick} from '../lib/krx-scheduled-tick.js';
 
 const root=resolve(process.env.MARKET_DESK_DIR||'.market-desk','kr');
 const args=process.argv.slice(2);
@@ -32,15 +32,9 @@ try {
     } else try {
       const result=await runKrxScheduledTick({run});
       if(result.state!=='outside-window'){
-        await saveKrxSchedulerReceipt(root,result);
         const calendar=await readKrxOperatingCalendar(root).catch(()=>null);
-        // Bad configuration is already represented by the failed check. Preserve
-        // the latest attempt, but do not generate a misleading daily schedule.
-        if(calendar&&await archiveKrxScheduledTick(root,result,calendar)){
-          const day=seoulDay(new Date(result.slotAt)),dir=join(root,day,'scheduler');
-          const report=await krxSchedulerDayReport(root,{day,calendar});
-          await saveKrxSchedulerData(dir,report,join(dir,'day-report.json'));
-        }
+        // A missing calendar may record the actual attempt, not a new daily schedule.
+        await persistKrxScheduledTick(root,result,calendar);
       }
       if(['busy','degraded'].includes(result.state))process.exitCode=1;
       console.log(JSON.stringify(result));
@@ -54,8 +48,23 @@ try {
   } else if(args[0]==='--day'&&args.length<=2){
     const calendar=await readKrxOperatingCalendar(root);
     console.log(JSON.stringify(await krxSchedulerDayReport(root,{day:args[1],calendar})));
+  } else if(args[0]==='--repair-day'&&args.length===2){
+    const day=args[1],before=new Date();
+    if(!validKrxSchedulerDay(day)||day>seoulDay(before)||
+      !(await stat(root).catch(error=>{if(error.code==='ENOENT')return null;throw error;}))?.isDirectory())
+      throw Error('repair-day');
+    const release=await acquireKrxSchedulerLock(root);
+    if(!release){
+      console.log(JSON.stringify({state:'scheduler-busy'}));
+      process.exitCode=1;
+    } else try {
+      const calendar=await readKrxOperatingCalendar(root);
+      console.log(JSON.stringify(await repairKrxSchedulerDayReport(root,{day,calendar})));
+    } finally {release();}
   } else throw Error('usage');
 } catch(error){
-  console.error(error.message==='usage'?'Usage: npm run kr:schedule -- [--status | --day [YYYY-MM-DD]]':'Market Desk scheduler could not record or read its local receipt.');
+  console.error(error.message==='usage'?'Usage: npm run kr:schedule -- [--status | --day [YYYY-MM-DD] | --repair-day YYYY-MM-DD]':
+    error.message==='repair-day'?'기존 예약 기록을 확인할 수 있는 한국 거래일만 보고서를 복구할 수 있습니다.':
+    'Market Desk scheduler could not record or read its local receipt.');
   process.exitCode=1;
 }

@@ -122,14 +122,16 @@ export function parseFlowImport(input,{now=Date.now()}={}) {
   const rules=state.ruleBased?ruleReceipt(body,at,failed):null;
   const watch=state.observationOnly&&!state.ruleBased&&!failed?watchReceipt(body):null;
   const trace=watch?normaliseKrxDispatchRecord(body.dispatchTrace):null;
-  const passed=Date.parse(trace?.startedAt)-Date.parse(at);
+  const checkedMs=Date.parse(at),startMs=Date.parse(trace?.startedAt);
+  const sameStartSlot=startMs>=checkedMs&&Math.floor(startMs/krxBarMs)===Math.floor(checkedMs/krxBarMs);
   const urgentTrace=trace?.requestedModel==='claude-opus-5-5';
   // The dashboard can read a local request receipt but must not attach it to a route
   // that the runtime could not have dispatched; keep the actual observation itself.
+  const knownRequested=watch?.requested??watch?.symbols;
   const traceMatchesRoute=trace&&watch.model.requested<=(urgentTrace?krxBudgetCaps.urgentSymbols:krxBudgetCaps.fullSymbols)&&
-    report.routing.filter(row=>watch.symbols.has(row.symbol)).every(({route})=>
+    report.routing.filter(row=>knownRequested.has(row.symbol)).every(({route})=>
       urgentTrace?route==='urgent':['skip','debate'].includes(route));
-  const dispatch=traceMatchesRoute&&trace.responseCount===watch.model.responded&&passed>=0&&passed<1800000&&
+  const dispatch=traceMatchesRoute&&trace.responseCount===watch.model.responded&&sameStartSlot&&
     Date.parse(trace.finishedAt)<=now+300000?trace:null;
   const kind=ledgerAt?'ledger':state.ruleBased?'rules':state.observationOnly?'watch':'result';
   const status=failed?'결과 파일에 점검 실패가 기록됨'
