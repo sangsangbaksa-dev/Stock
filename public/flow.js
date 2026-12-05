@@ -308,7 +308,7 @@ function mountKrxFlow(graph, details, legend, badge) {
     }
     routeReview.append(heading,ordered);
   }
-  routeReview.append(el('p','조건을 통과하지 못하면 비중 유지 또는 기존 원장 보존으로 끝납니다.'));
+  routeReview.append(el('p','일반 모의 비중 확대는 같은 검토권의 터미널 확인이 없으면 유지합니다. 검산 실패 시 기존 원장을 보존합니다.'));
 
   const selection=el('div',null,'krx-network-selection');
   const selectionStatus=el('p',null,'krx-network-selected');
