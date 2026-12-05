@@ -4,6 +4,7 @@ import {krxFlowNodes,krxFlowRoutes,krxFlowLayout,krxFlowLinks,krxFlowLinkConditi
 import {dailyUsage,krxSlotCaps} from '../public/krx-budget.js';
 import {maxKrxDebates,maxKrxHoldings} from '../public/krx-sweep.js';
 import {parseFlowImport} from '../public/flow-observation.js';
+import {runKrxAutoCycle} from '../lib/krx-auto-cycle.js';
 
 test('KRX graph keeps ordinary/urgent Claude and rules-only lanes separate from approved manual checks',()=>{
   assert.deepEqual(krxFlowRoutes.shared,['data','gate']);
@@ -50,6 +51,7 @@ test('network wires make branching, merges and conditional cross-links explicit'
   const starts=(dest)=>krxFlowLinks.filter(link=>link[1]===dest).map(link=>link[0]);
   assert.deepEqual(targets('gate'),['sonnet','opus','reserve','rules']);
   assert.deepEqual(starts('watch'),['sonnet','opus']);
+  for(const terminal of ['watch','rulesDoc'])assert.deepEqual(targets(terminal),[]);
   assert.deepEqual(targets('opus'),['watch','rules']);
   assert.deepEqual(targets('risk'),['fable','hold']);
   assert.deepEqual(starts('report'),['saved']);
@@ -63,10 +65,26 @@ test('network wires make branching, merges and conditional cross-links explicit'
     assert.ok(krxFlowLinkConditions[from+':'+to]?.trim().length>5);
   }
   assert.deepEqual(new Set(Object.keys(krxFlowLinkConditions)),pairs);
+  assert.match(krxFlowLinkConditions['gate:rules'],/원본 점검 파일이 있을 때만/);
   assert.match(krxFlowLinkConditions['opus:rules'],/일반 경로 대신 규칙 관찰/);
   assert.match(krxFlowLinkConditions['opus:rules'],/원본 점검 범위.*검증된 미응답은 해당 요청 종목만/);
   assert.match(krxFlowLinkConditions['hold:validate'],/수동 유지/);
   assert.match(krxFlowLinkConditions['reserve:risk'],/시작을 기록/);
+});
+
+test('the automatic lane terminates with a status and calls neither observer when no packet exists',async()=>{
+  const finished=new Date('2026-12-04T03:00:00.000Z');
+  for(const [mode,state] of [['feed-blocked','feed-blocked'],['closed','closed'],['busy','busy'],
+    ['data','no-data'],['error','check-error']]){
+    const attempted=[];
+    const result=await runKrxAutoCycle({checkMarket:()=>({mode}),now:()=>finished,
+      runClaude:()=>{attempted.push('model');return {mode:'observe'};},
+      rulesOnly:()=>{attempted.push('rules');return {mode:'observe'};}});
+    assert.deepEqual(attempted,[]);
+    assert.equal(result.health.state,state);
+    assert.equal(result.health.source,'scheduled');
+    assert.equal(result.health.modelReview,undefined);
+  }
 });
 
 function mockElement(tag) {
@@ -194,7 +212,15 @@ test('desktop and portrait share every connection; selecting a role retains an h
     ['reserve:risk','risk:fable','risk:hold']);
 
   assert.equal(svg.attributes.viewBox,'0 0 1160 664');
-  assert.match(byClass(graph,'krx-network-intro').children.at(-1).textContent,/자동은 관찰 전용.*모의 판단은 수동/);
+  const intro=byClass(graph,'krx-network-intro').children.map(node=>node.textContent).join(' ');
+  assert.match(intro,/자동은 관찰 전용.*기록에서 종료.*모의 판단은 수동/);
+  assert.match(intro,/원본 점검 파일이 없으면.*점검 상태만/);
+  const paper=byClass(graph,'krx-network-paper');
+  assert.ok(graph.children.indexOf(paper)<graph.children.indexOf(byClass(graph,'krx-network-viewport')));
+  assert.match(paper.children[0].textContent,/별도.*모의 5거래일 검증/);
+  assert.match(paper.children[1].textContent,/수동 결과 검산에서 이어지지 않습니다/);
+  assert.equal(paper.children[2].href,'/?view=ops');
+  assert.equal(paper.children[2].dataset.deskRoute,'ops');
   const viewport=byClass(graph,'krx-network-viewport');
   const left=wires[0].attributes.d;
   const view=byClass(graph,'krx-network-view');
@@ -295,6 +321,7 @@ test('desktop and portrait share every connection; selecting a role retains an h
   const broker=byClass(graph,'krx-network-broker');
   assert.equal(broker.children[0].textContent,'현재 실주문 미연결');
   assert.match(broker.children[1].textContent,/증권사로 주문을 전송하지 않습니다/);
+  assert.match(broker.children[2].textContent,/잔고 조회.*직접 요청.*읽기 전용/);
   assert.doesNotMatch(flatten(graph).map(n=>n.textContent||'').join(' '),/사용자|직접 제출/);
   updateFlow('desktop',null,'US');
   assert.equal(graph.dataset.flowMarket,'US');

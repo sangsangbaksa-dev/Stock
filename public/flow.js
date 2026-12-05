@@ -20,7 +20,7 @@ export const krxFlowNodes = {
   rules:item('로컬 규칙 관찰','모델 미사용','자료 누락 · 급변 · 집중 점검',
     '보유 점검이 불완전하거나 구독 여유가 없거나 모델이 실패하면 최신 시세 여부, 급변 신호, 보유 비중과 업종 집중을 로컬에서 확인합니다. Claude 프롬프트 전 인증 점검의 일시 연결 오류만 같은 거래일의 다음 적격 30분 슬롯에서 1회 재시도합니다. 이미 호출했거나 호출 여부가 불확실하면 같은 요청을 재발송하지 않습니다. 추가 결제나 API, 다른 계정으로 전환하지 않습니다.','npm run kr:fallback -- 점검파일.json'),
   rulesDoc:item('규칙 관찰 기록','읽기 전용','비중 변경 없이 기록',
-    '원본 점검 파일이 있을 때만 규칙 관찰을 저장합니다. 휴장·시세 오류로 점검 파일이 없으면 파일 대신 상태만 표시합니다. 수동 규칙 재검토에서 과거 시세를 현재 시세로 바꾸지 않습니다. 모의 비중 변경이나 배심을 만들지 않습니다.','.rules.json'),
+    '원본 점검 파일이 있을 때만 규칙 관찰을 저장합니다. 휴장·시세원 권한 미확인·시세 오류 등으로 점검 파일이 없으면 모델·규칙 관찰 대신 상태만 남깁니다. 수동 규칙 재검토에서 과거 시세를 현재 시세로 바꾸지 않습니다. 모의 비중 변경이나 배심을 만들지 않습니다.','.rules.json'),
   reserve:item('수동 검토권 확보','요청 시','종목·비용·예산 확인',
     '보유 전체 검증이 끝나고 일반 또는 긴급 검토권을 확보한 회차만 허용된 종목과 범위에서 진행합니다. 검토권이 없으면 수동 경로를 여기서 종료합니다. 긴급 검토권이 없으면 해당 신호를 일반 검토로 넘기지 않습니다. 수동 검토권은 하나씩 순차로 확보하며, 직전 검토 종료 뒤 실제 /usage를 갱신해야 다음 검토권을 확인할 수 있습니다. 같은 검토를 중복 실행하거나 지난 구간을 소급 실행하지 않습니다. '+slotLimit+'는 부여 상한이며 실제 부여 수는 더 적을 수 있습니다. '+dailyLimit,['npm run kr:claim -- full "점검파일.json"','npm run kr:claim -- urgent "점검파일.json"']),
   triage:item('일반 후보 선별','Opus · High','토론 후보 0~'+maxKrxDebates+'종목',
@@ -105,7 +105,7 @@ export const krxFlowLinkConditions={
   'gate:sonnet':'일반 검토가 허용되고 예약 한도에 여유가 있을 때',
   'gate:opus':'확인된 긴급 신호가 자동 검토권을 받을 때',
   'gate:reserve':'수동 검토를 요청하고 비용·명령·한도를 충족할 때',
-  'gate:rules':'보유 자료가 빠졌거나 모델 검토가 허용되지 않을 때',
+  'gate:rules':'원본 점검 파일이 있을 때만: 보유 자료가 빠졌거나 모델 검토가 허용되지 않은 경우',
   'sonnet:watch':'일반 검토에서 검증 가능한 관찰이 반환될 때',
   'opus:watch':'긴급 검토에서 검증 가능한 관찰이 반환될 때',
   'sonnet:rules':'모델 실행 실패 시 원본 점검 범위로 규칙 대체 가능. 검증된 미응답은 해당 요청 종목만',
@@ -227,7 +227,8 @@ function mountKrxFlow(graph, details, legend, badge) {
   const header=el('div',null,'krx-network-tools');
   const intro=el('div',null,'krx-network-intro');
   intro.append(el('strong','한국 주식 분석 맵'),el('span','보유 전 종목을 점검한 뒤 목적에 맞는 경로로 나뉩니다.'),
-    el('span','자동은 관찰 전용입니다. 모의 판단은 수동 검토 경로에서만 합니다.'));
+    el('span','자동은 관찰 전용이며 기록에서 종료합니다. 모의 판단은 수동 검토 경로에서만 합니다.'),
+    el('span','원본 점검 파일이 없으면 모델 호출이나 규칙 관찰을 하지 않고 점검 상태만 남깁니다.'));
   const view=el('div',null,'krx-network-view');
   view.setAttribute('role','group');
   view.setAttribute('aria-label','마인드맵 크기');
@@ -431,9 +432,17 @@ function mountKrxFlow(graph, details, legend, badge) {
     // Fit removes the internal scrollbar; keep the focused role visible in the page.
     if(key) focusVisible(target);
   });
+  const paper=el('aside',null,'krx-network-paper');
+  paper.setAttribute('aria-label','연결도와 별개인 5거래일 모의 검증');
+  const paperOps=el('a','운영 상태 열기','krx-network-paper-link');
+  paperOps.href='/?view=ops';
+  paperOps.dataset.deskRoute='ops';
+  paper.append(el('strong','별도: 모의 5거래일 검증'),
+    el('span','저장된 로컬 자료를 검증합니다. 30분 관찰이나 이 연결도의 수동 결과 검산에서 이어지지 않습니다.'),paperOps);
   const broker=el('aside',null,'krx-network-broker');
   broker.setAttribute('aria-label','실주문 연결 상태');
-  broker.append(el('strong','현재 실주문 미연결'),el('span','분석·모의 검토 전용. 증권사로 주문을 전송하지 않습니다.'));
+  broker.append(el('strong','현재 실주문 미연결'),el('span','분석·모의 검토 전용. 증권사로 주문을 전송하지 않습니다.'),
+    el('span','별도 잔고 조회는 로컬에서 직접 요청하는 읽기 전용 기능입니다.'));
   const recorded=createFlowRecordsPanel(document,(nodes,playback)=>{
     if(badge.textContent!==playback.label)badge.textContent=playback.label;
     badge.title=playback.detail;
@@ -444,7 +453,7 @@ function mountKrxFlow(graph, details, legend, badge) {
       paintNodeName(id,button);
     }
   });
-  graph.append(header,routes,selection,recorded.panel,hint,viewport,broker);
+  graph.append(header,routes,paper,selection,recorded.panel,hint,viewport,broker);
   const key=el('ul',null,'krx-network-key');
   for (const [role,label] of Object.entries({common:'공통',ordinary:'일반',urgent:'긴급',rules:'규칙 대체',manual:'수동·판정'})) {
     const entry=el('li',label);

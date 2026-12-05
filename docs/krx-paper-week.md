@@ -26,8 +26,9 @@ npm run kr:paper-week -- 계획.json
 
 ## 거래일별 입력
 
-입력 폴더에 해당 KST 날짜의 `YYYY-MM-DD.json`을 완성한 뒤 하나의 파일로 옮깁니다. 자동 작성자는 적법한 시세 수집·검증 과정을 별도로 준비해야 합니다. 현재 읽기 전용 KIS 캡처 검증은 별도 기능이며, 거래정지·기업행사·개장 유동성·독립 근거를 자동으로 만들어 주지 않습니다.
+입력 폴더에 해당 KST 날짜의 `YYYY-MM-DD.json`을 완성한 뒤 하나의 파일로 옮깁니다. 형식은 날짜마다 하나만 선택합니다. 자동 작성자는 적법한 시세 수집·검증 과정을 별도로 준비해야 합니다. 현재 읽기 전용 KIS 캡처 검증은 별도 기능이며, 거래정지·기업행사·개장 유동성·독립 근거를 자동으로 만들어 주지 않습니다.
 
+- 시세 범위만 확인할 실제 보관 자료는 [종가 전용 입력](krx-paper-coverage-day.md)의 `kind: "krx-paper-coverage-day"`를 사용합니다. 보유 당시 스캐너 원본과 종가 표시만 필요하며 개장 체결량·거래정지·기업행사·세금 등을 추정해 넣지 않습니다. 일반 스캐너의 첫 점검 전 개장 구간은 소급하지 않으며, 첫 관찰 이후만 확인한 날은 운영 화면에 별도로 표시합니다. 5일 모두 충족해도 체결·손익 및 현행 모의 성공 일수로 집계하지 않습니다.
 - `version: 1`, `kind: "krx-paper-week-day"`, `day`, `recordedAt`(장이 끝난 뒤 파일을 생성한 UTC ISO 시각), `source`(`synthetic` 또는 이용 권한을 별도로 확인한 로컬 자료 `authorized-local-capture`).
 - `replay`: [바스켓 재현 입력](krx-paper-replay.md) 중 `initialKrw`, `feeBps`, `slippageBps`, `sellTaxBps`, `participationBps`, `snapshots`, `frames`만 포함합니다. 개장 거래량, 거래정지·기업행사 여부를 임의로 채우지 않습니다.
 - `authorized-local-capture`에는 `snapshots`와 같은 순서, 같은 개수로 `entryProofs`가 필요합니다. 각 항목은 `version: 1`, `kind: "krx-paper-week-entry-proof"`, 원본 점검의 `checkedAt` UTC 시각과 원본 JSON 바이트의 `packetSha256`입니다. 해당 날짜·시각의 로컬 원본, 당시 바스켓, 검증된 직접 주권과 위험 상태를 대조합니다. 선물·파생상품·위험 경보·확인되지 않은 종목은 통과하지 않습니다. 원본과 맞는다는 뜻이지 자료 제공자가 서명했거나 외부 모델 이용을 허가했다는 뜻은 아닙니다.
