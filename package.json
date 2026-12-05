@@ -27,7 +27,7 @@
     "kr:paper-input-audit": "node scripts/krx-paper-input-audit.mjs",
     "kr:paper-week-calendar": "node scripts/krx-paper-week-calendar.mjs",
     "kr:paper-week-demo": "node scripts/krx-paper-week-demo.mjs",
-    "kr:paper-week": "node --env-file-if-exists=.env scripts/krx-paper-week.mjs",
+    "kr:paper-week": "node scripts/krx-paper-week.mjs",
     "kr:replay": "node scripts/krx-replay.mjs",
     "kr:events": "node --env-file-if-exists=.env scripts/krx-events.mjs",
     "kr:sectors": "node scripts/krx-check.mjs sectors"

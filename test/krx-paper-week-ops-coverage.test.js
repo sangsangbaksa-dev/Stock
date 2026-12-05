@@ -44,14 +44,15 @@ test('coverage-only day stays visible on an old mixed report without becoming a 
   const days=panel.get('ops-paper-week-days');
   assert.equal(details.hidden,false);
   assert.equal(summary.dataset.recordAge,'older');
-  assert.match(summary.textContent,/보고서상.*1\/5일.*8일 전 이전 기록/);
+  assert.match(summary.textContent,/보고서상.*출처 미검증 · 당시 기록 1\/5일.*8일 전 이전 기록/);
   assert.doesNotMatch(summary.textContent,/5일 자료 확인|평가 기한 종료|수익률|손익/);
-  assert.deepEqual(days.children.map(node=>node.dataset.healthState),states);
+  assert.deepEqual(days.children.map(node=>node.dataset.reportedState),states);
+  assert.ok(days.children.every(node=>node.dataset.healthState==='historical'));
   for(const [i,row] of days.children.entries()){
     assert.ok(row.textContent.startsWith(expectedDays[i]+' KST · '),row.textContent);
   }
   const coverage=days.children[1].textContent;
-  assert.equal(coverage,'2026-11-24 KST · 시세·종목 자료 확인 · 체결과 손익 미검증');
+  assert.equal(coverage,'2026-11-24 KST · 당시 자료만 확인 · 출처·체결·손익 미확인');
   const visible=[summary.textContent,...days.children.map(row=>row.textContent)].join(' ');
   assert.doesNotMatch(visible,/실주문 (완료|확인|정정)|실제 체결|체결 (성공|확인 완료)|수익률 (확인|계산 완료)|수익률 -?\d/);
 
