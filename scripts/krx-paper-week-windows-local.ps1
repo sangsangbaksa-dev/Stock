@@ -4,9 +4,10 @@ function Test-KrxPaperDirectVolumeTarget([string]$Target) {
     return $Target -imatch '^\\Device\\HarddiskVolume[0-9]+$'
 }
 
-function Get-KrxPaperDirectLocalRoots {
+function Get-KrxPaperDirectLocalRoots([scriptblock]$Trace={param($Phase)}) {
     if ($env:OS -ne 'Windows_NT') { return }
     try {
+        & $Trace 'compiler-start'
         if (-not ('MarketDesk.PaperLocalVolume' -as [type])) {
             Add-Type -ErrorAction Stop -TypeDefinition @'
 using System;
@@ -26,6 +27,8 @@ namespace MarketDesk {
 }
 '@
         }
+        & $Trace 'compiler-ready'
+        & $Trace 'drive-query-start'
         $eligible = @()
         foreach ($drive in [IO.DriveInfo]::GetDrives()) {
             if ($drive.Name -notmatch '^[a-z]:\\$' -or $drive.DriveType -notin @([IO.DriveType]::Fixed, [IO.DriveType]::Removable)) {
@@ -35,6 +38,7 @@ namespace MarketDesk {
             $target = [MarketDesk.PaperLocalVolume]::CurrentTarget($drive.Name.Substring(0,2))
             if (Test-KrxPaperDirectVolumeTarget $target) { $eligible += $drive.Name.ToUpperInvariant() }
         }
+        & $Trace 'drive-query-complete'
         $eligible
     } catch {
         # Constrained hosts can block Add-Type. Without authoritative mapping

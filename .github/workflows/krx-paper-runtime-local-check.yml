@@ -1,0 +1,38 @@
+name: KRX paper runtime local fixture
+on:
+  pull_request:
+    paths:
+      - 'scripts/krx-paper-week.mjs'
+      - 'scripts/krx-budget-receipt.mjs'
+      - 'lib/krx-budget-receipt.js'
+      - 'lib/krx-paper-week.js'
+      - 'lib/krx-paper-metrics-commit.js'
+      - 'scripts/krx-paper-week-windows-local.ps1'
+      - 'scripts/krx-paper-week-windows-preflight.ps1'
+      - 'lib/krx-paper-windows-preflight.js'
+      - 'test/krx-paper-windows-preflight.test.js'
+      - 'test/windows/krx-paper-week-runtime-*'
+      - '.github/workflows/krx-paper-runtime-local-check.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Verify the mocked PowerShell frame and ordinary isolated local runtime
+        shell: powershell
+        env:
+          KRX_RUN_WINDOWS_LOCAL_PROBE_NATIVE: '1'
+          KRX_WINDOWS_PROBE_DIAGNOSTICS: '1'
+        run: |
+          $ErrorActionPreference = 'Stop'
+          ./test/windows/krx-paper-week-runtime-bridge.ps1
+          node --test test/krx-paper-windows-preflight.test.js test/windows/krx-paper-week-runtime-native.mjs
