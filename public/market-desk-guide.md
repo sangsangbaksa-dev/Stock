@@ -154,7 +154,7 @@ npm run kr:universe는 한국투자증권의 국내 상장주 목록과 총종�
 
 Windows 개인 PC에서 저장소를 최신화하고 PowerShell의 `.\scripts\krx-schedule.ps1 -Mode Plan`으로 확인한 뒤 `-Mode Install`로 등록한다. 이전 예약은 먼저 중지한다. 현재 로그인 계정에서 매시 02분과 32분에 관찰하고, 놓친 회차는 다시 돌리지 않는다. 오류가 나면 같은 시작 구간에서 규칙으로만 한 번 복구한다. Claude를 쓰는 경우에만 .env에 KRX_AUTO_ENABLED=true 및 MARKET_DESK_CLAUDE의 공식 실행 경로를 설정한다. 추가 사용량 결제와 API 전환은 하지 않는다.
 
-`npm run kr:schedule -- --status`는 마지막 예약 기록, `npm run kr:schedule -- --day`는 장중 회차별 누락과 저장 결과를 보여 준다. 터미널 점검 상태에서는 scheduler-status.json을 불러올 수 있지만, 브라우저가 Windows PC를 실시간 확인하지는 않는다. 예약은 주문이나 비중 변경을 하지 않는다. [자세한 설정](https://github.com/sangsangbaksa-dev/Stock/blob/main/docs/krx-windows-automation.md)
+`npm run kr:schedule -- --status`는 마지막 예약 기록, `npm run kr:schedule -- --day`는 장중 회차별 누락과 저장 결과를 보여 준다. 터미널 점검 상태에서는 scheduler-status.json과 scheduler/day-report.json을 불러올 수 있지만, 브라우저가 Windows PC를 실시간 확인하지는 않는다. 예약은 주문이나 비중 변경을 하지 않는다. [자세한 설정](https://github.com/sangsangbaksa-dev/Stock/blob/main/docs/krx-windows-automation.md)
 
 일반은 npm run kr:claim -- full 점검파일.json, 긴급은 npm run kr:claim -- urgent 점검파일.json을 실행한다. claimed일 때만 반환된 symbols를 모델에 보낸다. 수동 긴급은 모델을 실제로 부르기 직전에 npm run kr:start -- 검토권ID 점검파일.json을 실행해 started인지 확인한다. 시작하지 않은 예약은 제한 시간 뒤 신호를 재배정할 수 있지만, 이미 시작했거나 호출 여부를 모르면 자동으로 다시 부르지 않는다.
 
