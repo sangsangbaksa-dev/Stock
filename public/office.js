@@ -1,6 +1,6 @@
 import {mountOfficeScene} from './office-scene.js';
 import {officeRoles,officeRole,eventLabels,statusLabels,readOfficeSnapshot,officeRuns,reduceOffice,officeAllRuns,
-  officeDemoEvents,officeDemoSeconds,officeIsLoopback} from './office-state.js';
+  officeDemoEvents,officeDemoSeconds,officeIsLoopback,officeReplayByteLimit,makeOfficeReplay,readOfficeReplay} from './office-state.js';
 
 export function startOffice(doc,win,{fetcher=win.fetch.bind(win),makeScene=mountOfficeScene}={}){
   const el=id=>doc.getElementById('office-'+id);
@@ -8,6 +8,7 @@ export function startOffice(doc,win,{fetcher=win.fetch.bind(win),makeScene=mount
   const time=x=>kst.format(new Date(x));
   const loopback=officeIsLoopback(win.location), btn=new Map();
   let mode=loopback?'live':'waiting',selected='session',current=null,received=0,runOverride='',replay=null,disposed=false;
+  let imported=null,fileRequest=0;
   let demoEpoch=0,demoMillis=0,clockAnchor=0,demoPaused=false,requesting=false,healthy=false,controller;
   let lastRenderedLog=null,lastRunList=null;
   const stateText=(node,msg)=>{if(node.textContent!==msg)node.textContent=msg;};
@@ -37,6 +38,7 @@ export function startOffice(doc,win,{fetcher=win.fetch.bind(win),makeScene=mount
       clockAnchor=Date.now();
       return {events:officeDemoEvents(demoEpoch,demoMillis/1000),now:demoEpoch+demoMillis,stale:false};
     }
+    if(mode==='file')return {events:imported.events,now:Date.parse(imported.recordedAt),stale:false};
     const elapsed=Math.max(0,Date.now()-received);
     const now=current?.serverAt?Date.parse(current.serverAt)+elapsed:Date.now();
     return {events:current?.events??[],now,
@@ -45,11 +47,11 @@ export function startOffice(doc,win,{fetcher=win.fetch.bind(win),makeScene=mount
   function render(){
     if(disposed)return;
     const {events,now,stale}=selectedEvents(),runs=officeRuns(events);
-    const all=mode==='live'&&runOverride===officeAllRuns&&runs.length>1;
+    const all=['live','file'].includes(mode)&&runOverride===officeAllRuns&&runs.length>1;
     const run=all?officeAllRuns:runs.some(([id])=>id===runOverride)?runOverride:runs[0]?.[0];
     const [recentRun]=runs;
     const history=mode==='live'&&!all&&run&&run!==recentRun?.[0];
-    const state=reduceOffice(events,{mode,run,now,stale:mode==='live'&&(stale||history)});
+    const state=reduceOffice(events,{mode,run,now,stale:mode==='file'||mode==='live'&&(stale||history)});
     if(replay?.run!==run)replay=null;
     const replayIndex=replay?state.events.findLastIndex(e=>JSON.stringify(e)===replay.key):-1;
     if(replayIndex<0)replay=null;
@@ -66,9 +68,10 @@ export function startOffice(doc,win,{fetcher=win.fetch.bind(win),makeScene=mount
     const active=state.agents.some(a=>['working','walking','talking'].includes(a.status));
     const badge=el('mode');
     const liveBadge=mode==='live'?(history?'이전 세션 기록':!healthy?'연결 대기':!recent?'연결됨 · 이벤트 대기':stale?'갱신 없음 · 이전 기록':closed?'종료 · 기록':problem?'오류 · 기록':all&&!active?'연결됨 · 전체 기록':all?'실시간 · 전체 세션':sessionIdle?'연결됨 · 세션 대기':'실시간 · 로컬 Claude Code'):'공개 화면 · 데모 대기';
-    badge.dataset.mode=mode==='demo'||replay?'demo':mode==='live'&&healthy&&!stale&&!history&&!!recent&&!closed&&!problem&&(all?active:!sessionIdle)?'live':'waiting';
-    stateText(badge,replay?(mode==='demo'?'모의 데모 · 시점 보기':'기록 재생 · 실시간 아님'):mode==='demo'?'모의 데모 · 실제 데이터 아님':liveBadge);
+    badge.dataset.mode=mode==='file'||mode==='demo'||replay?'demo':mode==='live'&&healthy&&!stale&&!history&&!!recent&&!closed&&!problem&&(all?active:!sessionIdle)?'live':'waiting';
+    stateText(badge,mode==='file'?'기록 파일 · 실시간 아님':replay?(mode==='demo'?'모의 데모 · 시점 보기':'기록 재생 · 실시간 아님'):mode==='demo'?'모의 데모 · 실제 데이터 아님':liveBadge);
     stateText(el('source'),mode==='demo'?'아래는 예시 회차입니다. 실제 Claude 호출·시세·주문과 무관합니다.':
+      mode==='file'?'이 파일은 이 탭에서만 읽습니다. 기록을 받은 시각 '+time(imported.recordedAt)+' (한국시간). 현재 Claude 작업을 보여주는 것이 아닙니다.':
       mode!=='live'?'공개 화면에는 실제 Claude 기록이 없습니다. 데모를 재생하거나 연결한 PC에서 실시간 화면을 여세요.':
       !recent?'아직 확인된 Claude Code 이벤트가 없습니다. 프로젝트 터미널에서 후크를 켰는지 확인하세요.':
       (history?'이전 세션 기록 · ':stale?'새 신호 없음 · ':closed?'종료 · ':problem?'오류 신호 · ':all?'서로 다른 세션의 관측 신호 · ':recentScheduled?'로컬 예약 실행 · ':'Claude Code 후크 · ')+'마지막 관측 '+time(recent.at)+' (한국시간). 신호가 없다고 작업 종료를 뜻하지는 않습니다.');
@@ -76,6 +79,9 @@ export function startOffice(doc,win,{fetcher=win.fetch.bind(win),makeScene=mount
     stateText(el('pause'),demoPaused?'다시 재생':'일시정지');
     stateText(el('demo'),mode==='demo'?'데모 처음부터':'데모 재생');
     el('live').hidden=!loopback||mode==='live';
+    el('file-close').hidden=mode!=='file';
+    el('file-save').hidden=!loopback||mode!=='live';
+    el('file-save').disabled=!current?.events.length;
     const role=officeRole.get(selected);
     stateText(el('role-title'),role.label);
     stateText(el('role-model'),[role.model,role.effort?role.effort[0].toUpperCase()+role.effort.slice(1):''].filter(Boolean).join(' · ')+(role.name==='session'?'':' · 구성 기준'));
@@ -85,13 +91,13 @@ export function startOffice(doc,win,{fetcher=win.fetch.bind(win),makeScene=mount
       mark.dataset.status=a.status;mark.dataset.error=String(a.error);
       stateText(mark,a.error?'오류':statusLabels[a.status]??'대기');
     }
-    scene.update({...visible,selected,paused:!!replay||(mode==='demo'&&demoPaused)});
-    const runList=JSON.stringify(runs.map(([id])=>id));
+    scene.update({...visible,selected,paused:mode==='file'||!!replay||(mode==='demo'&&demoPaused)});
+    const runList=JSON.stringify([mode,...runs.map(([id])=>id)]);
     if(lastRunList!==runList){
       lastRunList=runList;
       el('run').replaceChildren();
       const menu=runs.length?runs:[['','']];
-      if(mode==='live'&&runs.length>1){const option=doc.createElement('option');option.value=officeAllRuns;option.textContent='전체 세션';el('run').append(option);}
+      if(['live','file'].includes(mode)&&runs.length>1){const option=doc.createElement('option');option.value=officeAllRuns;option.textContent='전체 세션';el('run').append(option);}
       for(let i=0;i<menu.length;i++){
         const [id,at]=menu[i],o=doc.createElement('option');
         o.value=id;o.textContent=!id?'기록 없음':id==='demo'?'데모 회차':i===0?'최근 · '+time(at):time(at)+' · 세션 '+(i+1);
@@ -135,11 +141,40 @@ export function startOffice(doc,win,{fetcher=win.fetch.bind(win),makeScene=mount
     }catch{healthy=false;}
     finally{win.clearTimeout(timeout);requesting=false;render();}
   }
+  const openMsg=msg=>stateText(el('file-status'),msg);
+  el('file-open').addEventListener('click',()=>el('file').click());
+  el('file').addEventListener('change',async()=>{
+    const file=el('file').files?.[0],turn=++fileRequest;
+    el('file').value='';
+    if(!file)return;
+    if(file.size>officeReplayByteLimit){openMsg('64KB 이하의 사무실 기록 JSON만 열 수 있습니다.');return;}
+    try{
+      const parsed=readOfficeReplay(JSON.parse(await file.text()));
+      if(disposed||turn!==fileRequest)return;
+      if(!parsed){openMsg('사무실 기록 형식을 확인하세요.');return;}
+      imported=parsed;replay=null;runOverride='';mode='file';render();openMsg('기록을 이 탭에서 열었습니다. 서버에는 보내지 않습니다.');
+    }catch{if(turn===fileRequest&&!disposed)openMsg('파일을 읽지 못했습니다.');}
+  });
+  el('file-close').addEventListener('click',()=>{
+    ++fileRequest;imported=null;replay=null;runOverride='';mode=loopback?'live':'waiting';render();openMsg('임시 기록을 닫았습니다.');void refresh();
+  });
+  el('file-save').addEventListener('click',()=>{
+    if(!loopback||mode!=='live')return;
+    const file=makeOfficeReplay(current);
+    if(!file){openMsg('저장할 관측 기록이 없습니다.');return;}
+    let link,url;
+    try{
+      url=win.URL.createObjectURL(new win.Blob([JSON.stringify(file,null,2)+'\n'],{type:'application/json'}));
+      link=doc.createElement('a');link.href=url;link.download='market-desk-office-replay.json';doc.body.append(link);link.click();
+      openMsg('역할·시각·신호만 담은 파일을 저장했습니다.');
+    }catch{openMsg('기록을 저장할 수 없습니다.');}
+    finally{link?.remove();if(url)win.setTimeout(()=>win.URL.revokeObjectURL(url),1500);}
+  });
   el('demo').addEventListener('click',()=>{
-    mode='demo';runOverride='';replay=null;demoEpoch=Date.now();clockAnchor=demoEpoch;demoMillis=0;demoPaused=false;render();
+    ++fileRequest;imported=null;openMsg('');mode='demo';runOverride='';replay=null;demoEpoch=Date.now();clockAnchor=demoEpoch;demoMillis=0;demoPaused=false;render();
   });
   el('pause').addEventListener('click',()=>{render();demoPaused=!demoPaused;render();});
-  el('live').addEventListener('click',()=>{if(!loopback)return;mode='live';runOverride='';replay=null;render();void refresh();});
+  el('live').addEventListener('click',()=>{if(!loopback)return;++fileRequest;imported=null;openMsg('');mode='live';runOverride='';replay=null;render();void refresh();});
   el('run').addEventListener('change',()=>{runOverride=el('run').value;replay=null;render();});
   el('replay-exit').addEventListener('click',()=>{replay=null;render();el('filter').focus();});
   el('filter').addEventListener('change',render);

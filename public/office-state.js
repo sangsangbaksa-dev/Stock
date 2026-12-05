@@ -98,3 +98,24 @@ export function officeDemoEvents(epoch,elapsedSeconds){
 export function officeIsLoopback(location){
   return location?.protocol==='http:'&&location.hostname==='127.0.0.1'&&location.port==='4397';
 }
+
+export const officeReplayByteLimit=64*1024;
+const replayKind='market-desk-office-replay';
+/** Export bounded allowlisted event metadata; replace installation run IDs with file-local aliases. */
+export function makeOfficeReplay(snapshot){
+  if(!snapshot||!iso(snapshot.serverAt)||!Array.isArray(snapshot.events))return null;
+  const current=readOfficeSnapshot({version:1,mode:'live',source:'claude-code-hooks',serverAt:snapshot.serverAt,events:snapshot.events});
+  if(!current?.events.length)return null;
+  const aliases=new Map();
+  const events=current.events.filter(e=>Date.parse(e.at)<=Date.parse(current.serverAt)).slice(-120).map(e=>{
+    if(!aliases.has(e.run))aliases.set(e.run,'run-'+(aliases.size+1));
+    return {...e,run:aliases.get(e.run)};
+  });
+  return events.length?{version:1,kind:replayKind,recordedAt:current.serverAt,events}:null;
+}
+export function readOfficeReplay(raw){
+  if(raw?.version!==1||raw.kind!==replayKind||!iso(raw.recordedAt)||
+    !Array.isArray(raw.events)||!raw.events.length||raw.events.length>120)return null;
+  const data=makeOfficeReplay({events:raw.events,serverAt:raw.recordedAt});
+  return data?.events.length===raw.events.length?data:null;
+}
