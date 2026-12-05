@@ -9,7 +9,7 @@ const assets=[
   'account.css','app.js','commands.css','comparison.js','competition.js','desktop-file-import.js','desktop.js',
   'flow-krx.css','flow-legacy.js','flow-observation.js','flow-records-panel.js','flow.js',
   'guide.css','guide.html','guide.js','index.html','krx-auto-readiness.js','krx-budget-receipt.js',
-  'krx-budget.js','krx-coverage.js','krx-dispatch-record.js','krx-health.js','krx-industry.js',
+  'krx-budget.js','krx-coverage.js','krx-dispatch-record.js','krx-health.js','krx-holding-sweep-record.js','krx-industry.js',
   'krx-paper-execution.js','krx-paper-week-evidence.js','krx-result.js','krx-review-roles.js','krx-scheduler-report.js',
   'krx-subinterval-drawdown.js','krx-sweep.js','krx-watch-status.js','landing.css','landing.html',
   'landing.js','market-desk-guide.md','market-scope.js','navigation.js','office.html','office.css','office.js',

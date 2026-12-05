@@ -1,14 +1,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {parseFlowImport,keepFlowRecord,noFlowRecords} from '../public/flow-observation.js';
+import {normaliseKrxHoldingSweep} from '../public/krx-holding-sweep-record.js';
+import {buildRuleObservation} from '../lib/krx-fallback.js';
+import {krxReviewPolicy} from '../public/trade-case.js';
 import {createFlowRecordsPanel} from '../public/flow-records-panel.js';
 
 const at='2026-12-04T00:30:00.000Z', now=Date.parse(at)+4000;
 const first='005930', returned='000660';
 const watch=parseFlowImport({
   version:1,market:'KRX',state:'complete',checkedAt:at,observationOnly:true,
-  modelReview:{requested:2,responded:1},dispatchTrace:{
-    version:1,kind:'krx-auto-dispatch',requestedModel:'claude-sonnet-5-5',
+  modelReview:{requested:2,responded:1},dispatchId:'a'.repeat(32),dispatchTrace:{
+    version:2,dispatchId:'a'.repeat(32),kind:'krx-auto-dispatch',requestedModel:'claude-sonnet-5-5',
     startedAt:at,finishedAt:at,elapsedMs:100,responseCount:1,promptSha256:'a'.repeat(64),replySha256:'b'.repeat(64),
   },rows:[
     {symbol:first,route:'skip',quoteAt:at,reason:'기존 자료'},
@@ -202,4 +205,87 @@ test('only a structurally consistent v2 manual receipt can mark scoped decisions
   assert.equal(plain.rows.some(row=>row.nodes.includes('saved')),false);
   assert.equal(legacy.kind,'ledger');
   assert.ok(legacy.rows.every(row=>row.nodes.includes('saved')&&!Object.hasOwn(row,'ledgerScope')));
+});
+
+const holdings=Array.from({length:10},(_,i)=>String(i+1).padStart(6,'0'));
+const dangerous='000011';
+const missing=holdings.at(-1);
+const priceAlert=holdings[0], newsAlert=holdings[1];
+function holdingRuleArtifact({absent=true, staleByFact=false}={}) {
+  const roster=absent?holdings.slice(0,-1):holdings;
+  const all=[...roster,dangerous];
+  const draftRows=all.map(symbol=>({
+    symbol,route:[priceAlert,newsAlert,dangerous,missing].includes(symbol)?'urgent':'skip',quoteAt:at,
+    currentBps:symbol===dangerous?0:800,sector:'테스트',
+    ...([priceAlert,dangerous,missing].includes(symbol)?{trigger:'price'}:
+      symbol===newsAlert?{trigger:'news',newsAt:'2026-12-04T00:00:00.000Z'}:{}),
+  }));
+  const packet={
+    draft:{version:1,market:'KRX',reviewPolicy:krxReviewPolicy,checkedAt:at,state:'complete',rows:draftRows},
+    portfolioBaseline:{version:1,source:'configured',symbols:holdings},
+    facts:all.map(symbol=>({symbol,fresh:!staleByFact||symbol!==missing})),
+    daily:all.map(symbol=>({symbol,sessions:30})),
+  };
+  return buildRuleObservation(packet,{now:new Date(now)});
+}
+
+test('holding sweep from local rules preserves missing roster entries and independently verified urgent signals',()=>{
+  const artifact=holdingRuleArtifact(), sweep=normaliseKrxHoldingSweep(artifact.ruleReport,artifact.rows,at);
+  assert.deepEqual(sweep,{source:'configured',expected:10,verified:9,complete:false,allCash:false,
+    unverified:[{symbol:missing,reason:'목록에서 누락'}],
+    verifiedUrgent:[{symbol:priceAlert,trigger:'price'},{symbol:newsAlert,trigger:'news'}]});
+  const receipt={...parseFlowImport(artifact,{now}).record,holdingSweep:sweep};
+  const view=createFlowRecordsPanel(doc,nodes=>assert.ok(!nodes.includes('watch')&&!nodes.includes('saved')),{clock:()=>now});
+  view.update([receipt],now);
+  const [,symbol]=walk(view.panel).filter(node=>node.tag==='select');
+  assert.match(text(view.panel),/9\/10종목 확인 · 전수 확인 미완료 · 모델 검토 보류/);
+  assert.match(text(view.panel),/로컬 규칙에서 확인한 긴급 신호\s+000001 · 가격 000002 · 뉴스/);
+  assert.match(text(view.panel),/보유 미확인 종목\s+000010 · 목록에서 누락/);
+  assert.doesNotMatch(text(symbol),/000010/);
+  assert.match(text(symbol),/000001 · 로컬 규칙이 확인한 긴급 신호/);
+  symbol.value=dangerous;
+  symbol.events.change();
+  assert.match(text(view.panel),/종목 경로 긴급 후보 · 보유 긴급 확인 없음/);
+  assert.doesNotMatch(text(view.panel),/확인된 긴급 신호 · 사람 검토 필요/);
+});
+
+test('holding sweep does not promote a timestamp-looking urgent row with unverified holding evidence',()=>{
+  const artifact=holdingRuleArtifact({absent:false,staleByFact:true});
+  assert.equal(artifact.rows.find(row=>row.symbol===missing).route,'urgent');
+  const sweep=normaliseKrxHoldingSweep(artifact.ruleReport,artifact.rows,at);
+  assert.deepEqual(sweep.unverified,[{symbol:missing,reason:'최신 완료 시세 미확인'}]);
+  assert.equal(sweep.verifiedUrgent.some(item=>item.symbol===missing),false);
+  const view=createFlowRecordsPanel(doc,()=>{},{clock:()=>now});
+  view.update([{...parseFlowImport(artifact,{now}).record,holdingSweep:sweep}],now);
+  const [,symbol]=walk(view.panel).filter(node=>node.tag==='select');
+  assert.match(text(symbol),/000010 · 보유 자료 미확인/);
+  symbol.value=missing;
+  symbol.events.change();
+  assert.match(text(view.panel),/정지·보류 이유 최신 완료 시세 미확인/);
+  assert.doesNotMatch(text(view.panel),/확인된 긴급 신호 · 사람 검토 필요/);
+});
+
+test('holding sweep rejects scoped, stale, duplicate, inconsistent or invented metadata without trusting a raw reason',()=>{
+  const {ruleReport,rows}=holdingRuleArtifact();
+  for(const alter of [
+    r=>{r.scope='unanswered-model-symbols';},
+    r=>{r.mode='stale';},
+    r=>{r.generatedAt='2026-12-04T01:00:00.000Z';},
+    r=>{r.portfolioSweep.expected=11;},
+    r=>{r.portfolioSweep.verified=10;},
+    r=>{r.portfolioSweep.complete=true;},
+    r=>{r.portfolioSweep.source='paper';},
+    r=>{r.portfolioSweep.positions[0].symbol=missing;},
+    r=>{r.portfolioSweep.positions.at(-1).reason='not a known reason';},
+    r=>{r.holdingAlerts.unverified[0].symbol=dangerous;},
+    r=>{r.holdingAlerts.verifiedUrgent[1].symbol=priceAlert;},
+    r=>{r.holdingAlerts.verifiedUrgent[1].trigger='price';},
+    r=>{r.holdingAlerts.verifiedUrgent.pop();},
+  ]) {
+    const broken=structuredClone(ruleReport);
+    alter(broken);
+    assert.equal(normaliseKrxHoldingSweep(broken,rows,at),null);
+  }
+  assert.equal(normaliseKrxHoldingSweep(ruleReport,rows.map(row=>row.symbol===priceAlert?{...row,
+    quoteAt:{toString:null}}:row),at),null);
 });

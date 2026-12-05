@@ -5,6 +5,7 @@ import {krxObservationResponseSymbols,normaliseKrxModelReview} from './krx-watch
 import {normaliseKrxDispatchRecord} from './krx-dispatch-record.js';
 import {krxBudgetCaps} from './krx-budget.js';
 import {krxSymbol} from './krx-result.js';
+import {normaliseKrxHoldingSweep} from './krx-holding-sweep-record.js';
 import {krxBarMs} from './trade-case.js';
 
 const DAY=86400000, KST=9*3600000;
@@ -131,8 +132,13 @@ export function parseFlowImport(input,{now=Date.now()}={}) {
   const traceMatchesRoute=trace&&watch.model.requested<=(urgentTrace?krxBudgetCaps.urgentSymbols:krxBudgetCaps.fullSymbols)&&
     report.routing.filter(row=>knownRequested.has(row.symbol)).every(({route})=>
       urgentTrace?route==='urgent':['skip','debate'].includes(route));
-  const dispatch=traceMatchesRoute&&trace.responseCount===watch.model.responded&&sameStartSlot&&
+  // Older standalone receipts remain viewable, but an unbound embedded receipt
+  // cannot identify a watch. Timing, model and response count can all collide.
+  const sameDispatch=trace?.version===2&&body.dispatchId===trace.dispatchId;
+  const dispatch=sameDispatch&&traceMatchesRoute&&trace.responseCount===watch.model.responded&&sameStartSlot&&
     Date.parse(trace.finishedAt)<=now+300000?trace:null;
+  const holdingSweep=rules&&!failed&&checkedMs<=now&&Date.parse(rules.generatedAt)<=now&&body.ruleReport.scope==null
+    ?normaliseKrxHoldingSweep(body.ruleReport,body.rows,at):null;
   const kind=ledgerAt?'ledger':state.ruleBased?'rules':state.observationOnly?'watch':'result';
   const status=failed?'결과 파일에 점검 실패가 기록됨'
     :claimed?'검토권 범위를 담은 수동 원장 파일 · 실행 확인 아님'
@@ -159,6 +165,6 @@ export function parseFlowImport(input,{now=Date.now()}={}) {
   return {state,record:freeze({kind,
     label:failed?'점검 실패':rules?.scope==='unanswered'?'미응답 규칙 보완':
       ({ledger:'수동 판정 원장',rules:'규칙 관찰',watch:'자동 관찰',result:'가져온 분석 결과'})[kind],
-    at,rows,nodes:[],status,ledgerAt,generatedAt:rules?.generatedAt||null,ruleScope:rules?.scope||null,model:watch?.model||null,dispatch,
+    at,rows,nodes:[],status,ledgerAt,generatedAt:rules?.generatedAt||null,ruleScope:rules?.scope||null,model:watch?.model||null,dispatch,...(holdingSweep?{holdingSweep}:{}),
   })};
 }

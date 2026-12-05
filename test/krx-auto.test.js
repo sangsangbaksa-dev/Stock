@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import {mkdtemp,readFile,readdir,rm,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {runKrxAutomatic,runKrxScreenedAutomatic} from '../lib/krx-auto.js';
+import {annotateWatch,runKrxAutomatic,runKrxScreenedAutomatic} from '../lib/krx-auto.js';
 import {runKrxAutoCycle} from '../lib/krx-auto-cycle.js';
 import {readKrxBudgetStatus} from '../lib/krx-budget-store.js';
 import {saveRuleObservation} from '../lib/krx-fallback.js';
@@ -361,6 +361,7 @@ test('native subprocess receives no API or broker keys and has only one prompt t
 test('actual automatic phase records only a sanitized request trace without leaking it to health',async t=>{
   const {normaliseKrxDispatchRecord}=await import('../public/krx-dispatch-record.js');
   const now=new Date(start+2*m);
+  const ids=new Set();
   for(const respond of [true,false]){
     const folder=await mkdtemp(join(tmpdir(),'krx-private-dispatch-trace-'));
     t.after(()=>rm(folder,{recursive:true,force:true}));
@@ -376,12 +377,27 @@ test('actual automatic phase records only a sanitized request trace without leak
     const stored=JSON.parse(await readFile(traceFile,'utf8'));
     const trace=normaliseKrxDispatchRecord(respond?stored.dispatchTrace:stored);
     assert.ok(trace);
+    assert.equal(trace.version,2);
+    assert.match(trace.dispatchId,/^[0-9a-f]{32}$/);
+    assert.equal(stored.dispatchId,trace.dispatchId);
+    assert.ok(!ids.has(trace.dispatchId));
+    ids.add(trace.dispatchId);
+    assert.equal('dispatchId' in execution.health,false);
     assert.equal(trace.requestedModel,'claude-opus-5-5');
     assert.equal(trace.responseCount,respond?1:0);
     assert.equal(execution.health.state,respond?'watched':'no-opinion');
     assert.equal('dispatchTrace' in execution.health,false);
-    assert.equal(JSON.stringify(trace).includes(code),false);
+    assert.equal(Object.keys(trace).includes('symbol'),false);
+    assert.equal(Object.keys(trace).includes('rows'),false);
   }
+});
+
+test('watch annotation cannot inherit a completed request binding from packet metadata',()=>{
+  const input=packet(new Date(start+2*m),true);
+  Object.assign(input.draft,{dispatchId:'a'.repeat(32),dispatchTrace:{version:2,dispatchId:'a'.repeat(32)}});
+  const watch=annotateWatch(input,{symbols:[code]},[]);
+  assert.equal(Object.hasOwn(watch,'dispatchId'),false);
+  assert.equal(Object.hasOwn(watch,'dispatchTrace'),false);
 });
 
 test('terminal auto screen keeps legacy or excluded new entries local before reserving Claude',async t=>{

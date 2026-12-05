@@ -4,6 +4,7 @@ import {parseFlowImport} from '../public/flow-observation.js';
 import {createFlowRecordsPanel} from '../public/flow-records-panel.js';
 
 const at='2026-12-04T00:32:00.000Z',answer='000001',other='000002';
+const dispatchId='c'.repeat(32);
 const opus='claude-opus-5-5',sonnet='claude-sonnet-5-5';
 function file({checkedAt=at,start=checkedAt,end=start,model=sonnet,route='skip',second,scoped=true}={}){
   const row={symbol:answer,route,quoteAt:checkedAt,reason:'fixture thesis',invalidate:'fixture condition',
@@ -12,7 +13,7 @@ function file({checkedAt=at,start=checkedAt,end=start,model=sonnet,route='skip',
     modelReview:{requested:second?2:1,responded:1},
     rows:[row,...(second?[{symbol:other,route:second,quoteAt:checkedAt,...(second==='urgent'?{trigger:'price'}:{})}]:[])],
     ...(second&&scoped?{reviewScope:{packetHash:'f'.repeat(64),symbols:[answer,other],unansweredSymbols:[other]}}:{}),
-    dispatchTrace:{version:1,kind:'krx-auto-dispatch',requestedModel:model,startedAt:start,finishedAt:end,
+    dispatchId,dispatchTrace:{version:2,dispatchId,kind:'krx-auto-dispatch',requestedModel:model,startedAt:start,finishedAt:end,
       elapsedMs:Math.max(0,Date.parse(end)-Date.parse(start)),responseCount:1,promptSha256:'a'.repeat(64),replySha256:'b'.repeat(64)}};
 }
 function imported(input){
@@ -61,4 +62,34 @@ test('an incompatible trace is absent from the playback panel, but its synthetic
   const text=node=>[node.textContent,...(node.children||[]).map(text)].filter(Boolean).join(' ');
   assert.match(text(panel.panel),/fixture thesis/);
   assert.doesNotMatch(text(panel.panel),/기록된 CLI 요청 모델|claude-sonnet-5-5/);
+});
+
+test('a second genuine watch in the same slot cannot lend its request receipt',()=>{
+  const first=file(), second=file();
+  second.rows[0].symbol=other;
+  second.dispatchId='d'.repeat(32);
+  second.dispatchTrace={...second.dispatchTrace,dispatchId:second.dispatchId,promptSha256:'e'.repeat(64)};
+  assert.equal(imported(first).dispatch.dispatchId,first.dispatchId);
+  assert.equal(imported(second).dispatch.dispatchId,second.dispatchId);
+  for(const rejected of [
+    {...first,dispatchTrace:second.dispatchTrace},
+    {...first,dispatchId:undefined},
+    {...first,dispatchId:first.dispatchId.toUpperCase()},
+    {...first,dispatchTrace:{...first.dispatchTrace,version:3}},
+  ]) {
+    const record=imported(rejected);
+    assert.equal(record.dispatch,null);
+    remainsObservation(record);
+  }
+});
+test('legacy stand-alone CLI receipts open, but embedded legacy receipts stay unbound',()=>{
+  const first=file();
+  const {dispatchId,...old}=first.dispatchTrace;
+  const receipt={...old,version:1};
+  const standalone=parseFlowImport(receipt,{now:Date.parse(at)+1000}).record;
+  assert.equal(standalone.dispatch.version,1);
+  assert.deepEqual(standalone.nodes,[]);
+  const record=imported({...first,dispatchTrace:receipt});
+  assert.equal(record.dispatch,null);
+  remainsObservation(record);
 });
