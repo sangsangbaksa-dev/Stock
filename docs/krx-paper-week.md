@@ -28,6 +28,7 @@ npm run kr:paper-week -- 계획.json
 
 - `version: 1`, `kind: "krx-paper-week-day"`, `day`, `recordedAt`(장이 끝난 뒤 파일을 생성한 UTC ISO 시각), `source`(`synthetic` 또는 이용 권한을 별도로 확인한 로컬 자료 `authorized-local-capture`).
 - `replay`: [바스켓 재현 입력](krx-paper-replay.md) 중 `initialKrw`, `feeBps`, `slippageBps`, `sellTaxBps`, `participationBps`, `snapshots`, `frames`만 포함합니다. 개장 거래량, 거래정지·기업행사 여부를 임의로 채우지 않습니다.
+- `authorized-local-capture`에는 `snapshots`와 같은 순서, 같은 개수로 `entryProofs`가 필요합니다. 각 항목은 `version: 1`, `kind: "krx-paper-week-entry-proof"`, 원본 점검의 `checkedAt` UTC 시각과 원본 JSON 바이트의 `packetSha256`입니다. 해당 날짜·시각의 로컬 원본, 당시 바스켓, 검증된 직접 주권과 위험 상태를 대조합니다. 선물·파생상품·위험 경보·확인되지 않은 종목은 통과하지 않습니다. 원본과 맞는다는 뜻이지 자료 제공자가 서명했거나 외부 모델 이용을 허가했다는 뜻은 아닙니다.
 - 30분봉은 개장부터 마감까지 빠짐없이 이어져야 합니다. 시세와 판단은 같은 날이어야 합니다. 마감이 지나기 전에는 파일을 읽지 않습니다. 누락·불일치·기업행사는 성과를 0으로 바꾸지 않고 입력 보류로 기록합니다.
 - 5일이 통과하면 같은 원금·비용·표본으로 연속 모의 운용과 최초 보유 고정 비교를 다시 계산합니다. 둘 다 마지막 공통 종가와 검산을 확인했을 때만 완료입니다.
 

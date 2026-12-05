@@ -69,3 +69,32 @@ test('the scheduler hash pins exact validated bytes and refuses a changed manife
   await assert.rejects(readKrxPaperWeekFile(file,16384,sha),/manifest-mismatch/);
   assert.deepEqual(await readKrxPaperWeekFile(file,16384),plan);
 });
+test('non-synthetic capture cannot bypass the same-day original direct-equity gate',async t=>{
+  const root=await temp(t);
+  const {makeKrxPaperWeekEntryProof}=await import('../lib/krx-paper-week-entry-proof.js');
+  const {krxEntryPolicy}=await import('../lib/krx-universe.js');
+  const {krxReviewPolicy}=await import('../public/trade-case.js');
+  const day=days[0],record=fixture(day),symbol='005930',type='KOSPI';
+  record.source='authorized-local-capture';
+  const key=label=>day+'T'+label+':00.000Z';
+  const snapshot={observedAt:key('00:33'),universeAsOf:key('00:32'),holdings:record.replay.snapshots[0].holdings};
+  const packet={reviewPolicy:krxReviewPolicy,draft:{version:1,state:'complete',market:'KRX',checkedAt:key('00:32'),
+    reviewPolicy:krxReviewPolicy,rows:[{symbol,sector:'fixture',listingMarket:type,quoteAt:key('00:30'),currentBps:0}]},
+    issues:[],entryEligibility:{[symbol]:{policy:krxEntryPolicy,market:type,group:'ST',day,block:null}},
+    universe:{dates:Object.fromEntries(['KOSPI','KOSDAQ','KONEX'].map(board=>[board,day]))},
+    paperBasket:{type:'equal-weight-paper-reference',targetHoldings:10,cashBps:9200,holdings:snapshot.holdings},
+    paperReplaySnapshot:snapshot};
+  record.replay.snapshots=[snapshot];
+  const bytes=Buffer.from(JSON.stringify(packet)+'\n');
+  await mkdir(join(root,day)); await writeFile(join(root,day,'0030Z.json'),bytes);
+  await save(root,record);
+  assert.equal((await runKrxPaperWeek(root,plan,{now:after})).days[0].state,'rejected');
+  record.entryProofs=[makeKrxPaperWeekEntryProof({day,snapshot,packetBytes:bytes,notAfter:new Date(record.recordedAt)})];
+  await save(root,record);
+  assert.equal((await runKrxPaperWeek(root,plan,{now:after})).days[0].state,'verified');
+  packet.entryEligibility[symbol].group='EF';
+  const derivative=JSON.stringify(packet)+'\n';
+  record.entryProofs[0].packetSha256=createHash('sha256').update(derivative).digest('hex');
+  await writeFile(join(root,day,'0030Z.json'),derivative);await save(root,record);
+  assert.equal((await runKrxPaperWeek(root,plan,{now:after})).days[0].state,'rejected');
+});

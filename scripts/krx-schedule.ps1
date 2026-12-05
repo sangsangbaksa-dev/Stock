@@ -82,14 +82,15 @@ function Get-KrxTaskDoctorSnapshot {
     } catch { return @{ state = 'unavailable' } }
 }
 
-# Windows PowerShell 5.1's native pipeline can mangle redirected input.
-# Write bounded UTF-8 directly to the child pipe, never to the command line.
+# Keep the snapshot off the command line. A single ASCII frame avoids Windows
+# PowerShell console-codepage ambiguities; the child checks its exact UTF-8 JSON.
 function Invoke-KrxDoctor([string]$Node, [string]$Script, [string]$Sid, [string]$Snapshot) {
     $utf8 = New-Object System.Text.UTF8Encoding($false)
     $bytes = $utf8.GetBytes($Snapshot)
     if ($bytes.Length -gt 16384 -or $Sid -cnotmatch '^S-1-[0-9-]{3,108}$') {
         throw 'The Windows scheduler preflight snapshot was not usable.'
     }
+    $frame = 'KRX1:' + [Convert]::ToBase64String($bytes)
     $start = New-Object System.Diagnostics.ProcessStartInfo
     $start.FileName = $Node
     $start.Arguments = '"' + $Script + '" ' + $Sid
@@ -103,16 +104,17 @@ function Invoke-KrxDoctor([string]$Node, [string]$Script, [string]$Sid, [string]
     try {
         $stdout = $child.StandardOutput.ReadToEndAsync()
         $stderr = $child.StandardError.ReadToEndAsync()
-        $inputStream = $child.StandardInput.BaseStream
-        $inputStream.Write($bytes, 0, $bytes.Length)
-        $inputStream.Close()
+        $writer = $child.StandardInput
+        $writer.WriteLine($frame)
+        $writer.Flush()
+        $writer.Close()
         if (-not $child.WaitForExit(15000)) {
             $child.Kill()
             throw 'Windows scheduler preflight timed out. No scheduled task was changed.'
         }
         $diagnostic = $stderr.GetAwaiter().GetResult().Trim()
         if ($child.ExitCode -ne 0) {
-            if ($diagnostic -cmatch '^Market Desk Windows preflight failed: (runtime|snapshot|task|local)\.$') {
+            if ($diagnostic -cmatch '^Market Desk Windows preflight failed: (runtime|snapshot-(empty|frame|oversize|json|transport)|task|local)\.$') {
                 throw $diagnostic
             }
             throw 'Could not run the Market Desk scheduler preflight.'

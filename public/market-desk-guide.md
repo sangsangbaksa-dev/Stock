@@ -2,13 +2,13 @@
 
 *한국 주식 시장 범위 | Claude Code 터미널 | 원화 모의 운용*
 
-[Google Docs 원문](https://docs.google.com/document/d/1_YvzhM7K86t-LXQwRNZfph1TwXfjoAG0XGRd85a_QO0/edit) · 아래 본문은 원문이며, 새 기능은 끝의 ‘업데이트’에 따로 정리했습니다.
+[Google Docs 원문](https://docs.google.com/document/d/1_YvzhM7K86t-LXQwRNZfph1TwXfjoAG0XGRd85a_QO0/edit) · 이 페이지는 원문을 바탕으로 현재 Stock에서 확인할 수 있는 운영 범위를 반영한 Markdown 지침입니다.
 
 ## 사용 방법
 
 Stock 저장소의 최신 main을 실행 기준으로 삼는다. 테스트를 통과한 자동 개선 결과는 GitHub 프리뷰 브랜치에서 확인한다.
 
-터미널에서 Stock을 열고 npm run kr:check로 공개 시세를 점검한다. 개인 Windows에서 로컬 자동 관찰을 켰다면 npm run kr:auto가 같은 점검을 한 뒤 조건을 충족한 슬롯만 Claude Code에 보낸다. 구독 사용률과 설정 방법은 4부에 있다.
+처음에는 4부의 **5거래일 모의 검증**으로 시작한다. 합성 예제는 시세원·Claude·증권 계좌 없이 검증한다. 별도의 **30분 자동 관찰**은 PC의 예약 기능이며, 시세·뉴스 자동 이용과 외부 모델 처리 권한을 각각 확인한 경로에서만 해당 기능을 사용한다. 어느 경로에도 실주문 기능은 없다.
 
 Claude Code의 프로젝트 서브에이전트는 .claude/agents/에서 역할별 모델과 노력 수준을 지정할 수 있다. 세션에서 실제 적용한 모델을 기록한다. 별도 에이전트 실행을 확인한 경우에만 독립 배심투표로 기록한다.
 
@@ -34,7 +34,7 @@ KRX 정규장을 KST 09:00–11:00, 11:00–13:00, 13:00–15:00, 15:00–15:30 
 
 모의 포트폴리오는 약 10종목을 목표로 한다. 참고 바스켓은 최신 시세·완료 일봉과 KRX KIND 업종(또는 직접 지정한 분류)이 있는 종목 중 최대 10개를 각 8%로 담고, 같은 업종은 최대 3개다. 가상 원금 5,000만 원의 8%인 400만 원이 최근 완료 일봉 20개의 종가×거래량 중앙값의 1%를 넘으면 바스켓에서만 제외한다. 전체 후보군과 장중 조회 범위는 바꾸지 않는다. 이 기준은 체결 가능성을 보장하지 않는다. 업종·시세·유동성 조건을 만족하는 종목이 부족하면 현금으로 남긴다. 자동 관찰이 실제 보유를 바꾸지는 않는다.
 
-최종 모의안은 보유 최대 10종목, 종목당 최대 30%, 업종별 최대 30%, 현금 최소 20%이며 현금을 포함해 합계 100%다. 비교 원장은 원화와 정수 주를 사용한다. 국내 주문 연동 요건은 4부에 있다.
+최종 모의안은 보유 최대 10종목, 종목당 최대 30%, 업종별 최대 30%, 현금 최소 20%이며 현금을 포함해 합계 100%다. 비교 원장은 원화와 정수 주를 사용한다. 이 수치는 모의 한도이며 증권 계좌에 적용되지 않는다.
 
 일반·긴급 모의 비중 변경에는 모두 tradeCase가 필요하다. horizonSessions는 1~20 거래일, grossEdgeBps는 유지 대비 거래 원금 기준 예상 이점, roundTripCostBps는 점검 때 고정한 왕복 비용, basis는 자료·시각·산식이다. 비용은 종목별 또는 기본값으로 .market-desk/kr/costs.json에 정수 1~1,000bp를 설정한다. 승인 조건은 예상 이점 ≥ 고정 비용 + max(10bp, 비용의 25%를 올림한 값)이다. 숫자를 뒷받침할 자료가 없으면 유지한다. 긴급은 배심 없이 독립 위험 검토의 반대 근거, 점검 시세 근거와 승인한 목표 비중을 riskReview로 남긴다. 새 판정의 riskReview.targetBps는 제안한 targetBps와 정확히 일치해야 한다. 전량 축소 승인은 0으로 기록한다. 비용 기준은 같다. 안전 여유는 수익성이 검증됐다는 뜻이 아니다.
 
@@ -96,7 +96,13 @@ CLAUDE.md와 이번 점검 파일을 읽고 2부의 첫 실행과 같은 기준�
 
 ### 대시보드에 표시할 판단 기록
 
-최근 정상 분석 시각과 이번 데이터 확인 실패를 구분한다. 불러온 과거 자료는 한국시간 경과 일수와 현재 미검증 상태를 표시한다. 연결도의 배정 경로는 실제 실행 증명이 아니며, 회차와 종목을 선택하면 불러온 기록에 있는 근거만 확인한다. 자동 로컬 기록은 CLI에 요청한 모델, 응답까지 소요된 시간, 비공개 메모를 제외한 입력·응답 해시를 별도로 남길 수 있다. 실제 모델 제공 여부나 외부 Fable·배심 실행은 이 파일만으로 증명하지 않는다. 예약 실행을 확인할 수 없으면 nextAt은 null로 둔다. 가장 최근에 바꾼 종목의 이전 비중, 목표 비중, 변경 이유를 먼저 표시한다.
+최근 정상 분석 시각과 이번 데이터 확인 실패를 구분한다. 가져온 기록의 한국시간 시각과 과거 여부를 확인한다. 예약 실행을 확인할 수 없으면 nextAt은 null로 둔다. 가장 최근에 바꾼 종목의 이전 비중, 목표 비중, 변경 이유를 먼저 표시한다.
+
+**연결도에서 실행 근거 읽기:** [최근 판단](/?view=latest-decision)의 **터미널 기록 불러오기**에서 결과·판정 원장·자동 점검 파일을 연 뒤, [연결도](/?view=flow)의 **불러온 실행 기록**에서 회차와 (있는 경우) 종목을 고른다. 선은 배정과 연결 조건, 노드의 이중 테두리는 가져온 파일에 기록된 단계다. 배정만으로 실제 실행을 증명하지 않는다.
+
+- 종목이 없는 점검 상태는 회차 전체의 상태다. 지정 파일 점검과 자동 점검 전체를 구분하고, `feed-blocked`는 유효한 이용 권한 기록 없이 새 시세 조회가 차단된 상태로 본다. 종목 검토나 모델 호출을 뜻하지 않는다.
+- 요청 종목 수·응답 기록 수는 회차 전체이고, 종목별 요청·응답은 따로 읽는다. 요청했지만 응답 없음, 요청 대상 아님, 확인 가능한 기록 없음은 서로 다르다. 규칙 기록의 미응답 보완 범위만으로 보유 전체 검토를 추정하지 않는다.
+- 로컬 CLI 요청 모델 이름·소요 시간·정제 해시는 기록의 대조에 쓰는 값이다. 실제 제공 모델, 별도 Fable·배심 실행, 실시간 PC 상태를 증명하지 않는다.
 
 종목마다 기존 비중 → 목표 비중, 판단 이유, 판단을 뒤집을 관측 조건을 한 줄씩 준비한다. 자세한 뉴스 출처와 찬반 논거는 펼쳐볼 수 있는 항목으로 전달한다. 근거가 없으면 비워 둔다.
 
@@ -138,23 +144,55 @@ comparison = {symbols, frames, initialKrw, feeBps, slippageBps, sellTaxBps, part
 
 ### 시작
 
-Node.js 24와 Claude Code가 설치된 환경에서 실행한다. 처음 한 번 저장소를 내려받고, 이후에는 git pull --ff-only로 최신 main을 가져온다.
+Node.js 24 환경에서 시작한다. 처음 한 번 저장소를 내려받고, 이후에는 `git pull --ff-only`로 최신 main을 가져온다. 5거래일 모의 검증에 Claude Code는 필요 없다.
 
 ```powershell
 git clone https://github.com/sangsangbaksa-dev/Stock.git
 cd Stock
-npm run kr:universe
-npm run kr:check
-claude
+npm ci
+npm run kr:paper-week-demo
 ```
 
-### 시세 점검과 모델 실행
+합성 예제는 임시 파일로만 실행하고 삭제한다. 5일이 통과해도 실제 시장 자료, 운영 PC 가동, 실수익을 검증한 것이 아니다.
 
-npm run kr:universe는 한국투자증권의 국내 상장주 목록과 총종목 수을 확인한다. npm run kr:sectors는 KRX KIND에서 업종을 불러온다. kr:check는 이를 자동 대조하고 국내 주식 후보별 30분봉·완료 일봉·최근 기사 목록을 확인한다. 직접 지정한 업종 예외는 .market-desk/kr/sectors.json, 현재 모의 비중은 positions.json에 적는다. 파일이 없으면 참고 바스켓만 사용한다. 빈 객체({}) 또는 전 종목 비중 0은 확인한 전액 현금으로 처리한다. 첫 모의 편입은 일반 수동 검토권과 기존 비용·독립 검증을 통과한 경우에만 가능하다. 업종 누락은 임의 보완하지 않는다. 당시 바스켓이 있으면 점검 JSON의 paperReplaySnapshot을 보존한다.
+### 5거래일 모의 검증
+
+1. 공식 거래소 일정에서 연속 5거래일을 확인한다. 로컬 계획 `krx-paper-week-plan`에 `weekId`, 거래일별 한국시간 개장·마감, 만료 UTC 시각, 로컬 입력 폴더 이름을 적는다. 마지막 장 마감 뒤 7일 이내에 만료되며, 같은 `weekId`의 계획은 실행 후 바꾸지 않는다. 예제의 날짜를 실제 달력으로 쓰지 않는다.
+2. 지정한 입력 폴더(`.market-desk/kr` 또는 `MARKET_DESK_DIR` 아래 `kr` 기준)에 마감 뒤 완성한 `YYYY-MM-DD.json`을 날짜별로 저장한다. 합성 자료(`synthetic`)와 이용 권한을 확인한 보관 자료(`authorized-local-capture`)를 섞지 않는다. 첫 개장부터 마지막 마감까지 30분봉과 모의 보유 시점, 검증된 개장 체결량·거래정지·기업행사 여부가 필요하다. 누락이나 불일치를 0 또는 정상으로 채우지 않는다. 이 도구에는 시세 자동 수집이나 공급자 권한 확인 기능이 없다.
+3. `npm run kr:paper-week -- "계획.json"`으로 로컬 자료를 확인한다. 5일의 완료 자료가 같은 원금·비용으로 마지막 공통 종가까지 검산돼야 완료다. 만료 뒤에는 새 파일을 읽어 누락을 성공으로 바꾸지 않는다. 계획이 지난 경우 이 명령을 한 번 실행해 최종 상태를 저장할 수 있다.
+
+Windows에서 일정만 미리 보고 기존 모의 예약 상태를 읽으려면 Stock 폴더의 PowerShell에서 실행한다. 예시 경로는 실제로 준비한 계획 파일의 경로로 바꾼다.
+
+```powershell
+.\scripts\krx-paper-week-windows-plan.ps1 -Mode Plan -Manifest "C:\Market Desk Paper\local-plan.json"
+.\scripts\krx-paper-week-windows-plan.ps1 -Mode Status
+```
+
+- 필요할 때만 별도로 `-Mode Install`을 사용한다. 같은 체크아웃의 기존 모의 작업을 덮어쓰지 않으며 `MarketDesk-KRX-Paper-5`를 **비활성화 상태**로 등록한다. Windows 작업 스케줄러에서 해당 작업을 직접 활성화해야 실행된다. 등록 시점과 바이트가 다른 계획은 실행되지 않는다. 현재 로그인 계정과 깨어 있는 PC가 필요하며, 놓친 회차를 다시 몰아서 실행하지 않는다.
+- 예약은 각 마감 2분 뒤부터 30분 간격으로 최대 3시간 로컬 입력을 확인하고 만료 때 최종 상태만 확정한다. 기존 `MarketDesk-KRX-Observe`나 구독, 계좌는 바꾸지 않는다. `Status`의 `PaperEvaluationProven=false`는 Windows 등록·실행 상태만 읽는다는 뜻이다. 등록 또는 활성화 화면은 다섯 거래일 완료의 증거가 아니다.
+- [운영 → 터미널 점검 상태](/?view=ops)에는 `paper-week-status.json`만 연다. 보고서상 전체 평가 상태와 날짜별 **모의 자료 확인 / 대기 / 자료 없음 / 자료 검증 실패**를 구분해 읽는다. 같은 진행 중인 계획에서 전에 확인됐던 날짜의 자료가 빠지면 표시한다. 별도 `paper-weeks/<weekId>/paper-week-metrics.json`은 완료된 로컬 모의 합계로 이 화면에 올리지 않는다. 상태 파일에 종목·금액·계좌·시세는 없으며, 열어도 PC를 검사하거나 예약을 실행하지 않는다.
+
+[5거래일 입력 형식](https://github.com/sangsangbaksa-dev/Stock/blob/main/docs/krx-paper-week.md) · [모의 Windows 예약 설정](https://github.com/sangsangbaksa-dev/Stock/blob/main/docs/krx-paper-week-windows-plan.md) · [보유별 원본 입력 감사](https://github.com/sangsangbaksa-dev/Stock/blob/main/docs/krx-paper-input-audit.md)
+
+### 30분 자동 관찰 | 시세 점검과 모델 실행
+
+자동 요청을 보내기 전에 각 시세·뉴스 공급자의 계약에서 자동 조회, 보관, 외부 모델 처리, 공개 공유 범위를 따로 확인한다. 공개 주소, 공식 API 또는 로컬 파일이 있다는 사실만으로 그 권리를 얻는 것은 아니다. 권한이 확인되지 않으면 시세 자동 조회 또는 외부 모델 전송을 켜지 않는다. [네이버 공식 접근 정책](https://policy.naver.com/policy/disclaimer.html) · [KRX 정보이용 정책](https://data.krx.co.kr/inc/datasale/Market%20Data%20Usage%20Polices_ko.pdf#page=8)
+
+기존 네이버 시세 경로의 허가를 확인했다면 참조 번호와 유효일을 로컬 `feed-access.json`에 기록한다. 외부 모델 처리 권한도 확인한 경우에만 `claudeUseApproved`를 `true`로 둔다. 임의 값은 허가가 아니다. 파일 미설정·만료 시 새 시세 점검은 `feed-blocked`로 남으며, 이미 적법하게 보관한 점검 파일의 로컬 규칙 관찰은 별도다. [허가 파일의 정확한 형식](https://github.com/sangsangbaksa-dev/Stock/blob/main/docs/krx-windows-automation.md#실데이터를-켜기-전)
+
+npm run kr:universe는 한국투자증권의 국내 상장주 목록과 총종목 수를 확인한다. npm run kr:sectors는 KRX KIND에서 업종을 불러온다. kr:check는 이를 자동 대조하고 국내 주식 후보별 30분봉·완료 일봉·최근 기사 목록을 확인한다. 직접 지정한 업종 예외는 .market-desk/kr/sectors.json, 현재 모의 비중은 positions.json에 적는다. 파일이 없으면 참고 바스켓만 사용한다. 빈 객체({}) 또는 전 종목 비중 0은 확인한 전액 현금으로 처리한다. 첫 모의 편입은 일반 수동 검토권과 기존 비용·독립 검증을 통과한 경우에만 가능하다. 업종 누락은 임의 보완하지 않는다. 당시 바스켓이 있으면 점검 JSON의 paperReplaySnapshot을 보존한다.
 
 Windows 개인 PC에서 저장소를 최신화하고 PowerShell의 `.\scripts\krx-schedule.ps1 -Mode Plan`으로 확인한 뒤 `-Mode Install`로 등록한다. 이전 예약은 먼저 중지한다. 현재 로그인 계정에서 매시 02분과 32분에 관찰하고, 놓친 회차는 다시 돌리지 않는다. 오류가 나면 같은 시작 구간에서 규칙으로만 한 번 복구한다. 시세·뉴스 자동 이용 권한이 확인되지 않으면 네이버 시세원으로 새 요청을 보내지 않는다. 외부 모델 처리 권한을 확인하고 Claude를 쓰는 경우에만 .env에 KRX_AUTO_ENABLED=true 및 MARKET_DESK_CLAUDE의 공식 실행 경로를 설정한다. 추가 사용량 결제와 API 전환은 하지 않는다.
 
-`npm run kr:schedule -- --status`는 마지막 예약 기록, `npm run kr:schedule -- --day`는 장중 회차별 누락과 저장 결과를 보여 준다. 터미널 점검 상태에서는 scheduler-status.json과 scheduler/day-report.json을 불러올 수 있지만, 브라우저가 Windows PC를 실시간 확인하지는 않는다. 예약은 주문이나 비중 변경을 하지 않는다. [자세한 설정](https://github.com/sangsangbaksa-dev/Stock/blob/main/docs/krx-windows-automation.md)
+```powershell
+.\scripts\krx-schedule.ps1 -Mode Doctor
+npm run kr:schedule -- --status
+npm run kr:schedule -- --day
+```
+
+`Doctor`는 30분 관찰용 `MarketDesk-KRX-Observe`의 등록 정의와 로컬 기록을 읽는다. `task.state=matched`는 현재 계정·체크아웃·Node 실행 파일·주기·실행 정책이 맞는 상태이지 실제 시장 점검 성공이 아니다. `launcher-exit-0`도 실행기의 종료 코드다. `task.issues`가 있으면 항목별로 확인하고, `local.receipt`로 마지막 기록의 결과와 신선도를, `local.feed`로 유효한 권한 기록의 유무를 따로 본다. 이 진단은 등록·시작·수리·허가 인증을 하지 않는다.
+
+[운영 → 터미널 점검 상태](/?view=ops)의 `scheduler-status.json`은 마지막 예약 기록, `scheduler/day-report.json`은 장중 회차별 누락과 저장 결과다. 자동 점검 전체(`auto-status.json`), 지정 파일 처리(`auto-provided-status.json`), 모의 5거래일 상태는 따로 읽는다. 예정 회차나 성공한 실행기 종료만으로 시세·모델·모의 검증을 확인했다고 보지 않는다. 브라우저는 Windows PC를 실시간 확인하지 않는다. [자세한 설정과 Doctor 오류 코드](https://github.com/sangsangbaksa-dev/Stock/blob/main/docs/krx-windows-automation.md)
 
 일반은 npm run kr:claim -- full 점검파일.json, 긴급은 npm run kr:claim -- urgent 점검파일.json을 실행한다. claimed일 때만 반환된 symbols를 모델에 보낸다. 수동 긴급은 모델을 실제로 부르기 직전에 npm run kr:start -- 검토권ID 점검파일.json을 실행해 started인지 확인한다. 시작하지 않은 예약은 제한 시간 뒤 신호를 재배정할 수 있지만, 이미 시작했거나 호출 여부를 모르면 자동으로 다시 부르지 않는다.
 
@@ -162,17 +200,9 @@ Windows 개인 PC에서 저장소를 최신화하고 PowerShell의 `.\scripts\kr
 
 kr:validate는 이 점검의 검토권 없는 변경이나 범위를 넘긴 종목·토론을 거부한다. 시세 점검 자체는 별도 비용 모델을 부르지 않는다.
 
-### 국내 증권사 주문 연동
+### 증권사 연결 범위
 
-현재 국내 경로는 조회와 모의 분석까지 지원한다. 실계좌에서 사용하려면 국내 증권사 주문·취소·체결 조회를 별도로 구현하고 각 시장에서 검증해야 한다. 기존 Alpaca 실행기는 미국장 전용이다.
-
-먼저 국내 모의 계좌에서 주문·정정·취소와 체결 조회를 검증한다. 어느 시장이든 최근 체결이 없거나 매수·매도 호가 중 하나라도 비어 있으면 보류한다. 오래된 체결가로 주문 가격을 만들지 않는다.
-
-계좌 보유량과 현금, 종목별·업종별 비중, 주문 중복 여부를 확인한다.
-
-국내 증권사 키는 로컬 환경에만 보관한다.
-
-이 문서는 모의 분석까지만 다룬다. 국내 실계좌 자동 주문은 이 버전에 구현되거나 활성화되지 않았다. 공개 대시보드에는 계좌 정보와 키를 올리지 않는다.
+모의 5거래일 검증과 30분 관찰은 계좌 연결이 필요 없다. 이 버전에는 국내 증권사 실주문·정정·취소 기능이 없으며, 모의 결과가 증권사로 전송되지 않는다. 선택 기능인 잔고는 아래의 읽기 전용 경로로만 확인하며 공개 대시보드에 계좌 정보와 키를 올리지 않는다.
 
 ### 선택 기능 | GitHub 업데이트와 Vercel 프리뷰
 
@@ -186,8 +216,10 @@ GitHub의 예전 앱 프리뷰와 미국장 스캔은 수동 실행만 가능하
 
 비용이 더 드는 모델이나 API로 자동 전환하지 않습니다. `kr:auto`는 모델이 꺼져 있거나 사용량·인증·검토권 제한에 걸리면 같은 원본 점검에서 규칙 기반 관찰 파일(`*.rules.json`)을 만듭니다. 이 파일은 시장·시세 누락, 긴급 신호, 보유 업종·비중 한도를 살피는 용도이며 매수·매도·배심 판단은 만들지 않습니다. 시세가 오래됐거나 보유가 입력되지 않았으면 각각 누락과 미확인으로 표시합니다. 구독이 회복돼도 지난 슬롯을 몰아서 다시 호출하지 않습니다. 중단 뒤 결과 파일이 비었거나 응답 종목과 미응답 목록이 맞지 않으면 기존 파일은 보존하고 모델 재호출 없이 로컬 규칙만 다시 확인합니다.
 
+이미 적법하게 보관한 점검 파일을 네트워크·모델 호출 없이 읽으려면 `--rules-only`로 명시한다.
+
 ```powershell
-npm run kr:auto
+npm run kr:auto -- --rules-only "점검파일.json"
 npm run kr:fallback -- "점검파일.json"
 npm run kr:audit
 npm run kr:replay -- "replay-input.json"
@@ -199,7 +231,7 @@ npm run kr:replay -- "replay-input.json"
 
 ### 최종 보고 Opus와 한국투자증권
 
-원문의 증권사 항목에서 이번 버전에 추가된 것은 국내 **잔고 조회**와 **수동 검토 메모**입니다. 주문 전송, 정정, 취소는 구현하지 않았습니다.
+별도로 제공하는 국내 증권사 기능은 읽기 전용 **잔고 조회**와 로컬 **수동 검토 메모**입니다. 모의 5거래일 검증에는 둘 다 필요하지 않습니다. 주문 전송, 정정, 취소는 구현하지 않았습니다.
 
 ```powershell
 npm run kr:broker -- balance "C:\private\kis.env"
@@ -207,6 +239,8 @@ npm run kr:broker -- tickets "검증 원장 파일명.json"
 ```
 
 [KIS Developers](https://apiportal.koreainvestment.com/) 모의 계좌를 먼저 사용하세요. 실계좌는 로컬 설정에서 실전임을 지정하고 `--real`을 붙여야 **조회만** 가능합니다. 최종 보고 Opus에는 선택한 계좌 정보 없는 검토 메모만 전달합니다. 증권사 키, 토큰, 계좌번호, 계좌 원본은 로컬에 유지합니다. 현재 Market Desk에는 증권사 주문 전송 기능이 연결되지 않았습니다.
+
+이미 적법하게 저장한 KIS 분봉 응답을 오프라인으로 검사할 수 있습니다. 이 검사는 계좌·시세 서버에 연결하지 않고, 누락 분을 확인하고, 완전한 구간의 가격·거래량을 요약합니다. 공식 30분봉·시가 체결 가능 수량·거래정지·기업행사나, 시세 이용 허가를 인증하지 않습니다. 결과를 모의 검증 입력으로 자동 변환하지도 않습니다. [KIS 저장 응답 검사](https://github.com/sangsangbaksa-dev/Stock/blob/main/docs/krx-kis-capture.md)
 
 개인 운영을 넘어 타인 대상 자문이나 자금 운용을 영업으로 제공하기 전에는 [자본시장법 제18조](https://www.law.go.kr/lsLinkCommonInfo.do?lsJoLnkSeq=1033304671)의 등록 요건과 시세·뉴스의 재배포 권한을 확인하세요.
 

@@ -2,6 +2,7 @@ import {lstat,readFile} from 'node:fs/promises';
 import {win32 as path} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {parseEnv} from 'node:util';
+import {readKrxWindowsSnapshot} from '../lib/krx-windows-pipe.js';
 import {inspectKrxWindowsTask} from '../lib/krx-windows-doctor.js';
 import {hasKrxFeedAccess} from '../lib/krx-feed-access.js';
 import {krxSchedulerFreshness,readKrxSchedulerReceipt} from '../lib/krx-scheduled-tick.js';
@@ -10,15 +11,6 @@ const safeFile=async(file,limit)=>{
   const {size,isFile}=await lstat(file).then(s=>({size:s.size,isFile:s.isFile()}));
   if(!isFile||size>limit)throw Error('unsafe-file');
   return readFile(file,'utf8');
-};
-const readInput=async()=>{
-  process.stdin.setEncoding('utf8');
-  let raw='';
-  for await(const chunk of process.stdin){
-    raw+=chunk;
-    if(Buffer.byteLength(raw)>16384)throw Error('oversize-input');
-  }
-  return JSON.parse(raw);
 };
 const boolEnv=(vars,name)=>{
   const key=Object.keys(vars).find(k=>k.toUpperCase()===name);
@@ -30,8 +22,10 @@ try{
   const [sid,...extra]=process.argv.slice(2);
   if(process.platform!=='win32'||!process.version.startsWith('v24.')||typeof sid!=='string'||extra.length)throw Error('unsupported-runtime');
   const now=new Date(),workingDirectory=path.dirname(path.dirname(fileURLToPath(import.meta.url)));
-  phase='snapshot';
-  const snapshot=await readInput();
+  phase='snapshot-transport';
+  let snapshot;
+  try{snapshot=await readKrxWindowsSnapshot(process.stdin);}
+  catch(error){phase=error.stage??phase;throw error;}
   phase='task';
   const task=inspectKrxWindowsTask(snapshot,{nodePath:process.execPath,workingDirectory,userSid:sid});
   phase='local';
