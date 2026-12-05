@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
-import {mkdtemp,mkdir,rm,writeFile} from 'node:fs/promises';
+import {mkdtemp,mkdir,rm,writeFile,readFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {runKrxAutoCycle} from '../lib/krx-auto-cycle.js';
@@ -158,5 +158,88 @@ test('conflicting partial receipts preserve the watch and rerun only full local 
   await save(watchFile,bad);
   assert.equal((await f.run()).result.recovered,'rules');
   assert.deepEqual(f.counts(),{model:0,fallback:1});
-  assert.equal(await import('node:fs/promises').then(fs=>fs.readFile(watchFile,'utf8')),JSON.stringify(bad));
+  assert.equal(await readFile(watchFile,'utf8'),JSON.stringify(bad));
+});
+
+async function bindingFixture(t,partial=false,urgent=false){
+  const f=await fixture(t);
+  const symbols=partial?['005930','000660']:['005930'];
+  const rows=symbols.map(symbol=>({...snapshot.rows[0],symbol,...(urgent?{route:'urgent',trigger:'price'}:{})}));
+  const draft={...snapshot,rows};
+  const raw=JSON.stringify({...packet,draft}),packetHash=createHash('sha256').update(raw).digest('hex');
+  await writeFile(f.file,raw);
+  const claim={automatic:true,role:urgent?'urgent':'full',slot:stamp,checkedAt,claimedAt:checkedAt,packetHash,symbols};
+  const dispatchId='1'.repeat(32),dispatchTrace={version:2,kind:'krx-auto-dispatch',dispatchId,
+    requestedModel:urgent?'claude-opus-5-5':'claude-sonnet-5-5',startedAt:checkedAt,finishedAt:now.toISOString(),
+    elapsedMs:60000,responseCount:1,promptSha256:'a'.repeat(64),replySha256:'b'.repeat(64)};
+  const stored={...draft,observationOnly:true,dispatchId,dispatchTrace,
+    modelReview:{requested:symbols.length,responded:1},rows:[answered(rows[0]),...rows.slice(1)],
+    reviewScope:{packetProof:createHash('sha256').update('krx-watch-scope/v2\0'+dispatchId+':'+packetHash).digest('hex'),symbols,unansweredSymbols:symbols.slice(1)}};
+  const watch=join(f.dir,stamp+'.watch.json'),claimFile=join(f.claims,stamp+'-1.json');
+  await save(claimFile,claim);
+  return {...f,watch,claimFile,stored,claim};
+}
+
+test('bound watch restart accepts only corroborated full and partial scopes',async t=>{
+  for(const [partial,urgent] of [[false,false],[false,true],[true,false]]){
+    const f=await bindingFixture(t,partial,urgent);
+    await save(f.watch,f.stored);
+    const next=await f.run();
+    assert.equal(next.health.state,partial?'partial-watch':'duplicate');
+    assert.deepEqual(f.counts(),{model:0,fallback:partial?1:0});
+    if(partial){
+      assert.deepEqual(next.result.unansweredSymbols,['000660']);
+      assert.equal((await f.run()).health.state,'duplicate');
+      assert.deepEqual(f.counts(),{model:0,fallback:1});
+    }
+  }
+});
+test('same-slot cross-attached and ambiguous modern watches fall back to rules without rewriting or resending',async t=>{
+  const changes=[
+    s=>{s.dispatchTrace.dispatchId='2'.repeat(32);},
+    s=>{delete s.dispatchId;},
+    s=>{delete s.dispatchTrace;},
+    s=>{s.dispatchTrace.version=7; delete s.dispatchId;},
+    s=>{delete s.reviewScope;},
+    s=>{s.reviewScope.packetProof='a'.repeat(64);},
+    s=>{s.reviewScope.packetHash='a'.repeat(64);},
+    s=>{s.reviewScope.unansweredSymbols=['005930'];},
+    s=>{s.dispatchTrace.responseCount=0;},
+    s=>{s.dispatchTrace.requestedModel='claude-opus-5-5';},
+    s=>{s.dispatchTrace.startedAt='2026-12-04T01:01:59.999Z';},
+    s=>{s.dispatchTrace.finishedAt=new Date(+now+1).toISOString();},
+    s=>{s.rows[0].route='debate';},
+    (s,c)=>{c.packetHash='b'.repeat(64);},
+    (s,c)=>{c.symbols=['000001'];},
+    (s,c)=>{c.slot++;},
+    (s,c)=>{c.role='other';},
+    (s,c)=>{c.claimedAt=new Date(+now+1).toISOString();},
+    (s,c)=>{c.automatic=false;},
+    async(s,c,f)=>{await save(join(f.claims,stamp+'-2.json'),c);},
+    async(s,c,f)=>{await writeFile(f.file,await readFile(f.file,'utf8')+'\n');},
+  ];
+  for(const partial of [false,true]){
+    const f=await bindingFixture(t,partial);
+    for(const [i,mutate] of changes.entries()){
+      const original=structuredClone(f.stored),claim=structuredClone(f.claim);
+      await mutate(original,claim,f);
+      await save(f.watch,original);await save(f.claimFile,claim);
+      assert.equal((await recoverKrxSlot(f.root,f.file,now)).action,'rules-only',String(i));
+      assert.equal(await readFile(f.watch,'utf8'),JSON.stringify(original));
+      await rm(join(f.claims,stamp+'-2.json'),{force:true});
+    }
+    await f.run();
+    assert.deepEqual(f.counts(),{model:0,fallback:1});
+  }
+});
+test('a marked full watch cannot silently downgrade when both dispatch fields are lost',async t=>{
+  const f=await bindingFixture(t);
+  const {dispatchId,dispatchTrace,...body}=f.stored;
+  await save(f.watch,body);
+  assert.equal((await recoverKrxSlot(f.root,f.file,now)).action,'rules-only');
+  // A true v1 full watch predates scope binding; it remains legible without a model call.
+  const {reviewScope,...legacy}=body;
+  const {dispatchId:ignored,...v1}=dispatchTrace;
+  await save(f.watch,{...legacy,dispatchTrace:{...v1,version:1}});
+  assert.equal((await recoverKrxSlot(f.root,f.file,now)).action,'complete');
 });

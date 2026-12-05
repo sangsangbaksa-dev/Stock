@@ -93,3 +93,17 @@ test('legacy stand-alone CLI receipts open, but embedded legacy receipts stay un
   assert.equal(record.dispatch,null);
   remainsObservation(record);
 });
+
+
+test('a responding full watch with request scope does not confuse other roster names with the submitted request',()=>{
+  const watch=file({second:'skip',scoped:false});
+  watch.modelReview={requested:1,responded:1};
+  watch.reviewScope={packetProof:'f'.repeat(64),symbols:[answer],unansweredSymbols:[]};
+  const matched=imported(watch);
+  assert.ok(matched.dispatch);
+  assert.deepEqual(matched.rows.map(x=>x.requestStatus),['requested','not-requested']);
+  const mismatch=imported({...watch,reviewScope:{...watch.reviewScope,symbols:[other]}});
+  assert.equal(mismatch.dispatch,null);
+  assert.deepEqual(mismatch.rows.map(x=>x.requestStatus),['requested',null]);
+  remainsObservation(mismatch);
+});

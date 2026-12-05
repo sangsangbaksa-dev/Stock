@@ -70,11 +70,14 @@ function watchReceipt(body) {
     list.every(symbol=>krxSymbol(symbol)&&snapshotSymbols.has(symbol));
   // This is consistency within the imported watch, not verification of a provider
   // request or the original packet. Legacy/mismatched scopes prove no membership.
-  const validScope=model.responded<model.requested&&typeof scope?.packetHash==='string'&&/^[a-f0-9]{64}$/.test(scope.packetHash)&&
+  const validDigest=scope&&Object.hasOwn(scope,'packetProof')?typeof scope.packetProof==='string'&&
+    /^[a-f0-9]{64}$/.test(scope.packetProof)&&!Object.hasOwn(scope,'packetHash'):
+    typeof scope?.packetHash==='string'&&/^[a-f0-9]{64}$/.test(scope.packetHash);
+  const validScope=validDigest&&
     scopedList(scope.symbols,model.requested)&&scopedList(scope.unansweredSymbols,model.requested-model.responded)&&
     scope.unansweredSymbols.every(symbol=>!symbols.has(symbol)&&scope.symbols.includes(symbol))&&
     [...symbols].every(symbol=>scope.symbols.includes(symbol));
-  return {model,symbols,requested:validScope?new Set(scope.symbols):null};
+  return {model,symbols,requested:validScope?new Set(scope.symbols):null,scopeMismatch:Object.hasOwn(body,'reviewScope')&&!validScope};
 }
 
 export function parseFlowImport(input,{now=Date.now()}={}) {
@@ -134,7 +137,7 @@ export function parseFlowImport(input,{now=Date.now()}={}) {
       urgentTrace?route==='urgent':['skip','debate'].includes(route));
   // Older standalone receipts remain viewable, but an unbound embedded receipt
   // cannot identify a watch. Timing, model and response count can all collide.
-  const sameDispatch=trace?.version===2&&body.dispatchId===trace.dispatchId;
+  const sameDispatch=trace?.version===2&&body.dispatchId===trace.dispatchId&&!watch.scopeMismatch;
   const dispatch=sameDispatch&&traceMatchesRoute&&trace.responseCount===watch.model.responded&&sameStartSlot&&
     Date.parse(trace.finishedAt)<=now+300000?trace:null;
   const holdingSweep=rules&&!failed&&checkedMs<=now&&Date.parse(rules.generatedAt)<=now&&body.ruleReport.scope==null
