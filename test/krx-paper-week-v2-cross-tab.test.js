@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import {startKrxHealthPanel} from '../public/krx-health.js';
 
 const key='market-desk.krx-health.v1';
-const detailKey='market-desk.krx-paper-week.v2';
+const legacyDetailKey='market-desk.krx-paper-week.v2';
+const detailKey='market-desk.krx-paper-week.window1';
 const generatedAt='2026-12-31T15:02:00.000Z'; // 2027-01-01 00:02 in KST.
 const now=Date.parse('2027-01-05T05:00:00.000Z');
 const dates=['2026-12-23','2026-12-24','2026-12-28','2026-12-29','2026-12-30'];
@@ -46,14 +47,15 @@ function browser(){
   }
   const stored=()=>JSON.parse(cache.get(key)??'{}');
   const detail=()=>JSON.parse(cache.get(detailKey)??'null');
-  function legacyWrite(change){
-    const previous=cache.get(key)??null, next=change(stored());
-    if(next===null) cache.delete(key);
-    else cache.set(key,JSON.stringify(next));
-    for(const tab of tabs)events.push(()=>tab.listeners.storage?.({key,oldValue:previous,
-      newValue:cache.get(key)??null,storageArea:tab.localStorage}));
+  function externalWrite(changedKey,next){
+    const previous=cache.get(changedKey)??null,newValue=next===null?null:JSON.stringify(next);
+    if(next===null)cache.delete(changedKey);
+    else cache.set(changedKey,newValue);
+    for(const tab of tabs)events.push(()=>tab.listeners.storage?.({key:changedKey,oldValue:previous,newValue,
+      storageArea:tab.localStorage}));
   }
-  return {open,stored,detail,legacyWrite,flush(){while(events.length)events.shift()();}};
+  const legacyWrite=change=>externalWrite(key,change(stored()));
+  return {open,stored,detail,legacyWrite,externalWrite,flush(){while(events.length)events.shift()();}};
 }
 
 test('delayed v1 does not cross a browser reset, while a new same-time v1 keeps matching v2 detail',async()=>{
@@ -134,5 +136,63 @@ test('a rolling old tab cannot drop or mask v2 with a legacy write; removing the
   b.flush();
   assert.ok(b.detail());
   assert.equal(modern.get('ops-paper-week').hidden,true);
+  assert.equal(b.open().get('ops-paper-week').hidden,true);
+});
+
+test('new reason remains selected when an old app deletes or overwrites its own paper detail',async()=>{
+  const b=browser(),view=b.open();
+  const current=structuredClone(detailed);
+  current.days[1].reasonCode='observed-window-only';
+  await view.open(file(current));
+  const windowText=()=>view.get('ops-paper-week-days').children[1].textContent;
+  assert.match(windowText(),/첫 관찰 이후 종가 표시만 확인/);
+  assert.equal(b.detail().paperWeek.days[1].reasonCode,'observed-window-only');
+
+  const later='2027-01-04T01:00:00.000Z',anchor=b.stored().clearId;
+  // Exact #118 would save unrelated v1 in the shared key and delete its v2 cache.
+  b.legacyWrite(shared=>({...shared,paperWeek:{...base,generatedAt:later,weekId:'older-app-choice'}}));
+  b.externalWrite(legacyDetailKey,null);
+  b.flush();
+  assert.match(windowText(),/첫 관찰 이후 종가 표시만 확인/);
+  // It can also overwrite its v2 key with a reason code it does know.
+  b.externalWrite(legacyDetailKey,{clearId:anchor,paperWeek:{...detailed,generatedAt:later},paperWeekHistory:null});
+  b.flush();
+  assert.match(windowText(),/첫 관찰 이후 종가 표시만 확인/);
+  assert.equal(b.detail().paperWeek.generatedAt,current.generatedAt);
+
+  await view.open(file({...current,generatedAt:'2026-12-31T15:01:00.000Z'}));
+  assert.match(view.get('ops-health-message').textContent,/더 최신 점검 상태/);
+  await view.open(file(detailed));
+  assert.match(view.get('ops-health-message').textContent,/같은 시각/);
+  assert.match(windowText(),/첫 관찰 이후 종가 표시만 확인/);
+  await view.open(file({...base,generatedAt:later,weekId:'modern-explicit-choice'}));
+  assert.match(windowText(),/당시 자료만 확인/);
+  assert.equal(b.detail().paperWeek.weekId,'modern-explicit-choice');
+  b.legacyWrite(shared=>({...shared,paperWeek:{...base,generatedAt:later,weekId:'later-legacy-choice'}}));
+  b.flush();
+  assert.equal(b.detail().paperWeek.weekId,'modern-explicit-choice');
+  assert.match(windowText(),/당시 자료만 확인/);
+});
+
+test('prior v2 cache migrates only with its epoch; a future current selection does not reveal legacy fallback',async()=>{
+  const b=browser(),anchor='aaaabbbb-cccc-dddd-eeee-ffff11112222';
+  const anchored={clearId:anchor,paperWeek:detailed,paperWeekHistory:null};
+  b.externalWrite(legacyDetailKey,anchored);
+  assert.equal(b.open().get('ops-paper-week').hidden,true);
+  b.legacyWrite(()=>({clearId:anchor}));
+  const view=b.open();
+  assert.equal(b.detail().paperWeek.version,2);
+  b.externalWrite(legacyDetailKey,null);
+  b.flush();
+  assert.equal(view.get('ops-paper-week').hidden,false);
+
+  const future={...detailed,generatedAt:new Date(now+1000).toISOString()};
+  await view.open(file(future));
+  assert.match(view.get('ops-health-message').textContent,/생성 시각이 기기보다 앞섭니다/);
+  assert.equal(b.detail().paperWeek.generatedAt,detailed.generatedAt);
+  b.legacyWrite(shared=>({...shared,paperWeek:base}));
+  b.externalWrite(detailKey,{...anchored,paperWeek:future});
+  b.flush();
+  assert.equal(view.get('ops-paper-week').hidden,true);
   assert.equal(b.open().get('ops-paper-week').hidden,true);
 });

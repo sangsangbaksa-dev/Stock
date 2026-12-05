@@ -21,7 +21,8 @@ function noReceiptFileSource(value) {
   return value.source;
 }
 const storageKey='market-desk.krx-health.v1';
-const paperDetailKey='market-desk.krx-paper-week.v2';
+const legacyPaperDetailKey='market-desk.krx-paper-week.v2';
+const paperDetailKey='market-desk.krx-paper-week.window1';
 const kstClock=new Intl.DateTimeFormat('ko-KR',{timeZone:'Asia/Seoul',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
 const kst=new Intl.DateTimeFormat('ko-KR',{timeZone:'Asia/Seoul',dateStyle:'short',timeStyle:'medium'});
 const minute=60000;
@@ -139,6 +140,32 @@ export function startKrxHealthPanel(doc, win,{clock=Date.now}={}) {
   // The generation carries no report data. It survives a clear so a delayed import
   // cannot revive a previous session before its storage event arrives.
   const validClearId=value=>typeof value==='string'&&/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(value);
+  function parsePaper(value){
+    const now=clock(),report=parseKrxPaperWeekEvidence(value,{now});
+    if(Date.parse(report.generatedAt)>now)throw Error('모의 평가 파일의 생성 시각이 기기보다 앞섭니다.');
+    return report;
+  }
+  function readPaperDetail(area,key,clearId) {
+    let anchored=false;
+    try {
+      const detail=JSON.parse(area.getItem(key)||'null');
+      if(detail?.clearId!==clearId)return null;
+      anchored=true;
+      if(Object.keys(detail).length!==3||!Object.hasOwn(detail,'paperWeek')||
+        !Object.hasOwn(detail,'paperWeekHistory'))return {};
+      const report=parsePaper(detail.paperWeek);
+      if(key===legacyPaperDetailKey&&report.version!==2)return {};
+      return {report,history:paperHistory(report,detail.paperWeekHistory)};
+    } catch {return anchored?{}:null;}
+  }
+  function writePaperDetail(area,clearId,records) {
+    area.setItem(paperDetailKey,JSON.stringify({clearId,paperWeek:records.paperWeek,paperWeekHistory:records.paperWeekHistory}));
+  }
+  function removePaperDetails(area) {
+    for(const key of [paperDetailKey,legacyPaperDetailKey]){
+      try {area.removeItem(key);} catch { /* The shared reset epoch also hides leftovers. */ }
+    }
+  }
   function readLocal(){
     try {
       const area=win.localStorage, encoded=area.getItem(storageKey);
@@ -157,31 +184,40 @@ export function startKrxHealthPanel(doc, win,{clock=Date.now}={}) {
       catch { /* Invalid day status remains absent. */ }
       try {
         if(raw?.paperWeek){
-          records=acceptKrxHealth(records,parseKrxPaperWeekEvidence(raw.paperWeek,{now:clock()}));
+          records=acceptKrxHealth(records,parsePaper(raw.paperWeek));
           records.paperWeekHistory=paperHistory(records.paperWeek,raw.paperWeekHistory);
         }
       }
       catch { /* Invalid evaluation status remains absent. */ }
       const clearId=validClearId(raw?.clearId)?raw.clearId:null;
-      // An older tab preserves the known reset ID but does not understand a v2 paper report.
-      // A missing legacy key or unknown/reset epoch must never reveal a leftover detail file.
+      let migrated=false;
+      // New selections use a namespace old clients never rewrite. A missing/reset
+      // shared anchor cannot reveal either namespace, even if private writes failed.
       if(encoded!=null&&clearId){
-        try {
-          const detail=JSON.parse(area.getItem(paperDetailKey)||'null');
-          if(detail?.clearId===clearId&&Object.keys(detail).length===3&&
-            Object.hasOwn(detail,'paperWeek')&&Object.hasOwn(detail,'paperWeekHistory')){
-            const report=parseKrxPaperWeekEvidence(detail.paperWeek,{now:clock()});
-            if(report.version===2&&(!records.paperWeek||report.generatedAt>=records.paperWeek.generatedAt)){
-              records={...records,paperWeek:report,paperWeekHistory:paperHistory(report,detail.paperWeekHistory)};
-            }
+        const current=readPaperDetail(area,paperDetailKey,clearId);
+        if(current) {
+          if(current.report) records={...records,paperWeek:current.report,paperWeekHistory:current.history};
+          else {delete records.paperWeek;delete records.paperWeekHistory;}
+        } else {
+          const legacy=readPaperDetail(area,legacyPaperDetailKey,clearId);
+          if(legacy?.report&&(!records.paperWeek||legacy.report.generatedAt>=records.paperWeek.generatedAt)){
+            records={...records,paperWeek:legacy.report,paperWeekHistory:legacy.history};
+            migrated=true;
           }
-        } catch { /* Leave valid legacy evidence intact on an invalid detail record. */ }
+        }
       }
-      return {area,records,clearId,present:encoded!=null};
+      return {area,records,clearId,present:encoded!=null,migrated};
     } catch {return null;}
   }
 
   const initial=readLocal();
+  if(initial?.migrated) {
+    try {
+      const {area,clearId,records}=initial;
+      const liveAnchor=JSON.parse(area.getItem(storageKey)||'null')?.clearId;
+      if(liveAnchor===clearId&&!readPaperDetail(area,paperDetailKey,clearId))writePaperDetail(area,clearId,records);
+    } catch { /* Until saved in this version, the restored file is best effort. */ }
+  }
   let records=initial?.records??{}, clearId=initial?.clearId??null, present=initial?.present??false;
   const unsaved=new Map();
   let suppressOldStorage=false;
@@ -251,7 +287,7 @@ export function startKrxHealthPanel(doc, win,{clock=Date.now}={}) {
       }
     }
     if(paperPanel&&paperSummary&&paperDays){
-      const week=records.paperWeek;
+      const week=Date.parse(records.paperWeek?.generatedAt)<=now?records.paperWeek:null;
       paperPanel.hidden=!week;
       const age=week?krxSnapshotAge(week.generatedAt,now):null;
       const verifiedBefore=new Set(records.paperWeekHistory?.verifiedDays??[]);
@@ -305,7 +341,7 @@ export function startKrxHealthPanel(doc, win,{clock=Date.now}={}) {
   }
 
   win.addEventListener?.('storage',event=>{
-    if(event.key!==null&&event.key!==storageKey&&event.key!==paperDetailKey)return;
+    if(event.key!==null&&event.key!==storageKey&&event.key!==paperDetailKey&&event.key!==legacyPaperDetailKey)return;
     const snapshot=readLocal();
     if(!snapshot||event.storageArea&&event.storageArea!==snapshot.area)return;
     // Read the current value rather than restoring state from a queued event.
@@ -337,7 +373,7 @@ export function startKrxHealthPanel(doc, win,{clock=Date.now}={}) {
       const time={now:clock()};
       const status=value?.kind==='krx-scheduler-receipt'?parseKrxSchedulerReceipt(value,time):
         value?.kind==='krx-scheduler-day'?parseKrxSchedulerDay(value,time):
-        value?.kind==='krx-paper-week'?parseKrxPaperWeekEvidence(value,time):parseKrxHealth(value,time);
+        value?.kind==='krx-paper-week'?parsePaper(value):parseKrxHealth(value,time);
       // Merge another tab's newer, unrelated imports immediately before writing.
       sync(readLocal());
       if(token!==selection)return;
@@ -345,19 +381,15 @@ export function startKrxHealthPanel(doc, win,{clock=Date.now}={}) {
       render();
       try {
         const area=win.localStorage;
-        const supportsDetail=records.paperWeek?.version===2;
-        const nextId=clearId??(supportsDetail?globalThis.crypto.randomUUID():null);
+        const hasPaper=Boolean(records.paperWeek);
+        const nextId=clearId??(hasPaper?globalThis.crypto.randomUUID():null);
         const legacy={...records};
-        if(supportsDetail){
-          area.setItem(paperDetailKey,JSON.stringify({clearId:nextId,paperWeek:records.paperWeek,
-            paperWeekHistory:records.paperWeekHistory}));
+        if(hasPaper)writePaperDetail(area,nextId,records);
+        if(records.paperWeek?.version===2){
           delete legacy.paperWeek;
           delete legacy.paperWeekHistory;
         }
         area.setItem(storageKey,JSON.stringify({...legacy,...(nextId?{clearId:nextId}:{})}));
-        if(status.kind==='krx-paper-week'&&!supportsDetail){
-          try {area.removeItem(paperDetailKey);} catch { /* An older stored detail will not override a newer report. */ }
-        }
         clearId=nextId;
         present=true;
         suppressOldStorage=false;
@@ -383,7 +415,7 @@ export function startKrxHealthPanel(doc, win,{clock=Date.now}={}) {
     try {
       const nextId=globalThis.crypto.randomUUID();
       win.localStorage.setItem(storageKey,JSON.stringify({clearId:nextId}));
-      try {win.localStorage.removeItem(paperDetailKey);} catch { /* The old epoch cannot display it. */ }
+      removePaperDetails(win.localStorage);
       clearId=nextId;
       present=true;
       suppressOldStorage=false;
@@ -391,7 +423,7 @@ export function startKrxHealthPanel(doc, win,{clock=Date.now}={}) {
     } catch {
       try {
         win.localStorage.removeItem(storageKey);
-        try {win.localStorage.removeItem(paperDetailKey);} catch { /* No legacy anchor remains. */ }
+        removePaperDetails(win.localStorage);
         clearId=null;
         present=false;
         suppressOldStorage=false;
