@@ -196,3 +196,68 @@ test('daily diagnostics show a missed start and a malformed receipt without inve
   assert.deepEqual(r.slots.slice(0,3).map(slot=>slot.state),['missing','unreadable','missing']);
   assert.deepEqual(r.summary,{planned:13,observed:0,recorded:0,problems:3,pending:10});
 });
+
+test('terminated claim and usage writers release their locks but preserve legacy guards',async t=>{
+  const root=await mkdtemp(join(tmpdir(),'krx-other-locks-'));
+  t.after(()=>rm(root,{recursive:true,force:true}));
+  const source=new URL('../lib/krx-scan-lock.js',import.meta.url).href;
+  const {acquireKrxClaimLock,acquireKrxUsageLock}=await import(source);
+  const dir=join(root,'kr','2026-12-04','claims'),kr=join(root,'kr');
+  await mkdir(dir,{recursive:true});
+  for(const [fn,acquire,folder,legacy] of [
+    ['acquireKrxClaimLock',acquireKrxClaimLock,dir,'.claiming'],
+    ['acquireKrxUsageLock',acquireKrxUsageLock,kr,'.usage-lock'],
+  ]){
+    const program=`import {${fn} as acquire} from ${JSON.stringify(source)};
+      if(!await acquire(process.argv[1]))process.exit(2); console.log('ready'); setInterval(()=>{},1000)`;
+    const child=spawn(process.execPath,['--input-type=module','-e',program,folder],{stdio:['ignore','pipe','pipe']});
+    const exited=once(child,'exit');
+    t.after(()=>{if(child.exitCode===null&&child.signalCode===null)child.kill();});
+    const ready=await Promise.race([once(child.stdout,'data').then(([x])=>x.toString()),exited.then(()=>null)]);
+    assert.equal(ready?.trim(),'ready');
+    assert.equal(await acquire(folder),null);
+    child.kill('SIGKILL');await exited;
+    const release=await acquire(folder);
+    assert.equal(typeof release,'function');release();
+    await mkdir(join(folder,legacy));
+    assert.equal(await acquire(folder),null);
+  }
+  assert.deepEqual(await readdir(dir),['.claiming']);
+});
+
+test('rules-only CLI recovery wins over enabled Claude configuration and never enters subscription preflight',async t=>{
+  const root=await mkdtemp(join(tmpdir(),'krx-rules-override-'));
+  t.after(()=>rm(root,{recursive:true,force:true}));
+  const {krxEntryPolicy}=await import('../lib/krx-universe.js');
+  const {krxBudgetId}=await import('../public/krx-budget.js');
+  const {krxReviewPolicy}=await import('../public/trade-case.js');
+  const kr=join(root,'kr'),preload=join(root,'time.mjs'),packet=join(root,'eligible.json');
+  const stamp='2026-12-04T00:32:00.000Z',symbol='005930';
+  await mkdir(kr);
+  await writeFile(join(kr,'2026-12-04-usage.json'),JSON.stringify({
+    checkedAt:stamp,sessionPct:10,weeklyPct:10,fableWeeklyPct:10,usedToday:0}));
+  await writeFile(packet,JSON.stringify({mode:'full',reviewPolicy:krxReviewPolicy,budgetPolicy:krxBudgetId,review:[symbol],
+    portfolioBaseline:{version:1,source:'paper',symbols:[symbol]},paperBasket:{holdings:[{symbol}]},
+    roundTripCostBps:{[symbol]:30},facts:[{symbol,fresh:true}],daily:[{symbol,sessions:22}],
+    universe:{dates:{KOSPI:'2026-12-04'}},entryEligibility:{[symbol]:{policy:krxEntryPolicy,market:'KOSPI',group:'ST',day:'2026-12-04',block:null}},
+    draft:{market:'KRX',version:1,reviewPolicy:krxReviewPolicy,state:'complete',checkedAt:stamp,
+      rows:[{symbol,currentBps:0,route:'skip',quoteAt:'2026-12-04T00:30:00.000Z',listingMarket:'KOSPI'}]}}));
+  await writeFile(preload,`
+const RealDate=Date;const fixed=RealDate.parse(${JSON.stringify(stamp)});
+global.Date=class extends RealDate {constructor(...args){super(...(args.length?args:[fixed]));}static now(){return fixed;}};
+global.fetch=async()=>{throw Error('unexpected network request')};`);
+  const cli=fileURLToPath(new URL('../scripts/krx-auto.mjs',import.meta.url));
+  const env={...process.env,MARKET_DESK_DIR:root,KRX_AUTO_ENABLED:'true',
+    MARKET_DESK_CLAUDE:process.execPath,NODE_OPTIONS:'--import='+pathToFileURL(preload).href};
+  const result=JSON.parse((await exec(process.execPath,[cli,'--rules-only',packet],{env})).stdout);
+  assert.equal(result.health.state,'rules');
+  assert.equal(result.health.source,'provided');
+  assert.equal(result.statusSaved,true);
+  assert.deepEqual((await readdir(kr)).sort(),['2026-12-04-usage.json','auto-provided-status.json']);
+  assert.equal(JSON.parse(await readFile(join(root,'eligible.rules.json'),'utf8')).observationOnly,true);
+  // Control: enabling the normal route reaches the harmless local Node stand-in
+  // rather than Anthropic. A real model is never invoked by this fixture.
+  const control=JSON.parse((await exec(process.execPath,[cli,packet],{env})).stdout);
+  assert.equal(control.health.readiness.failureKind,'auth-error',JSON.stringify(control));
+  assert.ok((await readdir(kr)).includes('2026-12-04-auto-stop.json'));
+});
