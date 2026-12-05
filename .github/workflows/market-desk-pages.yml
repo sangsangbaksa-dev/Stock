@@ -40,6 +40,9 @@ concurrency:
   cancel-in-progress: false
 jobs:
   build:
+    permissions:
+      contents: read
+      pages: read
     outputs:
       publish: ${{ steps.pages.outputs.ready }}
     runs-on: ubuntu-latest
@@ -54,6 +57,8 @@ jobs:
       - run: node build.mjs && node --test test/pages-mirror.test.js test/member-account.test.js test/krx-agent-review.test.js test/flow-krx.test.js && node scripts/build-pages.mjs _site
       - id: pages
         if: github.repository == 'sangsangbaksa-dev/Stock' && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        env:
+          MARKET_DESK_PAGES_TOKEN: ${{ github.token }}
         run: node scripts/market-desk-pages-status.mjs
       - if: steps.pages.outputs.ready == 'true'
         uses: actions/upload-pages-artifact@v3
