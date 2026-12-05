@@ -29,7 +29,13 @@ const task=(at=early)=>({state:'installed',runtimeState:'Disabled',definition:{
 
 test('reports the disabled registry state and exact manifest bind without revealing the local action, SHA, path or identity',()=>{
   const result=inspectKrxPaperWeekWindowsTask(task(),privateValues);
-  assert.deepEqual(result,{definition:'matches',runtime:'Disabled',pin:'matches',remainingSchedule:'matches-remaining',issues:[]});
+  assert.equal(result.definition,'matches');
+  assert.equal(result.runtime,'Disabled');
+  assert.equal(result.pin,'matches');
+  assert.equal(result.remainingSchedule,'matches-remaining');
+  assert.deepEqual(result.issues,[]);
+  assert.equal(result.launch.state,'disabled');
+  assert.equal(result.launch.nextEvaluationAt,'2026-12-07T06:32:00.000Z');
   for(const name of ['manifestPath','rawSha','userSid','nodePath','root'])assert(!JSON.stringify(result).includes(privateValues[name]));
   assert.equal(inspectKrxPaperWeekWindowsTask({state:'missing'},privateValues).definition,'missing');
   assert.equal(inspectKrxPaperWeekWindowsTask({state:'unavailable'},privateValues).definition,'unavailable');
@@ -66,6 +72,50 @@ test('permits planned second-day partial windows after earlier wakes elapsed, bu
   assert(!matchesKrxPaperWeekWindowsSchedule(laterDef,plan,early));
   assert(!matchesKrxPaperWeekWindowsSchedule(original.filter((_,i)=>i!==2),plan,early));
   assert(!matchesKrxPaperWeekWindowsSchedule(original.filter(t=>t.id==='PaperExpiryReconcile'),plan,early));
+});
+
+test('after a missed sleep/reboot window, readback lists only still-future configured evaluations',()=>{
+  const definition={...task(),runtimeState:'Ready'};
+  const before=inspectKrxPaperWeekWindowsTask(definition,privateValues).launch;
+  assert.equal(before.remainingEvaluationWakes,36);
+  const after=inspectKrxPaperWeekWindowsTask(definition,{...privateValues,now:new Date('2026-12-07T07:13:00Z')}).launch;
+  assert.equal(after.state,'evaluation-scheduled');
+  assert.equal(after.remainingEvaluationWakes,34);
+  assert.equal(after.nextEvaluationAt,'2026-12-07T07:32:00.000Z');
+  assert.deepEqual(after.conditions,{requiresInteractiveLogon:true,wakesComputer:false,catchesUpMissedStarts:false});
+});
+
+test('matching task with no future evaluations distinguishes expiry-only reconciliation, exhaustion, and disabled runtime',()=>{
+  const definition={...task(),runtimeState:'Ready'};
+  const liveAt=now=>inspectKrxPaperWeekWindowsTask(definition,{...privateValues,now:new Date(now)});
+  const only=liveAt('2026-12-11T23:59:00Z');
+  assert.equal(only.definition,'matches');
+  assert.equal(only.launch.state,'reconciliation-only');
+  assert.equal(only.launch.remainingEvaluationWakes,0);
+  assert.equal(only.launch.nextEvaluationAt,null);
+  assert.equal(only.launch.nextExpiryReconciliationAt,'2026-12-12T00:00:01.000Z');
+  assert.equal(liveAt(expiresAt).launch.state,'reconciliation-only');
+  const over=liveAt('2026-12-12T00:00:01Z');
+  assert.equal(over.definition,'matches');
+  assert.equal(over.launch.state,'no-future-wakes');
+  assert.equal(over.launch.nextExpiryReconciliationAt,null);
+  const disabled=inspectKrxPaperWeekWindowsTask(task(),{...privateValues,now:new Date('2026-12-11T23:59:00Z')});
+  assert.equal(disabled.launch.state,'disabled');
+  assert.equal(disabled.launch.remainingEvaluationWakes,0);
+  assert.equal(disabled.launch.nextExpiryReconciliationAt,'2026-12-12T00:00:01.000Z');
+});
+
+test('unread or changed launch settings cannot advertise an eligible evaluation',()=>{
+  const unverified=inspectKrxPaperWeekWindowsTask({state:'unavailable'},privateValues).launch;
+  assert.equal(unverified.state,'unverified');
+  assert.equal(unverified.remainingEvaluationWakes,null);
+  assert.equal(unverified.conditions,null);
+  const drifted={...task(),runtimeState:'Ready'};
+  drifted.definition.settings.wake='true';
+  assert.deepEqual(inspectKrxPaperWeekWindowsTask(drifted,privateValues).launch,unverified);
+  const wrongPin=inspectKrxPaperWeekWindowsTask({...task(),runtimeState:'Ready'},{...privateValues,rawSha:'c'.repeat(64)});
+  assert.deepEqual(wrongPin.launch,unverified);
+  assert.equal(inspectKrxPaperWeekWindowsTask({...task(),runtimeState:'Unknown'},privateValues).launch.state,'runtime-unverified');
 });
 
 test('checks session, completion boundary and bounded nonrepeating expiry reconciliation',()=>{

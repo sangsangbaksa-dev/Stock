@@ -61,6 +61,29 @@
   background: color-mix(in srgb, var(--branch-tone) 13%, #202620);
 }
 .krx-network-import { display: inline-flex; align-items: center; margin-inline-start: auto; }
+.krx-network-paper {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  margin: 0 clamp(10px,2vw,24px) 10px;
+  padding: 4px 9px;
+  border: 1px solid #3c473a;
+  border-radius: 8px;
+  color: #b6c1af;
+  background: #202620;
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.krx-network-paper strong { color: #e9eddd; }
+.krx-network-paper-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
 .krx-network-selection, .krx-network-pane-header {
   display: flex;
   align-items: center;

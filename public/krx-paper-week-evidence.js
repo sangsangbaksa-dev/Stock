@@ -7,6 +7,7 @@ const reasons=new Map([
   ['before-close',['waiting','마감 전이라 자료를 읽지 않음']],
   ['file-absent-after-close',['missing','마감 뒤 입력 파일을 찾지 못함']],
   ['not-observed-before-deadline',['missing','기한 전 확인 기록 없음']],
+  ['observed-window-only',['coverage-only','첫 관찰 이후 종가 표시만 확인 · 개장 구간·체결·손익 미검증']],
   ['execution-evidence-unverified',['coverage-only','시세·종목 자료 확인 · 체결과 손익 미검증']],
   ['input-unreadable',['rejected','입력 파일을 읽거나 해석하지 못함']],
   ['input-shape-or-time-invalid',['rejected','입력 형식 또는 날짜·기록 시각 불일치']],
