@@ -225,7 +225,7 @@ test('terminated claim and usage writers release their locks but preserve legacy
   assert.deepEqual(await readdir(dir),['.claiming']);
 });
 
-test('rules-only CLI recovery wins over enabled Claude configuration and never enters subscription preflight',async t=>{
+test('all explicitly supplied CLI packets stay local even when Claude automatic configuration is enabled',async t=>{
   const root=await mkdtemp(join(tmpdir(),'krx-rules-override-'));
   t.after(()=>rm(root,{recursive:true,force:true}));
   const {krxEntryPolicy}=await import('../lib/krx-universe.js');
@@ -255,11 +255,18 @@ global.fetch=async()=>{throw Error('unexpected network request')};`);
   assert.equal(result.statusSaved,true);
   assert.deepEqual((await readdir(kr)).sort(),['2026-12-04-usage.json','auto-provided-status.json']);
   assert.equal(JSON.parse(await readFile(join(root,'eligible.rules.json'),'utf8')).observationOnly,true);
-  // Control: enabling the normal route reaches the harmless local Node stand-in
-  // rather than Anthropic. A real model is never invoked by this fixture.
-  const control=JSON.parse((await exec(process.execPath,[cli,packet],{env})).stdout);
-  assert.equal(control.health.readiness.failureKind,'auth-error',JSON.stringify(control));
-  assert.ok((await readdir(kr)).includes('2026-12-04-auto-stop.json'));
+  const declaration={version:1,provider:'naver-stock',scope:'automated-quotes-and-news-analysis',
+    authorizationRef:'invented-source-declaration',validThrough:'2026-12-04'};
+  // A current grant for the existing source cannot be transferred to an arbitrary file.
+  for(const claudeUseApproved of [false,true]){
+    await writeFile(join(kr,'feed-access.json'),JSON.stringify({...declaration,claudeUseApproved}));
+    const control=JSON.parse((await exec(process.execPath,[cli,packet],{env})).stdout);
+    assert.equal(control.health.state,'rules');assert.equal(control.health.source,'provided');
+    assert.match(control.reason,/직접 제공한 파일.*로컬 규칙/);
+    assert.equal(control.health.readiness.failureKind,null);
+  }
+  assert.deepEqual((await readdir(kr)).sort(),['2026-12-04-usage.json','auto-provided-status.json','feed-access.json']);
+  assert.equal(JSON.parse(await readFile(join(root,'eligible.rules.json'),'utf8')).observationOnly,true);
 });
 
 test('a scheduled scan with no valid provider grant records a blocked slot, with zero network or model attempts',async t=>{

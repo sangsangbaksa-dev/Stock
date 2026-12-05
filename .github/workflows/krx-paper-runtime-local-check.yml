@@ -6,11 +6,13 @@ on:
       - 'scripts/krx-budget-receipt.mjs'
       - 'lib/krx-budget-receipt.js'
       - 'lib/krx-paper-week.js'
+      - 'lib/krx-paper-week-entry-proof.js'
       - 'lib/krx-paper-metrics-commit.js'
       - 'scripts/krx-paper-week-windows-local.ps1'
       - 'scripts/krx-paper-week-windows-preflight.ps1'
       - 'lib/krx-paper-windows-preflight.js'
       - 'test/krx-paper-windows-preflight.test.js'
+      - 'test/krx-paper-week.test.js'
       - 'test/windows/krx-paper-week-runtime-*'
       - '.github/workflows/krx-paper-runtime-local-check.yml'
   workflow_dispatch:
@@ -35,4 +37,4 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           ./test/windows/krx-paper-week-runtime-bridge.ps1
-          node --test test/krx-paper-windows-preflight.test.js test/windows/krx-paper-week-runtime-native.mjs
+          node --test test/krx-paper-windows-preflight.test.js test/krx-paper-week.test.js test/windows/krx-paper-week-runtime-native.mjs

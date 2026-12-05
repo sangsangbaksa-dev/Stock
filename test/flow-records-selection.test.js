@@ -130,3 +130,76 @@ test('same-time partial watch, scoped fallback, health and ledger do not mark an
     assert.match(text(view.panel),caption);
   }
 });
+
+const manualId='997777-1', packetHash='b'.repeat(64), archived='111111', retained='222222', unclaimed='333333';
+const manualFixture={
+  version:2,recordedAt:'2026-12-04T00:30:03.000Z',claimId:manualId,packetHash,
+  claimedSymbols:[first,archived,retained],
+  result:{version:1,market:'KRX',state:'complete',checkedAt:at,claimId:manualId,
+    rows:[
+      {symbol:unclaimed,route:'skip',quoteAt:at,currentBps:800},
+      {symbol:retained,route:'skip',quoteAt:at,currentBps:800},
+      {symbol:first,route:'debate',quoteAt:at,currentBps:800,targetBps:800},
+      {symbol:archived,route:'skip',quoteAt:at,currentBps:800,
+        auditAlternative:{origin:'krx:price:'+archived,reason:'모의 축소 대안',targetBps:600,horizonSessions:1,roundTripCostBps:20}},
+    ]},
+};
+
+test('v2 manual ledger opens with only the in-scope explicit decisions marked; permission is not response',()=>{
+  const {record,state}=parseFlowImport(manualFixture,{now});
+  assert.equal(state.market,'KRX');
+  assert.equal(record.kind,'ledger');
+  assert.equal(record.ledgerAt,manualFixture.recordedAt);
+  assert.match(record.status,/검토권 범위를 담은 수동 원장 파일 · 실행 확인 아님/);
+  assert.deepEqual(record.rows.map(({symbol,ledgerScope,nodes,requestStatus,response})=>
+    [symbol,ledgerScope,nodes,requestStatus,response]),[
+    [unclaimed,'outside-claim',['data'],null,false],
+    [retained,'claimed-reference',['data'],null,false],
+    [first,'decision',['data','saved'],null,false],
+    [archived,'decision',['data','saved'],null,false],
+  ]);
+  assert.ok(!JSON.stringify(record).includes(packetHash));
+  assert.ok(!JSON.stringify(record).includes(manualId));
+  assert.equal(record.model,null);
+  assert.equal(record.dispatch,null);
+  let marked;
+  const view=createFlowRecordsPanel(doc,nodes=>{marked=nodes;},{clock:()=>now});
+  view.update([record],now);
+  const [,symbol]=walk(view.panel).filter(x=>x.tag==='select');
+  assert.equal(symbol.value,first);
+  assert.deepEqual(marked,['data','saved']);
+  assert.match(text(view.panel),/원장 저장 시각.*원장 내 종목 범위 파일상 수동 판정 행/);
+  for(const [ticker,label] of [[retained,/검토권 범위 안 · 별도 수동 판정 없음/],
+    [unclaimed,/검토권 범위 밖 · 원장에 함께 저장된 목록 행/]]){
+    symbol.value=ticker;
+    symbol.events.change();
+    assert.deepEqual(marked,['data']);
+    assert.match(text(view.panel),label);
+    assert.doesNotMatch(text(view.panel),/요청했으나 응답 없음|응답 기록 있음|실제 검증/);
+  }
+});
+
+test('only a structurally consistent v2 manual receipt can mark scoped decisions',()=>{
+  for(const change of [
+    {version:3},{rawOperatorNote:'must-not-show'},{claimId:997777},
+    {packetHash:'not-a-packet-hash'},{claimedSymbols:[]},{claimedSymbols:[first,first,archived]},
+    {claimedSymbols:[first,archived,'888888']},{claimedSymbols:[first,retained]}, // Outside-scope explicit alternative.
+    {result:{...manualFixture.result,claimId:'997777-2'}},
+    {result:{...manualFixture.result,observationOnly:true,
+      rows:manualFixture.result.rows.map(({targetBps,...row})=>({...row,route:'skip'}))}},
+    {result:{...manualFixture.result,ruleBased:true}},
+    {recordedAt:'2026-12-04T00:29:59.999Z'},
+    {recordedAt:'2026-12-04T00:30:03Z'},
+    {recordedAt:'2026-12-04T00:37:00.000Z'},
+  ]) assert.throws(()=>parseFlowImport({...manualFixture,...change},{now}),/수동 판정 원장/);
+  assert.throws(()=>parseFlowImport({...manualFixture,recordedAt:'2026-12-04T01:00:00.000Z'},
+    {now:Date.parse('2026-12-04T01:01:00.000Z')}),/수동 판정 원장/);
+  const noClaimField={...manualFixture.result};delete noClaimField.claimId;
+  assert.equal(parseFlowImport({...manualFixture,result:noClaimField},{now}).record.kind,'ledger');
+  const plain=parseFlowImport(manualFixture.result,{now}).record;
+  const legacy=parseFlowImport({recordedAt:manualFixture.recordedAt,result:manualFixture.result},{now}).record;
+  assert.equal(plain.kind,'result');
+  assert.equal(plain.rows.some(row=>row.nodes.includes('saved')),false);
+  assert.equal(legacy.kind,'ledger');
+  assert.ok(legacy.rows.every(row=>row.nodes.includes('saved')&&!Object.hasOwn(row,'ledgerScope')));
+});

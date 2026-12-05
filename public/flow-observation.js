@@ -5,6 +5,7 @@ import {krxObservationResponseSymbols,normaliseKrxModelReview} from './krx-watch
 import {normaliseKrxDispatchRecord} from './krx-dispatch-record.js';
 import {krxBudgetCaps} from './krx-budget.js';
 import {krxSymbol} from './krx-result.js';
+import {krxBarMs} from './trade-case.js';
 
 const DAY=86400000, KST=9*3600000;
 const kstDay=ms=>new Date(ms+KST).toISOString().slice(0,10);
@@ -51,6 +52,12 @@ function ruleReceipt(body,at,failed) {
   return {generatedAt,cause:text(report.cause),scope:report.scope==='unanswered-model-symbols'?'unanswered':null};
 }
 
+const ledgerFields=['version','recordedAt','claimId','packetHash','claimedSymbols','result'];
+const invalidLedger=()=>Error('수동 판정 원장 JSON 형식을 확인하세요.');
+// These are the rows the local writer checks against a manual claim.
+const explicitLedgerRow=row=>row.route==='debate'||row.riskReview!=null||Object.hasOwn(row,'auditAlternative')||
+  Object.hasOwn(row,'targetBps')&&row.targetBps!==row.currentBps;
+
 function watchReceipt(body) {
   const symbols=krxObservationResponseSymbols(body.rows);
   const hinted=body.modelReview;
@@ -90,13 +97,27 @@ export function parseFlowImport(input,{now=Date.now()}={}) {
     })};
   }
   const wrapped=input&&Object.hasOwn(input,'recordedAt')&&Object.hasOwn(input,'result');
-  if(wrapped&&Object.keys(input).length!==2) throw Error('수동 판정 원장 JSON 형식을 확인하세요.');
+  const scopedLedger=wrapped&&input.version===2;
+  if(wrapped&&Object.keys(input).length!==(scopedLedger?ledgerFields.length:2)) throw invalidLedger();
+  if(scopedLedger&&(!ledgerFields.every(key=>Object.hasOwn(input,key))||
+    typeof input.claimId!=='string'||!/^\d{1,15}(?:-[1-9]\d{0,2})?$/.test(input.claimId)||
+    typeof input.packetHash!=='string'||!/^[a-f0-9]{64}$/.test(input.packetHash)||
+    !Array.isArray(input.claimedSymbols)||!input.claimedSymbols.length||
+    !input.claimedSymbols.every(krxSymbol)||new Set(input.claimedSymbols).size!==input.claimedSymbols.length))throw invalidLedger();
   const body=wrapped?input.result:input;
   const state=koreanDesktopState(body), report=state.snapshot.publication, at=report.at;
   const ledgerAt=wrapped?iso(input.recordedAt):null;
-  if(wrapped&&(!ledgerAt||ledgerAt<at||state.check.state!=='complete'||state.observationOnly)) {
+  if(wrapped&&(!ledgerAt||ledgerAt<at||state.check.state!=='complete'||state.observationOnly||
+    scopedLedger&&(body.ruleBased===true||body.engine==='local-rules'||ledgerAt!==input.recordedAt||
+      Date.parse(ledgerAt)-Date.parse(at)>=krxBarMs||Date.parse(ledgerAt)>now+300000))) {
     throw Error('수동 판정 원장의 기록 시각과 결과 유형을 확인하세요.');
   }
+  // Check local file consistency only. The original packet, hash and operator are not independently verified.
+  const claimed=scopedLedger?new Set(input.claimedSymbols):null;
+  const sourceRows=claimed?new Map(body.rows.map(row=>[row.symbol,row])):null;
+  if(claimed&&((Object.hasOwn(body,'claimId')&&body.claimId!==input.claimId)||
+    [...claimed].some(symbol=>!sourceRows.has(symbol))||
+    body.rows.some(row=>explicitLedgerRow(row)&&!claimed.has(row.symbol))))throw invalidLedger();
   const failed=state.check.state==='error';
   const rules=state.ruleBased?ruleReceipt(body,at,failed):null;
   const watch=state.observationOnly&&!state.ruleBased&&!failed?watchReceipt(body):null;
@@ -112,6 +133,7 @@ export function parseFlowImport(input,{now=Date.now()}={}) {
     Date.parse(trace.finishedAt)<=now+300000?trace:null;
   const kind=ledgerAt?'ledger':state.ruleBased?'rules':state.observationOnly?'watch':'result';
   const status=failed?'결과 파일에 점검 실패가 기록됨'
+    :claimed?'검토권 범위를 담은 수동 원장 파일 · 실행 확인 아님'
     :ledgerAt?'수동 판정 원장 기록 있음'
     :rules?.scope==='unanswered'?'미응답 종목만 규칙으로 보완'
     :rules?'규칙 관찰 기록 있음'
@@ -122,12 +144,15 @@ export function parseFlowImport(input,{now=Date.now()}={}) {
     const response=watch?.symbols.has(row.symbol)===true;
     const requested=watch?.requested;
     const requestStatus=response||requested?.has(row.symbol)?'requested':requested?'not-requested':null;
-    const nodes=[...(quoteAt?['data']:[]),...(response?['watch']:[]),...(rules?['rulesDoc']:[]),...(ledgerAt?['saved']:[])];
+    const ledgerScope=claimed?(claimed.has(row.symbol)?
+      (explicitLedgerRow(sourceRows.get(row.symbol))?'decision':'claimed-reference'):'outside-claim'):null;
+    const saved=ledgerAt&&(!claimed||ledgerScope==='decision');
+    const nodes=[...(quoteAt?['data']:[]),...(response?['watch']:[]),...(rules?['rulesDoc']:[]),...(saved?['saved']:[])];
     const stop=row.waiting?'시세 반응 대기 또는 시세 근거 불일치'
       :failed?'결과 파일에 점검 실패가 기록됨'
       :rules?.cause||null;
     return {symbol:row.symbol,name:row.name,route:row.route,notes:row.note,quoteAt,newsAt:row.newsAt,
-      sources:row.sources,conditions:row.invalidate,stop,response,requestStatus,nodes};
+      sources:row.sources,conditions:row.invalidate,stop,response,requestStatus,nodes,...(ledgerScope?{ledgerScope}:{})};
   });
   return {state,record:freeze({kind,
     label:failed?'점검 실패':rules?.scope==='unanswered'?'미응답 규칙 보완':

@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {existsSync,readdirSync} from 'node:fs';
 import {mkdtemp,mkdir,readFile,writeFile,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {createHash} from 'node:crypto';
@@ -199,4 +200,117 @@ test('a frozen v2 result cannot be published anew after losing or changing seale
   await writeFile(metrics,originalMetrics);
   assert.equal((await check()).state,'complete');
   assert.deepEqual(await readFile(finalPath),prior);
+});
+
+test('does not republish a frozen v2 expiry that impossibly still contains a before-close day',async t=>{
+  const root=await temp(t),at=new Date(plan.expiresAt),out=join(root,'paper-week-status.json');
+  const expired=await runKrxPaperWeek(root,plan,{now:at,read:()=>assert.fail('expiration must not load evidence')});
+  assert.equal(expired.state,'expired');
+  const finalPath=join(root,'paper-weeks','week-a','final.json');
+  const corrupt=JSON.parse(await readFile(finalPath,'utf8'));
+  corrupt.status.days[0]={day:days[0],state:'waiting',reasonCode:'before-close'};
+  await writeFile(finalPath,JSON.stringify(corrupt));await rm(out);
+  await assert.rejects(runKrxPaperWeek(root,plan,{now:at,read:()=>assert.fail('frozen must not load evidence')}),/invalid-final/);
+  await assert.rejects(readFile(out),{code:'ENOENT'});
+});
+
+test('an expired run does not inherit a v2 progress day claiming verification before the configured close',async t=>{
+  const root=await temp(t);
+  const beforeClose=new Date(days[0]+'T06:00:00.000Z');
+  const progress=await runKrxPaperWeek(root,plan,{now:beforeClose,read:()=>assert.fail('not closed yet')});
+  assert.ok(progress.days.every(row=>row.state==='waiting'));
+  const modified={...progress,verifiedDays:1,days:[{day:days[0],state:'verified',reasonCode:null},...progress.days.slice(1)]};
+  await writeFile(join(root,'paper-weeks','week-a','last-status.json'),JSON.stringify(modified));
+  await assert.rejects(runKrxPaperWeek(root,plan,{now:new Date(plan.expiresAt),read:()=>assert.fail('expiration must not load evidence')}),/invalid-progress/);
+  await assert.rejects(readFile(join(root,'paper-weeks','week-a','final.json')),{code:'ENOENT'});
+});
+
+
+test('crossing expiry during a daily read discards its partial evaluation and freezes only prior saved days',async t=>{
+  const root=await temp(t),end=Date.parse(plan.expiresAt),start=end-100;
+  await save(root,fixture(days[0]));
+  const previous=await runKrxPaperWeek(root,plan,{now:after});
+  assert.equal(previous.verifiedDays,1);
+  for(const day of days.slice(1))await save(root,fixture(day));
+  let at=start;const attempted=[];
+  const expired=await runKrxPaperWeek(root,plan,{now:new Date(start),clock:()=>at,
+    read:async(path,...args)=>{
+      attempted.push(path);
+      const value=await readKrxPaperWeekFile(path,...args);
+      if(attempted.length===2)at=end;
+      return value;
+    }});
+  assert.equal(attempted.length,2);
+  assert.equal(expired.state,'expired');assert.equal(expired.generatedAt,plan.expiresAt);
+  assert.equal(expired.verifiedDays,1);
+  assert.deepEqual(expired.days.map(x=>x.state),['verified','missing','missing','missing','missing']);
+  assert.ok(expired.days.slice(1).every(x=>x.reasonCode==='file-absent-after-close'));
+  const dir=join(root,'paper-weeks','week-a');
+  assert.equal(JSON.parse(await readFile(join(dir,'last-status.json'),'utf8')).state,'waiting');
+  await assert.rejects(readCommittedKrxPaperMetrics(root,{plan:validateKrxPaperWeekPlan(plan),
+    digest:krxPaperWeekPlanDigest(validateKrxPaperWeekPlan(plan)),now:new Date(at)}),/unverified|committed|incomplete|metrics/i);
+});
+
+test('a deadline reached while reading the final synthetic day cannot seal a five-day result',async t=>{
+  const root=await temp(t),end=Date.parse(plan.expiresAt),start=end-100;
+  for(const day of days)await save(root,fixture(day));
+  let at=start,reads=0;
+  const expired=await runKrxPaperWeek(root,plan,{now:new Date(start),clock:()=>at,read:async(path,...args)=>{
+    const value=await readKrxPaperWeekFile(path,...args);
+    if(++reads===5)at=end;
+    return value;
+  }});
+  assert.equal(reads,5);assert.equal(expired.state,'expired');assert.equal(expired.verifiedDays,0);
+  assert.ok(expired.days.every(d=>d.reasonCode==='not-observed-before-deadline'));
+  assert.equal(existsSync(join(root,'paper-weeks','week-a','paper-week-metrics.json')),false);
+});
+
+test('deadline at the final rename cannot make staged synthetic metrics into a completed record',async t=>{
+  const root=await temp(t),end=Date.parse(plan.expiresAt),start=end-100;
+  for(const day of days)await save(root,fixture(day));
+  const dir=join(root,'paper-weeks','week-a');
+  let crossed=false;
+  const clock=()=>{
+    // The writer created and flushed the temp, but has not renamed it.
+    if(readdirSync(dir).some(name=>/^final\.json\..+\.tmp$/.test(name)))crossed=true;
+    return crossed?end:start;
+  };
+  const expired=await runKrxPaperWeek(root,plan,{now:new Date(start),clock});
+  assert.equal(crossed,true);assert.equal(expired.state,'expired');assert.equal(expired.verifiedDays,0);
+  assert.equal(JSON.parse(await readFile(join(dir,'final.json'),'utf8')).status.state,'expired');
+  assert.equal(existsSync(join(dir,'paper-week-metrics-commit.json')),true);
+  assert.ok(!readdirSync(dir).some(x=>x.endsWith('.tmp')));
+  const normalized=validateKrxPaperWeekPlan(plan);
+  await assert.rejects(readCommittedKrxPaperMetrics(root,{plan:normalized,
+    digest:krxPaperWeekPlanDigest(normalized),now:new Date(end)}),/unverified|committed|incomplete|metrics/i);
+});
+
+test('a backward clock halts fresh evaluation instead of counting it as a rejection',async t=>{
+  const root=await temp(t),start=+after;
+  let at=start;
+  await assert.rejects(runKrxPaperWeek(root,plan,{now:after,clock:()=>at,read:async()=>{
+    at=start-1;throw Error('simulated read failure');
+  }}),/invalid-clock/);
+  await assert.rejects(readFile(join(root,'paper-week-status.json')),{code:'ENOENT'});
+});
+
+
+test('a waiting publication that runs into expiry immediately reconciles the durable partial',async t=>{
+  for(const phase of ['before-public-publish','after-public-publish']){
+    const root=await temp(t),end=Date.parse(plan.expiresAt),start=end-100;
+    await save(root,fixture(days[0]));
+    const folder=join(root,'paper-weeks','week-a'),published=join(root,'paper-week-status.json');
+    const check=phase==='before-public-publish'?
+      ()=>existsSync(join(folder,'last-status.json')):()=>existsSync(published);
+    let changed=false;
+    const result=await runKrxPaperWeek(root,plan,{now:new Date(start),clock:()=>{
+      if(check())changed=true;
+      return changed?end:start;
+    }});
+    assert.equal(changed,true);
+    assert.equal(result.state,'expired');
+    assert.equal(result.verifiedDays,1);
+    assert.equal(result.days[0].state,'verified');
+    assert.deepEqual(JSON.parse(await readFile(published,'utf8')),result);
+  }
 });

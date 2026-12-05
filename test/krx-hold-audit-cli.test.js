@@ -6,6 +6,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {krxEntryPolicy} from '../lib/krx-universe.js';
+import {parseFlowImport} from '../public/flow-observation.js';
 import {krxBudgetId} from '../public/krx-budget.js';
 import {krxPortfolioBaseline} from '../public/krx-sweep.js';
 import {krxReviewPolicy,priceOrigin} from '../public/trade-case.js';
@@ -86,6 +87,11 @@ test('offline manual claim archives two unchanged decisions; only the preserved 
   assert.equal(saved.claimId,claim.claimId);
   assert.deepEqual(saved.claimedSymbols,symbols);
   assert.deepEqual(saved.result.rows,actual);
+  const {record}=parseFlowImport(saved,{now:Date.parse(recordedAt)});
+  assert.equal(record.kind,'ledger');
+  assert.equal(record.ledgerAt,recordedAt);
+  assert.deepEqual(record.rows.map(row=>[row.symbol,row.ledgerScope,row.nodes]),
+    symbols.map(symbol=>[symbol,'decision',['data','saved']]));
   assert.deepEqual(JSON.parse(await readFile(holdings,'utf8')),positions);
   assert.equal(audit().rounds[0].rows[0].afterDecision.code,'evidence-not-provided');
 

@@ -30,11 +30,25 @@ test('v2 strictly distinguishes safe reason codes from unavailable v1 detail',()
   }
   const notObserved=structuredClone(valid);
   notObserved.state='expired';
+  notObserved.generatedAt='2026-11-28T07:00:00.000Z';
   notObserved.days[2].reasonCode='not-observed-before-deadline';
+  notObserved.days[4]={day:expectedDays[4],state:'missing',reasonCode:'not-observed-before-deadline'};
   assert.deepEqual(parse(notObserved),notObserved);
   assert.throws(()=>parse({...v1,comparisonState:'pending'}),rejected);
   const financial=structuredClone(valid);financial.days[0].fills=99;
   assert.throws(()=>parse(financial),rejected);
+});
+
+test('v2 waiting cannot survive a terminal receipt or the row’s KST date',()=>{
+  const sameDay={...valid,generatedAt:'2026-11-26T15:00:00.000Z'};
+  const earlierDay={...valid,generatedAt:'2026-11-27T15:00:00.000Z'};
+  assert.equal(parse(valid).days[4].state,'waiting'); // Future KST row.
+  assert.equal(parse(sameDay).days[4].state,'waiting'); // Same KST day, pre-close.
+  assert.throws(()=>parse({...valid,state:'expired'}),rejected);
+  assert.throws(()=>parse({...sameDay,state:'expired'}),rejected);
+  assert.throws(()=>parse(earlierDay),rejected); // Still November 27 UTC, already November 28 KST.
+  assert.deepEqual(parse({...v1,state:'expired',generatedAt:earlierDay.generatedAt}),
+    {...v1,state:'expired',generatedAt:earlierDay.generatedAt});
 });
 
 test('aggregate replay verification is independent of all five day-local checks',()=>{
@@ -80,6 +94,12 @@ test('the Operations panel separates weekly comparison failure and does not dupl
   assert.equal(rows.children[1].textContent,'2026-11-24 KST · 시세·종목 자료 확인 · 체결과 손익 미검증');
   assert.match(rows.children[3].textContent,/입력 형식 또는 날짜·기록 시각 불일치/);
   assert.doesNotMatch(summary.textContent,/주간 합성 모의 비교 검산 미통과/);
+  const previous={summary:summary.textContent,rows:rows.children.map(row=>row.textContent),cache:[...storage]};
+  await upload({...valid,generatedAt:'2026-11-27T15:00:00.000Z'});
+  assert.match(get('ops-health-message').textContent,rejected);
+  assert.equal(summary.textContent,previous.summary);
+  assert.deepEqual(rows.children.map(row=>row.textContent),previous.rows);
+  assert.deepEqual([...storage],previous.cache);
   await upload(aggregate('expired','unverified'));
   assert.match(summary.textContent,/보고서상 평가 기한 종료.*5\/5일.*주간 합성 모의 비교 검산 미통과/);
   assert.doesNotMatch(summary.textContent,/합성 모의 비교 검산 통과|실주문 확인|수익률 \d/);
@@ -107,7 +127,9 @@ test('a legacy five-day count is historical and cannot seed v2 verification hist
   assert.match(summary.textContent,/이전 비교 기록.*출처 미검증 · 당시 기록 5\/5일/);
   assert.doesNotMatch(summary.textContent,/현행 검증 완료|5일 자료 확인/);
   assert.ok(rows.children.every(row=>row.dataset.healthState==='historical'&&row.dataset.reportedState==='verified'));
-  await upload({...valid,generatedAt:'2026-11-29T07:00:00.000Z'});
+  const current={...valid,generatedAt:'2026-11-29T07:00:00.000Z',
+    days:[...valid.days.slice(0,4),{day:expectedDays[4],state:'missing',reasonCode:'file-absent-after-close'}]};
+  await upload(current);
   assert.equal(rows.children[0].dataset.healthState,'verified');
   assert.doesNotMatch(summary.textContent,/이전 파일 대비 미확인/);
 });

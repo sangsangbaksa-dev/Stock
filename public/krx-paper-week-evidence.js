@@ -52,6 +52,8 @@ export function parseKrxPaperWeekEvidence(value,{now=Date.now()}={}){
     if(!detailed)return {day:record.day,state:record.state};
     const reasonCode=record.reasonCode;
     if(record.state==='verified'?reasonCode!==null:reasons.get(reasonCode)?.[0]!==record.state)throw invalid();
+    // A dated report can still be before the same-day close; the public receipt has no close schedule.
+    if(record.state==='waiting'&&(value.state==='expired'||record.day<asOfKstDay))throw invalid();
     if(reasonCode==='not-observed-before-deadline'&&value.state!=='expired')throw invalid();
     return {day:record.day,state:record.state,reasonCode};
   });

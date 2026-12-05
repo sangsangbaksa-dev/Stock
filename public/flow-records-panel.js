@@ -2,6 +2,11 @@ import {importedFreshness,noFlowRecords,recordedTime} from './flow-observation.j
 import {krxReadinessLabel} from './krx-auto-readiness.js';
 
 const routes={debate:'일반 토론 배정',urgent:'긴급 경로 배정',skip:'토론 생략'};
+const ledgerScopes={
+  decision:'파일상 수동 판정 행',
+  'claimed-reference':'검토권 범위 안 · 별도 수동 판정 없음',
+  'outside-claim':'검토권 범위 밖 · 원장에 함께 저장된 목록 행',
+};
 const responseSummary=row=>row.response?'응답 기록 있음':row.requestStatus==='requested'?'요청했으나 응답 없음':
   row.requestStatus==='not-requested'?'요청 대상 아님':'응답 기록 없음';
 const responseDetail=row=>row.response?'응답이 파일에 기록됨':row.requestStatus==='requested'?'파일상 요청 대상이지만 응답 기록 없음':
@@ -44,10 +49,10 @@ export function createFlowRecordsPanel(doc,highlight,{clock=Date.now}={}) {
     symbolLabel.hidden=!rows.length;
     symbol.replaceChildren(...rows.map(row=>{
       const name=row.name?row.name+' ('+row.symbol+')':row.symbol;
-      const evidence=entry.kind==='watch'?' · '+responseSummary(row):'';
+      const evidence=entry.kind==='watch'?' · '+responseSummary(row):row.ledgerScope?' · '+ledgerScopes[row.ledgerScope]:'';
       return option(name+evidence,row.symbol);
     }));
-    symbol.value=(rows.find(row=>row.symbol===preferred)||rows.find(row=>row.response)||rows[0])?.symbol||'';
+    symbol.value=(rows.find(row=>row.symbol===preferred)||rows.find(row=>row.response||row.ledgerScope==='decision')||rows[0])?.symbol||'';
   }
   function field(label,value) {
     const entry=el('div');
@@ -88,6 +93,7 @@ export function createFlowRecordsPanel(doc,highlight,{clock=Date.now}={}) {
       if(entry.dispatch) field('회차와 종목의 구분',row.requestStatus?'요청 모델과 시간은 회차 전체 기록입니다.':
         '요청 모델과 시간은 회차 전체 기록입니다. 이 종목이 요청에 포함됐는지는 확인할 수 없습니다.');
       field('종목 경로',routes[row.route]+' · 배정만으로는 실행을 증명하지 않음');
+      if(row.ledgerScope) field('원장 내 종목 범위',ledgerScopes[row.ledgerScope]);
       if(entry.kind==='watch') field('종목의 자동 응답',responseDetail(row));
       field('시세 시각',recordedTime(row.quoteAt));
       if(row.newsAt) field('뉴스 시각',recordedTime(row.newsAt));
