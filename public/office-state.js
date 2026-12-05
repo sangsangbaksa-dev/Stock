@@ -10,6 +10,7 @@ export const officeRole=new Map(officeRoles.map(r=>[r.name,r]));
 export const eventLabels=Object.freeze({start:'시작',work:'작업 신호',idle:'다음 입력 대기',handoff:'인계 신호',end:'종료',error:'오류 신호'});
 export const statusLabels=Object.freeze({idle:'대기',working:'작업 신호',walking:'자리로 이동',talking:'인계 신호',stopped:'종료',stale:'갱신 없음'});
 const currentId=/^[a-z0-9_-]{1,48}$/i;
+const actorId=/^(?:[a-f0-9]{16}|actor-[1-9][0-9]{0,2})$/;
 const iso=s=>typeof s==='string'&&/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/.test(s)&&Number.isFinite(Date.parse(s))&&new Date(s).toISOString()===s;
 export const officeStaleMs=90_000;
 export const officeAllRuns='*';
@@ -21,7 +22,9 @@ export function readOfficeSnapshot(raw) {
   for(const row of raw.events){
     if(!row||!officeRole.has(row.role)||!Object.hasOwn(eventLabels,row.kind)||!iso(row.at)||!currentId.test(row.run??'')||
       Date.parse(row.at)>ceiling||(row.kind==='handoff'&&(!officeRole.has(row.target)||row.role===row.target)))continue;
-    events.push({at:row.at,run:row.run,role:row.role,kind:row.kind,...(row.kind==='handoff'?{target:row.target}:{})});
+    if(row.actor!==undefined&&(typeof row.actor!=='string'||!actorId.test(row.actor)||row.role==='session'||row.role.startsWith('scheduled-')))continue;
+    events.push({at:row.at,run:row.run,role:row.role,kind:row.kind,...(row.actor===undefined?{}:{actor:row.actor}),
+      ...(row.kind==='handoff'?{target:row.target}:{})});
   }
   return {events,serverAt:raw.serverAt,stale:raw.stale===true};
 }
@@ -31,6 +34,17 @@ export function officeRuns(events){
   for(const e of events)unique.set(e.run,e.at);
   return [...unique].sort((a,b)=>Date.parse(b[1])-Date.parse(a[1]));
 }
+const observing=status=>['working','walking','talking'].includes(status);
+const actorPriority=status=>observing(status)?2:status==='stopped'?0:1;
+function displayActor(step,now,stale){
+  let status=step.status;
+  const age=Math.max(0,now-Date.parse(step.at));
+  if(stale&&status!=='stopped'||age>=officeStaleMs&&observing(status))status='stale';
+  else if(status==='walking'&&age>=3500)status='working';
+  else if(status==='talking'&&age>=9000)status='idle';
+  return {...step,status};
+}
+
 export function reduceOffice(events,{mode='waiting',run,now=Date.now(),stale=false}={}){
   const timeOrder=(a,b)=>Date.parse(a.at)-Date.parse(b.at);
   if(run===officeAllRuns){
@@ -41,7 +55,7 @@ export function reduceOffice(events,{mode='waiting',run,now=Date.now(),stale=fal
       byRun.get(e.run).push(e);
     }
     const views=[...byRun].map(([id,slice])=>reduceOffice(slice,{mode,run:id,now,stale}));
-    const active=a=>['working','walking','talking'].includes(a.status)?1:0;
+    const active=a=>Number(observing(a.status));
     const agents=officeRoles.map((r,index)=>{
       const choices=views.map(view=>view.agents[index]).filter(a=>a.at);
       return choices.sort((a,b)=>active(b)-active(a)||Date.parse(b.at)-Date.parse(a.at))[0]??
@@ -53,29 +67,30 @@ export function reduceOffice(events,{mode='waiting',run,now=Date.now(),stale=fal
   const selected=events.filter(e=>e.run===run&&Number.isFinite(Date.parse(e.at))&&Date.parse(e.at)<=now).sort(timeOrder);
   const activity=new Map();let lastHandoff=null;
   for(const e of selected){
-    const at=Date.parse(e.at);
-    if(!Number.isFinite(at)||at>now+5000)continue;
     if(e.role==='session'&&e.kind==='end'){
-      for(const [role,state] of activity)activity.set(role,{...state,status:'stopped',at:e.at});
+      for(const actors of activity.values()){
+        for(const [actor,step] of actors)actors.set(actor,{...step,status:'stopped',at:e.at});
+      }
       lastHandoff=null;
     }
+    const actors=activity.get(e.role)??new Map();
+    activity.set(e.role,actors);
+    const actor=e.actor??''; // Legacy events collapsed this role to one unnamed actor.
     if(e.kind==='handoff'){
       lastHandoff={from:e.role,to:e.target,at:e.at};
-      activity.set(e.role,{status:'talking',at:e.at});
+      actors.set(actor,{status:'talking',at:e.at});
       continue;
     }
     const status=e.kind==='start'?(e.role==='session'?'idle':'walking'):
       e.kind==='work'?'working':e.kind==='idle'?'idle':'stopped';
-    activity.set(e.role,{status,at:e.at,error:e.kind==='error'});
+    actors.set(actor,{status,at:e.at,error:e.kind==='error'});
   }
   const agents=officeRoles.map(r=>{
-    const step=activity.get(r.name);
-    let status=step?.status??'idle';
-    const age=step?Math.max(0,now-Date.parse(step.at)):Infinity;
-    if(stale&&step&&status!=='stopped'||age>=officeStaleMs&&['working','walking','talking'].includes(status))status='stale';
-    else if(status==='walking'&&age>=3500)status='working';
-    else if(status==='talking'&&age>=9000)status='idle';
-    return {role:r.name,label:r.label,status,at:step?.at??null,error:step?.error??false};
+    const actors=activity.get(r.name);
+    // Ending one actor does not hide another active or unresolved actor in the same role.
+    const step=actors&&[...actors.values()].map(a=>displayActor(a,now,stale))
+      .sort((a,b)=>actorPriority(b.status)-actorPriority(a.status)||Date.parse(b.at)-Date.parse(a.at)).at(0);
+    return {role:r.name,label:r.label,status:step?.status??'idle',at:step?.at??null,error:step?.error??false};
   });
   if(lastHandoff&&(stale||now-Date.parse(lastHandoff.at)>=9000))lastHandoff=null;
   return {agents,events:selected,mode,lastHandoff};
@@ -106,10 +121,12 @@ export function makeOfficeReplay(snapshot){
   if(!snapshot||!iso(snapshot.serverAt)||!Array.isArray(snapshot.events))return null;
   const current=readOfficeSnapshot({version:1,mode:'live',source:'claude-code-hooks',serverAt:snapshot.serverAt,events:snapshot.events});
   if(!current?.events.length)return null;
-  const aliases=new Map();
+  const aliases=new Map(),actors=new Map();
   const events=current.events.filter(e=>Date.parse(e.at)<=Date.parse(current.serverAt)).slice(-120).map(e=>{
     if(!aliases.has(e.run))aliases.set(e.run,'run-'+(aliases.size+1));
-    return {...e,run:aliases.get(e.run)};
+    const actorKey=e.actor&&[e.run,e.role,e.actor].join(':');
+    if(actorKey&&!actors.has(actorKey))actors.set(actorKey,'actor-'+(actors.size+1));
+    return {...e,run:aliases.get(e.run),...(actorKey?{actor:actors.get(actorKey)}:{})};
   });
   return events.length?{version:1,kind:replayKind,recordedAt:current.serverAt,events}:null;
 }

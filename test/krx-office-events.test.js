@@ -34,7 +34,16 @@ test('uses only fixed session, role and lifecycle metadata and never emits hook 
   assert.match(events[0].run,/^[a-f0-9]{16}$/);
   assert.equal(events[0].run,events[1].run);
   assert.notEqual(events[0].run,normalizeOfficeHook(base,Buffer.alloc(32,2),now)[0].run);
-  assert.deepEqual(Object.keys(events[0]).sort(),['at','kind','role','run']);
+  assert.deepEqual(Object.keys(events[0]).sort(),['actor','at','kind','role','run']);
+  assert.match(events[0].actor,/^[a-f0-9]{16}$/);
+  assert.equal(events[1].actor,undefined);
+  const endForActor=normalizeOfficeHook({...base,hook_event_name:'SubagentStop'},key,now)[0];
+  assert.equal(events[0].actor,endForActor.actor);
+  for(const change of [{agent_id:'another-agent'},{session_id:'another-session'},{agent_type:'krx-debate-con'}]){
+    assert.notEqual(normalizeOfficeHook({...base,...change},key,now)[0].actor,events[0].actor);
+  }
+  assert.notEqual(normalizeOfficeHook(base,Buffer.alloc(32,2),now)[0].actor,events[0].actor);
+  assert.deepEqual(normalizeOfficeHook({...base,agent_id:'bad agent'},key,now),[]);
   assert.doesNotMatch(JSON.stringify(events),/raw-|431|claude.jsonl|prompt|Bash|retain/);
   assert.deepEqual(normalizeOfficeHook({...base,agent_type:'general-purpose'},key,now),[]);
   assert.deepEqual(normalizeOfficeHook({...base,agent_type:'kr:validate'},key,now),[]);
@@ -76,10 +85,12 @@ test('synthetic official CLI inputs survive separate concurrent processes while 
   assert.deepEqual(await Promise.all(separate),Array(8).fill(0));
   assert.equal((await readOfficeState(folder)).events.filter(e=>e.role==='krx-debate-con').length,8);
   await Promise.all(Array.from({length:12},(_,i)=>recordOfficeHook(folder,
-    payload('SubagentStart',{agent_type:'krx-debate-pro',session_id:'test-concurrent-'+i}),now))).then(v=>assert.ok(v.every(Boolean)));
+    payload('SubagentStart',{agent_type:'krx-debate-pro',agent_id:'test-actor-'+i,session_id:'test-concurrent-'+i}),now))).then(v=>assert.ok(v.every(Boolean)));
   const concurrent=(await readOfficeState(folder,now)).events;
   assert.equal(concurrent.length,24);
   assert.equal(new Set(concurrent.map(e=>e.run)).size,12);
+  assert.equal(new Set(concurrent.filter(e=>e.kind==='start').map(e=>e.actor)).size,12);
+  assert.ok(concurrent.filter(e=>e.kind==='handoff').every(e=>e.actor===undefined));
   for(let i=0;i<24;i+=2){assert.equal(concurrent[i].kind,'start');assert.equal(concurrent[i].run,concurrent[i+1].run);}
 });
 

@@ -89,3 +89,30 @@ test('portable metadata drops raw fields, changes run identifiers and rejects in
   assert.equal(readOfficeReplay({...data,events:[]}),null);
   assert.equal(readOfficeReplay({...data,kind:'unrecognized'}),null);
 });
+
+test('same-role concurrent actors stay independently active until each actor or the whole session ends',()=>{
+  const name='krx-debate-pro',actorA='aaaaaaaaaaaaaaaa',actorB='bbbbbbbbbbbbbbbb';
+  const actor=(n,id,kind)=>({...event(n,name,kind),actor:id});
+  const events=[event(0,'session','start'),actor(2,actorA,'start'),actor(3,actorB,'start'),
+    actor(4,actorB,'work'),actor(5,actorA,'end')];
+  assert.equal(role(state(events,5),name).status,'working');
+  assert.equal(role(state(events,95),name).status,'stale');
+  assert.equal(role(state([...events,actor(6,actorB,'end')],7),name).status,'stopped');
+  assert.equal(role(state([...events,event(6,'session','end')],7),name).status,'stopped');
+});
+
+test('portable replay replaces actor aliases, keeps same-role state, and rejects arbitrary actor text',()=>{
+  const name='krx-debate-pro',run='deadbeefdeadbeef';
+  const actor=(n,id,kind,r=run)=>({...event(n,name,kind,r),actor:id});
+  const first='aaaaaaaaaaaaaaaa',second='bbbbbbbbbbbbbbbb';
+  const events=[actor(2,first,'start'),actor(3,second,'start'),actor(4,first,'end'),
+    actor(5,first,'start','other-run')];
+  const data=makeOfficeReplay({serverAt:at(5),events});
+  assert.deepEqual(data.events.map(e=>e.actor),['actor-1','actor-2','actor-1','actor-3']);
+  assert.doesNotMatch(JSON.stringify(data),/aaaaaaaa|bbbbbbbb|deadbeef/);
+  const imported=readOfficeReplay(data);
+  assert.deepEqual(imported,data);
+  assert.equal(role(state(imported.events,5,{run:'run-1'}),name).status,'walking');
+  assert.equal(readOfficeReplay({...data,events:[...data.events,actor(5,'raw/private-name','work')]}),null);
+  assert.equal(readOfficeReplay({...data,events:[...data.events,{...event(5,'session','work'),actor:first}]}),null);
+});

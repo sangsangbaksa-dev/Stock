@@ -1,0 +1,52 @@
+.office-chat{min-width:0;grid-column:1/-1}
+.office-chat-head{margin-bottom:1rem}
+.office-chat-kicker{color:#8eadb1;font-size:.72rem;letter-spacing:.15em;font-weight:720;margin:0 0 .32rem}
+.office-chat-policy,.office-chat-notice{margin:.35rem 0 0;color:var(--muted,#abbdbe);font-size:.875rem}
+.office-chat-layout{display:grid;grid-template-columns:minmax(10rem,.75fr) minmax(0,2.4fr);gap:.8rem}
+.office-chat-navigation,.office-chat-channel{min-width:0;border:1px solid #39545a;border-radius:.8rem;background:#0d1c20;padding:.85rem}
+.office-chat-navigation{display:flex;align-self:start;flex-direction:column;gap:.75rem}
+.office-chat :is(button,select,input,textarea){font:inherit;color:inherit;min-width:0;background:#13292c;border:1px solid #486469;border-radius:.46rem;padding:.48rem .6rem;min-height:44px}
+.office-chat :is(input,textarea)::placeholder{color:#91aaad;opacity:1}
+.office-chat button{cursor:pointer}
+.office-chat button:hover:not(:disabled),.office-chat button[aria-pressed=true]{border-color:#87bfae;background:#23423e}
+.office-chat button[aria-pressed=true]{color:var(--accent,#9ff3cc)}
+.office-chat button:disabled{cursor:default;opacity:.55}
+.office-chat-picker{display:grid;gap:.32rem;color:var(--muted,#abbdbe);font-size:.875rem}
+.office-chat-picker select{color:var(--text,#eff6f4);width:100%}
+.office-chat-room-form{display:grid;gap:.4rem}
+.office-chat-channel-head{display:flex;align-items:center;justify-content:space-between;gap:.5rem;padding:0 0 .5rem}
+.office-chat-channel-head h3{font-size:1.05rem;margin:0;overflow-wrap:anywhere}
+.office-chat-mode{font-size:.78rem;color:var(--muted,#abbdbe);flex-shrink:0}
+.office-chat-mode[data-source=live]{color:var(--accent,#9ff3cc)}
+.office-chat-mode[data-source=demo],.office-chat-mode[data-source=replay],.office-chat-mode[data-source=file]{color:var(--demo,#ffd18a)}
+.office-chat-members{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:end;gap:.34rem;margin:0 0 .6rem}
+.office-chat-member-chips{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:.3rem}
+.office-chat-member-chips:empty{display:none}
+.office-chat-member-chips button{font-size:.815rem}
+.office-chat-history{min-height:8.75rem;max-height:20rem;overflow:auto;overscroll-behavior:contain;list-style:none;margin:0;padding:0 .4rem 0 0;scrollbar-gutter:stable}
+.office-chat-history li{padding:.55rem .08rem;border-top:1px solid #2b4448;overflow-wrap:anywhere}
+.office-chat-history .office-chat-empty{color:var(--muted,#abbdbe);font-size:.875rem;padding:.75rem .1rem}
+.office-chat-meta{display:flex;align-items:baseline;flex-wrap:wrap;gap:.2rem .55rem;color:var(--muted,#abbdbe);font-size:.76rem}
+.office-chat-meta strong{color:var(--text,#eff6f4);font-size:.85rem}
+.office-chat-meta time{margin-left:auto;font-family:ui-monospace,monospace}
+.office-chat-history li[data-message-type^=demo] .office-chat-meta span{color:var(--demo,#ffd18a)}
+.office-chat-history li[data-message-type=note] .office-chat-meta span{color:var(--accent,#9ff3cc)}
+.office-chat-history li p{font-size:.9rem;margin:.22rem 0 0;white-space:pre-wrap}
+.office-chat-message-form{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start;gap:.4rem;margin-top:.7rem}
+.office-chat-message-form textarea{width:100%;resize:vertical}
+.office-chat button.office-chat-primary{color:#102822;background:#b0e5cf;border-color:#b0e5cf;font-weight:680}
+.office-chat button.office-chat-primary:hover{color:#102822;background:#cdfce8;border-color:#cdfce8}
+.office-chat-notice{min-height:1.4em}
+@media(max-width:680px){
+  .office-chat-layout{grid-template-columns:minmax(0,1fr)}
+  .office-chat-navigation{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:end}
+  .office-chat-navigation>button,.office-chat-room-form{grid-column:1/-1}
+  .office-chat-room-form{grid-template-columns:minmax(0,1fr) auto}
+}
+@media(max-width:415px){
+  .office-chat-navigation,.office-chat-channel{padding:.62rem}
+  .office-chat-members{grid-template-columns:minmax(0,1fr) auto}
+  .office-chat-members>button:nth-of-type(2){grid-column:1/-1;justify-self:start}
+  .office-chat-message-form{grid-template-columns:minmax(0,1fr)}
+  .office-chat-message-form button{justify-self:end}
+}
