@@ -100,3 +100,26 @@ test('reader selects canonical slot under the KST day only and rejects directory
     await symlink(real,file);await assert.rejects(read(root,s),/archive/);
   }
 });
+
+test('same-sector aliases count together without rewriting exact legacy snapshot bytes',()=>{
+  const p=packet();
+  for(const [i,sector] of ['전기 전자','전기  전자','전기   전자'].entries()){
+    p.paperReplaySnapshot.holdings[i].sector=sector;
+    p.paperBasket.holdings[i].sector=sector;
+    p.draft.rows[i].sector=i===0?'전기　전자':sector;
+  }
+  const legacy=input(p);
+  const result=valid(legacy);
+  assert.deepEqual(result.symbols,symbols);
+  assert.equal(result.packetSha256,legacy.proof.packetSha256);
+  assert.deepEqual(make(legacy),legacy.proof);
+  legacy.snapshot.holdings[1].sector='전기 전자';
+  assert.throws(()=>valid(legacy),/mismatch/);
+  const symbol='000004', sector='전기    전자', add={symbol,sector,paperBps:800};
+  p.paperReplaySnapshot.holdings.push(add);
+  p.paperBasket.holdings.push({...add,vol:0.12,turnover:1e9});
+  p.paperBasket.cashBps-=800;
+  p.draft.rows.push({...p.draft.rows[0],symbol,sector});
+  p.entryEligibility[symbol]={...p.entryEligibility[symbols[0]]};
+  assert.throws(()=>valid(input(p)),/invalid-entry-basket/);
+});
