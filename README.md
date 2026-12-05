@@ -78,7 +78,7 @@ Claude Code는 구독 계정으로 로그인하고 추가 사용량 결제를 �
 
 ### 3D 에이전트 사무실
 
-[3D 사무실](https://stock-market-desk-phi.vercel.app/office.html)에는 공개 데모가 있습니다. 실제 Claude Code 구독 세션의 상태는 해당 컴퓨터에서만 보고, 프롬프트·답변·계좌 정보는 수집하지 않습니다. [연결 절차](docs/krx-office.md) · [주식 자동화 도구 13개 비교](docs/krx-automation-benchmarks.md)
+[3D 사무실](https://stock-market-desk-phi.vercel.app/office.html)에는 공개 데모가 있습니다. 실제 Claude Code 구독 세션의 상태는 해당 컴퓨터에서만 보고, 프롬프트·답변·계좌 정보는 수집하지 않습니다. [연결 절차](docs/krx-office.md) · [주식 자동화 도구 13개 비교](docs/krx-automation-benchmarks.md) · [에이전트·모의 재현 코드 비교](docs/krx-agent-architecture-benchmarks.md)
 
 ### Windows 개인 PC의 Claude 자동 관찰
 
