@@ -67,19 +67,25 @@ test('only authorized owner web session can see receipts or export a revision-bo
   assert.equal(await f.receiptStore.read(),undefined);
 });
 
-test('terminal sends only the signed receipt and its digest after successful atomic local write',async t=>{
+test('terminal verifies the shared receipt before writing and confirms only after writing',async t=>{
   const f=fixture(),folder=await isolated(t),file=(await f.exportFile()).data;
+  const actions=[];
   const send=async(url,options)=>{
     assert.equal(url,commandOrigin+'/api/operator-command-receipt');
     assert.equal(options.redirect,'error');
-    assert.deepEqual(JSON.parse(await readFile(join(folder,'operator-command.json'),'utf8')),choice);
     const requestBody=JSON.parse(options.body);
+    actions.push(requestBody.action);
+    if(requestBody.action==='validate'){
+      await assert.rejects(readFile(join(folder,'operator-command.json'),'utf8'),{code:'ENOENT'});
+      assert.equal(await f.receiptStore.read(),undefined);
+    }else assert.deepEqual(JSON.parse(await readFile(join(folder,'operator-command.json'),'utf8')),choice);
     assert.deepEqual(Object.keys(requestBody).sort(),['action','commandDigest','token']);
     assert.ok(!options.body.includes(choice.note));
     const result=await request(f.handler,{method:'POST',body:requestBody});
     return Response.json(result.data,{status:result.status});
   };
   const installed=await applyTerminalCommand(folder,JSON.stringify(file),{clock:f.clock,send});
+  assert.deepEqual(actions,['validate','confirm']);
   assert.deepEqual(installed,{state:'confirmed',revision:'"op-1"',receivedAt:f.clock().toISOString()});
   const status=(await request(f.handler,{session:cookie()})).data;
   assert.deepEqual(status,{currentRevision:'"op-1"',lastApplied:{revision:'"op-1"',receivedAt:f.clock().toISOString()},verifiedCurrent:true});
@@ -117,7 +123,14 @@ test('ordinary JSON is offline; terminal failure does not claim a receipt or dis
   const f=fixture(),folder=await isolated(t),first=(await f.exportFile()).data;
   assert.deepEqual(await applyTerminalCommand(folder,JSON.stringify(choice),{clock:f.clock,
     send:async()=>{assert.fail('ordinary JSON must never connect');}}),{state:'offline'});
-  const disconnected=await applyTerminalCommand(folder,JSON.stringify(first),{clock:f.clock,send:async()=>{throw Error(first.receiptToken);}});
+  await assert.rejects(applyTerminalCommand(folder,JSON.stringify(first),{clock:f.clock,
+    send:async()=>{throw Error(first.receiptToken);}}),error=>/기존 로컬 명령을 유지/.test(error.message)&&!error.message.includes(first.receiptToken));
+  const disconnected=await applyTerminalCommand(folder,JSON.stringify(first),{clock:f.clock,send:async(_url,options)=>{
+    const body=JSON.parse(options.body);
+    if(body.action==='confirm')throw Error(first.receiptToken);
+    const result=await request(f.handler,{method:'POST',body});
+    return Response.json(result.data,{status:result.status});
+  }});
   assert.equal(disconnected.state,'unconfirmed');
   assert.ok(!disconnected.reason.includes(first.receiptToken));
   assert.deepEqual(JSON.parse(await readFile(join(folder,'operator-command.json'),'utf8')),choice);
@@ -127,4 +140,26 @@ test('ordinary JSON is offline; terminal failure does not claim a receipt or dis
   let contacted=0;
   await assert.rejects(applyTerminalCommand(cannotInstall,JSON.stringify(first),{clock:f.clock,send:async()=>{contacted++;}}));
   assert.equal(contacted,0);
+});
+
+test('server rejection or expiry during verification leaves the existing local command unchanged',async t=>{
+  const f=fixture(),folder=await isolated(t),file=(await f.exportFile()).data;
+  const original={...choice,mode:'observe-only'};
+  await applyTerminalCommand(folder,JSON.stringify(original),{clock:f.clock});
+  const send=async(_url,options)=>{
+    const body=JSON.parse(options.body);
+    assert.equal(body.action,'validate');
+    const result=await request(f.handler,{method:'POST',body});
+    return Response.json(result.data,{status:result.status});
+  };
+  f.set({command:{...choice,note:'new'},revision:'"op-2"'});
+  await assert.rejects(applyTerminalCommand(folder,JSON.stringify(file),{clock:f.clock,send}),/기존 로컬 명령을 유지/);
+  f.set({command:choice,revision:'"op-1"'});
+  await assert.rejects(applyTerminalCommand(folder,JSON.stringify(file),{clock:f.clock,send:async(...args)=>{
+    const verified=await send(...args);
+    f.move(commandApplyLifetime*1000);
+    return verified;
+  }}),/만료/);
+  assert.deepEqual(JSON.parse(await readFile(join(folder,'operator-command.json'),'utf8')),original);
+  assert.equal(await f.receiptStore.read(),undefined);
 });
