@@ -1,0 +1,34 @@
+name: KRX strategy research
+on:
+  pull_request:
+    paths:
+      - 'public/*research*'
+      - 'public/krx-paper-execution.js'
+      - 'scripts/krx-strategy-research.mjs'
+      - 'test/krx-strategy-research.test.js'
+      - '.github/workflows/krx-strategy-research.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'public/*research*'
+      - 'public/krx-paper-execution.js'
+      - 'scripts/krx-strategy-research.mjs'
+      - 'test/krx-strategy-research.test.js'
+      - '.github/workflows/krx-strategy-research.yml'
+permissions:
+  contents: read
+jobs:
+  paper:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: node --test test/krx-strategy-research.test.js

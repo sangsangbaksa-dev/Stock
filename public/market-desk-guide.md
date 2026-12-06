@@ -360,3 +360,11 @@ npm run kr:command -- --clear
 `node scripts/krx-office.mjs --check`로 로컬 후크 설정과 최근 신호만 확인할 수 있습니다. Claude를 호출하거나 구독 정보를 확인하는 명령이 아닙니다.
 
 [설정·개인정보·중단 방법](https://github.com/sangsangbaksa-dev/Stock/blob/main/docs/krx-office.md) · [주식 자동화 도구 13개 비교](https://github.com/sangsangbaksa-dev/Stock/blob/main/docs/krx-automation-benchmarks.md)
+
+## 전략 실험실: 모멘텀과 위험 필터
+
+레딧에서 제안된 추세·시장 참여율 필터를 운영 규칙에 직접 넣지 않고, 별도 모의 비교 대상으로 둡니다. 첫 편입 후 보유, 63거래일 모멘텀, 추세·변동성을 추가로 제한한 모멘텀을 같은 한국 주식 입력과 같은 평가 기간에서 비교합니다. 직전 장 마감 정보로만 선별하고 다음 거래일의 실제 시가 체결량 범위에서 모의 체결합니다. 수수료·매도비용·가격 불리함을 각각 기본 가정과 2배 가정으로 계산합니다.
+
+터미널: `npm run kr:research -- 일별연구입력.json`. 평가 전 최소 63거래일과 평가 기간 최소 40거래일이 필요합니다. 당시에 유효했던 한국 주식 종목 목록, 거래정지·기업행사, 시가 체결량 자료를 직접 확인하세요. 평가 수치는 모의 결과이며 운용 변경, Claude 호출 또는 실주문과 연결되지 않습니다.
+
+참고: [추세·시장 참여율 제안](https://www.reddit.com/r/algotrading/comments/1v42762/regime_filters_matter_more_than_your_entry_rule/), [필터 반대 사례](https://www.reddit.com/r/algotrading/comments/1skdizm/most_regime_filters_dont_improve_trading/), [변동성 관리 연구](https://www.nber.org/papers/w22208).

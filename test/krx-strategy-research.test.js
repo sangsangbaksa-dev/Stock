@@ -1,0 +1,74 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {compareKrxResearch} from '../public/krx-research.js';
+
+function fixture({fall=false}={}) {
+  const sessions=[], calendar={};
+  for(let ts=Date.UTC(2025,0,6);sessions.length<108;ts+=86400000) {
+    const date=new Date(ts).toISOString().slice(0,10),dow=new Date(ts).getUTCDay();
+    if(!dow||dow===6) continue;
+    calendar[date]={open:'09:00',close:'15:30'};
+    const i=sessions.length, universe={}, quotes={};
+    for(let k=0;k<12;k++){
+      const s=String(1000+k).padStart(6,'0'), close=12000+i*(fall?-40:40+k);
+      universe[s]={state:'eligible',sector:'sector-'+Math.floor(k/3),sellTaxBps:18};
+      quotes[s]={open:close-10,close,signalClose:close,openVolume:100000,halted:false,corporateAction:false};
+    }
+    sessions.push({date,universe,quotes});
+  }
+  return {initialKrw:1000000,feeBps:5,slippageBps:15,participationBps:50,sessions,calendar,
+    holdoutStart:sessions[63].date,source:'테스트용 가상 자료',inputKind:'synthetic'};
+}
+
+test('compares frozen and rebalanced portfolios at identical holdout times with double costs',()=>{
+  const a=fixture(), out=compareKrxResearch(a);
+  assert.equal(out.status,'synthetic-only');
+  assert.equal(out.holdout.commonFrames,45);
+  assert.equal(out.holdout.start,a.sessions[63].date);
+  assert.equal(out.variants['fixed-1'].fills,10);
+  assert.ok(out.variants['fixed-2'].costKrw>out.variants['fixed-1'].costKrw);
+  assert.ok(out.variants['fixed-2'].returnPct<out.variants['fixed-1'].returnPct);
+  assert.ok(Object.values(out.variants).every(v=>v.reconciled&&v.latestCommon));
+});
+
+test('downturn hypothesis can stand aside without allocating to other stocks',()=>{
+  const out=compareKrxResearch(fixture({fall:true}));
+  assert.equal(out.rounds.weakBreadth,out.rounds.evaluated);
+  assert.equal(out.variants['filtered-1'].fills,0);
+  assert.equal(out.variants['filtered-1'].returnPct,0);
+  assert.ok(out.variants['momentum-1'].fills>0);
+});
+
+test('today signal close cannot choose today holdings or trade missing opening volume',()=>{
+  const a=fixture(), b=structuredClone(a), c=structuredClone(a);
+  const first=a.sessions[63],symbol=Object.keys(first.quotes)[0];
+  b.sessions[63].quotes[symbol].signalClose=99999999;
+  for(const q of Object.values(c.sessions[63].quotes)) q.openVolume=0;
+  assert.equal(compareKrxResearch(a).variants['fixed-1'].returnPct,compareKrxResearch(b).variants['fixed-1'].returnPct);
+  const missed=compareKrxResearch(c);
+  assert.equal(missed.variants['fixed-1'].fills,0);
+  assert.equal(missed.variants['fixed-1'].blockedRounds,1);
+  assert.equal(missed.status,'synthetic-only');
+});
+
+test('rejects incomplete calendar, missing warmup, ambiguous costs and invalid listing flag',()=>{
+  const a=fixture(),b=structuredClone(a),c=structuredClone(a),d=structuredClone(a);
+  b.sessions.splice(30,1);
+  c.holdoutStart=c.sessions[62].date;
+  d.sessions[1].universe['001000'].state='unknown';
+  assert.throws(()=>compareKrxResearch(b),/시간순/);
+  assert.throws(()=>compareKrxResearch(c),/63거래일/);
+  assert.throws(()=>compareKrxResearch(d),/적격/);
+  assert.throws(()=>compareKrxResearch({...a,slippageBps:0,feeBps:0}),/거래비용/);
+});
+
+test('a corporate action on a held name stops comparable valuation instead of manufacturing loss',()=>{
+  const a=fixture(), k='001011';
+  a.sessions[66].quotes[k].corporateAction=true;
+  a.sessions[66].quotes[k].close=6000;
+  const out=compareKrxResearch({...a,inputKind:'historical-unverified'});
+  assert.equal(out.status,'incomplete');
+  assert.equal(out.holdout.commonFrames,3);
+  assert.equal(out.variants['fixed-1'].paused,true);
+  assert.equal(out.variants['fixed-1'].markedAt,a.sessions[65].date);
+});
