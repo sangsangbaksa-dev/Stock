@@ -142,3 +142,54 @@ test('daily reports from the terminal can be opened independently and reject fal
   }
   assert.match(ui['ops-health-scheduled'].textContent,/불러온 기록 없음/);
 });
+
+test('the same model reply can be rules-complete, recovered, stale or failed; legacy files stay unknown',async()=>{
+  const {parseFlowImport}=await import('../public/flow-observation.js');
+  const ui=Object.fromEntries(['file','clear','message','scheduled'].map(key=>['ops-health-'+key,{
+    dataset:{},listeners:{},addEventListener(name,callback){this.listeners[name]=callback;},
+  }]));
+  const cache=new Map();
+  startKrxHealthPanel({getElementById:id=>ui[id]},
+    {localStorage:{getItem:key=>cache.get(key),setItem:(key,value)=>cache.set(key,value)}},{clock:()=>now});
+  const symbols=['005930','000660'],modelReview={requested:2,responded:1};
+  const reply={mode:'partial-watch',modelReview,symbols,unansweredSymbols:symbols.slice(1)};
+  for(const [i,[scenario,label]] of [
+    ['legacy',/규칙 관찰 여부 미확인/],
+    ['complete',/미응답 종목 규칙 관찰 완료/],
+    ['recovered',/미응답 종목 규칙 관찰 복구 완료/],
+    ['stale',/최신 시세 부족 · 규칙 관찰 미완료/],
+    ['error',/미응답 종목 규칙 관찰 실패/],
+  ].entries()){
+    const duplicate=scenario==='recovered';
+    let modelCalls=0;
+    const {health,failed}=await runKrxAutoCycle({
+      checkMarket:()=>({file:'no-real-file',mode:duplicate?'duplicate':'observe'}),
+      recoverDuplicate:()=>({...reply,action:'scoped-rules'}),
+      runClaude:()=>{modelCalls++;return reply;},
+      rulesOnly:()=>scenario==='error'?undefined:{
+        mode:scenario==='stale'?'stale':'observe',scope:'unanswered-model-symbols',
+      },
+      now:()=>new Date(now-1000*(5-i)),
+    });
+    assert.equal(modelCalls,duplicate?0:1);
+    assert.equal(failed,['stale','error'].includes(scenario));
+    if(scenario==='legacy')delete health.unansweredRules;
+    else assert.equal(health.unansweredRules,scenario);
+    const raw=JSON.stringify(health);
+    assert.doesNotMatch(raw,/005930|000660|no-real-file|scope/);
+    assert.deepEqual(parseKrxHealth(JSON.parse(raw),{now}),health);
+    const {record}=parseFlowImport(JSON.parse(raw),{now});
+    assert.match(record.status,label);
+    assert.deepEqual(record.rows,[]);
+    const element=ui['ops-health-file'];
+    element.files=[{size:Buffer.byteLength(raw),text:async()=>raw}];
+    await element.listeners.change();
+    assert.match(ui['ops-health-scheduled'].textContent,label);
+    assert.match(ui['ops-health-scheduled'].textContent,/요청 2종목 \/ 의견 1종목/);
+    for(const bad of [
+      {...health,unansweredRules:'unsafe'},
+      {...health,unansweredRules:{state:'complete',symbol:'005930'}},
+      {...health,state:'watched',modelReview:{requested:2,responded:2},unansweredRules:'complete'},
+    ])assert.throws(()=>parseKrxHealth(bad,{now}),/규칙 관찰 상태/);
+  }
+});

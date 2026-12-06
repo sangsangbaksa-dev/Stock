@@ -58,6 +58,7 @@ test('partial model responses cannot broaden fallback or vanish if scoped rules 
   assert.equal(failure.failed,true);
   assert.equal(failure.health.state,'partial-watch');
   assert.deepEqual(failure.health.modelReview,{requested:2,responded:1});
+  assert.equal(failure.health.unansweredRules,'error');
   assert.deepEqual(failure.result.fallback,{mode:'error'});
   const invalid=await runKrxAutoCycle({file:privateField,runClaude:()=>({...result,unansweredSymbols:['999999']}),
     rulesOnly:()=>assert.fail('unrequested scope must not write')});
@@ -92,6 +93,7 @@ for (const responded of [0,1]) for (const expired of [false,true]) {
     assert.deepEqual([modelCalls,rulesCalls],[1,1]);
     assert.deepEqual(cycle.health.modelReview,{requested:2,responded});
     assert.equal(cycle.failed,expired);
+    assert.equal(cycle.health.unansweredRules,expired?'stale':'complete');
     assert.equal(parsed.state,expired?'degraded':'completed');
     assert.deepEqual(parsed.attempts,[{mode:'normal',state:mode,ok:!expired}]);
     const artifact=JSON.parse(await readFile(cycle.result.fallback.file,'utf8'));

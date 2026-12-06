@@ -11,6 +11,22 @@ export function normaliseKrxModelReview(value,state) {
   return consistent?{requested,responded}:null;
 }
 
+const unansweredRulesLabels=new Map([
+  ['complete','미응답 종목 규칙 관찰 완료'],
+  ['recovered','미응답 종목 규칙 관찰 복구 완료'],
+  ['stale','미응답 종목의 최신 시세 부족 · 규칙 관찰 미완료'],
+  ['error','미응답 종목 규칙 관찰 실패'],
+]);
+const isPartial=state=>state==='partial-watch'||state==='no-opinion';
+
+export function normaliseKrxUnansweredRules(value,state) {
+  return isPartial(state)&&unansweredRulesLabels.has(value)?value:null;
+}
+
+export function krxUnansweredRulesLabel(value,state) {
+  return isPartial(state)?unansweredRulesLabels.get(value)??'미응답 종목 규칙 관찰 여부 미확인':'';
+}
+
 const hasText=value=>typeof value==='string'&&!!value.trim();
 export function krxObservationResponseSymbols(rows) {
   return new Set(rows.filter(row=>hasText(row.reason)&&hasText(row.invalidate)&&
