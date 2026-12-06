@@ -92,8 +92,8 @@ export function startOffice(doc,win,{fetcher=win.fetch.bind(win),makeScene=mount
     if(replay)stateText(el('replay-label'),(mode==='demo'?'예시':'기록')+' 재생 · '+time(replay.at)+' (한국시간)');
     const recent=state.events.at(-1);
     const recentScheduled=recent?.role?.startsWith('scheduled-');
-    const terminal=recent?.role==='session'||recentScheduled;
-    const closed=!all&&terminal&&recent.kind==='end',problem=!all&&terminal&&recent.kind==='error';
+    const terminalEvent=recent?.role==='session'||recentScheduled;
+    const closed=!all&&terminalEvent&&recent.kind==='end',problem=!all&&terminalEvent&&recent.kind==='error';
     const sessionIdle=recent?.role==='session'&&['start','idle'].includes(recent.kind);
     const active=state.agents.some(a=>['working','walking','talking'].includes(a.status));
     const badge=el('mode');
