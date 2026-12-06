@@ -28,7 +28,7 @@ async function fixture(t){
     runClaude:async()=>{model++;return {mode:'watched'};},rulesOnly:async(_path,{symbols}={})=>{
       fallback++;await save(join(dir,symbols?'0100Z.unanswered.rules.json':'0100Z.rules.json'),{...snapshot,observationOnly:true,engine:'local-rules',
         ...(symbols?{rows:symbols.map(symbol=>({...snapshot.rows[0],symbol})),ruleReport:{scope:'unanswered-model-symbols'}}:{})});
-      return {mode:'observe'};
+      return {mode:'observe',...(symbols?{scope:'unanswered-model-symbols'}:{})};
     }});
   return {root,dir,claims,file,run,counts:()=>({model,fallback})};
 }
