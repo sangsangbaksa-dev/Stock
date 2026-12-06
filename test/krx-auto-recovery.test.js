@@ -282,3 +282,20 @@ test('a marked full watch cannot silently downgrade when both dispatch fields ar
   await save(f.watch,{...legacy,dispatchTrace:{...v1,version:1}});
   assert.equal((await recoverKrxSlot(f.root,f.file,now)).action,'complete');
 });
+
+test('a competing same-slot claim or reversed dispatch times do not turn an unbound empty response into evidence for a particular roster',async t=>{
+  for(const kind of ['extra-claim','reversed-times','unreadable-claim','active-legacy-marker']){
+    const f=await bindingFixture(t);
+    // Unlike a nonempty watch, a historical standalone empty trace has no packet proof.
+    const trace={...f.stored.dispatchTrace,responseCount:0};
+    if(kind==='extra-claim')await save(join(f.claims,stamp+'-2.json'),{...f.claim,packetHash:'c'.repeat(64)});
+    if(kind==='reversed-times')Object.assign(trace,{startedAt:now.toISOString(),finishedAt:checkedAt});
+    if(kind==='unreadable-claim')await writeFile(join(f.claims,stamp+'-2.json'),'{');
+    if(kind==='active-legacy-marker')await mkdir(join(f.claims,'.automatic-follow-through'));
+    await save(join(f.dir,stamp+'.dispatch.json'),trace);
+    const cycle=await f.run();
+    assert.equal(cycle.health.state,'rules',kind);
+    assert.equal(cycle.health.modelReview,undefined,kind);
+    assert.deepEqual(f.counts(),{model:0,fallback:1},kind);
+  }
+});
