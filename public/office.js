@@ -1,3 +1,4 @@
+import {mountOfficeTerminal} from './office-terminal.js';
 import {mountOfficeChat} from './office-chat.js';
 import {mountOfficeScene} from './office-scene.js';
 import {officeRoles,officeRole,eventLabels,statusLabels,readOfficeSnapshot,officeRuns,reduceOffice,officeAllRuns,
@@ -13,6 +14,26 @@ export function startOffice(doc,win,{fetcher=win.fetch.bind(win),makeScene=mount
   let demoEpoch=0,demoMillis=0,clockAnchor=0,demoPaused=false,requesting=false,healthy=false,controller;
   let lastRenderedLog=null,lastRunList=null;
   const stateText=(node,msg)=>{if(node.textContent!==msg)node.textContent=msg;};
+  let view='scene',replaySource=null;
+  const setView=(next,{save=false,focus=false}={})=>{
+    view=next;
+    el('scene-view').hidden=next!=='scene';el('terminal').hidden=next!=='terminal';
+    for(const key of ['scene','terminal'])el('view-'+key).setAttribute('aria-pressed',String(key===next));
+    if(save){
+      const url=new URL(win.location.href);
+      if(next==='terminal')url.searchParams.set('view','terminal');
+      else if(url.searchParams.get('view')==='terminal')url.searchParams.delete('view');
+      win.history.replaceState(null,'',url);
+    }
+    if(focus)el('view-'+next).focus();
+  };
+  const terminal=mountOfficeTerminal(el('terminal'),{
+    onSelect(role){select(role);terminal.focusRole(role);},
+    onOffice(role){setView('scene',{save:true,focus:true});select(role);scene.focusRole?.(role);},
+    onEvent(event,source){inspectEvent(event,source);},
+  });
+  for(const key of ['scene','terminal'])el('view-'+key).addEventListener('click',()=>setView(key,{save:true}));
+  if(new URL(win.location.href).searchParams.get('view')==='terminal')setView('terminal');
   const chat=el('chat')?mountOfficeChat(el('chat')):null;
   const scene=makeScene(el('scene'),{onSelect:select,onInspect:role=>chat?.openDM(role)});
   const localLink=el('local-link');
@@ -33,6 +54,13 @@ export function startOffice(doc,win,{fetcher=win.fetch.bind(win),makeScene=mount
   function select(role){
     if(!officeRole.has(role))return;
     selected=role;render();
+  }
+  function inspectEvent(event,source){
+    const run=el('run').value;
+    if(!run)return;
+    replay={run,at:event.at,key:JSON.stringify(event)};
+    replaySource=source;selected=event.role;render();
+    if(replay)el('replay-exit').focus();
   }
   function selectedEvents(){
     if(mode==='demo'){
@@ -95,6 +123,7 @@ export function startOffice(doc,win,{fetcher=win.fetch.bind(win),makeScene=mount
     }
     scene.update({...visible,selected,paused:mode==='file'||!!replay||(mode==='demo'&&demoPaused)});
     chat?.update({mode:visible.mode,events:visible.events});
+    terminal.update(visible,selected,badge.textContent,[mode,run].join(':'));
     const runList=JSON.stringify([mode,...runs.map(([id])=>id)]);
     if(lastRunList!==runList){
       lastRunList=runList;
@@ -126,7 +155,7 @@ export function startOffice(doc,win,{fetcher=win.fetch.bind(win),makeScene=mount
       const key=JSON.stringify(event);
       name.setAttribute('aria-pressed',String(replay?.key===key));
       name.setAttribute('aria-label',name.textContent+' '+eventLabels[event.kind]+' '+time(event.at)+' 시점 보기');
-      name.addEventListener('click',()=>{replay={run,at:event.at,key};selected=event.role;render();el('replay-exit').focus();});
+      name.addEventListener('click',()=>inspectEvent(event,name));
       kind.textContent=eventLabels[event.kind];li.append(when,name,kind);log.append(li);
     }
     el('events').replaceChildren(log);
@@ -179,7 +208,7 @@ export function startOffice(doc,win,{fetcher=win.fetch.bind(win),makeScene=mount
   el('pause').addEventListener('click',()=>{render();demoPaused=!demoPaused;render();});
   el('live').addEventListener('click',()=>{if(!loopback)return;++fileRequest;imported=null;openMsg('');mode='live';runOverride='';replay=null;render();void refresh();});
   el('run').addEventListener('change',()=>{runOverride=el('run').value;replay=null;render();});
-  el('replay-exit').addEventListener('click',()=>{replay=null;render();el('filter').focus();});
+  el('replay-exit').addEventListener('click',()=>{replay=null;render();(replaySource?.isConnected&&replaySource.closest('[hidden]')===null?replaySource:el(view==='terminal'?'view-terminal':'filter')).focus();replaySource=null;});
   el('filter').addEventListener('change',render);
   doc.addEventListener('visibilitychange',refresh);
   const ticker=win.setInterval(()=>{if(!doc.hidden)render();},400);

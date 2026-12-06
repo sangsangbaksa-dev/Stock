@@ -584,5 +584,11 @@ export function mountOfficeScene(host,{onSelect,onInspect}={}){
     if(disposed)return;disposed=true;if(frameId!==null)win.cancelAnimationFrame(frameId);
     for(const off of listeners.splice(0))off();media?.removeEventListener?.('change',pref);io?.disconnect();ro?.disconnect();picks=[];staticCache=[];root.remove();
   }
-  update({});return {update,dispose};
+  function focusRole(key){
+    if(disposed||!seatFor.has(key))return;
+    chosen=key;
+    if(ctx){setFloor(seatFor.get(key).floor,false);focus=true;lastCache='';}
+    ui();measure();schedule();selector.focus();
+  }
+  update({});return {update,dispose,focusRole};
 }
