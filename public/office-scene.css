@@ -79,3 +79,7 @@
 .md-at-plan .plan-seat{fill:#8c9e94;stroke:#c6d0c4;stroke-width:.065}.md-at-plan .plan-target{fill:#edbb6a;stroke:#ffe3a3;stroke-width:.18}
 .md-at-plan .plan-needle{fill:#b3f3e3;stroke:#152b25;stroke-width:.14}
 @media(max-width:650px){.md-at-plan-card{width:163px;padding:4px 7px}.md-at-plan{bottom:7px;left:7px;max-width:min(163px,calc(50% - 14px))}}
+
+.md-atelier-reticle.md-at-acquired{border-color:#18372d;background:#f5d38b;box-shadow:0 0 0 2px #f5d38b}
+.md-at-aim{position:absolute;z-index:1;pointer-events:none;left:50%;top:calc(49% + 12px);transform:translateX(-50%);max-width:75%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:3px 8px;border-radius:4px;background:#17261ff0;color:#ffedbf;font:600 11px/1.4 system-ui,sans-serif}
+.md-at-transit .md-at-use:enabled{border-color:#c2cba6;background:#344b3d}
