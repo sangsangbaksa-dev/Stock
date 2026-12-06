@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {buildOfficeTerminal} from '../public/office-terminal.js';
+import {buildOfficeTerminal,filterOfficeTerminalSignals} from '../public/office-terminal.js';
 import {officeDemoEvents,officeRoles,reduceOffice,officeAllRuns} from '../public/office-state.js';
 
 const epoch=Date.parse('2026-12-05T00:00:00Z');
@@ -49,4 +49,22 @@ test('switching or aggregating sessions preserves their actual signals and exclu
   assert.equal(all.count,2);assert.equal(all.last,at(2));
   assert.equal(all.groups[0].rows.find(r=>r.role==='scheduled-normal').code,'stale');
   assert.equal(all.groups[4].rows.find(r=>r.role==='final-judge').code,'none');
+});
+
+test('filters inspect the whole visible window before applying the 12-row limit',()=>{
+  const entries=[{at:at(1),role:'krx-debate-pro',target:'risk-juror',kind:'handoff'},
+    ...Array.from({length:14},(_,i)=>({at:at(i+2),role:'krx-debate-con',kind:'work'}))];
+  assert.deepEqual(filterOfficeTerminalSignals(entries,{role:'risk-juror',kind:'handoff'}),{total:1,rows:[entries[0]]});
+  assert.deepEqual(filterOfficeTerminalSignals(entries,{role:'krx-debate-pro',kind:'work'}),{total:0,rows:[]});
+  const recent=filterOfficeTerminalSignals(entries);
+  assert.equal(recent.total,15);assert.equal(recent.rows.length,12);
+  assert.equal(recent.rows.at(0),entries.at(-1));
+});
+
+test('filter ignores stray targets on events other than handoff and cannot include outside-session data',()=>{
+  const events=[{at:at(1),run:'red',role:'risk-juror',kind:'work',target:'final-judge'},
+    {at:at(2),run:'blue',role:'final-judge',kind:'error'}];
+  const red=buildOfficeTerminal(reduceOffice(events,{run:'red',now:Date.parse(at(2))}));
+  assert.equal(red.count,1);
+  assert.deepEqual(filterOfficeTerminalSignals(red.signals,{role:'final-judge'}),{total:0,rows:[]});
 });
