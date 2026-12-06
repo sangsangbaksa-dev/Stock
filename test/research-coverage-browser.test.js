@@ -45,6 +45,14 @@ test('research flags synthetic gaps and then clears warnings on a complete run',
       await page.locator('#research-output').waitFor({state:'visible'});
       assert.equal(await quality.isVisible(),false);
       assert.equal(await page.locator('#research-results article').count(),8);
+      const shift=date=>'2990'+date.slice(4);
+      complete.inputKind='historical-unverified';
+      complete.calendar=Object.fromEntries(Object.entries(complete.calendar).map(([date,hours])=>[shift(date),hours]));
+      complete.holdoutStart=shift(complete.holdoutStart);
+      for(const day of complete.sessions)day.date=shift(day.date);
+      await page.locator('#research-file').setInputFiles({name:'future.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(complete))});
+      await page.getByText(/과거 자료는 한국시간 기준 장 마감/).waitFor();
+      assert.equal(await page.locator('#research-output').isVisible(),false);
       assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
       assert.deepEqual(errors,[]);
     }finally{await context.close();}

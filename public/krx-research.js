@@ -27,7 +27,7 @@ const ordered=(a,b)=>a<b?-1:a>b?1:0;
 const validCost=n=>rate(n)&&n<=MAX_COST;
 const modes=['fixed','momentum','matched','filtered'];
 
-function validate(input) {
+function validate(input,asOf) {
   const {initialKrw,feeBps,slippageBps,participationBps,sessions,calendar,holdoutStart,source,inputKind}=input??{};
   if(!Number.isSafeInteger(initialKrw)||initialKrw<10000||initialKrw>1e12||
     !validCost(feeBps)||!validCost(slippageBps)||feeBps+slippageBps===0||
@@ -46,6 +46,12 @@ function validate(input) {
   const cutoff=openDates.indexOf(holdoutStart);
   if(cutoff<LOOKBACK||sessions.length-cutoff<MIN_HOLDOUT)
     throw Error('평가 시작일 전 63거래일, 이후 최소 40거래일을 지정하세요.');
+  // Historical input cannot contain a session whose KST close is still ahead.
+  // A local clock is a sanity check, not proof of exchange data provenance.
+  const finalSession=krxReplaySession(dayStamp(last),calendar);
+  if(inputKind==='historical-unverified'&&finalSession&&
+    (!Number.isFinite(asOf)||finalSession.close>asOf))
+    throw Error('과거 자료는 한국시간 기준 장 마감이 지난 거래일까지 입력하세요.');
   let quoteRows=0,rosterRows=0;
   for(const row of sessions){
     if(!krxReplaySession(dayStamp(row.date),calendar)||!object(row.quotes)||!object(row.universe))
@@ -136,14 +142,14 @@ function metrics(book,initialKrw,simDate,commonFrames) {
     reconciled:reconcileKrxPaper(book,initialKrw)};
 }
 
-export function packKrxResearch(input) {
+export function packKrxResearch(input,{asOf=Date.now()}={}) {
   const restored=restoreKrxResearch(input);
-  validate(restored);
+  validate(restored,asOf);
   return compactValidatedKrxResearch(restored);
 }
 
-export function compareKrxResearch(input) {
-  const config=validate(restoreKrxResearch(input)),{sessions,cutoff,calendar,initialKrw}=config;
+export function compareKrxResearch(input,{asOf=Date.now()}={}) {
+  const config=validate(restoreKrxResearch(input),asOf),{sessions,cutoff,calendar,initialKrw}=config;
   const books=Object.fromEntries([1,2].flatMap(n=>modes.map(m=>[m+'-'+n,createBook(initialKrw)])));
   let lastWeek=null, commonFrames=0, skipped=0, weakBreadth=0, weakCoverage=0, totalRounds=0;
   let simDate=null, period=null, previousShared=null;

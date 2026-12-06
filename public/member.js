@@ -12,9 +12,9 @@ const messages={
   'account-changed':'다른 계정으로 로그인했습니다. 이전 계정의 초안은 적용하지 않았습니다.',
   'guide-conflict':'다른 기기에서 지침을 저장했습니다. 새 저장본을 확인한 뒤 다시 저장하세요.',
 };
-async function request(body,fetcher){
+async function request(body,fetcher,signal){
   try{
-    const r=await fetcher(endpoint,{method:body?'POST':'GET',cache:'no-store',credentials:'same-origin',
+    const r=await fetcher(endpoint,{method:body?'POST':'GET',cache:'no-store',credentials:'same-origin',...(signal?{signal}:{}),
       ...(body?{headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{})});
     const value=await r.json();
     return r.ok?value:{error:typeof value?.error==='string'?value.error:'unavailable'};
@@ -66,8 +66,19 @@ export function startHumanGuide(doc,win,fetcher=win.fetch.bind(win)){
   if(!editor||!status||!text||!signIn||!save||!refresh||!latest||!keep||!logout||!copyBtn||!download||
     !conflictPanel||!remoteText||!remoteTime||!restore)return;
   let stored=null,remote=null,previousDraft=null,dirty=false,busy=false,exporting=false,seq=0,conflicted=false;
+  let read=null,guarded=false,saving=false;
   const message=value=>{status.textContent=value;};
+  const warnLeaving=event=>{event.preventDefault();event.returnValue=true;};
+  const guardDraft=()=>{
+    // Keep private drafts in this tab's memory only. Clean pages should remain eligible for bfcache.
+    const needed=!!stored&&(dirty||saving||!!previousDraft);
+    if(needed===guarded)return;
+    guarded=needed;
+    if(needed)win.addEventListener?.('beforeunload',warnLeaving);
+    else win.removeEventListener?.('beforeunload',warnLeaving);
+  };
   const paint=()=>{
+    guardDraft();
     editor.hidden=!stored;signIn.hidden=!!stored;
     save.disabled=!dirty||conflicted||busy;logout.disabled=busy;refresh.disabled=busy;
     download.disabled=busy||exporting;
@@ -86,18 +97,25 @@ export function startHumanGuide(doc,win,fetcher=win.fetch.bind(win)){
   const clear=msg=>{stored=null;remote=null;previousDraft=null;dirty=false;conflicted=false;text.value='';paint();message(msg);};
   async function load({announce=false}={}){
     if(busy)return;
-    const turn=++seq;
-    const result=await request(null,fetcher);
-    if(turn!==seq)return;
-    if(current(result)){
-      if(!stored||stored.id!==result.id||!dirty||result.text===text.value){accept(result);return;}
-      if(result.revision!==stored.revision){
-        remote=result;conflicted=true;paint();message(copy('guide-conflict'));
-      }else if(announce){
-        message('새 저장본은 없습니다. 편집 중인 초안은 그대로 두었습니다.');
-      }
-    }else if(result.status==='signed-out')clear('로그인하면 같은 계정의 지침을 불러옵니다.');
-    else if(!stored||announce)message(copy(result.error));
+    // A slow read must survive the next poll. Writes, logout and explicit
+    // conflict choices still invalidate older reads via the sequence number.
+    if(read?.turn===seq){if(announce)read.announce=true;return read.promise;}
+    const pending={turn:++seq,announce};read=pending;
+    pending.promise=(async()=>{
+      const signal=win.AbortSignal?.timeout?.(60000);
+      const result=await request(null,fetcher,signal);
+      if(pending.turn!==seq)return;
+      if(current(result)){
+        if(!stored||stored.id!==result.id||!dirty||result.text===text.value){accept(result);return;}
+        if(result.revision!==stored.revision){
+          remote=result;conflicted=true;paint();message(copy('guide-conflict'));
+        }else if(pending.announce){
+          message('새 저장본은 없습니다. 편집 중인 초안은 그대로 두었습니다.');
+        }
+      }else if(result.status==='signed-out')clear('로그인하면 같은 계정의 지침을 불러옵니다.');
+      else if(!stored||pending.announce)message(copy(result.error));
+    })().finally(()=>{if(read===pending)read=null;});
+    return pending.promise;
   }
   text.addEventListener('input',()=>{previousDraft=null;dirty=!stored||text.value!==stored.text;paint();});
   refresh.addEventListener('click',()=>{void load({announce:true});});
@@ -121,10 +139,10 @@ export function startHumanGuide(doc,win,fetcher=win.fetch.bind(win)){
   save.addEventListener('click',async()=>{
     if(!stored||!dirty||conflicted||busy)return;
     const draft=text.value,turn=++seq;
-    busy=true;paint();message('모든 기기에 저장하는 중입니다.');
+    busy=saving=true;paint();message('모든 기기에 저장하는 중입니다.');
     const result=await request({action:'guide-save',accountId:stored.id,text:draft,revision:stored.revision},fetcher);
-    busy=false;
-    if(turn!==seq)return;
+    busy=saving=false;
+    if(turn!==seq){paint();return;}
     if(current(result)){
       const fresh=text.value;previousDraft=null;accept(result);
       if(fresh!==draft){text.value=fresh;dirty=fresh!==stored.text;paint();message('이전 초안을 저장했습니다. 새 편집분은 아직 저장되지 않았습니다.');}
@@ -177,6 +195,7 @@ export function startHumanGuide(doc,win,fetcher=win.fetch.bind(win)){
   });
   logout.addEventListener('click',async()=>{
     if(busy)return;
+    if((dirty||previousDraft)&&!win.confirm('로그아웃하면 이 탭에만 있는 미저장 초안이 사라집니다. 로그아웃할까요?'))return;
     seq++;busy=true;paint();
     const result=await request({action:'logout'},fetcher);
     busy=false;

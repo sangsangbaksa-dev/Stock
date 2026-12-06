@@ -196,3 +196,18 @@ test('an execution-day corporate action on an unowned candidate blocks the round
   assert.ok(result.variants['momentum-1'].fills>0,'a later planned round can fill');
   assert.ok(Object.values(result.variants).every(v=>!v.paused&&v.latestCommon));
 });
+
+
+test('past-data runs and packing refuse a session before its stated KST close',async()=>{
+  const {packKrxResearch}=await import('../public/krx-research.js');
+  const input=fixture(), last=input.sessions.at(-1).date;
+  input.calendar[last].close='14:45'; // Use the supplied early close, not a hard-coded 15:30.
+  const historical={...input,inputKind:'historical-unverified'};
+  const close=Date.parse(last+'T14:45:00+09:00');
+  for(const f of [packKrxResearch,compareKrxResearch]){
+    assert.throws(()=>f(historical,{asOf:close-1}),/장 마감이 지난 거래일/);
+    assert.doesNotThrow(()=>f(historical,{asOf:close}));
+    assert.doesNotThrow(()=>f(input,{asOf:close-60000}));
+  }
+  assert.throws(()=>compareKrxResearch(packKrxResearch(historical,{asOf:close}),{asOf:close-1}),/장 마감이 지난 거래일/);
+});
