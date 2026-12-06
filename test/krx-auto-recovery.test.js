@@ -1,5 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {execFile} from 'node:child_process';
+import {promisify} from 'node:util';
+import {saveRuleObservation} from '../lib/krx-fallback.js';
 import {createHash} from 'node:crypto';
 import {mkdtemp,mkdir,rm,writeFile,readFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
@@ -25,10 +28,9 @@ async function fixture(t){
   let model=0,fallback=0;
   const run=()=>runKrxAutoCycle({now:()=>now,checkMarket:()=>({mode:'duplicate',file}),
     recoverDuplicate:(name,at)=>recoverKrxSlot(root,name,at),
-    runClaude:async()=>{model++;return {mode:'watched'};},rulesOnly:async(_path,{symbols}={})=>{
-      fallback++;await save(join(dir,symbols?'0100Z.unanswered.rules.json':'0100Z.rules.json'),{...snapshot,observationOnly:true,engine:'local-rules',
-        ...(symbols?{rows:symbols.map(symbol=>({...snapshot.rows[0],symbol})),ruleReport:{scope:'unanswered-model-symbols'}}:{})});
-      return {mode:'observe',...(symbols?{scope:'unanswered-model-symbols'}:{})};
+    runClaude:async()=>{model++;return {mode:'watched'};},rulesOnly:async(path,options)=>{
+      fallback++;
+      return saveRuleObservation(path,{...options,now});
     }});
   return {root,dir,claims,file,run,counts:()=>({model,fallback})};
 }
@@ -194,6 +196,43 @@ test('bound watch restart accepts only corroborated full and partial scopes',asy
     }
   }
 });
+test('a fresh process repairs a legacy scoped file whose observed quote was missing',async t=>{
+  const f=await bindingFixture(t,true);
+  await save(f.watch,f.stored);
+  const result=await saveRuleObservation(f.file,{now,symbols:['000660']});
+  const stale=JSON.parse(await readFile(result.file,'utf8'));
+  stale.rows[0].quoteAt=null;
+  stale.ruleReport.counts.fresh=0;
+  stale.ruleReport.counts.missingQuote=1;
+  await save(result.file,stale); // Legacy files may say complete/observe despite missing prices.
+  const evaluate=`
+    import {recoverKrxSlot} from './lib/krx-auto-recovery.js';
+    import {runKrxAutoCycle} from './lib/krx-auto-cycle.js';
+    import {saveRuleObservation} from './lib/krx-fallback.js';
+    const [root,file,stamp]=process.argv.slice(1),now=()=>new Date(stamp);
+    let calls=0;
+    const cycle=await runKrxAutoCycle({now,checkMarket:()=>({mode:'duplicate',file}),
+      recoverDuplicate:(name,at)=>recoverKrxSlot(root,name,at),
+      runClaude:()=>{calls++;throw Error('do not dispatch on restart');},
+      rulesOnly:(name,options)=>saveRuleObservation(name,{...options,now:now()})});
+    console.log(JSON.stringify({calls,cycle}));
+  `;
+  const restart=async()=>JSON.parse((await promisify(execFile)(process.execPath,
+    ['--input-type=module','--eval',evaluate,f.root,f.file,now.toISOString()])).stdout);
+  const recovered=await restart();
+  assert.equal(recovered.calls,0);
+  assert.equal(recovered.cycle.failed,false);
+  assert.equal(recovered.cycle.result.recovered,'scoped-rules');
+  assert.deepEqual(recovered.cycle.health.modelReview,{requested:2,responded:1});
+  const repaired=JSON.parse(await readFile(result.file,'utf8'));
+  assert.equal(repaired.state,'complete');
+  assert.equal(repaired.rows[0].quoteAt,f.stored.rows[1].quoteAt);
+  assert.equal(await readFile(f.watch,'utf8'),JSON.stringify(f.stored));
+  const next=await restart();
+  assert.equal(next.calls,0);
+  assert.equal(next.cycle.health.state,'duplicate');
+});
+
 test('same-slot cross-attached and ambiguous modern watches fall back to rules without rewriting or resending',async t=>{
   const changes=[
     s=>{s.dispatchTrace.dispatchId='2'.repeat(32);},

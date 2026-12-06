@@ -100,6 +100,34 @@ for (const responded of [0,1]) for (const expired of [false,true]) {
     assert.deepEqual(artifact.rows.map(row=>row.symbol),missing);
   });
 }
+test('a fresh packet with one expired quote cannot complete unanswered-name coverage',async t=>{
+  const dir=await mkdtemp(join(tmpdir(),'krx-scoped-quote-expiry-'));
+  t.after(()=>rm(dir,{recursive:true,force:true}));
+  const file=join(dir,'slot.json'),symbols=['005930','000660','035420'];
+  let time=Date.parse('2026-12-04T01:32:00Z'),calls=0,cycle;
+  const now=()=>new Date(time),checkedAt=now().toISOString();
+  const rows=symbols.map((symbol,i)=>({symbol,currentBps:800,route:'skip',sector:'test',
+    quoteAt:i===1?'2026-12-04T01:30:00.000Z':checkedAt}));
+  await writeFile(file,JSON.stringify({draft:{version:1,market:'KRX',reviewPolicy:krxReviewPolicy,
+    state:'complete',checkedAt,rows}}));
+  const receipt=await runKrxScheduledTick({now,run:async()=>{
+    cycle=await runKrxAutoCycle({now,checkMarket:()=>({mode:'observe',file}),
+      runClaude:()=>{
+        calls++;time=Date.parse('2026-12-04T02:00:15.000Z');
+        return {mode:'partial-watch',modelReview:{requested:3,responded:1},symbols,unansweredSymbols:symbols.slice(1)};
+      },rulesOnly:(path,options)=>saveRuleObservation(path,{...options,now:now()})});
+    return {exitCode:cycle.failed?1:0,result:{...cycle.result,health:cycle.health,statusSaved:true}};
+  }});
+  assert.equal(calls,1);
+  assert.equal(receipt.state,'degraded');
+  assert.deepEqual(cycle.health.modelReview,{requested:3,responded:1});
+  const artifact=JSON.parse(await readFile(cycle.result.fallback.file,'utf8'));
+  assert.deepEqual(artifact.rows.map(row=>[row.symbol,row.quoteAt]),[[symbols[1],null],[symbols[2],checkedAt]]);
+  assert.equal(artifact.ruleReport.counts.fresh,1);
+  assert.equal(artifact.ruleReport.counts.missingQuote,1);
+  assert.equal(artifact.state,'error');
+});
+
 test('scoped recovery never claims completion on expired, missing or unscoped evidence',async()=>{
   const review={requested:2,responded:1};
   for(const candidate of [undefined,{mode:'observe'},{mode:'stale',scope:'unanswered-model-symbols'},
