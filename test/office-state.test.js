@@ -190,3 +190,13 @@ test('office circulation: bounded shared landing model, adjacent switchbacks and
   assert.ok(pose(.41).z<pose(0).z);assert.ok(pose(.59).x>pose(.41).x);assert.ok(pose(1).z>pose(.59).z);
   assert.ok(Math.abs(pose(.44).elevation-pose(.56).elevation)<1e-7);
 });
+
+test('office entrance admits the continuous front aisle, not the shaft, the stair void or the guardrail',async()=>{
+  const {officeWalkable}=await import('../public/office-scene.js');
+  for(const floor of [1,2,3]){
+    for(let i=0;i<=108;i++)assert.ok(officeWalkable(.28+i/10,3.92,floor),'open approach '+floor+'/'+i);
+    for(const [x,z] of [[7.25,2.5],[8.18,0],[9.62,1],[11.13,2.15],[11.13,4.6],[12,3.5],[-8,3],[0,5],[NaN,3],[11,Infinity]])assert.equal(officeWalkable(x,z,floor),false);
+    assert.equal(officeWalkable(11.13,3.55,floor),true);
+  }
+  assert.equal(officeWalkable(0,3.92,4),false);
+});

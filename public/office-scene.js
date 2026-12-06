@@ -242,7 +242,7 @@ function stairFlight(out,rise){
   beam(out,P(left-.57,end+.73,turn-.55),P(right+.57,end+.73,turn-.55),.035,'#baaa8b');
 }
 const stairMeshes={actual:[],overview:[]};stairFlight(stairMeshes.actual,physicalRise);stairFlight(stairMeshes.overview,levelStep);
-function landing(out,index,theme){
+function landing(out,doors,index,theme){
   // The slab stops at the stairwell: adjacent storeys share an open vertical void.
   box(out,9.76,-.27,3.65,4.72,.28,2.08,'#7d8c81');
   box(out,9.76,.007,3.65,4.70,.035,2.05,'#cfccb9');
@@ -259,8 +259,8 @@ function landing(out,index,theme){
   for(const x of [liftX-.88,liftX+.88])box(out,x,.04,1.92,.12,2.42,1.34,'#a9b8aa');
   box(out,liftX,2.34,2.59,1.85,.22,.21,'#62766d');
   for(const sign of [-1,1]){
-    box(out,liftX+sign*.38,.05,2.44,.745,2.21,.08,sign>0?'#acbbb0':'#b8c7bc');
-    box(out,liftX+sign*.745,.06,2.50,.036,2.20,.036,'#71867c');
+    box(doors,liftX+sign*.38,.05,2.44,.745,2.21,.08,sign>0?'#acbbb0':'#b8c7bc');
+    box(doors,liftX+sign*.745,.06,2.50,.036,2.20,.036,'#71867c');
   }
   box(out,liftX,.025,2.59,1.64,.046,.16,'#ded1a8');
   box(out,liftX+.92,.96,2.49,.16,.34,.046,'#536963');
@@ -333,14 +333,17 @@ function level(index){
   box(walls,-1.7,.61,-4.49,10.72,.105,.27,theme.wood);
   box(walls,5.18,1.02,-4.55,3.66,1.29,.10,theme.accent);
   for(const px of [-7.06,7.04])box(walls,px,.04,-4.43,.23,2.66,.24,'#9caaa0');
-  // Small architectural accents differ by floor, including a real lift door.
-  box(walls,-7.28,.06,3.10,.12,2.23,1.79,'#44544f');
-  for(const dz of [-.4,.4])box(walls,-7.205,.09,3.1+dz,.05,2.1,.76,'#8d9e97');
-  box(walls,-7.15,1.03,2.02,.10,.18,.10,'#d7cba2');
+  // West wall: a shallow noticeboard, deliberately distinct from the east lift.
+  box(walls,-7.28,.99,3.10,.12,1.00,2.03,theme.wood);
+  box(walls,-7.20,1.04,3.10,.035,.88,1.90,'#ac9979');
+  for(const [j,z] of [2.53,3.02,3.54].entries()){
+    box(walls,-7.17,1.19+j%2*.09,z,.018,.52,.35,j===1?'#c2cfbc':'#dfd2af');
+    box(walls,-7.15,1.65+j%2*.09,z,.01,.03,.036,'#855f48');
+  }
   shelf(props,5.64,-4.08);
   plant(props,6.55,-3.18,.82);
   plant(props,-6.48,.04,.72);
-  // Slim architectural panels frame the lift and indicate the floor's identity.
+  // Slim architectural panels frame the noticeboard and indicate the floor's identity.
   for(let j=0;j<9;j++){box(walls,-7.21,.15,.55+j*.09,.12,1.94,.038,j%2?theme.wood:'#ac987d');}
   box(walls,-7.14,1.40,1.41,.06,.26,.15,theme.accent);
   const entries=seats.filter(s=>s.floor===index);
@@ -370,7 +373,7 @@ function level(index){
     box(props,-4.96,.07,2.02,.98,.08,.61,'#738276');box(props,-4.96,.13,2.02,.45,.75,.35,'#78897f');
     box(props,-4.96,.88,2.02,1.75,.11,.97,'#c0a481');plant(props,-6.37,3.61,.82);
   }
-  const core=[];landing(core,index,theme);floorFeature(props,index);
+  const core=[],doors=[];landing(core,doors,index,theme);floorFeature(props,index);
   const interior=[];
   const ivory='#c5cac2';
   // A closed shell for walking only. The overview removes these two external
@@ -392,9 +395,21 @@ function level(index){
   for(const x of [-4.9,-.6,3.8])for(const z of [-1.9,2.3]){
     ceiling(x,2.83,z,2.11,.36,'#b3bdb1');ceiling(x,2.80,z,2.00,.26,'#fffbe5');
   }
-  return {slab,tile,walls,props,interior,core};
+  return {slab,tile,walls,props,interior,core,doors};
 }
-const geometry=[level(1),level(2),level(3)];
+const lowerFlight=stairMeshes.actual.map(f=>({...f,
+  vertices:f.vertices.map(([x,y,z])=>[x,y-physicalRise,z]),center:[f.center[0],f.center[1]-physicalRise,f.center[2]]}));
+const geometry=[1,2,3].map(id=>{
+  const g=level(id),current=[...g.props,...g.core],upper=id<3?stairMeshes.actual:[],below=id>1?lowerFlight:[];
+  // Mesh topology is immutable. Only project when the camera changes.
+  g.fixed={
+    all:[...current,...g.doors,...(id<3?stairMeshes.overview:[])],
+    floor:[...current,...g.doors,...upper],
+    walk:[...current,...g.doors,...upper,...below],
+    corridor:[...current,...g.doors,...upper],
+    lift:[...current,...upper],
+  };return g;
+});
 const angleViews=[.49,.70,.90];
 function ortho(w,h,rotation,all,floor,focus){
   const a=Math.sin(angleViews[rotation]),b=Math.cos(angleViews[rotation]),pitch=all?.34:.575,c=Math.cos(pitch),d=Math.sin(pitch);
@@ -488,13 +503,18 @@ function collides(x,z,floor){
     floor===3&&inRect(1.07,1.73,1.58,1.25))return true;
   return floor===1?inRect(-3.72,2.14,.96,.69):floor===2?(inRect(-3.30,2.48,1.69,.63)||inRect(-3.34,1.24,1.04,.59)):(inRect(-4.96,2.02,1.10,.72)||inRect(-6.37,3.61,.59,.59));
 }
+// A floor visitor may enter the east landing only via the front aisle. The
+// open stairwell and shaft cannot be entered without an explicit trip.
+export function officeWalkable(x,z,floor){
+  return atFloor(floor)&&Number.isFinite(x)&&Number.isFinite(z)&&!collides(x,z,floor);
+}
 function advance(eye,input,dt,floor){
   const forward=Number(input.has('forward'))-Number(input.has('back')),strafe=Number(input.has('right'))-Number(input.has('left'));
   eye.yaw+=(Number(input.has('turnR'))-Number(input.has('turnL')))*dt*1.65;
   if(forward||strafe){
     const sy=Math.sin(eye.yaw),cy=Math.cos(eye.yaw),speed=dt*2.9/Math.hypot(strafe,forward);
     const x=eye.x+(forward*sy+strafe*cy)*speed,z=eye.z+(-forward*cy+strafe*sy)*speed;
-    if(!collides(x,eye.z,floor))eye.x=x;if(!collides(eye.x,z,floor))eye.z=z;
+    if(officeWalkable(x,eye.z,floor))eye.x=x;if(officeWalkable(eye.x,z,floor))eye.z=z;
   }
   if(eye.jump>0||eye.vy>0){eye.vy-=dt*10.5;eye.jump=Math.max(0,eye.jump+eye.vy*dt);if(!eye.jump)eye.vy=0;}
 }
@@ -561,7 +581,7 @@ export function mountOfficeScene(host,{onSelect,onInspect}={}){
   let ctx=null;try{ctx=canvas.getContext('2d');}catch{/* Role selection still works. */}
   fallback.hidden=!!ctx;for(const b of [allBtn,walkBtn,orbitBtn,focusBtn,...floorButtons])b.disabled=!ctx;
   const media=win.matchMedia?.('(prefers-reduced-motion: reduce)'),now=()=>win.performance?.now?.()??Date.now();
-  let trip=null,tripAt=0,dock='',notice='';
+  let trip=null,tripTimer=null,tripAt=0,dock='',notice='';
   let state=safeState(),view='all',floor=1,rotation=0,chosen='session',focus=false,monOpen=false,eye=freshEye(),
     disposed=false,visible=true,frameId=null,lastDraw=-Infinity,dirty=true,width=0,height=0,ratio=1,
     stateKey='',prior=new Map(),starts=new Map(),lastHand=null,handAt=-Infinity,picks=[],hover='',drag=null,cancelClick=false,lastCache='',staticCache=[];
@@ -608,9 +628,13 @@ export function mountOfficeScene(host,{onSelect,onInspect}={}){
     if(!w||!h)return;
     if(w!==width||h!==height||r!==ratio){width=w;height=h;ratio=r;canvas.width=Math.round(w*r);canvas.height=Math.round(h*r);lastCache='';schedule();}
   }
+  function cancelTrip(){
+    if(tripTimer!==null)win.clearTimeout(tripTimer);
+    tripTimer=null;trip=null;
+  }
   function setFloor(n,asWalk=view==='walk'){
     if(n<1||n>3)return;
-    trip=null;dock='';notice='';floor=n;view=asWalk?'walk':'floor';focus=false;eye=freshEye();down.clear();hover='';lastCache='';ui();schedule();
+    cancelTrip();dock='';notice='';floor=n;view=asWalk?'walk':'floor';focus=false;eye=freshEye();down.clear();hover='';lastCache='';ui();schedule();
   }
   function approach(method){
     if(trip||view!=='walk')return;
@@ -619,16 +643,22 @@ export function mountOfficeScene(host,{onSelect,onInspect}={}){
     monOpen=false;down.clear();drag=null;hover='';lastCache='';ui();schedule();
   }
   function arrive(){
-    if(!trip)return;const ended=trip,up=ended.to>ended.from;
+    if(!trip)return;const ended=trip,up=ended.to>ended.from,refocus=doc.activeElement===skip;
     setFloor(ended.to,true);dock=ended.method;
     eye={...freshEye(),x:dock==='lift'?liftX:up?stairLayout.right:stairLayout.left,z:3.55,yaw:-Math.PI/2,pitch:-.06};
-    notice=floor+'층 '+floors[floor-1].name+' 도착.';ui();schedule();canvas.focus({preventScroll:true});
+    notice=floor+'층 '+floors[floor-1].name+' 도착.';ui();schedule();
+    // Arriving while a visitor is reading the terminal/chat must never steal focus.
+    if(refocus&&root.getClientRects().length)canvas.focus({preventScroll:true});
   }
   function go(to,method){
     if(trip||view!=='walk')return;
     const plan=officeTrip(floor,to,method);if(!plan)return;
     trip=plan;tripAt=now();dock=method;monOpen=false;down.clear();drag=null;hover='';notice=floor+'층에서 '+to+'층으로 이동합니다.';
-    picks=[];lastCache='';ui();if(media?.matches)arrive();else {schedule();canvas.focus({preventScroll:true});}
+    picks=[];lastCache='';ui();canvas.focus({preventScroll:true});
+    if(media?.matches){arrive();return;}
+    // Rendering can pause offscreen or behind the terminal. The trip cannot.
+    tripTimer=win.setTimeout(()=>{if(!disposed&&trip===plan)arrive();},plan.duration);
+    schedule();
   }
   function setSelected(k,emit=true){
     if(!seatFor.has(k))return;chosen=k;
@@ -649,7 +679,7 @@ export function mountOfficeScene(host,{onSelect,onInspect}={}){
   }
   function returnFocus(){monOpen=false;ui();(monitorReturn??monBtn).focus();monitorReturn=null;}
   function jump(){if(!trip&&view==='walk'&&eye.jump<=0&&eye.vy===0){eye.vy=3.75;schedule();}}
-  listen(allBtn,'click',()=>{trip=null;dock='';notice='';view='all';focus=false;down.clear();hover='';lastCache='';ui();schedule();});
+  listen(allBtn,'click',()=>{cancelTrip();dock='';notice='';view='all';focus=false;down.clear();hover='';lastCache='';ui();schedule();});
   listen(walkBtn,'click',()=>{if(trip)return;floor=view==='all'?seatFor.get(chosen)?.floor??1:floor;setFloor(floor,true);canvas.focus({preventScroll:true});});
   for(const [i,b] of floorButtons.entries())listen(b,'click',()=>{if(view==='walk')go(i+1,'lift');else setFloor(i+1);});
   listen(stairs,'click',()=>approach('stairs'));listen(lift,'click',()=>approach('lift'));
@@ -698,7 +728,7 @@ export function mountOfficeScene(host,{onSelect,onInspect}={}){
   listen(canvas,'pointerleave',()=>{if(hover){hover='';schedule();}});
   listen(canvas,'click',e=>{if(cancelClick){cancelClick=false;return;}const k=pickAt(e);if(k)inspect(k);});
   listen(doc,'visibilitychange',()=>{if(doc.visibilityState==='hidden')down.clear();else{measure();schedule();}});
-  const pref=()=>schedule();media?.addEventListener?.('change',pref);
+  const pref=()=>{if(trip&&media?.matches)arrive();else schedule();};media?.addEventListener?.('change',pref);
   const ro=win.ResizeObserver?new win.ResizeObserver(measure):null;ro?.observe(stage);if(!ro)listen(win,'resize',measure);
   const io=win.IntersectionObserver?new win.IntersectionObserver(entries=>{visible=entries.some(e=>e.isIntersecting);if(visible){measure();schedule();}else down.clear();}):null;io?.observe(stage);
 
@@ -718,8 +748,7 @@ export function mountOfficeScene(host,{onSelect,onInspect}={}){
     if(lastCache!==camKey){
       lastCache=camKey;staticCache=ids.map(id=>{
         const y=all?(id-1)*levelStep:trip?(id-base)*physicalRise:0,g=geometry[id-1];
-        const fixed=[...g.props,...g.core,...(id<3?(all?stairMeshes.overview:stairMeshes.actual):[])];
-        if(walk&&!trip&&id>1)for(const f of stairMeshes.actual){fixed.push({...f,vertices:f.vertices.map(([x,h,z])=>[x,h-physicalRise,z]),center:[f.center[0],f.center[1]-physicalRise,f.center[2]]});}
+        const fixed=g.fixed[all?'all':!walk?'floor':!trip?'walk':trip.method==='lift'&&(id===trip.from||id===trip.to)?'lift':'corridor'];
         return {id,y,shell:(walk?[g.interior,g.slab,g.tile,g.walls]:[g.slab,g.tile,g.walls]).map(m=>surfaces(m,camera,y,false)),props:surfaces(fixed,camera,y)};
       });
     }
@@ -779,7 +808,7 @@ export function mountOfficeScene(host,{onSelect,onInspect}={}){
     ui();measure();schedule();
   }
   function dispose(){
-    if(disposed)return;disposed=true;if(frameId!==null)win.cancelAnimationFrame(frameId);
+    if(disposed)return;disposed=true;cancelTrip();if(frameId!==null)win.cancelAnimationFrame(frameId);
     for(const off of listeners.splice(0))off();media?.removeEventListener?.('change',pref);io?.disconnect();ro?.disconnect();picks=[];staticCache=[];root.remove();
   }
   function focusRole(key){
