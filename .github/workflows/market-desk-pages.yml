@@ -6,6 +6,8 @@ on:
       - 'scripts/build-pages.mjs'
       - 'scripts/market-desk-pages-status.mjs'
       - 'test/pages-mirror.test.js'
+      - 'test/krx-comparison-execution.test.js'
+      - 'test/paper-performance-presentation.test.js'
       - 'test/member-account.test.js'
       - 'test/krx-agent-review.test.js'
       - 'test/flow-krx.test.js'
@@ -24,6 +26,8 @@ on:
       - 'scripts/build-pages.mjs'
       - 'scripts/market-desk-pages-status.mjs'
       - 'test/pages-mirror.test.js'
+      - 'test/krx-comparison-execution.test.js'
+      - 'test/paper-performance-presentation.test.js'
       - 'test/member-account.test.js'
       - 'test/krx-agent-review.test.js'
       - 'test/flow-krx.test.js'
@@ -54,7 +58,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-      - run: node build.mjs && node --test test/pages-mirror.test.js test/member-account.test.js test/krx-agent-review.test.js test/flow-krx.test.js && node scripts/build-pages.mjs _site
+      - run: node build.mjs && node --test test/krx-comparison-execution.test.js test/paper-performance-presentation.test.js test/pages-mirror.test.js test/member-account.test.js test/krx-agent-review.test.js test/flow-krx.test.js && node scripts/build-pages.mjs _site
       - id: pages
         if: github.repository == 'sangsangbaksa-dev/Stock' && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         env:
