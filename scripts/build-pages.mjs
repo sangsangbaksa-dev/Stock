@@ -12,10 +12,11 @@ const assets=[
   'krx-budget.js','krx-coverage.js','krx-dispatch-record.js','krx-health.js','krx-holding-sweep-record.js','krx-industry.js',
   'krx-paper-execution.js','krx-paper-week-evidence.js','krx-result.js','krx-review-roles.js','krx-scheduler-report.js',
   'krx-subinterval-drawdown.js','krx-sweep.js','krx-watch-status.js','landing.css','landing.html',
-  'landing.js','desk-menu.css','market-desk-guide.md','market-scope.js','navigation.js','office.html','office.css','office.js',
+  'landing.js','desk-menu.css','desk-menu.js','desktop-legacy.js','market-desk-guide.md','market-scope.js','navigation.js','office.html','office.css','office.js',
   'office-state.js','office-terminal.js','office-terminal.css','office-chat.js','office-chat.css','office-scene.js','office-scene.css','ops-budget-receipt-panel.js',
   'ops-observation-policy.js','performance-attribution.js','style.css','teams.js','trade-case.js',
-  'universe.css','universe.js',
+  'universe.css','universe.js','research.html','research.css','research.js',
+  'krx-research.js','krx-research-demo.js','krx-research-worker.js','krx-research-format.js',
 ];
 const base='/Stock/',prod='https://stock-market-desk-phi.vercel.app/';
 const status='GitHub Pages 미러 · 정적 읽기 전용';
@@ -69,6 +70,9 @@ function transform(file,value){
       "async function refresh(){\n  server={mode:'setup',market:'KRX'};\n  render();\n}");
     // No production-origin legacy cleanup or storage reads on this mirror.
     value=unique(value,'getStorage:()=>window.localStorage','getStorage:()=>({removeItem(){}})');
+  }else if(file==='navigation.js'){
+    // Pages project paths share an origin: do not run production-origin cleanup.
+    value=unique(value,'removeLegacy(()=>win.localStorage)','removeLegacy(()=>({removeItem(){}}))');
   }else if(file==='krx-health.js'){
     // Project paths on a Pages owner hostname share an origin. Scope evidence to
     // this panel instance, including clear/merge bookkeeping, not that origin.

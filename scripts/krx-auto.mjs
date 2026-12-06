@@ -52,6 +52,7 @@ if (extra.length||file?.startsWith('--')) {
   if (failed) {
     console.error(health.state==='feed-blocked'?'자동 이용 권한이 확인된 시세원이 없어 조회하지 않았습니다.':
       health.state==='check-error'?'시세 점검이 실패했습니다. 같은 슬롯은 재시도할 수 있습니다.':
+      result.fallback?.mode==='stale'?'미응답 종목의 최신 시세가 부족하거나 만료됐습니다. 모델 응답 수는 유지되지만 이번 회차의 보완 점검은 미완료입니다.':
       '규칙 관찰 파일을 만들지 못했습니다. 입력한 점검 파일과 로컬 저장 권한을 확인하세요.');
     process.exitCode=1;
   }

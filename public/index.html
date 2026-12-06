@@ -7,13 +7,13 @@
 <title>Market Desk · 한국 주식 분석실</title>
 <link rel="stylesheet" href="/style.css">
 <link rel="stylesheet" href="/desk-menu.css">
+<script type="module" src="/desk-menu.js"></script>
 <link rel="stylesheet" href="/flow-krx.css">
 <link rel="stylesheet" href="/universe.css">
 <link rel="stylesheet" href="/guide.css">
 <link rel="stylesheet" href="/commands.css">
 <link rel="stylesheet" href="/account.css">
 <script type="module" src="/navigation.js"></script>
-<script type="module" src="/app.js"></script>
 <script type="module" src="/commands.js"></script>
 <script type="module" src="/account.js"></script>
 <script type="module" src="/member.js"></script>
@@ -31,6 +31,7 @@
       <div class="desk-more-links">
         <a data-desk-route="latest-decision" href="/?view=latest-decision">최근 판단</a>
         <a data-desk-route="comparison" href="/?view=comparison">전략 비교</a>
+        <a href="/research.html">전략 실험실</a>
         <a data-desk-route="portfolio" href="/?view=portfolio">투자 기록</a>
         <a data-desk-route="team" href="/?view=team">분석팀</a>
         <a data-desk-route="ops" href="/?view=ops">운영</a>
@@ -44,6 +45,7 @@
   <span id="mode" class="mode">연결 확인</span>
 </header>
 <main id="desk-main" tabindex="-1">
+  <p id="desk-runtime-error" role="status" hidden>운용 화면을 불러오지 못했습니다. <button id="desk-runtime-reload" type="button">다시 불러오기</button></p>
   <div class="desk-view" data-desk-view="overview">
   <section class="hero">
     <div><div class="eyebrow">CLAUDE RESEARCH DESK</div><h1 data-view-heading tabindex="-1">운용 현황<span>.</span></h1><p>한국 주식 전체를 대상으로, 연결된 종목과 터미널에서 검토한 모의 판단 및 원화 성과를 확인합니다.</p></div>
@@ -251,10 +253,19 @@ npm run kr:schedule -- --status</code></pre>
             <button id="human-guide-copy" type="button">편집 중 지침 복사</button>
             <button id="human-guide-download" type="button">저장본 Markdown 받기</button>
             <button id="human-guide-refresh" type="button">저장본 다시 확인</button>
-            <button id="human-guide-use-latest" type="button" hidden>최신 저장본으로 바꾸기</button>
-            <button id="human-guide-keep-draft" type="button" hidden>내 초안으로 편집 계속</button>
             <button id="human-guide-logout" type="button">로그아웃</button>
           </div>
+          <section id="human-guide-conflict" class="human-guide-conflict" aria-labelledby="human-guide-conflict-title" hidden>
+            <h3 id="human-guide-conflict-title">다른 기기에서 저장했어요</h3>
+            <p>위쪽에는 이 탭의 초안이 남아 있습니다. 아래 저장본과 비교한 뒤 선택하세요.</p>
+            <p id="human-guide-remote-time"></p>
+            <pre id="human-guide-remote-text" aria-label="다른 기기의 최신 저장본" tabindex="0"></pre>
+            <div class="commands-actions">
+              <button id="human-guide-use-latest" type="button">최신 저장본 열기</button>
+              <button id="human-guide-keep-draft" type="button">내 초안 유지</button>
+            </div>
+          </section>
+          <button id="human-guide-restore-draft" class="account-link human-guide-restore" type="button" hidden>바꾸기 전 내 초안 되돌리기</button>
         </div>
       </section>
     </section>
