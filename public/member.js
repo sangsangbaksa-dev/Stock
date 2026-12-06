@@ -28,18 +28,17 @@ const kst=stamp=>new Intl.DateTimeFormat('ko-KR',{timeZone:'Asia/Seoul',month:'l
 
 export function startMemberLanding(doc,win,fetcher=win.fetch.bind(win)){
   const form=doc.getElementById('member-form'),id=doc.getElementById('member-id'),pass=doc.getElementById('member-password'),
-    status=doc.getElementById('member-form-state'),link=doc.getElementById('member-open-guide');
-  if(!form||!id||!pass||!status||!link)return;
+    status=doc.getElementById('member-form-state'),link=doc.getElementById('member-open-guide'),
+    create=doc.getElementById('member-create');
+  if(!form||!id||!pass||!status||!link||!create)return;
   const controls=doc.getElementById('member-form-controls');
   if(controls)controls.disabled=false;
-  const buttons=[...form.querySelectorAll('button[type=submit]')];
+  const buttons=[...form.querySelectorAll('button[type=submit]'),create];
   let seq=0,busy=false;
-  form.addEventListener('submit',async e=>{
-    e.preventDefault();
+  async function act(action){
     if(busy)return;
     seq++;
     busy=true;buttons.forEach(b=>b.disabled=true);
-    const action=e.submitter?.value==='login'?'login':'signup';
     status.textContent=action==='login'?'로그인 중입니다.':'계정을 만들고 있습니다.';
     const result=await request({action,id:id.value,password:pass.value},fetcher);
     pass.value='';busy=false;buttons.forEach(b=>b.disabled=false);
@@ -47,6 +46,10 @@ export function startMemberLanding(doc,win,fetcher=win.fetch.bind(win)){
       form.hidden=true;link.hidden=false;status.textContent='로그인했습니다.';
       win.location.assign(guideView);
     }else status.textContent=copy(result.error);
+  }
+  form.addEventListener('submit',e=>{e.preventDefault();void act('login');});
+  create.addEventListener('click',()=>{
+    if(!busy&&form.reportValidity())void act('signup');
   });
   const initial=seq;
   void request(null,fetcher).then(result=>{

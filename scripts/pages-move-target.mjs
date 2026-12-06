@@ -12,6 +12,8 @@ export function pagesMoveTarget(href){
   if(path==='office.html'){
     next.pathname='/office.html';
     if(old.searchParams.get('view')==='terminal')next.searchParams.set('view','terminal');
+  }else if(path==='research.html'){
+    next.pathname='/research.html';
   }else if(path==='market-desk-guide.md'){
     next.pathname='/market-desk-guide.md';
   }else if(path==='guide.html'){
