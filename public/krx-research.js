@@ -82,6 +82,8 @@ function candidates(sessions,i) {
     const avg=mean(moves), vol=Math.sqrt(mean(moves.map(r=>(r-avg)**2))*252);
     ranked.push({symbol,sector:cleanIndustryLabel(info.sector).toLowerCase(),momentum,up,vol});
   }
+  // Every basket shares the signal-period rank and deterministic tie-break.
+  ranked.sort((a,b)=>b.momentum-a.momentum||ordered(a.symbol,b.symbol));
   const breadth=ranked.length?ranked.filter(x=>x.up).length/ranked.length:null;
   const completeness=eligible.length?ranked.length/eligible.length:0;
   return {ranked,breadth,completeness,eligible:eligible.length};
@@ -90,7 +92,7 @@ function candidates(sessions,i) {
 function basket(candidates,filtered,limit=10){
   const weights=new Map(), counts=new Map();
   if(limit===0) return weights;
-  for(const x of [...candidates].sort((a,b)=>b.momentum-a.momentum||ordered(a.symbol,b.symbol))){
+  for(const x of candidates){
     if(filtered&&(!x.up||x.vol>0.45||x.momentum<=0)) continue;
     const used=counts.get(x.sector)||0;
     if(used>=3) continue;
@@ -108,7 +110,10 @@ const createBook=initial=>({cash:initial,positions:new Map(),marks:new Map(),cos
 function action(book,weights,session,row,config,signalDate,signalUniverse,stress) {
   if(book.paused) return;
   const relevant=[...new Set([...book.positions.keys(),...weights.keys()])];
-  if(relevant.some(s=>row.quotes[s]?.corporateAction)) {book.paused=true;return;}
+  // An unresolved action on a held name can break valuation. An action on
+  // an unowned buy candidate prevents that round's fills, not all future marks.
+  if([...book.positions.keys()].some(s=>row.quotes[s]?.corporateAction)) {book.paused=true;return;}
+  if(relevant.some(s=>row.quotes[s]?.corporateAction)) {book.blocked++;return;}
   // The sell-rate is observed for the execution day, even for a name removed from the roster.
   if(relevant.some(s=>!row.universe[s]||weights.has(s)&&row.universe[s].state!=='eligible')) {book.blocked++;return;}
   const multiplier=stress?2:1;
