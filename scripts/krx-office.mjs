@@ -9,6 +9,7 @@ export const officePort=4397;
 const css='text/css; charset=utf-8',js='text/javascript; charset=utf-8',html='text/html; charset=utf-8';
 const assets=new Map([
   ['/',['office.html',html]],['/office.html',['office.html',html]],
+  ['/office-terminal.js',['office-terminal.js',js]],['/office-terminal.css',['office-terminal.css',css]],
   ['/office-chat.js',['office-chat.js',js]],['/office-chat.css',['office-chat.css',css]],
   ['/office.css',['office.css',css]],['/office.js',['office.js',js]],
   ['/office-state.js',['office-state.js',js]],['/office-scene.js',['office-scene.js',js]],

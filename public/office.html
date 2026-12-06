@@ -9,6 +9,7 @@
 <link rel="stylesheet" href="./office.css">
 <link rel="stylesheet" href="./office-scene.css">
 <link rel="stylesheet" href="./office-chat.css">
+<link rel="stylesheet" href="./office-terminal.css">
 <script type="module" src="./office.js"></script>
 </head>
 <body class="office-body">
@@ -20,14 +21,31 @@
   <header class="office-intro">
     <div><p class="office-kicker">MARKET DESK / AGENT OPERATIONS</p>
        <h1>에이전트 사무실<span>.</span></h1>
-       <p>세 층의 업무 공간을 둘러보고, 각 모니터에서 역할과 최근 인계 신호를 확인하세요.</p></div>
+       <p>3층 사무실과 분석 터미널에서 같은 에이전트의 활동을 확인하세요.</p></div>
     <p class="office-badge" id="office-mode" data-mode="waiting">연결 대기</p>
   </header>
-  <div class="office-layout">
+  <div class="office-view-bar">
+    <div class="office-view-tabs" role="group" aria-label="에이전트 보기">
+      <button id="office-view-scene" type="button" aria-pressed="true" aria-controls="office-scene-view">3D 사무실</button>
+      <button id="office-view-terminal" type="button" aria-pressed="false" aria-controls="office-terminal">분석 터미널</button>
+    </div>
+    <div class="office-logs-controls"><label>세션 <select id="office-run" disabled><option>기록 없음</option></select></label></div>
+    <div class="office-controls" id="office-controls"><button id="office-demo" type="button">데모 재생</button>
+          <button id="office-pause" type="button" hidden>일시정지</button><button id="office-live" type="button" hidden>실시간 보기</button></div>
+  </div>
+      <div class="office-file-tools office-global-file">
+        <button type="button" id="office-file-open">기록 파일 열기</button>
+        <input id="office-file" type="file" accept=".json,application/json" aria-label="사무실 기록 파일" hidden>
+        <button type="button" id="office-file-close" hidden>기록 파일 닫기</button>
+        <button type="button" id="office-file-save" hidden>관측 기록 저장</button>
+        <span id="office-file-status" role="status"></span>
+      </div>
+  <div class="office-replay" id="office-replay" hidden><span id="office-replay-label"></span><button type="button" id="office-replay-exit">현재로 돌아가기</button></div>
+  <div id="office-terminal" class="office-terminal" role="region" aria-label="분석 터미널" hidden></div>
+  <div class="office-layout" id="office-scene-view">
     <section class="office-panel office-floor" aria-labelledby="office-floor-title">
       <div class="office-panel-head"><div><p class="office-kicker">MARKET DESK HQ</p><h2 id="office-floor-title">회사 둘러보기</h2></div>
-        <div class="office-controls" id="office-controls"><button id="office-demo" type="button">데모 재생</button>
-          <button id="office-pause" type="button" hidden>일시정지</button><button id="office-live" type="button" hidden>실시간 보기</button></div></div>
+      </div>
       <div class="office-scene-wrap" id="office-scene" aria-label="3D 에이전트 좌석과 역할"></div>
       <p class="office-caption"><span aria-hidden="true">◉</span> 사장 1인칭에서는 직접 이동과 점프가 가능합니다. 봇의 이동·타자·인계는 활동 신호를 시각화한 것이며 화면에 실제 대화 전문이나 주문은 표시하지 않습니다.</p>
     </section>
@@ -40,19 +58,10 @@
     <section class="office-panel office-timeline" aria-labelledby="office-log-title">
       <div class="office-panel-head"><div><p class="office-kicker">RUN LOG</p><h2 id="office-log-title">활동 타임라인</h2></div>
         <div class="office-logs-controls">
-          <label>세션 <select id="office-run" disabled><option>기록 없음</option></select></label>
           <label>이벤트 <select id="office-filter"><option value="">전체</option><option value="work">작업</option><option value="handoff">인계</option><option value="error">오류</option></select></label>
         </div></div>
-      <div class="office-file-tools">
-        <button type="button" id="office-file-open">기록 파일 열기</button>
-        <input id="office-file" type="file" accept=".json,application/json" aria-label="사무실 기록 파일" hidden>
-        <button type="button" id="office-file-close" hidden>기록 파일 닫기</button>
-        <button type="button" id="office-file-save" hidden>관측 기록 저장</button>
-        <span id="office-file-status" role="status"></span>
-      </div>
       <p class="office-caption" id="office-source" role="status">아직 확인된 활동이 없습니다.</p>
       <p id="office-log-summary" class="office-caption"></p>
-      <div class="office-replay" id="office-replay" hidden><span id="office-replay-label"></span><button type="button" id="office-replay-exit">현재로 돌아가기</button></div>
       <ol class="office-events" id="office-events"></ol>
     </section>
     <section class="office-panel office-setup" aria-labelledby="office-setup-title">

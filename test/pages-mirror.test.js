@@ -55,6 +55,8 @@ test('static mirror keeps navigable project-prefixed assets, offline panels and 
   const office=await text(target,'office.html');
   assert.match(office,/href="\.\/office-chat\.css"/);
   assert.match(office,/id="office-chat"/);
+  assert.match(office,/href="\.\/office-terminal\.css"/);
+  assert.match(await text(target,'office-terminal.js'),/export function mountOfficeTerminal/);
   assert.match(await text(target,'office.js'),/from '\.\/office-chat\.js'/);
   assert.match(await text(target,'office-chat.js'),/export function mountOfficeChat/);
   assert.doesNotMatch(await text(target,'office.html'),/href="http:\/\/127\.0\.0\.1/);
