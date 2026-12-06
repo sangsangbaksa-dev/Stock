@@ -103,11 +103,12 @@ function monitor(out,x,z,upper,active=false){
 }
 function workstation(out,s,i){
   const {x,z}=s;const w=i===3?2.55:2.67;
+  const desktop=['#d4b798','#c3af95','#b39378'][s.floor-1];
   for(const dx of [-w/2+.19,w/2-.19]){
     box(out,x+dx,.03,z,.115,.91,.7,palette.steel);
     box(out,x+dx,.035,z,.33,.075,.94,'#76837a');
   }
-  box(out,x,.92,z,w,.14,1.16,i===3?'#c99780':palette.wood);
+  box(out,x,.92,z,w,.14,1.16,desktop);
   monitor(out,x-.22,z-.24,1.06);
   box(out,x-.2,1.067,z+.28,.73,.039,.22,'#68736a');
   box(out,x+.03,1.11,z+.28,.13,.007,.10,'#899284');
@@ -267,6 +268,8 @@ function landing(out,doors,index,theme){
   box(out,liftX+.92,1.08,2.53,.062,.066,.018,'#ffd68a');
   box(out,liftX,2.38,2.70,.44,.11,.018,'#263e37');
   for(let i=0;i<index;i++)box(out,liftX-.105+i*.086,2.40,2.716,.045,.068,.008,'#f9cf7e');
+  // Tactile warning strip precedes the stair nosing, without interfering with the shared landing.
+  for(let j=0;j<5;j++)inlay(out,8.12+j*.22,.059,2.80,.12,.13,'#c6aa71');
   box(out,8.04,.06,3.20,.67,.023,.11,theme.accent);
   box(out,9.51,.06,3.20,.67,.023,.11,theme.accent);
 }
@@ -278,19 +281,34 @@ function floorFeature(props,index){
     box(props,-.27,.11,2.012,2.48,.08,.03,'#c1aa7a');
     for(let j=0;j<12;j++)box(props,-1.43+j*.205,.24,2.015,.038,.68,.025,'#8d765e');
     box(props,.74,1.13,1.54,.29,.16,.15,'#54685d');
+    // Linear brass pendant belongs to the reception counter's footprint.
+    for(const x of [-1.12,.6])beam(props,P(x,2.53,1.63),P(x,2.85,1.63),.012,'#847966');
+    box(props,-.26,2.50,1.63,2.36,.06,.15,'#b49569');
+    box(props,-.26,2.487,1.63,2.27,.018,.11,'#f4e4b7');
   }else if(index===2){
-    // Pinned material samples and review notes; never live data.
-    box(props,.46,.12,2.07,.09,1.82,1.61,'#aa946e');
-    for(let i=0;i<4;i++)box(props,.515,.84+(i%2)*.42,1.68+Math.floor(i/2)*.64,.02,.31,.47,i%2?'#dbd1a8':'#9bafa9');
-    for(const z of [1.43,2.69])box(props,.46,.03,z,.56,.08,.18,'#75867a');
+    // Waist-high proofing island, not an eye-level partition: visitors arriving
+    // from the lift can see the east directory over the mounted sample rail.
+    for(const z of [1.43,2.69]){
+      box(props,.46,.03,z,.48,.08,.18,'#697d75');
+      box(props,.46,.10,z,.072,.79,.09,'#61786d');
+    }
+    box(props,.46,.88,2.07,.44,.075,1.61,'#b99772');
+    box(props,.56,.955,2.07,.036,.25,1.55,'#88876e');
+    for(let i=0;i<3;i++)inlay(props,.42,.958,1.58+i*.48,.19,.34,['#e7d8bd','#99aaa5','#b99f87'][i]);
   }else{
-    box(props,1.07,.82,1.73,2.57,.105,1.14,'#ad8e71');
+    box(props,1.07,.82,1.73,2.57,.105,1.14,'#a18269');
+    // Brass portal pendant defines the council table in the cutaway. Its
+    // open middle keeps the first-person line of sight to the directory.
+    for(const x of [.37,1.77])beam(props,P(x,2.51,1.73),P(x,2.85,1.73),.012,'#857969');
+    for(const z of [1.50,1.96])box(props,1.07,2.48,z,1.99,.055,.045,'#a38d70');
+    for(const x of [.10,2.04])box(props,x,2.48,1.73,.045,.055,.46,'#a38d70');
     for(const x of [.17,1.97])box(props,x,.045,1.73,.20,.77,.48,'#748475');
     for(const x of [.41,1.72])for(const z of [.81,2.60]){
       box(props,x,.33,z,.61,.12,.52,'#687c73');
       box(props,x,.09,z,.34,.24,.28,'#879286');
       box(props,x,.44,z+(z>2?.19:-.19),.60,.48,.08,'#77897e');
     }
+    inlay(props,1.07,.928,1.73,.27,1.08,'#84766e');
     box(props,.78,.93,1.71,.54,.025,.38,'#ddd8bf');box(props,1.58,.93,1.76,.37,.025,.48,'#8fa5a0');
   }
 }
@@ -308,20 +326,92 @@ function shelf(out,x,z){
     box(out,x-.65+i*.19,.13+y*.487,z,.145,h,.28,['#a29079','#72857e','#89979d','#b29a73'][(i+y)%4]);
   }
 }
+// Small material inlays use one fixed face, not five sides of a tiny box.
+// No image requests, screen ticks, additional canvases or per-frame mesh creation.
+function inlay(out,x,y,z,w,d,color){
+  face(out,[P(x-w/2,y,z-d/2),P(x-w/2,y,z+d/2),P(x+w/2,y,z+d/2),P(x+w/2,y,z-d/2)],P(0,1,0),color);
+}
+function backPanel(out,x,y,z,w,h,color){
+  face(out,[P(x-w/2,y,z),P(x+w/2,y,z),P(x+w/2,y+h,z),P(x-w/2,y+h,z)],P(0,0,1),color);
+}
+// Three interior finishes at architectural scale. The central bays become
+// an embossed lobby street atlas, a pin-up wall, or an acoustic timber gallery.
+// These are fitted wall decorations, never fabricated quotes or activity.
+function featureWall(walls,index){
+  const x=-1.71,z=-4.48;
+  if(index===1){
+    box(walls,x,.67,z,6.17,1.80,.085,'#465e53');
+    backPanel(walls,x,.78,z+.048,5.94,1.56,'#819b87');
+    for(const [j,w] of [1.07,.73,1.18,.58,.98].entries()){
+      const left=x-2.58+j*1.17;
+      backPanel(walls,left,.89,z+.05,w,.50+j%2*.12,'#a8bba5');
+      backPanel(walls,left-.08,1.68,z+.05,w*.8,.48-j%2*.1,'#6c8c78');
+    }
+    for(const [a,b,c,d] of [[-2.96,1.21,-.80,1.21],[-.80,1.21,-.13,1.80],[-.13,1.80,2.93,1.80]]){
+      beam(walls,P(x+a,b,z+.066),P(x+c,d,z+.066),.027,'#e0c38d');
+    }
+    return;
+  }
+  if(index===2){
+    box(walls,x,.70,z,6.17,1.70,.08,'#796851');
+    for(let i=0;i<3;i++){
+      const mid=x-2.04+i*2.04;
+      backPanel(walls,mid,.76,z+.047,1.94,1.56,i===1?'#ba9b75':'#c4ab87');
+      for(const [j,ink] of ['#eae0c6','#889da0','#ede7d5'].entries()){
+        const px=mid-.63+j*.58,y=.99+(i+j)%2*.23;
+        backPanel(walls,px,y,z+.051,.45,.69,ink);
+        backPanel(walls,px,y+.48,z+.054,.30,.032,'#74817d');
+        backPanel(walls,px,y+.36,z+.054,.22,.022,'#98a498');
+      }
+    }
+    return;
+  }
+  box(walls,x,.17,z,6.17,2.37,.09,'#997b65');
+  for(let i=0;i<13;i++)backPanel(walls,x-2.86+i*.47,.19,z+.05,.026,2.32,'#6e594a');
+  // Three framed abstract prints, kept abstract at every zoom.
+  for(let i=0;i<3;i++){
+    const mid=x-1.28+i*1.28;
+    box(walls,mid,.96,z+.065,1.06,1.30,.05,'#584d45');
+    backPanel(walls,mid,1.01,z+.095,.97,1.20,'#dbc9ac');
+    backPanel(walls,mid,1.19,z+.098,.71,.83,['#829b90','#b39679','#899697'][i]);
+    face(walls,[P(mid-.355,1.19,z+.10),P(mid+.355,1.19,z+.10),P(mid+.355,1.63+i*.07,z+.10),P(mid-.355,1.41+i*.04,z+.10)],P(0,0,1),'#586b63');
+  }
+}
+function floorFinish(tile,index,theme){
+  if(index===3){
+    for(let k=0;k<12;k++){
+      const z=-4.35+k*.785;
+      inlay(tile,0,.013,z,14.85,.77,['#ba9c82','#c2a48a','#b8987b'][k%3]);
+      for(let j=0;j<3;j++)inlay(tile,-5.84+j*4.5+(k%3)*.54,.015,z,.022,.77,'#a78a72');
+    }
+    // Upholstered council setting: a single woven field and narrow bound edge.
+    inlay(tile,1.07,.021,1.73,3.72,2.91,'#685e62');inlay(tile,1.07,.023,1.73,3.59,2.77,'#9d8e90');
+  }else{
+    for(let i=1;i<12;i++)inlay(tile,-7.42+i*1.24,.012,0,.017,9.50,'#a8aea0');
+    for(let i=1;i<8;i++)inlay(tile,0,.013,-4.75+i*1.19,14.85,.017,'#abb0a3');
+    if(index===2){
+      inlay(tile,-3.32,.021,1.98,3.78,2.28,'#748b87');inlay(tile,-3.32,.023,1.98,3.66,2.16,'#91a49a');
+    }else{
+      inlay(tile,-.27,.021,1.63,3.13,1.39,'#bba78a');inlay(tile,-.27,.023,1.63,3.01,1.27,'#d4c6aa');
+    }
+  }
+  inlay(tile,-1.49,.028,-2.04,11.91,2.78,theme.carpet);
+  // Paired threshold bands only at the east portal; no raised obstacle.
+  for(const x of [6.91,7.10])inlay(tile,x,.030,3.66,.065,1.48,theme.accent);
+}
 function level(index){
   const theme=floors[index-1],slab=[],tile=[],walls=[],props=[];
   box(slab,0,-.32,0,15,.33,9.64,'#586862');
   box(slab,0,-.18,4.81,15,.034,.026,theme.accent);
   box(slab,0,-.04,0,14.91,.05,9.52,theme.floor);
-  for(let i=1;i<12;i++)box(tile,-7.42+i*1.24,.012,0,.017,.003,9.50,'#a8aea0');
-  for(let i=1;i<8;i++)box(tile,0,.012,-4.75+i*1.19,14.85,.003,.017,'#abb0a3');
-  box(tile,-1.49,.019,-2.04,11.91,.013,2.78,theme.carpet);
+  floorFinish(tile,index,theme);
   // Continuous trim, asymmetric cutaway walls, industrial glazing and mullions.
   box(walls,0,0,-4.70,14.92,2.73,.13,theme.wall);
   box(walls,-7.41,0,0,.13,2.39,9.48,theme.wall);
   box(walls,0,2.71,-4.69,14.96,.115,.23,'#78877b');box(walls,-7.41,2.35,0,.22,.09,9.5,'#8f998b');
   box(walls,0,.08,-4.58,14.8,.13,.10,'#929d92');
   for(let i=0;i<5;i++){
+    if(i>0&&i<4)continue; // The three central bays carry the floor-specific fit-out.
     const px=-5.95+i*2.12;
     box(walls,px,.67,-4.59,2.03,1.74,.07,i%2?'#b0c4bf':'#b8ccc3');
     for(let j=0;j<5;j++){
@@ -330,6 +420,7 @@ function level(index){
     }
     box(walls,px-1.01,.63,-4.53,.052,1.82,.064,'#586f67');box(walls,px,1.53,-4.52,2.03,.038,.06,'#7e9286');
   }
+  featureWall(walls,index);
   box(walls,-1.7,.61,-4.49,10.72,.105,.27,theme.wood);
   box(walls,5.18,1.02,-4.55,3.66,1.29,.10,theme.accent);
   for(const px of [-7.06,7.04])box(walls,px,.04,-4.43,.23,2.66,.24,'#9caaa0');
@@ -513,7 +604,9 @@ function wallLabel(ctx,camera,index,offset){
   ctx.fillStyle='#fcf5dc';ctx.font='700 17px system-ui,sans-serif';ctx.fillText(levelSigns[index-1],0,0);
   ctx.fillStyle='#e0e6d8';ctx.font='600 9px system-ui,sans-serif';ctx.fillText('M A R K E T   D E S K',0,15);ctx.restore();
 }
-const freshEye=()=>({x:.28,z:3.92,yaw:-.16,pitch:-.06,jump:0,vy:0});
+// Enter council from the chair-free east aisle rather than looking over a
+// chair back. Both poses are inside their existing walkable circulation.
+const freshEye=(floor=1)=>({x:floor===3?3.03:.28,z:3.92,yaw:floor===3?-.55:-.16,pitch:-.06,jump:0,vy:0});
 function collides(x,z,floor){
   if(x>7.10)return !(x<11.86&&z>=2.86&&z<4.41);
   if(x< -7.10||Math.abs(z)>4.4)return true;
@@ -742,7 +835,7 @@ export function mountOfficeScene(host,{onSelect,onInspect}={}){
     if(n<1||n>3)return;
     const pick=[preferred,chosen,remembered.get(n)].find(k=>seatFor.get(k)?.floor===n)??seats.find(s=>s.floor===n).key;
     const changed=pick!==chosen;chosen=pick;remembered.set(n,pick);
-    cancelTrip();dock='';notice='';floor=n;view=asWalk?'walk':'floor';focus=false;eye=freshEye();down.clear();hover='';lastCache='';ui();schedule();
+    cancelTrip();dock='';notice='';floor=n;view=asWalk?'walk':'floor';focus=false;eye=freshEye(n);down.clear();hover='';lastCache='';ui();schedule();
     if(changed)onSelect?.(chosen);
   }
   function approach(method){
@@ -905,7 +998,7 @@ export function mountOfficeScene(host,{onSelect,onInspect}={}){
       const selected=p.key===sel;ctx.beginPath();ctx.arc(p.x,p.y-2,selected?3.5:2.1,0,TAU);ctx.fillStyle=selected?'#ffe4a2':p.status==='talking'?'#edbe7e':'#9ee5c2';ctx.fill();
     }
     const pick=picks.find(p=>p.key===sel);
-    if(pick&&(!walk||hover)){
+    if(pick&&(!walk||hover)&&(!all||width>=560||hover)){
       badge.textContent=label(sel)+(width>550?' · '+status(sel):'');
       badge.hidden=false;const half=Math.min(width/2,Math.max(38,badge.offsetWidth/2+2));
       badge.style.left=clamp(pick.x,half,width-half)+'px';badge.style.top=clamp(pick.y-10,45,height-2)+'px';

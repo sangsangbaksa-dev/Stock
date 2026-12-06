@@ -24,7 +24,10 @@ test('E and touch use the first-person sightline, never a desk behind the visito
       // The first floor's front-right desk is about 1.8m away. Turn 181.5°
       // from the arrival bearing; the old radius-only search opened it here.
       await step('오른쪽 이동',12);await step('왼쪽 회전',16);await pressE();
-      assert.ok(!await monitor.isVisible());assert.ok(await use.isDisabled());
+      assert.ok(!await monitor.isVisible());
+      // Pointer affordances update on the next draw, but the interaction itself must be safe immediately.
+      await page.waitForFunction(()=>document.querySelector('.md-at-use').disabled,null,{timeout:1000});
+      assert.ok(await use.isDisabled());
       await step('오른쪽 회전',18);await canvas.scrollIntoViewIfNeeded();
       const target='긴급 독립 위험 모니터';
       await page.getByRole('button',{name:'바라보는 대상 열기 · '+target,exact:true}).waitFor();
