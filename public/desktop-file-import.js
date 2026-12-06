@@ -1,18 +1,8 @@
 import {parseFlowImport} from './flow-observation.js';
 
-const legacyKeys=['market-desk.desktop.v1','market-desk.desktop.debates.v1'];
-const maxFileBytes=4*1024*1024;
-const cleanupNotice='이전 브라우저 저장 기록의 삭제를 확인하지 못했습니다. 공유 기기에서는 이 사이트의 저장 데이터를 지우세요.';
+import {cleanupNotice,removeLegacy} from './desktop-legacy.js';
 
-// Never read or migrate the raw prior upload into the new tab.
-function removeLegacy(getStorage) {
-  let storage, ok=true;
-  try {storage=getStorage();} catch {return false;}
-  for(const key of legacyKeys) {
-    try {storage.removeItem(key);} catch {ok=false;}
-  }
-  return ok;
-}
+const maxFileBytes=4*1024*1024;
 
 export function startDesktopFileImport({input,clear,getStorage,feedback,apply,reset}) {
   let revision=0;
