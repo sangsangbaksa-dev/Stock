@@ -110,8 +110,13 @@ export function startDeskNavigation(doc, win, loadGuide = () => import('./guide.
     const view = link?.dataset.deskRoute;
     if (!link || !panels.has(view) || link.hasAttribute('download') || link.target && link.target !== '_self') return;
     event.preventDefault();
+    const menu = link.closest('details.desk-more');
+    menu?.removeAttribute('open');
     const url = new URL(win.location.href);
-    if (view === current && !(view === 'flow' && flowAnchors.has(url.hash))) return;
+    if (view === current && !(view === 'flow' && flowAnchors.has(url.hash))) {
+      menu?.querySelector('summary')?.focus();
+      return;
+    }
     rememberScroll();
     anchored=false;
     const target = deskViewUrl(url,view);

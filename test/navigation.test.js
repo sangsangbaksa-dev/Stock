@@ -12,7 +12,7 @@ function fixture(url) {
     querySelector(selector){return selector==='[data-view-heading]'?{focus(options){focused.push([name,options])}}:null}}));
   const links = names.map(name=>({dataset:{deskRoute:name}, textContent:name,
     setAttribute(name,value){this[name]=value}, removeAttribute(name){delete this[name]},
-    hasAttribute(name){return Boolean(this[name])}, closest(){return this}}));
+    hasAttribute(name){return Boolean(this[name])}, closest(selector){return selector==='details.desk-more'?null:this}}));
   const doc = {title:'Market Desk', querySelectorAll(selector){return selector==='.desk-nav a[data-desk-route]'?links:nodes},
     getElementById(id){return id==='desk-main'?{focus(options){focused.push(['main',options])}}:anchors.get(id)},
     addEventListener(type,fn){clicks[type]=fn}};
@@ -133,8 +133,8 @@ test('stock list is fetched on first visit only, not on overview',()=>{
 test('dashboard keeps one matching link per view and actual import and guide elements', async()=>{
   const html=await readFile(new URL('../public/index.html',import.meta.url),'utf8');
   const nav=html.match(/<nav class="desk-nav"[^>]*>(.*?)<\/nav>/s)[1];
-  assert.deepEqual([...nav.matchAll(/data-desk-route="([^"]+)"/g)].map(x=>x[1]),names);
-  assert.deepEqual([...html.matchAll(/data-desk-view="([^"]+)"/g)].map(x=>x[1]),names);
+  assert.deepEqual([...nav.matchAll(/data-desk-route="([^"]+)"/g)].map(x=>x[1]).sort(),[...names].sort());
+  assert.deepEqual([...html.matchAll(/data-desk-view="([^"]+)"/g)].map(x=>x[1]).sort(),[...names].sort());
   assert.equal((html.match(/id="desktop-file"/g)||[]).length,1);
   assert.equal((html.match(/id="guide-text"/g)||[]).length,1);
   const ids=[...html.matchAll(/\bid="([^"]+)"/g)].map(x=>x[1]);

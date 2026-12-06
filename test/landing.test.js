@@ -22,7 +22,11 @@ test('landing exposes the current dashboard screens in its top menu without a sc
   const menu=html.match(/<nav[^>]*aria-label="데스크 메뉴"[^>]*>(.*?)<\/nav>/s)[1];
   const dashboardRoutes=[...index.matchAll(/data-desk-view="([^"]+)"/g)].map(match=>match[1]);
   const landingRoutes=[...menu.matchAll(/href="\/\?view=([^"]+)"/g)].map(match=>match[1]);
-  assert.deepEqual(landingRoutes,dashboardRoutes);
+  assert.deepEqual(landingRoutes.sort(),dashboardRoutes.sort());
+  assert.match(menu,/href="\/office.html">3D 사무실/);
+  assert.match(menu,/<details class="desk-more"><summary>전체 메뉴/);
+  assert.match(html,/button-secondary" href="\/office.html">3D 사무실 보기/);
+  assert.doesNotMatch(html,/class="feature-grid"/);
   assert.equal((html.match(/<h1\b/g)||[]).length,1);
   assert.match(html,/href="#main"/);
   assert.match(html,/실제 시세나 운용 실적이 아닙니다/);

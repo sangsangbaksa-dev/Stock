@@ -48,8 +48,10 @@ body.office-body{margin:0;color:var(--text);background:radial-gradient(ellipse a
 .office-events li time{font:700 .77rem/1.55 ui-monospace,monospace;color:var(--muted)}
 .office-events li small{color:var(--accent)}
 .office-events li[data-kind=error] small{color:var(--error)}
-.office-setup>p{font-size:.88rem;color:var(--muted)}
-.office-setup .office-primary{display:inline-flex;align-items:center;min-height:44px;padding:.4rem .65rem;border:1px solid #48816c;border-radius:.56rem;text-decoration:none;font-size:.87rem}
+.office-setup{margin-top:1rem}
+.office-setup summary{display:list-item;cursor:pointer;font-weight:680;padding:.4rem 0;line-height:1.75}
+.office-setup-body>p{font-size:.88rem;color:var(--muted);margin:.55rem 0 .8rem}
+.office-setup-body>p:last-child{margin-bottom:0}
 @media(max-width:1050px){.office-roles{grid-template-columns:1fr}.office-roles button{min-height:2.25rem}}
 @media(max-width:780px){.office-layout{grid-template-columns:minmax(0,1fr)}.office-roles{grid-template-columns:repeat(2,minmax(0,1fr))}.office-roles button{min-height:44px}.office-top nav{gap:.5rem .8rem}}
 @media(max-width:430px){.office-top,.office-intro{align-items:flex-start;flex-direction:column}.office-intro{gap:.35rem}.office-intro .office-badge{margin:0}.office-roles button{font-size:.71rem}.office-events li{grid-template-columns:3.6rem minmax(0,1fr) auto}}

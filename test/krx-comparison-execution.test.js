@@ -116,3 +116,46 @@ test('auditable synchronized intrabar marks expose a sampled drop hidden from al
     assert.equal(fail.strategies.ai.drawdown,0);
   }
 });
+
+test('a corporate action in only the optional peer does not freeze the main or fixed paper accounts',()=>{
+  const b='000660';
+  const pair={decidedAt:stamp('04','09:31'),ai:{[a]:800,[b]:0},noDebate:{[a]:0,[b]:800},isolated:true};
+  const r=run(input([a,b],[
+    frame('04','09:00',{[a]:quote(),[b]:quote()},pair),
+    frame('04','10:00',{[a]:quote(),[b]:quote()}),
+    frame('04','10:30',{[a]:quote(100_000,12000),[b]:{...quote(),corporateAction:true}}),
+    frame('04','11:00',{[a]:quote(100_000,13000)}),
+  ],{initialWeights:{[a]:800}}));
+  assert.equal(r.halted,false);
+  assert.equal(r.peerUnavailable,'corporate-action');
+  assert.equal(r.strategies.noDebate,undefined);
+  assert.equal(r.asOf,new Date(stamp('04','11:30')).toISOString());
+  assert.equal(r.observations,4);
+  assert.ok(r.strategies.ai.equity>50_000_000);
+});
+
+test('when the optional peer is dropped in a frame, its missing close does not invalidate primary marks',()=>{
+  const b='000660';
+  const r=run(input([a,b],[
+    frame('04','09:00',{[a]:quote(),[b]:quote()},
+      {decidedAt:stamp('04','09:31'),ai:{[a]:800,[b]:0},noDebate:{[a]:0,[b]:800},isolated:true}),
+    frame('04','10:00',{[a]:quote(),[b]:quote()},
+      {decidedAt:stamp('04','10:31'),ai:{[a]:900,[b]:0}}),
+    frame('04','11:00',{[a]:quote()})
+  ],{initialWeights:{[a]:800}}));
+  assert.equal(r.appliedRounds,2);
+  assert.equal(r.strategies.noDebate,undefined);
+  assert.equal(r.asOf,new Date(stamp('04','11:30')).toISOString());
+  assert.equal(r.strategies.ai.valuationCurrent,true);
+  assert.equal(r.unmarkedFrames,0);
+});
+
+test('a confirmed corporate action in either required paper book still freezes primary comparison',()=>{
+  const r=run(input([a],[
+    frame('04','09:00',{[a]:quote()}),
+    frame('04','09:30',{[a]:{...quote(),corporateAction:true}}),
+    frame('04','10:00',{[a]:quote()})
+  ]));
+  assert.equal(r.halted,true);
+  assert.equal(r.asOf,new Date(stamp('04','09:30')).toISOString());
+});
