@@ -143,3 +143,15 @@ test('aggregate replay preserves exact append position, and can seek earlier wit
   assert.deepEqual(later.visible.events,[a,b,duplicate]);
   assert.deepEqual(pinOfficeReplay(later.visible,officeAllRuns,b).visible.events,[a,b]);
 });
+
+test('shared office setup stays reachable from both views without a second setup card', async () => {
+  const {readFile} = await import('node:fs/promises');
+  const html = await readFile(new URL('../public/office.html', import.meta.url), 'utf8');
+  const region = html.slice(html.indexOf('id="office-scene-view"'));
+  assert.match(region, /<\/section>\s*<\/div>\s*<details class="office-panel office-setup">\s*<summary>내 Claude Code 연결/);
+  const setup = region.match(/<details class="office-panel office-setup">[\s\S]*?<\/details>/)[0];
+  assert.match(setup, /id="office-copy-address"/);
+  assert.match(setup, /href="\/\?view=guide"/);
+  assert.doesNotMatch(setup, /krx-automation-benchmarks/);
+  assert.equal((html.match(/id="office-file-open"/g)||[]).length,1);
+});
