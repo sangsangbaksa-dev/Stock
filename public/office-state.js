@@ -136,3 +136,18 @@ export function readOfficeReplay(raw){
   const data=makeOfficeReplay({events:raw.events,serverAt:raw.recordedAt});
   return data?.events.length===raw.events.length?data:null;
 }
+
+/** Pin what the observer actually saw. Refreshes must not silently move a
+ * replay to the present, join a newly arrived event, or switch its session. */
+export function pinOfficeReplay(state,run,event) {
+  if(typeof run!=='string'||!state?.events?.length||!event||!iso(event.at))return null;
+  const key=JSON.stringify(event);
+  let index=state.events.indexOf(event);
+  if(index<0)index=state.events.findLastIndex(row=>JSON.stringify(row)===key);
+  if(index<0)return null;
+  const observed=state.events[index];
+  const input=state.events.slice(0,index+1);
+  return {key,at:observed.at,run,visible:reduceOffice(input,{
+    mode:'replay',run,now:Date.parse(observed.at),stale:false,
+  })};
+}
