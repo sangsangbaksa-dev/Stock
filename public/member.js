@@ -62,20 +62,28 @@ export function startHumanGuide(doc,win,fetcher=win.fetch.bind(win)){
   const el=id=>doc.getElementById('human-guide-'+id);
   const editor=el('editor'),status=el('status'),text=el('text'),signIn=el('signin'),save=el('save'),refresh=el('refresh'),
     latest=el('use-latest'),keep=el('keep-draft'),logout=el('logout'),copyBtn=el('copy'),download=el('download');
-  if(!editor||!status||!text||!signIn||!save||!refresh||!latest||!keep||!logout||!copyBtn||!download)return;
-  let stored=null,remote=null,dirty=false,busy=false,exporting=false,seq=0,conflicted=false;
+  const conflictPanel=el('conflict'),remoteText=el('remote-text'),remoteTime=el('remote-time'),restore=el('restore-draft');
+  if(!editor||!status||!text||!signIn||!save||!refresh||!latest||!keep||!logout||!copyBtn||!download||
+    !conflictPanel||!remoteText||!remoteTime||!restore)return;
+  let stored=null,remote=null,previousDraft=null,dirty=false,busy=false,exporting=false,seq=0,conflicted=false;
   const message=value=>{status.textContent=value;};
   const paint=()=>{
     editor.hidden=!stored;signIn.hidden=!!stored;
     save.disabled=!dirty||conflicted||busy;logout.disabled=busy;refresh.disabled=busy;
     download.disabled=busy||exporting;
-    latest.hidden=keep.hidden=!remote;
+    const comparable=!!remote&&remote.id===stored?.id;
+    conflictPanel.hidden=!comparable;
+    remoteText.textContent=comparable?(remote.text||'(빈 저장본)'):'';
+    remoteTime.textContent=comparable?'저장 '+kst(remote.updatedAt)+' (한국시간)':'';
+    latest.disabled=keep.disabled=restore.disabled=busy;
+    restore.hidden=!previousDraft||previousDraft.id!==stored?.id||comparable;
   };
   const accept=value=>{
+    if(stored?.id!==value.id)previousDraft=null;
     stored=value;remote=null;dirty=false;conflicted=false;text.value=value.text;paint();
     message(value.id+' · 마지막 저장 '+kst(value.updatedAt)+' (한국시간)');
   };
-  const clear=msg=>{stored=null;remote=null;dirty=false;conflicted=false;text.value='';paint();message(msg);};
+  const clear=msg=>{stored=null;remote=null;previousDraft=null;dirty=false;conflicted=false;text.value='';paint();message(msg);};
   async function load({announce=false}={}){
     if(busy)return;
     const turn=++seq;
@@ -91,12 +99,23 @@ export function startHumanGuide(doc,win,fetcher=win.fetch.bind(win)){
     }else if(result.status==='signed-out')clear('로그인하면 같은 계정의 지침을 불러옵니다.');
     else if(!stored||announce)message(copy(result.error));
   }
-  text.addEventListener('input',()=>{dirty=!stored||text.value!==stored.text;paint();});
+  text.addEventListener('input',()=>{previousDraft=null;dirty=!stored||text.value!==stored.text;paint();});
   refresh.addEventListener('click',()=>{void load({announce:true});});
-  latest.addEventListener('click',()=>{if(remote)accept(remote);});
+  latest.addEventListener('click',()=>{
+    if(busy||!remote||remote.id!==stored?.id)return;
+    seq++;
+    previousDraft=text.value===remote.text?null:{id:stored.id,text:text.value};
+    accept(remote);text.focus();
+    message('최신 저장본을 열었습니다. 바꾸기 전 초안은 편집하기 전까지 이 탭에서 되돌릴 수 있습니다.');
+  });
+  restore.addEventListener('click',()=>{
+    if(busy||!previousDraft||previousDraft.id!==stored?.id||remote)return;
+    text.value=previousDraft.text;previousDraft=null;dirty=text.value!==stored.text;
+    paint();text.focus();message('바꾸기 전 내 초안을 되돌렸습니다. 아직 저장하지 않았습니다.');
+  });
   keep.addEventListener('click',()=>{
-    if(!remote)return;
-    stored=remote;remote=null;conflicted=false;dirty=text.value!==stored.text;
+    if(busy||!remote||remote.id!==stored?.id)return;
+    seq++;previousDraft=null;stored=remote;remote=null;conflicted=false;dirty=text.value!==stored.text;
     paint();message('내 초안을 유지했습니다. 저장할 때만 모든 기기에 반영됩니다.');
   });
   save.addEventListener('click',async()=>{
@@ -107,7 +126,7 @@ export function startHumanGuide(doc,win,fetcher=win.fetch.bind(win)){
     busy=false;
     if(turn!==seq)return;
     if(current(result)){
-      const fresh=text.value;accept(result);
+      const fresh=text.value;previousDraft=null;accept(result);
       if(fresh!==draft){text.value=fresh;dirty=fresh!==stored.text;paint();message('이전 초안을 저장했습니다. 새 편집분은 아직 저장되지 않았습니다.');}
     }else if(result.error==='sign-in')clear(copy(result.error));
     else if(result.error==='account-changed'){

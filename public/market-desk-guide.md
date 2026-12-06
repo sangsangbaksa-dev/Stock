@@ -368,3 +368,7 @@ npm run kr:command -- --clear
 [전략 실험실 열기](/research.html). 웹에서는 예제 또는 내 JSON을 이 기기에서만 계산합니다. 터미널: `npm run kr:research -- 일별연구입력.json`. 평가 전 최소 63거래일과 평가 기간 최소 40거래일이 필요합니다. 당시에 유효했던 한국 주식 종목 목록, 거래정지·기업행사, 시가 체결량 자료를 직접 확인하세요. 평가 수치는 모의 결과이며 운용 변경, Claude 호출 또는 실주문과 연결되지 않습니다.
 
 참고: [추세·시장 참여율 제안](https://www.reddit.com/r/algotrading/comments/1v42762/regime_filters_matter_more_than_your_entry_rule/), [필터 반대 사례](https://www.reddit.com/r/algotrading/comments/1skdizm/most_regime_filters_dont_improve_trading/), [변동성 관리 연구](https://www.nber.org/papers/w22208).
+
+### 다른 기기에서 먼저 저장했을 때
+
+Made by human에서 다른 기기의 저장본을 발견하면 현재 초안과 최신 저장본을 화면에서 비교할 수 있습니다. **내 초안 유지**를 누르는 것만으로는 서버에 반영하지 않습니다. **최신 저장본 열기**를 선택한 뒤에는 새 편집을 시작하기 전까지 이 탭에서 이전 초안을 되돌릴 수 있습니다. 이전 초안은 저장소에 남지 않으며 계정이 바뀌거나 로그아웃하면 비웁니다.
