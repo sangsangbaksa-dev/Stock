@@ -155,3 +155,19 @@ test('shared office setup stays reachable from both views without a second setup
   assert.doesNotMatch(setup, /krx-automation-benchmarks/);
   assert.equal((html.match(/id="office-file-open"/g)||[]).length,1);
 });
+
+test('the 3D elevator floor directory counts only corroborated active signals by floor', async () => {
+  const {officeFloorDirectory}=await import('../public/office-scene.js');
+  assert.deepEqual(officeFloorDirectory().map(row=>[row.level,row.seats,row.active]),[[1,4,0],[2,4,0],[3,5,0]]);
+  const at='2026-12-06T09:26:00.000Z';
+  const rows=officeFloorDirectory({mode:'demo',agents:[
+    {role:'scheduled-normal',status:'working',at},
+    {role:'scheduled-urgent',status:'working',at,error:true},
+    {role:'krx-debate-con',status:'talking',at},
+    {role:'krx-debate-pro',status:'working'},
+    {role:'evidence-juror',status:'stale',at},
+    {role:'unknown',status:'working',at},
+  ]});
+  assert.deepEqual(rows.map(({active})=>active),[1,1,0]);
+  assert.ok(rows.every(({source})=>source==='예시 회차'));
+});

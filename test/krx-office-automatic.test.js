@@ -106,3 +106,31 @@ test('process adapter signals OS spawn separately from successful Claude respons
     .ask('claude-sonnet-5-5',{},()=>missingSpawned++));
   assert.deepEqual([actualSpawned,missingSpawned],[1,0]);
 });
+
+test('the latest approved remote memo reaches only the restricted paper prompt', async t=>{
+  const {exec}=await setup(t);
+  const memo='모의 검토에서 새 공시를 먼저 표시';
+  let reads=0;
+  const result=await exec(()=>({verify(){},ask(_model,prompt){
+    assert.equal(reads,2);
+    assert.equal(prompt.operatorMemo,memo);
+    assert.match(prompt.task,/Do not call tools, place orders/);
+    return validReply;
+  }}),{readSharedInstruction:async()=>({authority:'verified',mode:'normal',revision:'web-'+(++reads),note:reads===1?'이전 웹 대신':memo})});
+  assert.equal(result.mode,'watched');
+  assert.deepEqual(result.sharedInstruction,{revision:'web-2',state:'included-in-request',memoIncluded:true});
+  assert.doesNotMatch(JSON.stringify(result),/새 공시/);
+});
+
+test('newly unavailable or restrictive shared instructions keep the round rules-only', async t=>{
+  const initiallyBlocked=await setup(t),changed=await setup(t);
+  const localOnly={authority:'verified',mode:'observe-only',revision:'web-2',note:''};
+  const allowed={authority:'verified',mode:'normal',revision:'web-1',note:''};
+  let reads=0,verifies=0;
+  const fail=()=>({verify(){verifies++},ask(){assert.fail('unexpected model use')}});
+  assert.equal((await initiallyBlocked.exec(fail,{readSharedInstruction:async()=>({authority:'unavailable'})})).mode,'observe');
+  assert.equal(verifies,0);
+  assert.equal((await changed.exec(fail,{readSharedInstruction:async()=>++reads===1?allowed:localOnly})).mode,'observe');
+  assert.equal(reads,2);
+  assert.equal(verifies,1);
+});
