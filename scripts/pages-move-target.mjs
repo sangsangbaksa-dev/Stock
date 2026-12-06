@@ -12,6 +12,8 @@ export function pagesMoveTarget(href){
   if(path==='office.html'){
     next.pathname='/office.html';
     if(old.searchParams.get('view')==='terminal')next.searchParams.set('view','terminal');
+  }else if(path==='research.html'){
+    next.pathname='/research.html';
   }else if(path==='market-desk-guide.md'){
     next.pathname='/market-desk-guide.md';
   }else if(path==='guide.html'){
@@ -25,6 +27,11 @@ export function pagesMoveTarget(href){
     if(next.searchParams.get('view')==='flow'&&flowAnchors.has(old.hash))next.hash=old.hash;
     const anchor=next.searchParams.has('view')?'':old.hash;
     if(anchor==='#member-landing')next.hash=anchor;
+  }
+  if(next.searchParams.get('view')==='guide'){
+    try{
+      if(/^guide-section-[\p{Letter}\p{Number}]+(?:-[\p{Letter}\p{Number}]+)*$/u.test(decodeURIComponent(old.hash.slice(1))))next.hash=old.hash;
+    }catch{/* malformed fragment: show guide without an anchor */}
   }
   return next.href;
 }

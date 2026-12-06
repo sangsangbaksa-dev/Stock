@@ -1,0 +1,164 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {compareKrxResearch} from '../public/krx-research.js';
+
+function fixture({fall=false}={}) {
+  const sessions=[], calendar={};
+  for(let ts=Date.UTC(2025,0,6);sessions.length<108;ts+=86400000) {
+    const date=new Date(ts).toISOString().slice(0,10),dow=new Date(ts).getUTCDay();
+    if(!dow||dow===6) continue;
+    calendar[date]={open:'09:00',close:'15:30'};
+    const i=sessions.length, universe={}, quotes={};
+    for(let k=0;k<12;k++){
+      const s=String(1000+k).padStart(6,'0'), close=12000+i*(fall?-40:40+k);
+      universe[s]={state:'eligible',sector:'sector-'+Math.floor(k/3),sellTaxBps:18};
+      quotes[s]={open:close-10,close,signalClose:close,openVolume:100000,halted:false,corporateAction:false};
+    }
+    sessions.push({date,universe,quotes});
+  }
+  return {initialKrw:1000000,feeBps:5,slippageBps:15,participationBps:50,sessions,calendar,
+    holdoutStart:sessions[63].date,source:'테스트용 가상 자료',inputKind:'synthetic'};
+}
+
+test('compares frozen and rebalanced portfolios at identical holdout times with double costs',()=>{
+  const a=fixture(), out=compareKrxResearch(a);
+  assert.equal(out.status,'synthetic-only');
+  assert.equal(out.holdout.commonFrames,45);
+  assert.equal(out.holdout.start,a.sessions[63].date);
+  assert.equal(out.variants['fixed-1'].fills,10);
+  assert.ok(out.variants['fixed-2'].costKrw>out.variants['fixed-1'].costKrw);
+  assert.ok(out.variants['fixed-2'].returnPct<out.variants['fixed-1'].returnPct);
+  assert.ok(Object.values(out.variants).every(v=>v.reconciled&&v.latestCommon));
+});
+
+test('downturn hypothesis can stand aside without allocating to other stocks',()=>{
+  const out=compareKrxResearch(fixture({fall:true}));
+  assert.equal(out.rounds.weakBreadth,out.rounds.evaluated);
+  assert.equal(out.variants['filtered-1'].fills,0);
+  assert.equal(out.variants['filtered-1'].returnPct,0);
+  assert.ok(out.variants['momentum-1'].fills>0);
+});
+
+test('today signal close cannot choose today holdings or trade missing opening volume',()=>{
+  const a=fixture(), b=structuredClone(a), c=structuredClone(a);
+  const first=a.sessions[63],symbol=Object.keys(first.quotes)[0];
+  b.sessions[63].quotes[symbol].signalClose=99999999;
+  for(const q of Object.values(c.sessions[63].quotes)) q.openVolume=0;
+  assert.equal(compareKrxResearch(a).variants['fixed-1'].returnPct,compareKrxResearch(b).variants['fixed-1'].returnPct);
+  const missed=compareKrxResearch(c);
+  assert.equal(missed.variants['fixed-1'].fills,0);
+  assert.equal(missed.variants['fixed-1'].blockedRounds,1);
+  assert.equal(missed.status,'synthetic-only');
+});
+
+test('rejects incomplete calendar, missing warmup, ambiguous costs and invalid listing flag',()=>{
+  const a=fixture(),b=structuredClone(a),c=structuredClone(a),d=structuredClone(a);
+  b.sessions.splice(30,1);
+  c.holdoutStart=c.sessions[62].date;
+  d.sessions[1].universe['001000'].state='unknown';
+  assert.throws(()=>compareKrxResearch(b),/시간순/);
+  assert.throws(()=>compareKrxResearch(c),/63거래일/);
+  assert.throws(()=>compareKrxResearch(d),/적격/);
+  assert.throws(()=>compareKrxResearch({...a,slippageBps:0,feeBps:0}),/거래비용/);
+});
+
+test('a corporate action on a held name stops comparable valuation instead of manufacturing loss',()=>{
+  const a=fixture(), k='001011';
+  a.sessions[66].quotes[k].corporateAction=true;
+  a.sessions[66].quotes[k].close=6000;
+  const out=compareKrxResearch({...a,inputKind:'historical-unverified'});
+  assert.equal(out.status,'incomplete');
+  assert.equal(out.holdout.commonFrames,3);
+  assert.equal(out.variants['fixed-1'].paused,true);
+  assert.equal(out.variants['fixed-1'].markedAt,a.sessions[65].date);
+});
+
+test('the public example is clearly synthetic and its result is deterministic',async()=>{
+  const {makeKrxResearchDemo}=await import('../public/krx-research-demo.js');
+  const a=compareKrxResearch(makeKrxResearchDemo());
+  assert.equal(a.status,'synthetic-only');
+  assert.equal(a.holdout.sessions,75);
+  assert.equal(a.holdout.commonFrames,75);
+  assert.equal(a.rounds.weakBreadth>0,true);
+  assert.deepEqual(a,compareKrxResearch(makeKrxResearchDemo()));
+});
+
+test('the local-only lab is linked from both menus and excludes network and form permissions',async()=>{
+  const {readFile}=await import('node:fs/promises');
+  const read=name=>readFile(new URL('../public/'+name,import.meta.url),'utf8');
+  for(const file of ['landing.html','index.html']) assert.match(await read(file),/href="\/research\.html">전략 실험실/);
+  const page=await read('research.html');
+  assert.match(page,/connect-src 'none'/);
+  assert.match(page,/form-action 'none'/);
+  const script=await read('research.js');
+  const worker=await read('krx-research-worker.js');
+  assert.doesNotMatch(script+worker,/\b(fetch|XMLHttpRequest|WebSocket|localStorage|sessionStorage)\b/);
+});
+
+test('reports stock exposure and rebases complete monthly returns to preceding shared close',()=>{
+  const out=compareKrxResearch(fixture({fall:true}));
+  assert.equal(out.variants['filtered-1'].meanStockWeightPct,0);
+  assert.equal(out.variants['filtered-1'].zeroStockCloses,45);
+  assert.ok(out.variants['fixed-1'].meanStockWeightPct>70);
+  assert.ok(out.monthly.length>=2);
+  assert.ok(out.monthly.every(p=>p.complete&&p.returnPct['filtered-1']===0));
+  const compounded=100*(out.monthly.reduce((value,m)=>value*(1+m.returnPct['fixed-1']/100),1)-1);
+  assert.ok(Math.abs(compounded-out.variants['fixed-1'].returnPct)<1e-8);
+});
+
+test('does not publish a monthly number with a missed close or a missing previous-month endpoint',()=>{
+  const a=fixture(), firstMonth=a.holdoutStart.slice(0,7);
+  const last=a.sessions.findLast(r=>r.date.startsWith(firstMonth));
+  for(const q of Object.values(last.quotes)) q.close=null;
+  const out=compareKrxResearch({...a,inputKind:'historical-unverified'});
+  assert.equal(out.status,'incomplete');
+  assert.equal(out.monthly[0].commonFrames,out.monthly[0].sessions-1);
+  assert.equal(out.monthly[0].returnPct['momentum-1'],null);
+  assert.equal(out.monthly[1].commonFrames,out.monthly[1].sessions);
+  assert.equal(out.monthly[1].returnPct['fixed-1'],null);
+});
+
+test('compact input preserves the complete comparison with explicit zero and missing values',async()=>{
+  const {packKrxResearch}=await import('../public/krx-research.js');
+  const a=fixture(),s='001011';
+  a.sessions[64].quotes[s].close=null;
+  a.sessions[68].quotes[s].openVolume=0;
+  a.sessions[68].universe[s].sellTaxBps=0;
+  a.sessions[70].universe['001000'].state='excluded';
+  const packed=JSON.parse(JSON.stringify(packKrxResearch(a)));
+  assert.equal(packed.format,'krx-research-compact-v1');
+  assert.deepEqual(compareKrxResearch(packed),compareKrxResearch(a));
+  assert.ok(JSON.stringify(packed).length<JSON.stringify(a).length/2);
+});
+
+test('rejects malformed compact rows, references, duplicate instruments and unknown versions',async()=>{
+  const {packKrxResearch}=await import('../public/krx-research.js');
+  const ok=packKrxResearch(fixture());
+  const bads=[a=>{a.days[0][1].push(a.days[0][1][0])},a=>{a.days[0][2].push(a.days[0][2][0])},
+    a=>{a.days[0][2][0][0]=-1},a=>{a.days[0][1][0][1]=999},a=>{a.days[0][2][0][5]=4},
+    a=>{a.days[0][1][0][2]=null},a=>{a.format='unknown'},a=>{a.symbols.push(a.symbols[0])}];
+  for(const edit of bads){
+    const a=structuredClone(ok);
+    edit(a);
+    assert.throws(()=>compareKrxResearch(a),/축약 JSON|형식/);
+  }
+});
+
+test('matched momentum shares the same entry count and risk-off cash policy without ex-post matching',()=>{
+  const falling=compareKrxResearch(fixture({fall:true}));
+  assert.equal(falling.variants['matched-1'].fills,0);
+  assert.equal(falling.variants['matched-1'].zeroStockCloses,falling.holdout.sessions);
+  assert.ok(falling.variants['momentum-1'].fills>0);
+  const base=fixture(), end=base.sessions[62].date;
+  // One high-rank, very volatile symbol is rejected by the filter, but remains in ranked momentum.
+  const volatile='001011';
+  for(const [i,row] of base.sessions.entries()){
+    if(row.date>end) break;
+    row.quotes[volatile].signalClose=i%2?8000:16000+i*85;
+  }
+  const out=compareKrxResearch(base);
+  assert.equal(Object.keys(out.variants).length,8);
+  assert.equal(out.variants['matched-1'].reconciled,true);
+  assert.equal(out.variants['filtered-1'].reconciled,true);
+  assert.notEqual(out.variants['matched-1'].returnPct,out.variants['filtered-1'].returnPct);
+});

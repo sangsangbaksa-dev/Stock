@@ -8,7 +8,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {checkOfficeSetup,createOfficeServer,officeHookSettings} from '../scripts/krx-office.mjs';
-import {normalizeOfficeHook,officeBucketLimit,officeEventFolder,officeEventLimit,officeFreshMs,officeHookEvents,
+import {acquireOfficeBucket,normalizeOfficeHook,officeBucketLimit,officeEventFolder,officeEventLimit,officeFreshMs,officeHookEvents,
   officeInputLimit,officeRetentionMs,readOfficeState,recordOfficeHook} from '../lib/krx-office-events.js';
 
 const now=new Date('2026-12-05T10:00:04.000Z');
@@ -92,6 +92,32 @@ test('synthetic official CLI inputs survive separate concurrent processes while 
   assert.equal(new Set(concurrent.filter(e=>e.kind==='start').map(e=>e.actor)).size,12);
   assert.ok(concurrent.filter(e=>e.kind==='handoff').every(e=>e.actor===undefined));
   for(let i=0;i<24;i+=2){assert.equal(concurrent[i].kind,'start');assert.equal(concurrent[i].run,concurrent[i+1].run);}
+});
+
+test('Win32 bucket acquisition tolerates a pending-delete EPERM without bypassing the lock',async()=>{
+  const atLock='minute.lock', sleep=async()=>{};
+  const denied=Object.assign(Error('no access'),{code:'EPERM'});
+  const exists=Object.assign(Error('lock owned'),{code:'EEXIST'});
+  const unrelated=Object.assign(Error('disk full'),{code:'ENOSPC'});
+  let calls=0;
+  const create=async(path,options)=>{
+    assert.equal(path,atLock);
+    assert.deepEqual(options,{mode:0o700});
+    if(++calls===1)throw exists;
+    if(calls===2)throw denied;
+    // Only this third successful mkdir grants ownership.
+  };
+  assert.equal(await acquireOfficeBucket(atLock,{platform:'win32',create,sleep}),true);
+  assert.equal(calls,3);
+  calls=0;
+  await assert.rejects(acquireOfficeBucket(atLock,{platform:'win32',sleep,create:async()=>{calls++;throw denied;}}),error=>error===denied);
+  assert.equal(calls,40);
+  for(const [platform,error] of [['linux',denied],['win32',unrelated]]){
+    calls=0;
+    await assert.rejects(acquireOfficeBucket(atLock,{platform,sleep,create:async()=>{calls++;throw error;}}),value=>value===error);
+    assert.equal(calls,1);
+  }
+  assert.equal(await acquireOfficeBucket(atLock,{platform:'win32',sleep,create:async()=>{throw exists;}}),false);
 });
 
 test('retention, truncation, freshness, and invalid stored lines are bounded and explicit',async t=>{

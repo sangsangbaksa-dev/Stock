@@ -1,7 +1,7 @@
 import {koreanDesktopState} from './desktop.js';
 import {time} from './comparison.js';
 import {parseKrxHealth} from './krx-health.js';
-import {krxObservationResponseSymbols,normaliseKrxModelReview} from './krx-watch-status.js';
+import {krxObservationResponseSymbols,normaliseKrxModelReview,krxUnansweredRulesLabel} from './krx-watch-status.js';
 import {normaliseKrxDispatchRecord} from './krx-dispatch-record.js';
 import {krxBudgetCaps} from './krx-budget.js';
 import {krxSymbol} from './krx-result.js';
@@ -91,10 +91,11 @@ export function parseFlowImport(input,{now=Date.now()}={}) {
   }
   if (input?.kind==='krx-auto-health') {
     const health=parseKrxHealth(input,{now});
+    const followup=krxUnansweredRulesLabel(health.unansweredRules,health.state);
     // No time- or filename-based joins: the status file carries no reliable symbol/result identity.
     return {state:null,record:freeze({
       kind:'health',label:health.source==='provided'?'지정 파일 점검 상태':'자동 점검 상태',at:health.finishedAt,rows:[],nodes:[],
-      status:healthOutcomes[health.state]??'확인 가능한 결과 기록 없음',model:health.modelReview||null,
+      status:(healthOutcomes[health.state]??'확인 가능한 결과 기록 없음')+(followup?' · '+followup:''),model:health.modelReview||null,
       healthSource:health.source,readiness:health.readiness||null,
       startedAt:health.startedAt,finishedAt:health.finishedAt,
       cycleSeconds:Math.floor((Date.parse(health.finishedAt)-Date.parse(health.startedAt))/1000),

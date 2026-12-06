@@ -41,6 +41,9 @@ function inlines(doc, parent, value) {
   if (end < value.length) parent.append(doc.createTextNode(value.slice(end)));
 }
 
+const words = value => value.normalize('NFKC').toLowerCase();
+const slug = value => words(value).replace(/[^\p{Letter}\p{Number}]+/gu, '-').replace(/^-|-$/g, '') || 'section';
+
 export function renderGuide(doc, markdown) {
   const body = doc.createDocumentFragment();
   const lines = markdown.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').split('\n');
@@ -50,6 +53,7 @@ export function renderGuide(doc, markdown) {
     paragraph = [];
   };
   let ignoredDocumentHeading = false;
+  const usedIds = new Set();
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i].trimEnd(), fence = /^ {0,3}(\x60{3,}|~{3,})/.exec(line),
       heading = /^ {0,3}(#{1,6})\s+(.+?)\s*#*$/.exec(line),
@@ -74,7 +78,14 @@ export function renderGuide(doc, markdown) {
       if (!ignoredDocumentHeading && depth === 1 && !body.childNodes.length) {
         ignoredDocumentHeading = true;
       } else {
-        inlines(doc, node(doc, body, 'h' + Math.max(2, depth)), heading[2]);
+        const section = node(doc, body, 'h' + Math.max(2, depth));
+        inlines(doc, section, heading[2]);
+        const base = 'guide-section-' + slug(section.textContent);
+        let id = base;
+        for (let suffix = 2; usedIds.has(id); suffix++) id = base + '-' + suffix;
+        usedIds.add(id);
+        section.id = id;
+        section.tabIndex = -1;
       }
     } else if (rule.test(line)) {
       flush();
@@ -121,6 +132,59 @@ export function renderGuide(doc, markdown) {
   return body;
 }
 
+function mountContents(doc, target) {
+  const toc = doc.querySelector('#guide-contents');
+  const input = toc?.querySelector('input'), count = toc?.querySelector('p'), list = toc?.querySelector('ul');
+  const headings = [...target.querySelectorAll('h2[id], h3[id], h4[id], h5[id], h6[id]')];
+  if (!input || !count || !list || !headings.length) return;
+  const links = headings.map(heading => {
+    const item = node(doc, list, 'li');
+    item.dataset.level = heading.tagName.slice(1);
+    node(doc, item, 'a', heading.textContent).href = '#' + encodeURIComponent(heading.id);
+    return [item, words(heading.textContent)];
+  });
+  const filter = () => {
+    const query = words(input.value.trim()).split(/\s+/u).filter(Boolean);
+    const matched = links.reduce((total, [item, title]) => {
+      item.hidden = !query.every(term => title.includes(term));
+      return total + Number(!item.hidden);
+    }, 0);
+    count.textContent = matched ? '항목 ' + matched + '개' : '일치하는 항목이 없습니다.';
+  };
+  input.addEventListener('input', filter);
+  input.addEventListener('search', filter);
+  filter();
+  toc.hidden = false;
+  // The desk already manages history for its panels. On the standalone
+  // page, preserve the reading position before the first chapter jump.
+  if (!target.closest('[data-desk-view]')) {
+    const win = doc.defaultView;
+    win.history.scrollRestoration = 'manual';
+    let beforeJump = null;
+    toc.addEventListener('click', event => {
+      if (!win.location.hash && event.button === 0 && !event.ctrlKey && !event.metaKey &&
+          !event.shiftKey && !event.altKey && event.target.closest('a')) {
+        beforeJump = {top:win.scrollY,left:win.scrollX};
+      }
+    });
+    win.addEventListener('hashchange', () => {
+      if (win.location.hash) showChapter(doc, target);
+      else win.scrollTo({...(beforeJump ?? {top:0,left:0}),behavior:'instant'});
+    });
+  }
+}
+
+function showChapter(doc, target) {
+  // Fragment targets do not exist until the Markdown request finishes.
+  try {
+    const id = decodeURIComponent(doc.defaultView.location.hash.slice(1));
+    if (id.startsWith('guide-section-') && !target.closest('[hidden]'))
+      doc.getElementById(id)?.scrollIntoView({block:'start',behavior:'instant'});
+  } catch {
+    // A malformed external fragment is not a guide load failure.
+  }
+}
+
 async function loadGuide(doc) {
   const status = doc.querySelector('#guide-state'), target = doc.querySelector('#guide-text');
   if (!status || !target) return;
@@ -133,6 +197,8 @@ async function loadGuide(doc) {
     if (!body.childNodes.length) throw Error('guide');
     target.replaceChildren(body);
     status.hidden = true;
+    mountContents(doc, target);
+    showChapter(doc, target);
   } catch {
     status.textContent = '운영 지침을 불러오지 못했습니다. 잠시 후 새로고침하거나 원본 링크를 이용하세요.';
   }

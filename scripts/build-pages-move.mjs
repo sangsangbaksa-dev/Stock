@@ -6,24 +6,35 @@ import {pagesMoveTarget} from './pages-move-target.mjs';
 
 const origin='https://stock-market-desk-phi.vercel.app';
 const source=fileURLToPath(new URL('../public/',import.meta.url));
-const checkFiles=[['/','landing.html'],['/?view=overview','index.html'],['/office.html','office.html'],
-  ['/desk-menu.css','desk-menu.css'],['/comparison.js','comparison.js']];
+// These public entry points and critical bundles must all match the pinned source.
+export const canonicalFiles=Object.freeze([
+  ['/', 'landing.html'], ['/?view=overview','index.html'], ['/office.html','office.html'],
+  ...['desk-menu.css','desk-menu.js','navigation.js','comparison.js','member.js','commands.css','market-desk-guide.md','guide.html','guide.js','guide.css',
+    'krx-health.js','krx-watch-status.js','flow-observation.js','office.js','office-scene.js','office-scene.css','research.html','research.css','research.js',
+    'krx-research-worker.js','krx-research.js','krx-research-format.js','krx-research-demo.js','krx-paper-execution.js'].map(file=>['/'+file,file]),
+].map(Object.freeze));
 
-// Never exchange a working fallback for a release Vercel is not serving.
+export async function inspectCanonical(fetcher=globalThis.fetch,publicDir=source){
+  const check=async ([path,file])=>{
+    let expected;
+    try{expected=await readFile(join(publicDir,file));}catch{return {path,status:'local-missing'};}
+    try{
+      const response=await fetcher(origin+path,{cache:'no-store',redirect:'error',signal:AbortSignal.timeout(10000)});
+      if(!response.ok) return {path,status:'http-error',httpStatus:response.status};
+      return {path,status:expected.equals(Buffer.from(await response.arrayBuffer()))?'match':'mismatch'};
+    }catch{return {path,status:'unreachable'};}
+  };
+  const checks=await Promise.all(canonicalFiles.map(check));
+  return {ready:checks.every(row=>row.status==='match'),checks};
+}
+
 export async function canonicalSiteReady(fetcher=globalThis.fetch,publicDir=source){
-  const request=path=>fetcher(origin+path,{cache:'no-store',redirect:'error',signal:AbortSignal.timeout(10000)});
-  try{
-    const results=await Promise.all(checkFiles.map(async ([path,file])=>{
-      const [response,expected]=await Promise.all([request(path),readFile(join(publicDir,file))]);
-      return response.ok&&expected.equals(Buffer.from(await response.arrayBuffer()));
-    }));
-    return results.every(Boolean);
-  }catch{return false;}
+  return (await inspectCanonical(fetcher,publicDir)).ready;
 }
 
 export async function buildPagesMove(output){
   await mkdir(output);
-  const files=['index.html','landing.html','desk.html','guide.html','office.html','404.html'];
+  const files=['index.html','landing.html','desk.html','guide.html','office.html','research.html','404.html'];
   await Promise.all(files.map(file=>{
     const target=pagesMoveTarget('https://sangsangbaksa-dev.github.io/Stock/'+file);
     return writeFile(join(output,file),`<!doctype html>
@@ -41,8 +52,12 @@ export async function buildPagesMove(output){
 
 if(process.argv[1]&&import.meta.url===pathToFileURL(resolve(process.argv[1])).href){
   const output=process.argv[2];
-  if(!output)throw Error('Supply a new output directory.');
-  for(let attempt=0;attempt<8;attempt++){
+  if(!output)throw Error('Supply a new output directory or --check.');
+  if(output==='--check'){
+    const report=await inspectCanonical();
+    console.log(JSON.stringify(report,null,2));
+    if(!report.ready) process.exitCode=1;
+  }else for(let attempt=0;attempt<8;attempt++){
     if(await canonicalSiteReady()){await buildPagesMove(output);break;}
     if(attempt===7)throw Error('The checked source is not served by Vercel. The existing Pages site was not changed.');
     console.log('Waiting for the verified Vercel release…');

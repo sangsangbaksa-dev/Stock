@@ -231,7 +231,7 @@ npm run kr:audit
 npm run kr:replay -- "replay-input.json"
 ```
 
-자동 점검에서 관찰 파일이 안 나와도 `npm run kr:health`로 마지막 자동 점검 상태를 확인할 수 있습니다. 휴장(`closed`), 중복(`duplicate`), 시세 점검 실패(`check-error`), 규칙 파일 저장 실패(`rules-error`) 등을 구분합니다. `npm run kr:health -- --provided`는 직접 지정한 점검 파일의 처리 상태만 확인합니다. 상태에는 시세·보유·계좌 정보가 없으며, 지난 결과의 시각이나 거래 상태를 새로 갱신하지 않습니다. 확인에 실패한 슬롯은 시세가 복구된 뒤 다시 점검할 수 있습니다. 대시보드의 **운영 → 터미널 점검 상태**에서 `auto-status.json` 또는 `auto-provided-status.json`을 불러올 수도 있습니다. 페이지에는 불러온 기록 시각만 표시하며 시세와 최근 판단은 바뀌지 않습니다.
+자동 점검에서 관찰 파일이 안 나와도 `npm run kr:health`로 마지막 자동 점검 상태를 확인할 수 있습니다. 휴장(`closed`), 중복(`duplicate`), 시세 점검 실패(`check-error`), 규칙 파일 저장 실패(`rules-error`) 등을 구분합니다. `npm run kr:health -- --provided`는 직접 지정한 점검 파일의 처리 상태만 확인합니다. 상태에는 시세·보유·계좌 정보가 없으며, 지난 결과의 시각이나 거래 상태를 새로 갱신하지 않습니다. 확인에 실패한 슬롯은 시세가 복구된 뒤 다시 점검할 수 있습니다. 대시보드의 **운영 → 터미널 점검 상태**에서 `auto-status.json` 또는 `auto-provided-status.json`을 불러올 수도 있습니다. 페이지에는 불러온 기록 시각만 표시하며 시세와 최근 판단은 바뀌지 않습니다. 모델 요청 중 답이 빠진 종목은 별도로 표시합니다. 규칙 관찰의 완료·복구 완료·최신 시세 부족·실패를 서로 구분하며, 예전 상태 파일에 이 항목이 없으면 미확인으로 표시합니다. 복구 완료는 빠진 종목의 로컬 규칙 관찰을 끝냈다는 뜻이지, Claude 재호출이나 매매 성공을 의미하지 않습니다.
 
 `*.rules.json`은 기존 ‘Claude 결과 불러오기’에서 관찰 결과로 열 수 있습니다. 알 수 없는 자료는 채우지 않습니다. 기업행사·거래정지·비용 적용 여부를 확인하고, 실제 수익률은 별도로 검증하세요.
 
@@ -360,3 +360,15 @@ npm run kr:command -- --clear
 `node scripts/krx-office.mjs --check`로 로컬 후크 설정과 최근 신호만 확인할 수 있습니다. Claude를 호출하거나 구독 정보를 확인하는 명령이 아닙니다.
 
 [설정·개인정보·중단 방법](https://github.com/sangsangbaksa-dev/Stock/blob/main/docs/krx-office.md) · [주식 자동화 도구 13개 비교](https://github.com/sangsangbaksa-dev/Stock/blob/main/docs/krx-automation-benchmarks.md)
+
+## 전략 실험실: 모멘텀과 위험 필터
+
+레딧에서 제안된 추세·시장 참여율 필터를 운영 규칙에 직접 넣지 않고, 별도 모의 비교 대상으로 둡니다. 첫 편입 후 보유, 63거래일 모멘텀, 위험 필터와 편입 수를 맞춘 모멘텀, 추세·변동성을 추가로 제한한 모멘텀을 같은 한국 주식 입력과 같은 평가 기간에서 비교합니다. 직전 장 마감 정보로만 선별하고 다음 거래일의 실제 시가 체결량 범위에서 모의 체결합니다. 수수료·매도비용·가격 불리함을 각각 기본 가정과 2배 가정으로 계산합니다.
+
+[전략 실험실 열기](/research.html). 웹에서는 예제 또는 내 JSON을 이 기기에서만 계산합니다. 터미널: `npm run kr:research -- 일별연구입력.json`. 평가 전 최소 63거래일과 평가 기간 최소 40거래일이 필요합니다. 당시에 유효했던 한국 주식 종목 목록, 거래정지·기업행사, 시가 체결량 자료를 직접 확인하세요. 평가 수치는 모의 결과이며 운용 변경, Claude 호출 또는 실주문과 연결되지 않습니다.
+
+참고: [추세·시장 참여율 제안](https://www.reddit.com/r/algotrading/comments/1v42762/regime_filters_matter_more_than_your_entry_rule/), [필터 반대 사례](https://www.reddit.com/r/algotrading/comments/1skdizm/most_regime_filters_dont_improve_trading/), [변동성 관리 연구](https://www.nber.org/papers/w22208).
+
+### 다른 기기에서 먼저 저장했을 때
+
+Made by human에서 다른 기기의 저장본을 발견하면 현재 초안과 최신 저장본을 화면에서 비교할 수 있습니다. **내 초안 유지**를 누르는 것만으로는 서버에 반영하지 않습니다. **최신 저장본 열기**를 선택한 뒤에는 새 편집을 시작하기 전까지 이 탭에서 이전 초안을 되돌릴 수 있습니다. 이전 초안은 저장소에 남지 않으며 계정이 바뀌거나 로그아웃하면 비웁니다.

@@ -32,7 +32,8 @@
     "kr:paper-week": "node scripts/krx-paper-week.mjs",
     "kr:replay": "node scripts/krx-replay.mjs",
     "kr:events": "node --env-file-if-exists=.env scripts/krx-events.mjs",
-    "kr:sectors": "node scripts/krx-check.mjs sectors"
+    "kr:sectors": "node scripts/krx-check.mjs sectors",
+    "kr:research": "node scripts/krx-strategy-research.mjs"
   },
   "dependencies": {
     "@simplewebauthn/server": "13.3.0",

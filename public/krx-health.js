@@ -1,4 +1,4 @@
-import {normaliseKrxModelReview} from './krx-watch-status.js';
+import {normaliseKrxModelReview,normaliseKrxUnansweredRules,krxUnansweredRulesLabel} from './krx-watch-status.js';
 import {parseKrxSchedulerReceipt,parseKrxSchedulerDay,scheduleOutcomeLabels,schedulerDayStates} from './krx-scheduler-report.js';
 import {krxReadinessLabel,normaliseKrxAutoReadiness} from './krx-auto-readiness.js';
 import {krxPaperDayReasonLabel,parseKrxPaperWeekEvidence} from './krx-paper-week-evidence.js';
@@ -82,7 +82,7 @@ function rowEvidence(row,state,age){
 
 export function parseKrxHealth(value,{now=Date.now()}={}) {
   if (!value || typeof value!=='object' || Array.isArray(value) ||
-      !fields.every(key=>Object.hasOwn(value,key)) || Object.keys(value).some(key=>!['modelReview','readiness'].includes(key)&&!fields.includes(key)) ||
+      !fields.every(key=>Object.hasOwn(value,key)) || Object.keys(value).some(key=>!['modelReview','readiness','unansweredRules'].includes(key)&&!fields.includes(key)) ||
       value.version!==1 || value.kind!=='krx-auto-health' || value.market!=='KRX' ||
       !sources.has(value.source) || !states.has(value.state)) throw Error('자동 점검 상태 JSON 형식이 아닙니다.');
   for (const field of ['startedAt','finishedAt']) {
@@ -95,10 +95,14 @@ export function parseKrxHealth(value,{now=Date.now()}={}) {
   if (!modelReview && (Object.hasOwn(value,'modelReview') || ['partial-watch','no-opinion'].includes(value.state))) {
     throw Error('모델 검토 종목 수가 올바르지 않습니다.');
   }
+  const unansweredRules=normaliseKrxUnansweredRules(value.unansweredRules,value.state);
+  if(Object.hasOwn(value,'unansweredRules')&&(!unansweredRules||!modelReview)) {
+    throw Error('미응답 종목 규칙 관찰 상태가 올바르지 않습니다.');
+  }
   const record=Object.fromEntries(fields.map(key=>[key,value[key]]));
   const readiness=normaliseKrxAutoReadiness(value.readiness);
   if(Object.hasOwn(value,'readiness')&&!readiness) throw Error('다음 슬롯과 사용량 기록 형식이 올바르지 않습니다.');
-  return {...record,...(modelReview?{modelReview}:{}),...(readiness?{readiness}:{})};
+  return {...record,...(modelReview?{modelReview}:{}),...(readiness?{readiness}:{}),...(unansweredRules?{unansweredRules}:{})};
 }
 
 const paperFacts=({version,comparisonState,days,...base})=>({
@@ -230,11 +234,12 @@ export function startKrxHealthPanel(doc, win,{clock=Date.now}={}) {
       const status=records[source];
       const model=status?.modelReview;
       const counts=model?' · 요청 '+model.requested+'종목 / 의견 '+model.responded+'종목':'';
+      const rules=krxUnansweredRulesLabel(status?.unansweredRules,status?.state);
       const age=status?krxSnapshotAge(status.finishedAt,now):null;
       const readiness=status?.readiness?' · 기록 당시: '+krxReadinessLabel(status.readiness,Date.parse(status.finishedAt)):'';
       const elapsedSlot=status?.readiness?.nextSlotAt&&Date.parse(status.readiness.nextSlotAt)<=now?' · 후보 슬롯 시각 지남':'';
       row.textContent=status?
-        title+': '+states.get(status.state)+counts+' · 종료 '+kstStamp(status.finishedAt)+' · '+age.label+readiness+elapsedSlot:
+        title+': '+states.get(status.state)+counts+(rules?' · '+rules:'')+' · 종료 '+kstStamp(status.finishedAt)+' · '+age.label+readiness+elapsedSlot:
         title+': 불러온 기록 없음 · PC 상태 미확인';
       rowEvidence(row,status?.state,age);
     }

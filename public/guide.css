@@ -31,3 +31,21 @@
 .guide-text blockquote{border-inline-start:2px solid var(--line);padding:0 0 0 16px}
 .guide-text hr{border:0;border-top:1px solid var(--line);margin:24px 0}
 @media(max-width:620px){.guide-shell{width:calc(100% - 28px);padding:39px 0 42px}.guide-intro{padding-bottom:23px}.guide-text h2{font-size:24px}}
+
+.guide-contents{margin:20px 0 24px;border:1px solid var(--line);border-radius:9px;background:var(--panel);overflow-wrap:anywhere}
+.guide-contents summary{cursor:pointer;padding:14px 16px;color:var(--text);font-size:15px;font-weight:700}
+.guide-contents[open] summary{border-bottom:1px solid var(--line)}
+.guide-contents nav{display:block;padding:14px 16px}
+.guide-contents label{display:block;font-size:13px;color:var(--text);margin-bottom:6px}
+.guide-contents input{box-sizing:border-box;width:min(100%,28rem);min-height:44px;padding:8px 12px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--text);font:inherit;font-size:16px}
+.guide-contents :where(input,summary):focus-visible,.guide-text [id]:focus-visible{outline:2px solid var(--lime);outline-offset:3px}
+.guide-contents p{color:var(--muted);font-size:13px;margin:12px 0 6px}
+.guide-contents ul{list-style:none;padding:0;margin:0}
+.guide-contents li[data-level="2"]:not(:first-child){border-top:1px solid var(--line)}
+.guide-contents li[data-level="2"]{font-weight:700}
+.guide-contents li:not([data-level="2"]){padding-inline-start:14px}
+.guide-contents a{display:block;min-height:44px;padding:10px 3px;color:var(--text);line-height:1.5}
+.guide-contents a:hover{color:var(--lime)}
+.guide-text [id]{scroll-margin-top:16px}
+.desk-page .guide-text [id]{scroll-margin-top:110px}
+@media(max-width:900px){.desk-page .guide-text [id]{scroll-margin-top:146px}}
