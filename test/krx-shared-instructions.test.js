@@ -53,3 +53,33 @@ test('a genuinely empty shared store is compatible with the local policy',async(
   const reader=createKrxInstructionReader({env,fetcher:async()=>asResponse(data)});
   assert.deepEqual(await reader(now),{authority:'verified',revision:'empty',mode:'normal',note:'',expired:false});
 });
+
+test('connection check never installs a command or prints the note, token or provider error',async t=>{
+  const {checkKrxSharedConnection}=await import('../lib/krx-shared-instructions.js');
+  const {installOperatorCommand}=await import('../lib/krx-operator-command.js');
+  const {mkdtemp,readdir,readFile,rm}=await import('node:fs/promises');
+  const {tmpdir}=await import('node:os');
+  const {join}=await import('node:path');
+  const folder=await mkdtemp(join(tmpdir(),'stock-krx-connection-test-'));
+  t.after(()=>rm(folder,{recursive:true,force:true}));
+  const file=join(folder,'operator-command.json');
+  await installOperatorCommand(folder,JSON.stringify({version:1,mode:'observe-only',untilDate:'2026-12-06',note:'로컬 비공개'}));
+  const original=await readFile(file);
+  const verify=async(options)=>checkKrxSharedConnection(folder,{clock:now,...options});
+  const checked=await verify({env,fetcher:async()=>asResponse(valid)});
+  assert.deepEqual(checked,{kind:'krx-shared-command-check',checkedAt:now().toISOString(),state:'verified-saved',
+    revision:'"rev-1"',localMode:'observe-only',effectiveMode:'observe-only',memoPresent:true,localFilesChanged:false,claudeCalled:false});
+  for(const [options,state] of [
+    [{env:{},fetcher:()=>assert.fail('network must be off')},'disabled'],
+    [{env:{KRX_SHARED_COMMAND_ENABLED:'true'},fetcher:()=>assert.fail('must not send missing token')},'reader-setup-required'],
+    [{env,fetcher:async()=>{throw Error('private detail')}},'unavailable'],
+    [{env,fetcher:async()=>asResponse({role:'reader',command:null,updatedAt:null,revision:'empty',expired:false,effectiveMode:'normal'})},'verified-empty'],
+    [{env,fetcher:async()=>asResponse({...valid,command:{version:1,mode:'normal',untilDate:null,note:''},effectiveMode:'normal',expired:true})},'verified-expired'],
+  ]){
+    const got=await verify(options);
+    assert.equal(got.state,state);
+    assert.doesNotMatch(JSON.stringify(got),/md_reader_|검토만|로컬 비공개|private detail/);
+  }
+  assert.deepEqual(await readFile(file),original);
+  assert.deepEqual(await readdir(folder),['operator-command.json']);
+});
