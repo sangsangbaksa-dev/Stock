@@ -34,3 +34,8 @@
 .office-terminal-tag{color:#f6d59e}
 @media(max-width:860px){.office-terminal{grid-template-columns:minmax(0,1fr)}.office-terminal button{min-height:44px}}
 @media(max-width:370px){.office-terminal{font-size:.77rem}.office-terminal-panel{padding:.62rem}.office-terminal th,.office-terminal td{padding:.35rem .19rem}.office-terminal-signals th:nth-child(1){width:24%}.office-terminal-signals th:nth-child(2){width:24%}}
+
+.office-terminal-filters{display:flex;flex-wrap:wrap;gap:.45rem;margin:0 0 .4rem}
+.office-terminal-filters label{display:flex;gap:.33rem;align-items:center;color:#b3c5cc;font-size:.8rem;max-width:100%}
+.office-terminal-filters select{min-height:44px;max-width:100%;background:#15262c;color:#e5edef;border:1px solid var(--line);border-radius:.35rem;font-size:.82rem;padding:.35rem}
+.office-terminal-result{font-size:.76rem;color:#b3c5cc;margin:.4rem 0}
