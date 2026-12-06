@@ -15,7 +15,8 @@ const assets=[
   'landing.js','desk-menu.css','market-desk-guide.md','market-scope.js','navigation.js','office.html','office.css','office.js',
   'office-state.js','office-terminal.js','office-terminal.css','office-chat.js','office-chat.css','office-scene.js','office-scene.css','ops-budget-receipt-panel.js',
   'ops-observation-policy.js','performance-attribution.js','style.css','teams.js','trade-case.js',
-  'universe.css','universe.js',
+  'universe.css','universe.js','research.html','research.css','research.js',
+  'krx-research.js','krx-research-demo.js','krx-research-worker.js',
 ];
 const base='/Stock/',prod='https://stock-market-desk-phi.vercel.app/';
 const status='GitHub Pages 미러 · 정적 읽기 전용';

@@ -1,0 +1,86 @@
+import {makeKrxResearchDemo} from './krx-research-demo.js';
+
+const e=id=>document.getElementById(id);
+const demo=e('research-demo'), file=e('research-file'), cancel=e('research-cancel'), status=e('research-status');
+const output=e('research-output'), results=e('research-results');
+const labels={fixed:'첫 바스켓 보유',momentum:'모멘텀',filtered:'위험 필터 추가'};
+const number=new Intl.NumberFormat('ko-KR');
+const money=new Intl.NumberFormat('ko-KR',{maximumFractionDigits:0});
+const pct=n=>n===null?'평가 불가':(Math.abs(n)<0.005?'0.00':n.toFixed(2))+'%';
+let active=null;
+
+function append(parent,tag,text,cls){
+  const node=document.createElement(tag);
+  if(text!==undefined) node.textContent=text;
+  if(cls) node.className=cls;
+  parent.append(node);
+  return node;
+}
+function announce(text,failed=false){
+  status.textContent=text;
+  status.toggleAttribute('data-error',failed);
+}
+function render({status:state,holdout,variants,rounds}){
+  const label=state==='synthetic-only'?'가상 자료 · 실적 아님':state==='incomplete'?'비교 자료 불완전 · 실제 성과 판단 불가':'과거 입력 · 원본/성과 독립 미검증';
+  e('research-sample').textContent=label+' | '+holdout.start+' ~ '+holdout.end;
+  e('research-coverage').textContent='공통 종가 '+holdout.commonFrames+' / '+holdout.sessions+
+    '거래일 · 선별 '+rounds.evaluated+'회 · 자료 부족으로 건너뜀 '+rounds.skipped+'회';
+  results.replaceChildren();
+  for(const key of Object.keys(labels)){
+    for(const cost of [1,2]){
+      const variant=variants[key+'-'+cost];
+      const card=append(results,'article',undefined,'variant');
+      append(card,'h3',labels[key]);
+      append(card,'p',cost===1?'기본 비용':'비용 2배');
+      const list=append(card,'dl');
+      for(const [name,value] of [
+        ['비용 차감 수익률',pct(variant.returnPct)],['최대 낙폭',pct(variant.maxDrawdownPct)],
+        ['누적 거래비용',money.format(variant.costKrw)+'원'],['거래대금 / 원금',pct(variant.turnoverPct)],
+        ['체결 기록',number.format(variant.fills)+'건'],['미체결 / 부분체결',variant.blockedRounds+' / '+variant.partialRounds+'회'],
+        ['마지막 공통 평가일',variant.markedAt??'없음'],
+      ]){
+        const row=append(list,'div',undefined,'metric');
+        append(row,'dt',name);append(row,'dd',value);
+      }
+    }
+  }
+  output.hidden=false;
+}
+function stop(){
+  active?.terminate();active=null;demo.disabled=false;file.disabled=false;cancel.hidden=true;
+}
+function begin(data){
+  stop();output.hidden=true;results.replaceChildren();
+  let worker;
+  try {worker=new Worker(new URL('./krx-research-worker.js',import.meta.url),{type:'module'});}
+  catch {announce('이 브라우저에서 백그라운드 계산을 시작할 수 없습니다.',true);return;}
+  active=worker;demo.disabled=true;file.disabled=true;cancel.hidden=false;
+  announce('이 기기에서 자료를 검증하고 있습니다…');
+  worker.onmessage=({data:reply})=>{
+    if(active!==worker) return;
+    stop();
+    if(reply.error) announce(reply.error,true);
+    else {render(reply.result);announce('모의 비교를 마쳤습니다.');}
+  };
+  worker.onerror=()=>{
+    if(active!==worker) return;
+    stop();announce('계산을 마치지 못했습니다. 파일 형식과 크기를 확인하고 다시 시도하세요.',true);
+  };
+  worker.postMessage(data);
+}
+demo.addEventListener('click',()=>begin({demo:true}));
+file.addEventListener('change',()=>{
+  const value=file.files?.[0]; file.value='';
+  if(!value) return;
+  if(value.size>48*1024*1024||!value.size){
+    output.hidden=true; results.replaceChildren();
+    announce('내용이 있는 48 MB 이하 JSON 파일을 선택하세요.',true); return;
+  }
+  begin({file:value});
+});
+cancel.addEventListener('click',()=>{stop();announce('계산을 취소했습니다.');demo.focus();});
+e('research-template').addEventListener('click',()=>{
+  const url=URL.createObjectURL(new Blob([JSON.stringify(makeKrxResearchDemo(),null,2)],{type:'application/json'}));
+  const link=append(document.body,'a');link.href=url;link.download='market-desk-research-synthetic.json';
+  link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),2000);
+});

@@ -72,3 +72,25 @@ test('a corporate action on a held name stops comparable valuation instead of ma
   assert.equal(out.variants['fixed-1'].paused,true);
   assert.equal(out.variants['fixed-1'].markedAt,a.sessions[65].date);
 });
+
+test('the public example is clearly synthetic and its result is deterministic',async()=>{
+  const {makeKrxResearchDemo}=await import('../public/krx-research-demo.js');
+  const a=compareKrxResearch(makeKrxResearchDemo());
+  assert.equal(a.status,'synthetic-only');
+  assert.equal(a.holdout.sessions,75);
+  assert.equal(a.holdout.commonFrames,75);
+  assert.equal(a.rounds.weakBreadth>0,true);
+  assert.deepEqual(a,compareKrxResearch(makeKrxResearchDemo()));
+});
+
+test('the local-only lab is linked from both menus and excludes network and form permissions',async()=>{
+  const {readFile}=await import('node:fs/promises');
+  const read=name=>readFile(new URL('../public/'+name,import.meta.url),'utf8');
+  for(const file of ['landing.html','index.html']) assert.match(await read(file),/href="\/research\.html">전략 실험실/);
+  const page=await read('research.html');
+  assert.match(page,/connect-src 'none'/);
+  assert.match(page,/form-action 'none'/);
+  const script=await read('research.js');
+  const worker=await read('krx-research-worker.js');
+  assert.doesNotMatch(script+worker,/\b(fetch|XMLHttpRequest|WebSocket|localStorage|sessionStorage)\b/);
+});
