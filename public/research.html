@@ -14,7 +14,7 @@
 <main id="research-main">
   <p class="eyebrow">리서치 / 모의 전용</p>
   <h1>전략 실험실</h1>
-  <p class="lead">종목을 고르는 세 가지 방법을 같은 기간과 비용으로 비교합니다. 거래비용이 두 배가 되어도 결과가 유지되는지 확인하세요.</p>
+  <p class="lead">종목을 고르는 네 가지 방법을 같은 기간과 비용으로 비교합니다. 거래비용이 두 배가 되어도 결과가 유지되는지 확인하세요.</p>
   <section class="setup" aria-labelledby="input-heading">
     <h2 id="input-heading">비교에 사용할 자료</h2>
     <p>과거 시세 JSON은 이 탭에서만 계산합니다. 파일은 서버로 전송하거나 저장하지 않습니다. 계좌 정보나 인증키를 넣지 마세요.</p>
@@ -29,7 +29,10 @@
   </section>
   <p id="research-status" role="status" aria-live="polite">시작하려면 가상 자료나 JSON 파일을 선택하세요.</p>
   <section id="research-output" aria-labelledby="result-heading" hidden>
-    <h2 id="result-heading">비교 결과</h2>
+    <div class="results-heading">
+      <h2 id="result-heading">비교 결과</h2>
+      <button id="research-download" type="button">결과 JSON 받기</button>
+    </div>
     <p id="research-sample"></p>
     <p id="research-coverage"></p>
     <div id="research-results"></div>
@@ -44,6 +47,7 @@
     <ul>
       <li><strong>첫 바스켓 보유:</strong> 첫 편입 뒤 계속 보유합니다.</li>
       <li><strong>모멘텀:</strong> 최근 63거래일 가격 방향을 기준으로 매주 선별합니다.</li>
+      <li><strong>편입 수 맞춘 모멘텀:</strong> 위험 필터가 선택한 수만큼 일반 모멘텀 순으로 편입합니다. 목표 주식 비중만 같고 실제 체결은 다를 수 있습니다.</li>
       <li><strong>위험 필터 추가:</strong> 종목의 추세·변동성, 확인 가능한 종목의 상승 참여율을 반영합니다.</li>
       <li>직전 거래일 종가로 선별하고 다음 시가의 관측된 체결량으로 계산합니다. 최대 낙폭과 평균 주식 비중은 공통 일별 종가 기준입니다. 위험 필터의 낙폭이 작은 이유가 단순히 현금이 많아서인지 함께 확인하세요.</li>
       <li>가상 자료는 기능 체험용입니다. 외부 과거 자료의 당시 편입 목록, 상장폐지 반영, 기업행사 조정, 비용은 이 도구가 인증하지 않습니다.</li>

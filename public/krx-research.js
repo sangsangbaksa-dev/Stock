@@ -25,7 +25,7 @@ const weekId=s=>{
 const mean=a=>a.reduce((sum,x)=>sum+x,0)/a.length;
 const ordered=(a,b)=>a<b?-1:a>b?1:0;
 const validCost=n=>rate(n)&&n<=MAX_COST;
-const modes=['fixed','momentum','filtered'];
+const modes=['fixed','momentum','matched','filtered'];
 
 function validate(input) {
   const {initialKrw,feeBps,slippageBps,participationBps,sessions,calendar,holdoutStart,source,inputKind}=input??{};
@@ -87,15 +87,16 @@ function candidates(sessions,i) {
   return {ranked,breadth,completeness,eligible:eligible.length};
 }
 
-function basket(candidates,filtered){
+function basket(candidates,filtered,limit=10){
   const weights=new Map(), counts=new Map();
+  if(limit===0) return weights;
   for(const x of [...candidates].sort((a,b)=>b.momentum-a.momentum||ordered(a.symbol,b.symbol))){
     if(filtered&&(!x.up||x.vol>0.45||x.momentum<=0)) continue;
     const used=counts.get(x.sector)||0;
     if(used>=3) continue;
     counts.set(x.sector,used+1);
     weights.set(x.symbol,800);
-    if(weights.size===10) break;
+    if(weights.size===limit) break;
   }
   return weights;
 }
@@ -163,10 +164,13 @@ export function compareKrxResearch(input) {
         const momentum=basket(data.ranked,false);
         if(data.breadth<0.55) weakBreadth++;
         const filtered=data.breadth>=0.55?basket(data.ranked,true):new Map();
+        // Match the ex-ante count and 8% target weights, not future fills/exposure.
+        const matched=basket(data.ranked,false,filtered.size);
         for(const n of [1,2]){
           const base=books['fixed-'+n];
           if(totalRounds===1) action(base,momentum,session,row,config,signal.date,signal.universe,n===2);
           action(books['momentum-'+n],momentum,session,row,config,signal.date,signal.universe,n===2);
+          action(books['matched-'+n],matched,session,row,config,signal.date,signal.universe,n===2);
           action(books['filtered-'+n],filtered,session,row,config,signal.date,signal.universe,n===2);
         }
       }
@@ -213,6 +217,7 @@ export function compareKrxResearch(input) {
       '선행 63거래일은 신호에만 쓰고 평가 수익률에는 넣지 않습니다.',
       '시가 체결량이 없거나 기업행사를 확인할 수 없으면 체결하지 않습니다.',
       '모든 전략의 가격을 확인한 공통 종가만 평가하며 장중 저점은 포함하지 않습니다.',
+      '편입 수 대조군은 선별 당시 목표 비중만 맞춥니다. 실제 체결량과 보유 비중은 달라질 수 있습니다.',
       '월별 수익률은 공통 종가가 모두 있고 직전 거래일 기준값이 있을 때만 표시합니다.',
       '원본 거래일·적격 종목·상장폐지·가격 조정·세율의 완전성은 이 도구가 인증하지 않습니다.']};
 }

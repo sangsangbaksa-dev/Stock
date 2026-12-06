@@ -52,3 +52,5 @@ summary{cursor:pointer;font-weight:700}
 #research-months caption{text-align:left;color:var(--muted);padding:4px 0 8px}
 #research-months :where(th,td){padding:8px;border-bottom:1px solid var(--edge);white-space:nowrap;text-align:right;font-variant-numeric:tabular-nums}
 #research-months :where(th,td):first-child{text-align:left}
+.results-heading{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.results-heading button{font-size:.9rem}

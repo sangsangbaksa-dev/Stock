@@ -143,3 +143,22 @@ test('rejects malformed compact rows, references, duplicate instruments and unkn
     assert.throws(()=>compareKrxResearch(a),/축약 JSON|형식/);
   }
 });
+
+test('matched momentum shares the same entry count and risk-off cash policy without ex-post matching',()=>{
+  const falling=compareKrxResearch(fixture({fall:true}));
+  assert.equal(falling.variants['matched-1'].fills,0);
+  assert.equal(falling.variants['matched-1'].zeroStockCloses,falling.holdout.sessions);
+  assert.ok(falling.variants['momentum-1'].fills>0);
+  const base=fixture(), end=base.sessions[62].date;
+  // One high-rank, very volatile symbol is rejected by the filter, but remains in ranked momentum.
+  const volatile='001011';
+  for(const [i,row] of base.sessions.entries()){
+    if(row.date>end) break;
+    row.quotes[volatile].signalClose=i%2?8000:16000+i*85;
+  }
+  const out=compareKrxResearch(base);
+  assert.equal(Object.keys(out.variants).length,8);
+  assert.equal(out.variants['matched-1'].reconciled,true);
+  assert.equal(out.variants['filtered-1'].reconciled,true);
+  assert.notEqual(out.variants['matched-1'].returnPct,out.variants['filtered-1'].returnPct);
+});
