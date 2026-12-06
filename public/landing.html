@@ -7,6 +7,7 @@
   <meta name="description" content="한국 주식의 시세와 근거를 검토하고 모의 판단을 기록하는 개인 투자 리서치 데스크입니다.">
   <title>Market Desk · 한국 주식 리서치 데스크</title>
   <link rel="stylesheet" href="/landing.css">
+<link rel="stylesheet" href="/desk-menu.css">
   <script type="module" src="/landing.js"></script>
   <script type="module" src="/member.js"></script>
 </head>
@@ -14,14 +15,30 @@
 <a class="skip-link" href="#main">본문으로 건너뛰기</a>
 <header class="site-head">
   <div class="wrap head-inner">
-    <a class="wordmark" href="/landing.html" aria-current="page">
+    <a class="wordmark" href="/" aria-current="page">
       <svg viewBox="0 0 30 28" width="28" height="28" aria-hidden="true"><path d="m3 23 4-9h4l-4 9zm7 0 6-15h4l-6 15zm7 0 8-21h4l-8 21z" fill="currentColor"/></svg>
       <span>MARKET DESK</span>
     </a>
     <a class="button head-action" href="/?view=overview">데스크 열기 <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M4 12 12 4m-6 0h6v6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></a>
   </div>
   <nav class="wrap product-nav" aria-label="데스크 메뉴">
-    <a href="/?view=overview">운용 현황</a><a href="/?view=universe">종목 검색</a><a href="/?view=latest-decision">최근 판단</a><a href="/?view=comparison">전략 비교</a><a href="/?view=portfolio">투자 기록</a><a href="/?view=flow">연결도</a><a href="/office.html">3D 사무실</a><a href="/?view=team">분석팀</a><a href="/?view=ops">운영</a><a href="/?view=guide">운영 지침</a><a href="/?view=human-guide">Made by human</a><a href="/?view=commands">운용 명령</a><a href="/?view=account">계정</a>
+    <a href="/?view=overview">운용 현황</a>
+    <a href="/?view=universe">종목 검색</a>
+    <a href="/?view=flow">연결도</a>
+    <a href="/office.html">3D 사무실</a>
+    <details class="desk-more"><summary>전체 메뉴</summary>
+      <div class="desk-more-links">
+        <a href="/?view=latest-decision">최근 판단</a>
+        <a href="/?view=comparison">전략 비교</a>
+        <a href="/?view=portfolio">투자 기록</a>
+        <a href="/?view=team">분석팀</a>
+        <a href="/?view=ops">운영</a>
+        <a href="/?view=guide">운영 지침</a>
+        <a href="/?view=human-guide">Made by human</a>
+        <a href="/?view=commands">운용 명령</a>
+        <a href="/?view=account">계정</a>
+      </div>
+    </details>
   </nav>
 </header>
 <main id="main" tabindex="-1">
@@ -32,7 +49,7 @@
       <p class="hero-lede">한국 상장주를 찾고, 시세와 뉴스의 근거를 검토하고, 모의 판단을 기록하세요. 결론만이 아니라 그 판단이 나온 과정도 한곳에서 볼 수 있습니다.</p>
       <div class="hero-actions">
         <a class="button button-primary" href="/?view=overview">데스크 열기 <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><path d="M4 10h11m-4-4 4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg></a>
-        <a class="button button-secondary" href="/?view=flow">분석 흐름 보기</a>
+        <a class="button button-secondary" href="/office.html">3D 사무실 보기</a>
       </div>
       <section id="member-landing" class="member-landing" aria-labelledby="member-landing-title">
         <div class="member-caption"><h2 id="member-landing-title">내 리서치 계정</h2><span>기기 간 지침 공유</span></div>
@@ -64,7 +81,7 @@
         </li>
         <li class="process-row">
           <span class="step-number" aria-hidden="true">02</span>
-          <span class="step-text"><strong>검토 경로 선택</strong><small>자동 관찰 · 로컬 규칙 · 수동 검토</small></span>
+          <span class="step-text"><strong>검토 경로 선택</strong><small>자동 관찰 · 로컬 규칙 · 에이전트 검토</small></span>
           <svg class="step-icon" viewBox="0 0 32 32" aria-hidden="true"><circle cx="8" cy="16" r="2"/><circle cx="24" cy="8" r="2"/><circle cx="24" cy="24" r="2"/><path d="M10 16h6m0 0v-8h6m-6 8v8h6"/></svg>
         </li>
         <li class="process-row process-last">
@@ -77,30 +94,7 @@
     </figure>
   </section>
 
-  <section class="coverage" aria-label="지원 기능과 한국시장 표시 기준">
-    <div class="wrap coverage-inner">
-      <p class="eyebrow">데스크에서 하는 일</p>
-      <div class="market-list"><span>종목 검색</span><span>근거 검토</span><span>모의 기록</span></div>
-      <p class="currency">대한민국 <span aria-hidden="true">·</span> KRW <span aria-hidden="true">·</span> KST</p>
-    </div>
-  </section>
-
-  <section class="wrap desk-section" aria-labelledby="feature-title">
-    <div class="section-title"><p class="eyebrow">데스크 둘러보기</p><h2 id="feature-title">검토에 필요한 화면</h2></div>
-    <div class="feature-grid">
-      <a class="feature-card" href="/?view=universe">
-        <div class="feature-head"><span class="feature-number">01</span><span class="feature-arrow" aria-hidden="true"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M4 12 12 4m-6 0h6v6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></span></div>
-        <h3>종목 검색</h3><p>한국 주식 전체를 한곳에서 찾아보세요. 연결된 목록은 이름이나 종목코드로 검색할 수 있어요.</p>
-      </a>
-      <a class="feature-card" href="/?view=latest-decision">
-        <div class="feature-head"><span class="feature-number">02</span><span class="feature-arrow" aria-hidden="true"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M4 12 12 4m-6 0h6v6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></span></div>
-        <h3>최근 판단</h3><p>터미널에서 만든 결과 파일을 불러와 마지막 분석과 최근 비중 변경 기록을 확인하세요.</p>
-      </a>
-      <a class="feature-card" href="/?view=comparison">
-        <div class="feature-head"><span class="feature-number">03</span><span class="feature-arrow" aria-hidden="true"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M4 12 12 4m-6 0h6v6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></span></div>
-        <h3>전략 비교</h3><p>같은 종목과 시세를 이용한 모의 결과에서 순수익률과 30분봉 종가 기준 최대 낙폭을 비교하세요.</p>
-      </a>
-    </div>
+  <section class="wrap desk-section" aria-label="운영 안내">
     <aside class="guide-panel">
       <div><h3>처음이라면 운영 지침부터</h3><p>터미널 연결, 모의 기록 불러오기, 운영 명령을 설정하는 방법을 확인하세요.</p></div>
       <a class="button button-secondary" href="/?view=guide">운영 지침 보기 <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M4 12 12 4m-6 0h6v6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></a>
