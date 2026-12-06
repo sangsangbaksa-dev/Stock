@@ -6,6 +6,10 @@ on:
       - 'public/krx-review-roles.js'
       - 'lib/krx-office-events.js'
       - 'lib/krx-auto.js'
+      - 'lib/krx-shared-instructions.js'
+      - 'lib/krx-shared-response.js'
+      - 'test/krx-shared-response.test.js'
+      - 'test/krx-shared-instructions.test.js'
       - 'lib/claude-subscription.js'
       - 'scripts/krx-office*.mjs'
       - 'scripts/build-pages.mjs'
@@ -37,7 +41,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-      - run: node --test test/office-terminal.test.js test/office-chat.test.js test/office-state.test.js test/krx-office-events.test.js test/krx-office-automatic.test.js test/krx-auto-external-consent.test.js
+      - run: node --test test/office-terminal.test.js test/office-chat.test.js test/office-state.test.js test/krx-office-events.test.js test/krx-office-automatic.test.js test/krx-auto-external-consent.test.js test/krx-shared-instructions.test.js test/krx-shared-response.test.js
       - run: node scripts/krx-office.mjs --settings
       - run: node scripts/krx-office.mjs --check
       - run: node build.mjs

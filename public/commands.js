@@ -466,7 +466,7 @@ export function startCommandForm(doc,win) {
         clearEditBase();
         show(session.command);
         sharedReadFailed=false;
-        setStatus('공유 저장했습니다.');
+        setStatus('웹에 공유 저장했습니다. 운영 PC의 조회와 Claude 반영은 별도입니다.');
         updateSync('같은 계정으로 로그인한 다른 기기에도 반영됩니다.');
         void refreshPc();
       });

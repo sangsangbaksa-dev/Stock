@@ -296,7 +296,7 @@ npm run kr:schedule -- --status</code></pre>
         <div id="command-pc-status" class="command-status" hidden>
           <p id="command-pc-detail" aria-live="polite"></p>
           <div class="commands-actions">
-            <button id="command-pc-export" type="button" hidden disabled>저장된 공유본 받기 · PC 반영 확인</button>
+            <button id="command-pc-export" type="button" hidden disabled>수동 적용용 파일 받기 · 반영 확인</button>
           </div>
         </div>
         <dl class="command-shared-summary" id="command-summary" aria-label="마지막으로 확인한 공유 명령" aria-describedby="command-read-state command-last-read" hidden>
@@ -340,11 +340,19 @@ npm run kr:schedule -- --status</code></pre>
         <p id="command-status" role="status" class="command-status"></p>
       </form>
       <aside class="commands-handoff" aria-labelledby="commands-handoff-title">
-        <h3 id="commands-handoff-title">Windows 터미널에 적용</h3>
-        <p>내려받은 <code>market-desk-command.json</code>을 확인하고 Stock 폴더에서 실행하세요.</p>
-        <pre><code>npm run kr:command -- "C:\Users\이름\Downloads\market-desk-command.json"</code></pre>
-        <p>PC에 적용한 버전을 사이트에서 확인하려면 운영자로 로그인해 반영 확인용 공유본을 받으세요. 파일은 20분 안에 적용하고 다른 사람에게 전달하지 마세요.</p>
-        <p>웹에는 파일 저장 후 도착한 마지막 보고만 표시합니다. 이후 오프라인 변경이나 Claude 동작 상태는 표시하지 않습니다. 사이트에서 공유해도 Windows나 Claude가 원격 실행되지 않습니다.</p>
+        <h3 id="commands-handoff-title">Claude Code에 전달</h3>
+        <ol class="command-delivery" aria-label="운용 명령 전달 단계">
+          <li><strong>웹에 저장</strong><span>다른 기기에서 운영자로 로그인해 <b>공유 저장</b>을 누릅니다. 초안은 전달하지 않습니다.</span></li>
+          <li><strong>운영 PC가 읽기</strong><span>읽기 전용 연동을 한 번 설정하면 다음 적격 예약 검토가 최신본을 가져옵니다. 저장만으로 즉시 실행되지는 않습니다.</span></li>
+          <li><strong>Claude 요청에 반영</strong><span>모의 검토가 허용된 회차에만 메모가 포함됩니다. 실제 요청 버전은 PC의 실행 결과에서 확인합니다.</span></li>
+        </ol>
+        <p><a href="https://github.com/sangsangbaksa-dev/Stock/blob/main/docs/krx-command-receipts.md">운영 PC에서 한 번 연결하는 방법</a></p>
+        <details class="command-manual">
+          <summary>수동으로 파일을 가져오려면</summary>
+          <p>내려받은 파일을 Stock 폴더에서 적용하세요. 웹 확인용 파일은 20분 안에 적용하고 다른 사람에게 전달하지 마세요.</p>
+          <pre><code>npm run kr:command -- "C:\Users\이름\Downloads\market-desk-command.json"</code></pre>
+          <p>웹에 표시된 마지막 PC 반영 보고는 이 수동 경로의 결과입니다. Claude 실행이나 실주문을 뜻하지 않습니다.</p>
+        </details>
       </aside>
     </section>
   </div>

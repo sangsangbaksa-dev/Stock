@@ -7,9 +7,9 @@ const labels=new Map(roles.map(r=>[r.name,r.label]));
 labels.set('session','Claude Code 세션');
 labels.set('scheduled-normal','일반 예약 관찰');labels.set('scheduled-urgent','긴급 예약 관찰');
 const floors=[
-  {name:'운영 관제',en:'OPERATIONS',wood:'#d1b695',floor:'#c6cabf',wall:'#dfe3d9',accent:'#50776d',carpet:'#a6b9ad'},
-  {name:'리서치 스튜디오',en:'RESEARCH',wood:'#ccb48e',floor:'#c9c5b1',wall:'#e1d6bd',accent:'#616f87',carpet:'#abb8bd'},
-  {name:'의사결정실',en:'BOARDROOM',wood:'#c09d7c',floor:'#c7b8ab',wall:'#ded0c3',accent:'#795f6e',carpet:'#b5a9b0'},
+  {name:'운영 관제',en:'OPERATIONS',purpose:'일반·긴급 관찰',wood:'#d1b695',floor:'#c6cabf',wall:'#dfe3d9',accent:'#50776d',carpet:'#a6b9ad'},
+  {name:'리서치 스튜디오',en:'RESEARCH',purpose:'자료 검토·찬반 토론',wood:'#ccb48e',floor:'#c9c5b1',wall:'#e1d6bd',accent:'#616f87',carpet:'#abb8bd'},
+  {name:'의사결정실',en:'BOARDROOM',purpose:'배심·최종 판단',wood:'#c09d7c',floor:'#c7b8ab',wall:'#ded0c3',accent:'#795f6e',carpet:'#b5a9b0'},
 ];
 const desk=(key,floor,x,z,ink)=>({key,floor,x,z,ink});
 const seats=[
@@ -24,6 +24,19 @@ const seats=[
 const seatFor=new Map(seats.map(s=>[s.key,s]));
 const actions=new Set(['idle','working','walking','talking','stopped','stale']);
 const actionCopy={idle:'활동 신호 없음',working:'컴퓨터 작업',walking:'이동 연출',talking:'소통 연출',stopped:'종료',stale:'신호 지연'};
+const activeFloorStates=new Set(['working','walking','talking']);
+export function officeFloorDirectory(input){return floorDirectory(safeState(input));}
+function floorDirectory({agents,mode}){
+  return floors.map((theme,i)=>{
+    const level=i+1;
+    const assigned=seats.filter(seat=>seat.floor===level);
+    const active=assigned.filter(seat=>{
+      const agent=agents.get(seat.key);
+      return agent?.at&&!agent.error&&activeFloorStates.has(agent.status);
+    }).length;
+    return {level,name:theme.name,purpose:theme.purpose,seats:assigned.length,active,source:modes[mode]??modes.waiting};
+  });
+}
 const palette={wood:'#d6b893',edge:'#a78868',steel:'#485653',plastic:'#344442',ceramic:'#eadfc7',screen:'#213936',mint:'#b8d8c4',gold:'#d8b375'};
 const TAU=2*Math.PI;
 const P=(x,y,z)=>[x,y,z];
@@ -386,15 +399,23 @@ export function mountOfficeScene(host,{onSelect,onInspect}={}){
     info=node('p','md-atelier-note'),hint=node('p','md-atelier-hint'),walkTools=node('div','md-atelier-walk-tools'),
     monitorPane=node('section','md-atelier-monitor'),monTitle=node('h3'),monMode=node('p','md-at-source'),monRole=node('p'),
     monList=node('ol'),monFoot=node('p','md-at-source','실제 컴퓨터 화면이나 대화 내용은 표시하지 않습니다.'),
-    closeMon=button('모니터 닫기'),floorButtons=[];
+    closeMon=button('모니터 닫기'),floorButtons=[],floorStatus=[];
   root.setAttribute('aria-label','마켓 데스크 3층 사무실');
   canvas.setAttribute('aria-label','3층 회사 전경. 사장 1인칭 모드에서는 이 영역에 초점을 두고 이동할 수 있습니다.');
   canvas.tabIndex=0;canvas.setAttribute('role','group');canvas.setAttribute('aria-describedby','office-walk-hint');reticle.setAttribute('aria-hidden','true');
   selector.setAttribute('aria-label','사무실 역할 선택');monitorPane.setAttribute('aria-label','선택한 자리 모니터');monitorPane.hidden=true;reticle.hidden=badge.hidden=true;
   viewTools.setAttribute('aria-label','보기 방식');floorTools.setAttribute('aria-label','층 선택');
   const options=new Map();for(const s of seats){const op=node('option',null,labels.get(s.key));op.value=s.key;selector.append(op);options.set(s.key,op);}
-  viewTools.append(allBtn,walkBtn,orbitBtn);floorTools.append(node('span','md-at-caption','FLOORS'));
-  for(let n=1;n<=3;n++){const b=button(n+'층');b.title=floors[n-1].name;b.setAttribute('aria-label',n+'층 '+floors[n-1].name);floorButtons.push(b);floorTools.append(b);}
+  viewTools.append(allBtn,walkBtn,orbitBtn);
+  for(const row of officeFloorDirectory()){
+    const b=button('', 'md-at-floor'),index=node('span','md-at-floor-index',row.level+'F');
+    const name=node('strong','md-at-floor-name',row.name),purpose=node('span','md-at-floor-purpose',row.purpose);
+    const status=node('small','md-at-floor-status');
+    b.setAttribute('aria-label',row.level+'층 '+row.name);
+    b.setAttribute('aria-describedby','md-at-floor-'+row.level+'-status');
+    status.id='md-at-floor-'+row.level+'-status';
+    b.append(index,name,purpose,status);floorButtons.push(b);floorStatus.push(status);floorTools.append(b);
+  }
   seatTools.append(selector,focusBtn,monBtn);stage.append(canvas,ident,compass,badge,reticle,fallback);
   const touchActions=[['turnL','왼쪽 회전','↶'],['forward','앞으로','↑'],['turnR','오른쪽 회전','↷'],['left','왼쪽 이동','←'],['back','뒤로','↓'],['right','오른쪽 이동','→']];
   const moveButtons=new Map();for(const [a,label,icon] of touchActions){const b=button(icon);b.title=label;b.setAttribute('aria-label',label);walkTools.append(b);moveButtons.set(b,a);}
@@ -403,7 +424,7 @@ export function mountOfficeScene(host,{onSelect,onInspect}={}){
   hint.textContent='WASD 이동 · ← → 회전 · Space 점프 · E 가까운 모니터 · Esc 나가기. 모바일은 화면을 드래그하고 이동 버튼을 길게 누르세요.';
   hint.hidden=true;
   const monHead=node('header');monHead.append(monTitle,closeMon);monitorPane.append(monHead,monMode,monRole,monList,monFoot);
-  bar.append(viewTools,floorTools,seatTools,info);root.append(stage,bar,hint,walkTools,monitorPane);host.append(root);
+  bar.append(viewTools,seatTools,info);root.append(stage,floorTools,bar,hint,walkTools,monitorPane);host.append(root);
   let ctx=null;try{ctx=canvas.getContext('2d');}catch{/* Role selection still works. */}
   fallback.hidden=!!ctx;for(const b of [allBtn,walkBtn,orbitBtn,focusBtn,...floorButtons])b.disabled=!ctx;
   const media=win.matchMedia?.('(prefers-reduced-motion: reduce)'),now=()=>win.performance?.now?.()??Date.now();
@@ -416,7 +437,12 @@ export function mountOfficeScene(host,{onSelect,onInspect}={}){
   function ui(){
     const walk=view==='walk',all=view==='all';
     allBtn.setAttribute('aria-pressed',String(all));walkBtn.setAttribute('aria-pressed',String(walk));focusBtn.setAttribute('aria-pressed',String(focus));
-    for(const [i,b] of floorButtons.entries())b.setAttribute('aria-pressed',String(!all&&i+1===floor));
+    for(const [i,row] of floorDirectory(state).entries()){
+      const button=floorButtons[i],statusNode=floorStatus[i];
+      button.setAttribute('aria-pressed',String(!all&&row.level===floor));
+      const copy=row.seats+'석 · '+(row.active?row.source+' 신호 '+row.active+'건':'작업 신호 없음');
+      if(statusNode.textContent!==copy)statusNode.textContent=copy;
+    }
     ident.textContent=all?'MARKET DESK / HQ':('FLOOR 0'+floor+' / '+floors[floor-1].en);
     compass.textContent=all?'건물 전체':walk?'사장 1인칭':'층별 조감도';
     info.textContent=all?'전 층을 펼쳐 본 단면도입니다. 층이나 좌석을 고르면 가까이 볼 수 있습니다.':walk?floor+'층 '+floors[floor-1].name+' · 층 버튼은 엘리베이터입니다.':floor+'층 '+floors[floor-1].name+' · 컴퓨터나 역할을 선택한 뒤 모니터를 열어 보세요.';

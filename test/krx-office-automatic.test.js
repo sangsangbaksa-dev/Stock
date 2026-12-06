@@ -106,3 +106,123 @@ test('process adapter signals OS spawn separately from successful Claude respons
     .ask('claude-sonnet-5-5',{},()=>missingSpawned++));
   assert.deepEqual([actualSpawned,missingSpawned],[1,0]);
 });
+
+test('the latest approved remote memo reaches only the restricted paper prompt', async t=>{
+  const {exec,folder}=await setup(t);
+  const memo='모의 검토에서 새 공시를 먼저 표시';
+  let reads=0;
+  const result=await exec(()=>({verify(){},ask(_model,prompt){
+    assert.equal(reads,2);
+    assert.equal(prompt.operatorMemo,memo);
+    assert.match(prompt.task,/Do not call tools, place orders/);
+    return validReply;
+  }}),{readSharedInstruction:async()=>({authority:'verified',mode:'normal',revision:'web-'+(++reads),note:reads===1?'이전 웹 대신':memo})});
+  assert.equal(result.mode,'watched');
+  assert.deepEqual(result.sharedInstruction,{revision:'web-2',state:'included-in-request',memoIncluded:true,localResponseSaved:true});
+  assert.doesNotMatch(JSON.stringify(result),/새 공시/);
+  const {readKrxLatestSharedResponse}=await import('../lib/krx-shared-response.js');
+  const stored=await readKrxLatestSharedResponse(folder,new Date(+now+1000));
+  assert.equal(stored.state,'stored-response');
+  assert.equal(stored.record.revision,'web-2');
+  assert.equal(stored.record.responseCount,1);
+});
+
+test('newly unavailable or restrictive shared instructions keep the round rules-only', async t=>{
+  const initiallyBlocked=await setup(t),changed=await setup(t);
+  const localOnly={authority:'verified',mode:'observe-only',revision:'web-2',note:''};
+  const allowed={authority:'verified',mode:'normal',revision:'web-1',note:''};
+  let reads=0,verifies=0;
+  const fail=()=>({verify(){verifies++},ask(){assert.fail('unexpected model use')}});
+  assert.equal((await initiallyBlocked.exec(fail,{readSharedInstruction:async()=>({authority:'unavailable'})})).mode,'observe');
+  assert.equal(verifies,0);
+  assert.equal((await changed.exec(fail,{readSharedInstruction:async()=>++reads===1?allowed:localOnly})).mode,'observe');
+  assert.equal(reads,2);
+  assert.equal(verifies,1);
+});
+
+test('passkey owner save and reader intake use the same revision, including updates during admission',async t=>{
+  const {createKrxInstructionReader}=await import('../lib/krx-shared-instructions.js');
+  const {commandOrigin,commandSyncHandler,digest}=await import('../lib/command-sync.js');
+  const {sealPasskeySession,ownerHandle,loginLifetime,passkeySession}=await import('../lib/owner-passkey-session.js');
+  const reader='md_reader_'+('a'.repeat(43)), signing='ab'.repeat(32);
+  const cookie=passkeySession+'='+sealPasskeySession('owner',{sub:ownerHandle.toString('base64url')},signing,now,loginLifetime);
+  let latest=null,serial=0;
+  const handle=commandSyncHandler({clock:()=>now,config:()=>({storage:true,reader:digest(reader),passkeySecret:signing}),
+    store:{
+      async read(){return latest},
+      async write(newRecord,revision){
+        if((latest?.revision??'empty')!==revision)return null;
+        latest={...newRecord,revision:'"rev-'+(++serial)+'"'};
+        return latest;
+      }
+    }
+  });
+  async function invoke(method,headers,body){
+    const out={};
+    const res={setHeader(){},status(code){out.code=code;return res},json(payload){out.payload=payload;return res}};
+    await handle({method,headers,body},res);
+    return out;
+  }
+  const approved=note=>({version:1,mode:'normal',untilDate:null,note});
+  async function save(command){
+    const r=await invoke('PUT',{cookie,origin:commandOrigin,'content-type':'application/json','if-match':latest?.revision??'empty'},command);
+    assert.equal(r.code,200);
+    return r.payload.revision;
+  }
+  const webMemo='다른 기기에서 저장한 모의 검토 초점';
+  const env={KRX_SHARED_COMMAND_ENABLED:'true',MARKET_DESK_COMMAND_READER_TOKEN:reader};
+  let reads=0,deny=false;
+  const readSharedInstruction=createKrxInstructionReader({env,fetcher:async(url,request)=>{
+    assert.equal(url,commandOrigin+'/api/operator-command');
+    assert.equal(request.method,'GET');
+    assert.equal(request.headers.Authorization,'Bearer '+reader);
+    reads++;
+    const out=await invoke('GET',{authorization:request.headers.Authorization});
+    if(deny)return Response.json({error:'unavailable'},{status:503});
+    return Response.json(out.payload,{status:out.code});
+  }});
+  await save(approved('이전 공유본'));
+  const first=await setup(t);
+  let requested;
+  const result=await first.exec(()=>({
+    async verify(){await save(approved(webMemo));},
+    ask(_model,prompt){requested=prompt.operatorMemo;return validReply;},
+  }),{readSharedInstruction});
+  assert.equal(reads,2);
+  assert.equal(requested,webMemo);
+  assert.equal(result.mode,'watched');
+  assert.deepEqual(result.sharedInstruction,{revision:'"rev-2"',memoIncluded:true,state:'included-in-request',localResponseSaved:true});
+  deny=true;
+  const second=await setup(t);
+  const blocked=await second.exec(()=>{assert.fail('shared failure must precede Claude preflight');},{readSharedInstruction});
+  assert.equal(blocked.mode,'observe');
+  assert.match(blocked.reason,/최신본을 확인하지 못해 로컬 규칙만/);
+});
+
+test('permission withdrawn during a shared-command network check still blocks Claude',async t=>{
+  const {exec}=await setup(t);
+  let reads=0,consent=true;
+  const result=await exec(()=>({verify(){},ask(){assert.fail('stale external permission')}}),{
+    authorizeDispatch:()=>consent,
+    readSharedInstruction:async()=>{
+      if(++reads===2)consent=false;
+      return {authority:'verified',mode:'normal',revision:'rev-1',note:'모의 점검'};
+    },
+  });
+  assert.equal(reads,2);
+  assert.equal(result.mode,'observe');
+  assert.match(result.reason,/외부 모델 처리 허가 미확인 또는 변경/);
+});
+
+test('valid zero-opinion and invalid responses are not the same local shared receipt',async t=>{
+  const {readKrxLatestSharedResponse}=await import('../lib/krx-shared-response.js');
+  const setupRead={readSharedInstruction:async()=>({authority:'verified',revision:'news-1',mode:'normal',note:'모의 검토'})};
+  const none=await setup(t),bad=await setup(t);
+  const zero=await none.exec(()=>({verify(){},ask(){return [];}}),setupRead);
+  assert.equal(zero.mode,'no-opinion');
+  assert.equal(zero.sharedInstruction.localResponseSaved,true);
+  assert.equal((await readKrxLatestSharedResponse(none.folder,new Date(+now+1000))).record.responseCount,0);
+  const wrong=await bad.exec(()=>({verify(){},ask(){return {invalid:true};}}),setupRead);
+  assert.equal(wrong.failureKind,'response-error');
+  assert.equal((await readKrxLatestSharedResponse(bad.folder,new Date(+now+1000))).state,'none-recent');
+});
