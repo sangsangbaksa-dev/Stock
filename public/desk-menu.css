@@ -18,3 +18,7 @@
   .desk-more{margin-left:0}
   .desk-more-links a{padding-inline:10px;font-size:13px}
 }
+:is(.desk-nav,.product-nav) :is(a,summary):focus-visible{outline:2px solid #d8ee9f;outline-offset:-2px}
+.desk-more-links{overscroll-behavior:contain}
+#desk-runtime-error{padding:8px 12px;background:#2c251c;border:1px solid #756144;color:#ffdfab}
+#desk-runtime-error button{min-height:44px;margin-inline-start:8px;padding:4px 8px;color:inherit;background:transparent;border:0;text-decoration:underline;cursor:pointer}

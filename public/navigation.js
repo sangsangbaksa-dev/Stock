@@ -1,3 +1,5 @@
+import {cleanupNotice,removeLegacy} from './desktop-legacy.js';
+
 const overview = 'overview';
 const flowAnchors = new Set(['#krx-flow-common','#krx-flow-auto','#krx-flow-rules','#krx-flow-manual']);
 const legacy = new Map([['performance', overview], ['latest-decision', 'latest-decision'],
@@ -19,7 +21,8 @@ export function deskViewUrl(url, view) {
 }
 
 export function startDeskNavigation(doc, win, loadGuide = () => import('./guide.js'),
-  loadUniverse = () => import('./universe.js').then(module=>module.startUniverse(doc))) {
+  loadUniverse = () => import('./universe.js').then(module=>module.startUniverse(doc)),
+  activateRuntime = () => null) {
   const panels = new Map([...doc.querySelectorAll('[data-desk-view]')].map(panel=>[panel.dataset.deskView,panel]));
   const links = [...doc.querySelectorAll('.desk-nav a[data-desk-route]')];
   if (!panels.has(overview) || !links.length) return;
@@ -53,6 +56,12 @@ export function startDeskNavigation(doc, win, loadGuide = () => import('./guide.
     }
     const name = links.find(link=>link.dataset.deskRoute===view)?.textContent.trim();
     doc.title = view === overview || !name ? title : name + ' · Market Desk';
+    const appReady=activateRuntime(view);
+    // The async graph may mount after even the load event; only restore an
+    // anchor that is still in the active URL when the renderer becomes ready.
+    if(view==='flow'&&appReady)void appReady.then(ready=>{
+      if(ready&&current==='flow')restoreFlowAnchor(new URL(win.location.href),current,false);
+    });
     if (view === 'guide' && !pendingGuide) {
       pendingGuide = loadGuide().catch(()=>{
         const status = panels.get(view).querySelector('#guide-state');
@@ -132,4 +141,43 @@ export function startDeskNavigation(doc, win, loadGuide = () => import('./guide.
   win.addEventListener('load',()=>restore(),{once:true});
 }
 
-if (typeof document !== 'undefined' && typeof window !== 'undefined') startDeskNavigation(document,window);
+// The guide, account, shared instructions and universe already have their own
+// modules. Opening them directly must not start portfolio rendering or polling.
+const runtimeViews=new Set(['overview','latest-decision','comparison','portfolio','team','ops','flow']);
+export function createDeskRuntime(doc,win,load=()=>import('./app.js')) {
+  const mode=doc.getElementById('mode'),error=doc.getElementById('desk-runtime-error');
+  doc.getElementById('desk-runtime-reload')?.addEventListener('click',()=>win.location.reload());
+  let pending=null,loaded=false,active=null,first=true;
+  return view=>{
+    active=view;
+    const needed=runtimeViews.has(view);
+    if(first){
+      first=false;
+      // Preserve remove-only cleanup even on a direct, lightweight guide entry.
+      if(!needed&&!removeLegacy(()=>win.localStorage)){
+        const feedback=doc.getElementById('import-feedback');
+        if(feedback){feedback.textContent=cleanupNotice;feedback.hidden=false;}
+      }
+    }
+    if(error)error.hidden=true;
+    if(loaded)return null;
+    if(!needed){
+      if(mode&&!pending)mode.textContent='운용 상태 미조회';
+      return null;
+    }
+    if(pending)return pending;
+    if(mode)mode.textContent='운용 화면 연결 중';
+    pending=Promise.resolve().then(load).then(()=>{
+      loaded=true;return true;
+    }).catch(()=>{
+      pending=null;
+      if(error)error.hidden=!runtimeViews.has(active);
+      if(mode)mode.textContent=runtimeViews.has(active)?'운용 화면 연결 실패':'운용 상태 미조회';
+      return false;
+    });
+    return pending;
+  };
+}
+
+if (typeof document !== 'undefined' && typeof window !== 'undefined')
+  startDeskNavigation(document,window,undefined,undefined,createDeskRuntime(document,window));

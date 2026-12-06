@@ -185,3 +185,16 @@ test('bare root can serve the landing page while every dashboard view has an exp
   assert.match(html,/<a href="\/" class="brand">/);
   assert.match(html,/data-desk-route="overview" href="\/\?view=overview"/);
 });
+
+test('deferred renderer restores only the current flow anchor even after page load',async()=>{
+  for(const leave of [false,true]){
+    const f=fixture('/?view=flow#krx-flow-rules'),scrolled=[];
+    let resolve;const pending=new Promise(r=>{resolve=r;});
+    startDeskNavigation(f.doc,f.win,async()=>{},async()=>{},view=>view==='flow'?pending:null);
+    f.events.load();
+    if(leave)f.click('guide');
+    f.anchors.set('krx-flow-rules',{scrollIntoView(){scrolled.push('rules');}});
+    resolve(true);await pending;
+    assert.deepEqual(scrolled,leave?[]:['rules']);
+  }
+});

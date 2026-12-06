@@ -7,13 +7,13 @@
 <title>Market Desk · 한국 주식 분석실</title>
 <link rel="stylesheet" href="/style.css">
 <link rel="stylesheet" href="/desk-menu.css">
+<script type="module" src="/desk-menu.js"></script>
 <link rel="stylesheet" href="/flow-krx.css">
 <link rel="stylesheet" href="/universe.css">
 <link rel="stylesheet" href="/guide.css">
 <link rel="stylesheet" href="/commands.css">
 <link rel="stylesheet" href="/account.css">
 <script type="module" src="/navigation.js"></script>
-<script type="module" src="/app.js"></script>
 <script type="module" src="/commands.js"></script>
 <script type="module" src="/account.js"></script>
 <script type="module" src="/member.js"></script>
@@ -45,6 +45,7 @@
   <span id="mode" class="mode">연결 확인</span>
 </header>
 <main id="desk-main" tabindex="-1">
+  <p id="desk-runtime-error" role="status" hidden>운용 화면을 불러오지 못했습니다. <button id="desk-runtime-reload" type="button">다시 불러오기</button></p>
   <div class="desk-view" data-desk-view="overview">
   <section class="hero">
     <div><div class="eyebrow">CLAUDE RESEARCH DESK</div><h1 data-view-heading tabindex="-1">운용 현황<span>.</span></h1><p>한국 주식 전체를 대상으로, 연결된 종목과 터미널에서 검토한 모의 판단 및 원화 성과를 확인합니다.</p></div>
