@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {officeAllRuns,officeDemoEvents,officeIsLoopback,officeRuns,readOfficeSnapshot,reduceOffice,makeOfficeReplay,readOfficeReplay} from '../public/office-state.js';
+import {officeAllRuns,officeDemoEvents,officeIsLoopback,officeRuns,readOfficeSnapshot,reduceOffice,makeOfficeReplay,readOfficeReplay,pinOfficeReplay} from '../public/office-state.js';
 const start=Date.parse('2026-12-05T12:30:00.000Z');
 const at=seconds=>new Date(start+1000*seconds).toISOString();
 const event=(sec,role,kind,run='fixture',target)=>({at:at(sec),role,kind,run,...(target?{target}:{})});
@@ -115,4 +115,31 @@ test('portable replay replaces actor aliases, keeps same-role state, and rejects
   assert.equal(role(state(imported.events,5,{run:'run-1'}),name).status,'walking');
   assert.equal(readOfficeReplay({...data,events:[...data.events,actor(5,'raw/private-name','work')]}),null);
   assert.equal(readOfficeReplay({...data,events:[...data.events,{...event(5,'session','work'),actor:first}]}),null);
+});
+
+test('pinned replay does not include later arrivals, change session, or auto-exit when live window rolls',()=>{
+  const time=n=>new Date(Date.UTC(2026,11,6,0,0,n)).toISOString();
+  const first={run:'old',at:time(1),role:'session',kind:'start'};
+  const target={run:'old',at:time(2),role:'risk-juror',kind:'work'};
+  const future={run:'old',at:time(2),role:'final-judge',kind:'work'};
+  const before=reduceOffice([first,target,future],{mode:'live',run:'old',now:Date.parse(time(3))});
+  const pinned=pinOfficeReplay(before,'old',target);
+  assert.deepEqual(pinned.visible.events,[first,target]);
+  assert.equal(pinned.visible.agents.find(a=>a.role==='final-judge').at,null);
+  const fresh=reduceOffice([{run:'new',at:time(4),role:'session',kind:'start'}],{mode:'live',run:'new',now:Date.parse(time(5))});
+  assert.equal(pinOfficeReplay(fresh,'new',target),null);
+  assert.deepEqual(pinned.visible.events,[first,target]);
+  assert.equal(pinned.visible.mode,'replay');
+});
+
+test('aggregate replay preserves exact append position, and can seek earlier without switching sessions',()=>{
+  const at=new Date(Date.UTC(2026,11,6)).toISOString();
+  const a={run:'a',at,role:'krx-debate-pro',kind:'work'};
+  const duplicate={...a};
+  const b={run:'b',at,role:'krx-debate-con',kind:'work'};
+  const state=reduceOffice([a,b,duplicate],{mode:'live',run:officeAllRuns,now:Date.parse(at)});
+  assert.deepEqual(pinOfficeReplay(state,officeAllRuns,a).visible.events,[a]);
+  const later=pinOfficeReplay(state,officeAllRuns,duplicate);
+  assert.deepEqual(later.visible.events,[a,b,duplicate]);
+  assert.deepEqual(pinOfficeReplay(later.visible,officeAllRuns,b).visible.events,[a,b]);
 });

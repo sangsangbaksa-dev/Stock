@@ -1,7 +1,7 @@
 import {mountOfficeTerminal} from './office-terminal.js';
 import {mountOfficeChat} from './office-chat.js';
 import {mountOfficeScene} from './office-scene.js';
-import {officeRoles,officeRole,eventLabels,statusLabels,readOfficeSnapshot,officeRuns,reduceOffice,officeAllRuns,
+import {officeRoles,officeRole,eventLabels,statusLabels,readOfficeSnapshot,officeRuns,reduceOffice,officeAllRuns,pinOfficeReplay,
   officeDemoEvents,officeDemoSeconds,officeIsLoopback,officeReplayByteLimit,makeOfficeReplay,readOfficeReplay} from './office-state.js';
 
 export function startOffice(doc,win,{fetcher=win.fetch.bind(win),makeScene=mountOfficeScene}={}){
@@ -14,7 +14,7 @@ export function startOffice(doc,win,{fetcher=win.fetch.bind(win),makeScene=mount
   let demoEpoch=0,demoMillis=0,clockAnchor=0,demoPaused=false,requesting=false,healthy=false,controller;
   let lastRenderedLog=null,lastRunList=null;
   const stateText=(node,msg)=>{if(node.textContent!==msg)node.textContent=msg;};
-  let view='scene',replaySource=null;
+  let view='scene',replaySource=null,rendered={visible:null,run:null};
   const setView=(next,{save=false,focus=false}={})=>{
     view=next;
     el('scene-view').hidden=next!=='scene';el('terminal').hidden=next!=='terminal';
@@ -56,11 +56,10 @@ export function startOffice(doc,win,{fetcher=win.fetch.bind(win),makeScene=mount
     selected=role;render();
   }
   function inspectEvent(event,source){
-    const run=el('run').value;
-    if(!run)return;
-    replay={run,at:event.at,key:JSON.stringify(event)};
-    replaySource=source;selected=event.role;render();
-    if(replay)el('replay-exit').focus();
+    const next=pinOfficeReplay(rendered.visible,rendered.run,event);
+    if(!next)return;
+    replay=next;replaySource=source;selected=event.role;render();
+    el('replay-exit').focus();
   }
   function selectedEvents(){
     if(mode==='demo'){
@@ -82,14 +81,11 @@ export function startOffice(doc,win,{fetcher=win.fetch.bind(win),makeScene=mount
     const [recentRun]=runs;
     const history=mode==='live'&&!all&&run&&run!==recentRun?.[0];
     const state=reduceOffice(events,{mode,run,now,stale:mode==='file'||mode==='live'&&(stale||history)});
-    if(replay?.run!==run)replay=null;
-    const replayIndex=replay?state.events.findLastIndex(e=>JSON.stringify(e)===replay.key):-1;
-    if(replayIndex<0)replay=null;
-    const visible=replay?reduceOffice(state.events.slice(0,replayIndex+1),{
-      mode:'replay',run,now:Date.parse(replay.at),stale:false,
-    }):state;
+    const visible=replay?.visible??state;
+    const visibleRun=replay?.run??run;
+    rendered={visible,run:visibleRun};
     el('replay').hidden=!replay;
-    if(replay)stateText(el('replay-label'),(mode==='demo'?'예시':'기록')+' 재생 · '+time(replay.at)+' (한국시간)');
+    if(replay)stateText(el('replay-label'),(mode==='demo'?'예시':'기록')+' 고정 재생 · '+time(replay.at)+' (한국시간)');
     const recent=state.events.at(-1);
     const recentScheduled=recent?.role?.startsWith('scheduled-');
     const terminalEvent=recent?.role==='session'||recentScheduled;
@@ -99,8 +95,8 @@ export function startOffice(doc,win,{fetcher=win.fetch.bind(win),makeScene=mount
     const badge=el('mode');
     const liveBadge=mode==='live'?(history?'이전 세션 기록':!healthy?'연결 대기':!recent?'연결됨 · 이벤트 대기':stale?'갱신 없음 · 이전 기록':closed?'종료 · 기록':problem?'오류 · 기록':all&&!active?'연결됨 · 전체 기록':all?'실시간 · 전체 세션':sessionIdle?'연결됨 · 세션 대기':'실시간 · 로컬 Claude Code'):'공개 화면 · 데모 대기';
     badge.dataset.mode=mode==='file'||mode==='demo'||replay?'demo':mode==='live'&&healthy&&!stale&&!history&&!!recent&&!closed&&!problem&&(all?active:!sessionIdle)?'live':'waiting';
-    stateText(badge,mode==='file'?'기록 파일 · 실시간 아님':replay?(mode==='demo'?'모의 데모 · 시점 보기':'기록 재생 · 실시간 아님'):mode==='demo'?'모의 데모 · 실제 데이터 아님':liveBadge);
-    stateText(el('source'),mode==='demo'?'아래는 예시 회차입니다. 실제 Claude 호출·시세·주문과 무관합니다.':
+    stateText(badge,replay?(mode==='demo'?'모의 데모 · 시점 보기':'기록 재생 · 실시간 아님'):mode==='file'?'기록 파일 · 실시간 아님':mode==='demo'?'모의 데모 · 실제 데이터 아님':liveBadge);
+    stateText(el('source'),replay?'선택한 시점까지 관측된 신호만 표시합니다. 새 신호를 보려면 현재로 돌아가세요.':mode==='demo'?'아래는 예시 회차입니다. 실제 Claude 호출·시세·주문과 무관합니다.':
       mode==='file'?'이 파일은 이 탭에서만 읽습니다. 기록을 받은 시각 '+time(imported.recordedAt)+' (한국시간). 현재 Claude 작업을 보여주는 것이 아닙니다.':
       mode!=='live'?'공개 화면에는 실제 Claude 기록이 없습니다. 데모를 재생하거나 연결한 PC에서 실시간 화면을 여세요.':
       !recent?'아직 확인된 Claude Code 이벤트가 없습니다. 프로젝트 터미널에서 후크를 켰는지 확인하세요.':
@@ -111,7 +107,7 @@ export function startOffice(doc,win,{fetcher=win.fetch.bind(win),makeScene=mount
     el('live').hidden=!loopback||mode==='live';
     el('file-close').hidden=mode!=='file';
     el('file-save').hidden=!loopback||mode!=='live';
-    el('file-save').disabled=!current?.events.length;
+    el('file-save').disabled=!!replay||!current?.events.length;
     const role=officeRole.get(selected);
     stateText(el('role-title'),role.label);
     stateText(el('role-model'),[role.model,role.effort?role.effort[0].toUpperCase()+role.effort.slice(1):''].filter(Boolean).join(' · ')+(role.name==='session'?'':' · 구성 기준'));
@@ -123,9 +119,9 @@ export function startOffice(doc,win,{fetcher=win.fetch.bind(win),makeScene=mount
     }
     scene.update({...visible,selected,paused:mode==='file'||!!replay||(mode==='demo'&&demoPaused)});
     chat?.update({mode:visible.mode,events:visible.events});
-    terminal.update(visible,selected,badge.textContent,[mode,run].join(':'));
+    terminal.update(visible,selected,badge.textContent,[mode,visibleRun].join(':'));
     const runList=JSON.stringify([mode,...runs.map(([id])=>id)]);
-    if(lastRunList!==runList){
+    if(!replay&&lastRunList!==runList){
       lastRunList=runList;
       el('run').replaceChildren();
       const menu=runs.length?runs:[['','']];
@@ -136,13 +132,14 @@ export function startOffice(doc,win,{fetcher=win.fetch.bind(win),makeScene=mount
         el('run').append(o);
       }
     }
-    el('run').value=run??'';el('run').disabled=runs.length<2;
-    const counts=state.events.reduce((counts,e)=>{counts[e.kind]=(counts[e.kind]??0)+1;return counts;},{});
-    stateText(el('log-summary'),state.events.length?
-      `${all?'전체 세션':'이 회차'}에서 수신한 신호 ${state.events.length}건 · 작업 ${counts.work??0} · 인계 ${counts.handoff??0} · 오류 ${counts.error??0}`:'');
+    if(!replay)el('run').value=run??'';
+    el('run').disabled=!!replay||runs.length<2;
+    const counts=visible.events.reduce((counts,e)=>{counts[e.kind]=(counts[e.kind]??0)+1;return counts;},{});
+    stateText(el('log-summary'),visible.events.length?
+      `${visibleRun===officeAllRuns?'전체 세션':'이 회차'}에서 수신한 신호 ${visible.events.length}건 · 작업 ${counts.work??0} · 인계 ${counts.handoff??0} · 오류 ${counts.error??0}`:'');
     const filter=el('filter').value;
-    const displayed=state.events.filter(e=>!filter||e.kind===filter).slice(-60).reverse();
-    const logHash=JSON.stringify([mode,run,filter,replay?.key??'',displayed]);
+    const displayed=visible.events.filter(e=>!filter||e.kind===filter).slice(-60).reverse();
+    const logHash=JSON.stringify([mode,visibleRun,filter,replay?.key??'',displayed]);
     if(lastRenderedLog===logHash)return;
     lastRenderedLog=logHash;
     const log=doc.createDocumentFragment();
@@ -191,7 +188,7 @@ export function startOffice(doc,win,{fetcher=win.fetch.bind(win),makeScene=mount
     ++fileRequest;imported=null;replay=null;runOverride='';mode=loopback?'live':'waiting';render();openMsg('임시 기록을 닫았습니다.');void refresh();
   });
   el('file-save').addEventListener('click',()=>{
-    if(!loopback||mode!=='live')return;
+    if(!loopback||mode!=='live'||replay)return;
     const file=makeOfficeReplay(current);
     if(!file){openMsg('저장할 관측 기록이 없습니다.');return;}
     let link,url;
