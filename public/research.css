@@ -54,3 +54,5 @@ summary{cursor:pointer;font-weight:700}
 #research-months :where(th,td):first-child{text-align:left}
 .results-heading{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
 .results-heading button{font-size:.9rem}
+
+#research-quality:not([hidden]){padding:10px 12px;border-inline-start:3px solid #e7ba72;background:#2b251a;color:#f6dfb7;border-radius:4px;line-height:1.55}

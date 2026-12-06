@@ -29,6 +29,17 @@ function render(result){
   e('research-sample').textContent=label+' | '+holdout.start+' ~ '+holdout.end;
   e('research-coverage').textContent='공통 종가 '+holdout.commonFrames+' / '+holdout.sessions+
     '거래일 · 선별 '+rounds.evaluated+'회 · 자료 부족으로 건너뜀 '+rounds.skipped+'회';
+  const quality=e('research-quality'), flags=[];
+  const reports=Object.values(variants);
+  if(!holdout.commonFrames)flags.push('모든 전략을 함께 평가할 수 있는 종가가 없습니다.');
+  else if(holdout.commonFrames<holdout.sessions)flags.push('수익률·낙폭은 빠진 날을 제외한 공통 종가만 반영합니다.');
+  if(rounds.skipped)flags.push('자료가 부족한 선별 회차가 있습니다.');
+  if(reports.some(v=>v.paused))flags.push('보유 종목의 기업행사로 일부 비교가 중단됐습니다.');
+  if(reports.some(v=>v.blockedRounds||v.partialRounds))flags.push('미체결·부분체결 회차가 있습니다.');
+  if(!rounds.evaluated)flags.push('평가 가능한 선별 회차가 없습니다.');
+  else if(!variants['fixed-1'].fills||!variants['fixed-2'].fills)flags.push('첫 바스켓이 체결되지 않아 매수 후 보유 성과로 볼 수 없습니다.');
+  quality.hidden=!flags.length;
+  quality.textContent=flags.join(' ');
   results.replaceChildren();
   for(const key of Object.keys(labels)){
     for(const cost of [1,2]){
