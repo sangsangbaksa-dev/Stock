@@ -395,7 +395,15 @@ function level(index){
   for(const x of [-4.9,-.6,3.8])for(const z of [-1.9,2.3]){
     ceiling(x,2.83,z,2.11,.36,'#b3bdb1');ceiling(x,2.80,z,2.00,.26,'#fffbe5');
   }
-  return {slab,tile,walls,props,interior,core,doors};
+  // Two-sided suspended directory at the corridor junction. The east wing is
+  // on the right from reception and the left when approaching from the desks.
+  const directory=[],cx=-.55,cz=-.91;
+  for(const x of [cx-.98,cx+.98])box(directory,x,2.56,cz,.025,.29,.025,'#626e64');
+  const first=directory.length;
+  box(directory,cx,2.13,cz,2.59,.45,.065,'#35493f');
+  directory[first+3].sign={floor:index,east:'→'};
+  directory[first+4].sign={floor:index,east:'←'};
+  return {slab,tile,walls,props,interior,core,doors,directory};
 }
 const lowerFlight=stairMeshes.actual.map(f=>({...f,
   vertices:f.vertices.map(([x,y,z])=>[x,y-physicalRise,z]),center:[f.center[0],f.center[1]-physicalRise,f.center[2]]}));
@@ -405,7 +413,7 @@ const geometry=[1,2,3].map(id=>{
   g.fixed={
     all:[...current,...g.doors,...(id<3?stairMeshes.overview:[])],
     floor:[...current,...g.doors,...upper],
-    walk:[...current,...g.doors,...upper,...below],
+    walk:[...current,...g.doors,...upper,...below,...g.directory],
     corridor:[...current,...g.doors,...upper],
     lift:[...current,...upper],
   };return g;
@@ -459,12 +467,25 @@ function surfaces(mesh,camera,yOffset=0,depthSort=true){
     if(pts.length<3)continue;
     if(!camera.ortho&&(pts.every(p=>p[0]<0)||pts.every(p=>p[0]>camera.w)||pts.every(p=>p[1]<0)||pts.every(p=>p[1]>camera.h)))continue;
     const anchor=f.orderAnchor?[f.orderAnchor[0],f.orderAnchor[1]+yOffset,f.orderAnchor[2]]:center;
-    faces.push({pts,color:f.color,depth:camera.depth(anchor)+(f.orderBias||0)});
+    const projected={pts,color:f.color,depth:camera.depth(anchor)+(f.orderBias||0)};
+    // Clipping may create a new quadrilateral. Don't texture that as a complete sign.
+    if(f.sign&&vertices.every(v=>camera.view(v)[2]>=nearPlane))projected.sign=f.sign;
+    faces.push(projected);
   }
   return depthSort?faces.sort((a,b)=>a.depth-b.depth):faces;
 }
 function paint(ctx,f){
   const p=f.pts;ctx.beginPath();ctx.moveTo(p[0][0],p[0][1]);for(let i=1;i<p.length;i++)ctx.lineTo(p[i][0],p[i][1]);ctx.closePath();ctx.fillStyle=f.color;ctx.fill();
+  if(f.sign&&p.length===4){
+    const [bl,,tr,tl]=p;
+    if(Math.hypot(tr[0]-tl[0],tr[1]-tl[1])<55)return;
+    ctx.save();ctx.clip();
+    ctx.transform((tr[0]-tl[0])/220,(tr[1]-tl[1])/220,(bl[0]-tl[0])/39,(bl[1]-tl[1])/39,tl[0],tl[1]);
+    ctx.fillStyle='#e8bb73';ctx.fillRect(0,0,3,39);ctx.font='700 18px system-ui,sans-serif';ctx.fillText('0'+f.sign.floor,9,25);
+    ctx.fillStyle='#eef0dd';ctx.font='650 12px system-ui,sans-serif';ctx.fillText(floors[f.sign.floor-1].name,40,16);
+    ctx.fillStyle='#c7d5c7';ctx.font='600 9px system-ui,sans-serif';ctx.fillText(floors[f.sign.floor-1].en,40,29);
+    ctx.fillStyle='#f4dfac';ctx.font='600 12px system-ui,sans-serif';ctx.fillText('계단·승강기 '+f.sign.east,135,24);ctx.restore();
+  }
 }
 // Cab moves with its passenger; glazed door seams and handrails stay at eye level.
 function paintCab(ctx,camera,pose,trip){
@@ -529,6 +550,55 @@ function safeState(input={}){
   return {agents,hand,signals,selected:seatFor.has(input.selected)?input.selected:'',mode:Object.hasOwn(modes,input.mode)?input.mode:'waiting',paused:input.paused===true||['file','replay'].includes(input.mode)};
 }
 
+// A stationary plan (not a spinning radar): drafted in the same world X/Z
+// coordinates as the desks and circulation geometry. No inferred agent activity.
+function makeWalkPlan(doc){
+  const el=(tag,cls,text)=>dom(doc,tag,cls,text);
+  const svg=(tag,attrs={})=>{
+    const n=doc.createElementNS('http://www.w3.org/2000/svg',tag);
+    for(const [k,v] of Object.entries(attrs))n.setAttribute(k,v);return n;
+  };
+  const panel=el('details','md-at-plan'),summary=el('summary','','층 안내도'),box=el('div','md-at-plan-card');
+  const title=el('strong'),diagram=svg('svg',{viewBox:'-8.05 -5.35 20.8 10.66','aria-hidden':'true',focusable:'false'});
+  const path=(d,cls)=>svg('path',{d,class:cls});
+  // The wing connects only at the southern aisle; neither the shaft nor the stair opening is a walkable room.
+  diagram.append(path('M-7.5 -4.82H7.5V2.61H12.12V4.82H-7.5Z','plan-room'));
+  diagram.append(path('M7.5 2.61V-2H10.3V2.61ZM7.6 -1.48H10.2M8.9 -1.48V2.61','plan-core'));
+  for(let i=0;i<5;i++){const z=(stairLayout.turn+.53+i*.69).toFixed(2);diagram.append(path('M7.68 '+z+'h2.42','plan-tread'));}
+  diagram.append(svg('rect',{x:liftX-.89,y:1.28,width:1.78,height:1.4,class:'plan-core'}));
+  diagram.append(path('M10.72 2.18l.40-.55 .40.55','plan-tread'));
+  const features=svg('g'),desks=svg('g');
+  const me=svg('g',{class:'plan-you'});
+  me.append(path('M0 -.91L.55 .50 0 .30 -.55 .50Z','plan-needle'));
+  diagram.append(features,desks,me);
+  const legend=el('span','md-at-plan-legend','▲ 내 위치　▰ 선택 좌석');
+  const zone=el('span','md-at-plan-zone'),seatLabel=el('span','md-at-plan-seat');
+  box.append(title,diagram,legend,zone,seatLabel);panel.append(summary,box);
+  panel.open=doc.defaultView.matchMedia?.('(min-width: 651px)').matches??false;
+  let signature='',previous='',place='';
+  function set(view,trip,floor,chosen,eye){
+    panel.hidden=view!=='walk'||!!trip;
+    if(panel.hidden||!panel.open)return;
+    const key=floor+':'+chosen;
+    if(key!==signature){
+      signature=key;title.textContent=floor+'F / '+floors[floor-1].name;
+      seatLabel.textContent='선택 좌석 · '+(labels.get(chosen)??chosen);
+      const furniture=[[-.27,1.63,2.71,.88],[.46,2.07,.22,1.61],[1.07,1.73,2.57,1.14]][floor-1];
+      const [x,z,w,d]=furniture;
+      features.replaceChildren(svg('rect',{x:x-w/2,y:z-d/2,width:w,height:d,class:'plan-furniture'}));
+      desks.replaceChildren(...seats.filter(s=>s.floor===floor).map(s=>svg('rect',{
+        x:s.x-1.24,y:s.z-.52,width:2.48,height:1.04,rx:.13,class:s.key===chosen?'plan-seat plan-target':'plan-seat'
+      })));
+    }
+    const transform='translate('+eye.x.toFixed(2)+' '+eye.z.toFixed(2)+') rotate('+(eye.yaw*180/Math.PI).toFixed(1)+')';
+    if(previous!==transform){previous=transform;me.setAttribute('transform',transform);}
+    const name=(eye.x>10.24?'엘리베이터 홀':eye.x>7.25?'계단실 앞':eye.z>2.82?'앞쪽 통로':'업무 구역');
+    const copy='현위치 · '+name;
+    if(place!==copy){place=copy;zone.textContent=copy;}
+  }
+  return {panel,set};
+}
+
 /** Local renderer. Input is sanitized role/status metadata only; no remote
  * account, screen capture, camera, mic, or model capability is requested.
  * Existing update/dispose and onSelect signature preserved. */
@@ -553,6 +623,7 @@ export function mountOfficeScene(host,{onSelect,onInspect}={}){
   canvas.tabIndex=0;canvas.setAttribute('role','group');canvas.setAttribute('aria-describedby','office-walk-hint');reticle.setAttribute('aria-hidden','true');
   selector.setAttribute('aria-label','사무실 역할 선택');monitorPane.setAttribute('aria-label','선택한 자리 모니터');monitorPane.hidden=true;reticle.hidden=badge.hidden=true;
   viewTools.setAttribute('aria-label','보기 방식');floorTools.setAttribute('aria-label','층 선택');
+  const plan=makeWalkPlan(doc);stage.append(plan.panel);
   const options=new Map();for(const s of seats){const op=node('option',null,labels.get(s.key));op.value=s.key;selector.append(op);options.set(s.key,op);}
   viewTools.append(allBtn,walkBtn,orbitBtn);
   for(const row of officeFloorDirectory()){
@@ -585,10 +656,12 @@ export function mountOfficeScene(host,{onSelect,onInspect}={}){
   let state=safeState(),view='all',floor=1,rotation=0,chosen='session',focus=false,monOpen=false,eye=freshEye(),
     disposed=false,visible=true,frameId=null,lastDraw=-Infinity,dirty=true,width=0,height=0,ratio=1,
     stateKey='',prior=new Map(),starts=new Map(),lastHand=null,handAt=-Infinity,picks=[],hover='',drag=null,cancelClick=false,lastCache='',staticCache=[];
+  const remembered=new Map([[1,'session']]);
   const down=new Set(),listeners=[],listen=(n,e,fn,op)=>{n.addEventListener(e,fn,op);listeners.push(()=>n.removeEventListener(e,fn,op));};
   const label=k=>labels.get(k)??k;
   const status=k=>{const a=state.agents.get(k);return a?.error?'오류 신호':a?.status==='idle'&&a.at?'대기 신호':actionCopy[a?.status]??actionCopy.idle;};
   function ui(){
+    plan.set(view,trip,floor,chosen,eye);
     const walk=view==='walk',all=view==='all';
     allBtn.setAttribute('aria-pressed',String(all));walkBtn.setAttribute('aria-pressed',String(walk));focusBtn.setAttribute('aria-pressed',String(focus));
     for(const [i,row] of floorDirectory(state).entries()){
@@ -632,9 +705,12 @@ export function mountOfficeScene(host,{onSelect,onInspect}={}){
     if(tripTimer!==null)win.clearTimeout(tripTimer);
     tripTimer=null;trip=null;
   }
-  function setFloor(n,asWalk=view==='walk'){
+  function setFloor(n,asWalk=view==='walk',preferred){
     if(n<1||n>3)return;
+    const pick=[preferred,chosen,remembered.get(n)].find(k=>seatFor.get(k)?.floor===n)??seats.find(s=>s.floor===n).key;
+    const changed=pick!==chosen;chosen=pick;remembered.set(n,pick);
     cancelTrip();dock='';notice='';floor=n;view=asWalk?'walk':'floor';focus=false;eye=freshEye();down.clear();hover='';lastCache='';ui();schedule();
+    if(changed)onSelect?.(chosen);
   }
   function approach(method){
     if(trip||view!=='walk')return;
@@ -661,7 +737,7 @@ export function mountOfficeScene(host,{onSelect,onInspect}={}){
     schedule();
   }
   function setSelected(k,emit=true){
-    if(!seatFor.has(k))return;chosen=k;
+    if(!seatFor.has(k))return;chosen=k;remembered.set(seatFor.get(k).floor,k);
     if(view==='floor'&&seatFor.get(k).floor!==floor){floor=seatFor.get(k).floor;lastCache='';}
     ui();schedule();if(emit)onSelect?.(k);
   }
@@ -685,7 +761,8 @@ export function mountOfficeScene(host,{onSelect,onInspect}={}){
   listen(stairs,'click',()=>approach('stairs'));listen(lift,'click',()=>approach('lift'));
   listen(up,'click',()=>go(floor+1,'stairs'));listen(dn,'click',()=>go(floor-1,'stairs'));
   listen(skip,'click',arrive);listen(leave,'click',()=>{setFloor(floor,true);canvas.focus({preventScroll:true});});
-  listen(selector,'change',()=>{const k=selector.value;if(view==='walk'&&seatFor.get(k)?.floor!==floor)setFloor(seatFor.get(k).floor,true);setSelected(k);});
+  listen(plan.panel,'toggle',()=>{plan.set(view,trip,floor,chosen,eye);});
+  listen(selector,'change',()=>{const k=selector.value;if(view==='walk'&&seatFor.get(k)?.floor!==floor)setFloor(seatFor.get(k).floor,true,k);else setSelected(k);});
   listen(orbitBtn,'click',()=>{rotation=(rotation+1)%angleViews.length;lastCache='';schedule();});
   listen(focusBtn,'click',()=>{view='floor';floor=seatFor.get(chosen)?.floor??floor;focus=!focus;lastCache='';ui();schedule();});
   listen(monBtn,'click',()=>monOpen?returnFocus():inspect());listen(closeMon,'click',returnFocus);
@@ -741,6 +818,7 @@ export function mountOfficeScene(host,{onSelect,onInspect}={}){
     const pose=trip?officeTripPose(trip,at-tripAt):null;
     if(!trip&&moving&&dock&&down.size){dock='';notice='';ui();}
     if(!trip&&moving)advance(eye,down,clamp((at-lastDraw)/1000,0,1/20),floor);
+    if(walk&&!trip)plan.set(view,trip,floor,chosen,eye);
     lastDraw=at;dirty=false;
     const camera=walk?walkCamera(width,height,pose??eye):ortho(width,height,rotation,all,floor,focus?seatFor.get(chosen):null);
     const base=trip?Math.min(trip.from,trip.to):floor;
@@ -802,8 +880,9 @@ export function mountOfficeScene(host,{onSelect,onInspect}={}){
     prior=new Map([...next.agents].map(([k,v])=>[k,v.status]));
     if(next.hand?.id!==lastHand){handAt=at;lastHand=next.hand?.id;}
     const changed=next.selected&&next.selected!==chosen;
-    state=next;if(next.selected)chosen=next.selected;
+    state=next;if(next.selected){chosen=next.selected;remembered.set(seatFor.get(chosen).floor,chosen);}
     if(changed&&view==='floor'){floor=seatFor.get(chosen).floor;lastCache='';}
+    if(changed&&view==='walk'&&seatFor.get(chosen).floor!==floor)setFloor(seatFor.get(chosen).floor,true,chosen);
     for(const [k,op] of options)op.textContent=label(k)+' · '+status(k);
     ui();measure();schedule();
   }
