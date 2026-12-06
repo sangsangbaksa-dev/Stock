@@ -83,3 +83,14 @@
 .md-atelier-reticle.md-at-acquired{border-color:#18372d;background:#f5d38b;box-shadow:0 0 0 2px #f5d38b}
 .md-at-aim{position:absolute;z-index:1;pointer-events:none;left:50%;top:calc(49% + 12px);transform:translateX(-50%);max-width:75%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:3px 8px;border-radius:4px;background:#17261ff0;color:#ffedbf;font:600 11px/1.4 system-ui,sans-serif}
 .md-at-transit .md-at-use:enabled{border-color:#c2cba6;background:#344b3d}
+
+/* A flush drawing frame and three color-coded floor plates echo the building directory. */
+.office-floor .md-atelier{border-inline:0;border-radius:0}
+.md-at-floor{--floor-key:#a4c5ad;border-inline-start:3px solid transparent;padding-inline:10px}
+.md-at-floor:nth-child(2){--floor-key:#a8c9d8}.md-at-floor:nth-child(3){--floor-key:#d6c49f}
+.md-at-floor[aria-pressed=true]{border-inline-start-color:var(--floor-key);box-shadow:inset 0 2px var(--floor-key);background:#304638}
+.md-at-floor .md-at-floor-index{justify-self:start;min-width:24px;padding:2px 4px;background:#17271f;color:var(--floor-key);border:1px solid var(--floor-key);border-radius:2px;text-align:center;font-variant-numeric:tabular-nums}
+.md-at-floor-purpose,.md-at-floor-status{font-size:11px;line-height:1.45}.md-at-floor-name{font-size:13px}
+.md-atelier-ident,.md-atelier-compass{padding:3px 6px;border-radius:2px;background:#14221ee6;color:#edf2e7}
+@media(max-width:650px){.md-at-floor{padding:7px 5px}.md-at-floor-name{font-size:12px}.md-atelier-stage:not(.md-at-first){height:clamp(290px,82vw,450px)}}
+@media(min-width:781px){.md-atelier-stage:not(.md-at-first){height:clamp(390px,52svh,560px)}}
