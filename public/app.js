@@ -161,7 +161,8 @@ function renderComparison(comparison,paper) {
     comparison.partialRounds?'일부 체결 '+comparison.partialRounds+'회':null,
     comparison.unverifiedRounds?'체결 근거 미확인 '+comparison.unverifiedRounds+'구간':null,
     comparison.unmarkedFrames?'종가 평가 보류 '+comparison.unmarkedFrames+'구간':null,
-    comparison.halted?'기업행사 확인으로 이후 성과 중지':null,
+    comparison.halted?'주 비교 보유 종목의 기업행사로 이후 성과 중지':null,
+    comparison.peerUnavailable==='corporate-action'&&!comparison.halted?'토론 생략 전략만 기업행사로 비교 제외':null,
   ].filter(Boolean):[];
   const unfilled=limits.length?' · '+limits.join(' · '):'';
   if (paper.valuationGap) {
