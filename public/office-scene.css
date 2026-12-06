@@ -53,3 +53,10 @@
 .md-at-floor-purpose,.md-at-floor-status{grid-column:1/-1;font-size:10px;color:#c4d5c9;overflow-wrap:anywhere}
 .md-at-floor-status{color:#a6c7b4}
 @media(max-width:410px){.md-at-floor{grid-template-columns:minmax(0,1fr);gap:2px;padding:8px 6px}.md-at-floor-name{font-size:11px}}
+
+.md-at-transit {display:flex;gap:.45rem .65rem;align-items:center;flex-wrap:wrap;padding:.7rem .9rem;border-top:1px solid #34453f}
+.md-at-transit[hidden],.md-at-transit [hidden]{display:none}
+.md-at-transit button {min-height:44px;padding:.4rem .8rem;border:1px solid #62776b;background:#1f2e29;color:#f3f1dd;border-radius:6px;font:inherit;cursor:pointer}
+.md-at-transit button:disabled{opacity:.42;cursor:default}
+.md-at-transit button:focus-visible{outline:2px solid #e8cc91;outline-offset:2px}
+.md-at-transit-status{font-size:.82rem;color:#ced9cf}
