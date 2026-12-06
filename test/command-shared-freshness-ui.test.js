@@ -152,3 +152,14 @@ test('a receipt reporting no shared command cannot certify the still displayed o
   assert.match(p.get('live-mode').textContent,/^마지막 확인/);
   assert.equal(p.get('pc-export').disabled,true);
 });
+
+test('operator instructions distinguish web save, scheduled retrieval and request inclusion',async()=>{
+  const {readFile}=await import('node:fs/promises');
+  const html=await readFile(new URL('../public/index.html',import.meta.url),'utf8');
+  const section=html.slice(html.indexOf('id="commands-handoff-title"'),html.indexOf('data-desk-view="account"'));
+  assert.match(section,/웹에 저장[\s\S]*운영 PC가 읽기[\s\S]*Claude 요청에 반영/);
+  assert.match(section,/저장만으로 즉시 실행되지는 않습니다/);
+  assert.match(section,/웹에 표시된 마지막 PC 반영 보고는 이 수동 경로의 결과/);
+  const source=await readFile(new URL('../public/commands.js',import.meta.url),'utf8');
+  assert.match(source,/웹에 공유 저장했습니다. 운영 PC의 조회와 Claude 반영은 별도입니다/);
+});

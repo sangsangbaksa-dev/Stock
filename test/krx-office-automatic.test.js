@@ -134,3 +134,77 @@ test('newly unavailable or restrictive shared instructions keep the round rules-
   assert.equal(reads,2);
   assert.equal(verifies,1);
 });
+
+test('passkey owner save and reader intake use the same revision, including updates during admission',async t=>{
+  const {createKrxInstructionReader}=await import('../lib/krx-shared-instructions.js');
+  const {commandOrigin,commandSyncHandler,digest}=await import('../lib/command-sync.js');
+  const {sealPasskeySession,ownerHandle,loginLifetime,passkeySession}=await import('../lib/owner-passkey-session.js');
+  const reader='md_reader_'+('a'.repeat(43)), signing='ab'.repeat(32);
+  const cookie=passkeySession+'='+sealPasskeySession('owner',{sub:ownerHandle.toString('base64url')},signing,now,loginLifetime);
+  let latest=null,serial=0;
+  const handle=commandSyncHandler({clock:()=>now,config:()=>({storage:true,reader:digest(reader),passkeySecret:signing}),
+    store:{
+      async read(){return latest},
+      async write(newRecord,revision){
+        if((latest?.revision??'empty')!==revision)return null;
+        latest={...newRecord,revision:'"rev-'+(++serial)+'"'};
+        return latest;
+      }
+    }
+  });
+  async function invoke(method,headers,body){
+    const out={};
+    const res={setHeader(){},status(code){out.code=code;return res},json(payload){out.payload=payload;return res}};
+    await handle({method,headers,body},res);
+    return out;
+  }
+  const approved=note=>({version:1,mode:'normal',untilDate:null,note});
+  async function save(command){
+    const r=await invoke('PUT',{cookie,origin:commandOrigin,'content-type':'application/json','if-match':latest?.revision??'empty'},command);
+    assert.equal(r.code,200);
+    return r.payload.revision;
+  }
+  const webMemo='다른 기기에서 저장한 모의 검토 초점';
+  const env={KRX_SHARED_COMMAND_ENABLED:'true',MARKET_DESK_COMMAND_READER_TOKEN:reader};
+  let reads=0,deny=false;
+  const readSharedInstruction=createKrxInstructionReader({env,fetcher:async(url,request)=>{
+    assert.equal(url,commandOrigin+'/api/operator-command');
+    assert.equal(request.method,'GET');
+    assert.equal(request.headers.Authorization,'Bearer '+reader);
+    reads++;
+    const out=await invoke('GET',{authorization:request.headers.Authorization});
+    if(deny)return Response.json({error:'unavailable'},{status:503});
+    return Response.json(out.payload,{status:out.code});
+  }});
+  await save(approved('이전 공유본'));
+  const first=await setup(t);
+  let requested;
+  const result=await first.exec(()=>({
+    async verify(){await save(approved(webMemo));},
+    ask(_model,prompt){requested=prompt.operatorMemo;return validReply;},
+  }),{readSharedInstruction});
+  assert.equal(reads,2);
+  assert.equal(requested,webMemo);
+  assert.equal(result.mode,'watched');
+  assert.deepEqual(result.sharedInstruction,{revision:'"rev-2"',memoIncluded:true,state:'included-in-request'});
+  deny=true;
+  const second=await setup(t);
+  const blocked=await second.exec(()=>{assert.fail('shared failure must precede Claude preflight');},{readSharedInstruction});
+  assert.equal(blocked.mode,'observe');
+  assert.match(blocked.reason,/최신본을 확인하지 못해 로컬 규칙만/);
+});
+
+test('permission withdrawn during a shared-command network check still blocks Claude',async t=>{
+  const {exec}=await setup(t);
+  let reads=0,consent=true;
+  const result=await exec(()=>({verify(){},ask(){assert.fail('stale external permission')}}),{
+    authorizeDispatch:()=>consent,
+    readSharedInstruction:async()=>{
+      if(++reads===2)consent=false;
+      return {authority:'verified',mode:'normal',revision:'rev-1',note:'모의 점검'};
+    },
+  });
+  assert.equal(reads,2);
+  assert.equal(result.mode,'observe');
+  assert.match(result.reason,/외부 모델 처리 허가 미확인 또는 변경/);
+});
