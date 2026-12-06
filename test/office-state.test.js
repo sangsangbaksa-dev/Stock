@@ -171,3 +171,22 @@ test('the 3D elevator floor directory counts only corroborated active signals by
   assert.deepEqual(rows.map(({active})=>active),[1,1,0]);
   assert.ok(rows.every(({source})=>source==='예시 회차'));
 });
+
+test('office circulation: bounded shared landing model, adjacent switchbacks and reversible multi-floor lift',async()=>{
+  const {officeTrip,officeTripPose}=await import('../public/office-scene.js');
+  for(const args of [[0,1,'stairs'],[1,4,'lift'],[1,1,'lift'],[1,3,'stairs'],[1.5,2,'stairs'],[1,2,'warp']])assert.equal(officeTrip(...args),null);
+  for(const method of ['stairs','lift'])for(const [a,b] of [[1,2],[2,3],...(method==='lift'?[[1,3]]:[])]){
+    const up=officeTrip(a,b,method),down=officeTrip(b,a,method);
+    let last=-1;
+    for(let i=0;i<=100;i++){
+      const p=officeTripPose(up,up.duration*i/100),rev=officeTripPose(down,down.duration*(1-i/100));assert.ok(p.elevation>=last-1e-8);last=p.elevation;
+      for(const axis of ['x','z','elevation'])assert.ok(Math.abs(p[axis]-rev[axis])<1e-7,axis);
+      for(const v of Object.values(p))assert.ok(Number.isFinite(v));
+    }
+    assert.equal(officeTripPose(up,-24).progress,0);assert.equal(officeTripPose(up,up.duration+24).progress,1);
+    assert.ok(Math.abs(last-3.12*(b-a))<1e-8);
+  }
+  const plan=officeTrip(1,2,'stairs'),pose=t=>officeTripPose(plan,t*plan.duration);
+  assert.ok(pose(.41).z<pose(0).z);assert.ok(pose(.59).x>pose(.41).x);assert.ok(pose(1).z>pose(.59).z);
+  assert.ok(Math.abs(pose(.44).elevation-pose(.56).elevation)<1e-7);
+});
