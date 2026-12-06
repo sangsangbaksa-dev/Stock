@@ -99,7 +99,8 @@ function basket(candidates,filtered){
 }
 
 const createBook=initial=>({cash:initial,positions:new Map(),marks:new Map(),cost:0,notional:0,fills:[],
-  current:initial,peak:initial,drawdown:0,blocked:0,partial:0,unmarked:0,paused:false,markedAt:null});
+  current:initial,peak:initial,drawdown:0,blocked:0,partial:0,unmarked:0,paused:false,markedAt:null,
+  stockWeightSum:0,zeroStockCloses:0});
 
 function action(book,weights,session,row,config,signalDate,signalUniverse,stress) {
   if(book.paused) return;
@@ -120,7 +121,9 @@ function action(book,weights,session,row,config,signalDate,signalUniverse,stress
 function metrics(book,initialKrw,simDate,commonFrames) {
   return {markedAt:book.markedAt,returnPct:commonFrames===0?null:100*(book.current/initialKrw-1),
     maxDrawdownPct:commonFrames<2?null:book.drawdown*100,fills:book.fills.length,costKrw:book.cost,
-    turnoverPct:100*book.notional/initialKrw,blockedRounds:book.blocked,partialRounds:book.partial,
+    turnoverPct:100*book.notional/initialKrw,
+    meanStockWeightPct:commonFrames===0?null:100*book.stockWeightSum/commonFrames,
+    zeroStockCloses:book.zeroStockCloses,blockedRounds:book.blocked,partialRounds:book.partial,
     unmarked:book.unmarked,paused:book.paused,latestCommon:book.markedAt===simDate,
     reconciled:reconcileKrxPaper(book,initialKrw)};
 }
@@ -129,11 +132,20 @@ export function compareKrxResearch(input) {
   const config=validate(input),{sessions,cutoff,calendar,initialKrw}=config;
   const books=Object.fromEntries([1,2].flatMap(n=>modes.map(m=>[m+'-'+n,createBook(initialKrw)])));
   let lastWeek=null, commonFrames=0, skipped=0, weakBreadth=0, weakCoverage=0, totalRounds=0;
-  let simDate=null;
+  let simDate=null, period=null, previousShared=null;
+  const months=[];
+  const bookEntries=Object.entries(books);
   for(let i=cutoff;i<sessions.length;i++){
     const row=sessions[i], signal=sessions[i-1], week=weekId(row.date);
     const session=krxReplaySession(dayStamp(row.date),calendar);
     simDate=row.date;
+    const month=row.date.slice(0,7);
+    if(period?.month!==month){
+      period={month,firstDate:row.date,lastDate:row.date,sessions:0,commonFrames:0,
+        anchor:previousShared,previousSession:i===cutoff?null:sessions[i-1].date,ending:null};
+      months.push(period);
+    }
+    period.sessions++;period.lastDate=row.date;
     if(week!==lastWeek){
       lastWeek=week;
       const data=candidates(sessions,i-1);
@@ -159,13 +171,20 @@ export function compareKrxResearch(input) {
     });
     if(!valid.every(Boolean)) continue;
     commonFrames++;
-    for(const book of all){
+    const equities={};
+    for(const [id,book] of bookEntries){
       let equity=book.cash;
       for(const [s,n] of book.positions) equity+=n*row.quotes[s].close;
       if(!Number.isSafeInteger(equity)) throw Error('원화 평가액 범위를 확인하세요.');
       book.current=equity; book.peak=Math.max(book.peak,equity);
       book.drawdown=Math.max(book.drawdown,1-equity/book.peak); book.markedAt=row.date;
+      book.stockWeightSum+=equity===0?0:(equity-book.cash)/equity;
+      if(book.positions.size===0) book.zeroStockCloses++;
+      equities[id]=equity;
     }
+    period.commonFrames++;
+    previousShared={date:row.date,equities};
+    period.ending=previousShared;
   }
   const holdoutSessions=sessions.length-cutoff;
   const onlySynthetic=config.inputKind==='synthetic';
@@ -173,10 +192,19 @@ export function compareKrxResearch(input) {
     Object.values(books).some(b=>b.paused||b.blocked||b.partial)||books['fixed-1'].fills.length===0||books['fixed-2'].fills.length===0?'incomplete':'historical-unverified';
   return {kind:'paper-research',status,source:config.source,holdout:{start:sessions[cutoff].date,end:simDate,
     sessions:holdoutSessions,commonFrames},rounds:{evaluated:totalRounds,skipped,weakBreadth,weakCoverage},
-    variants:Object.fromEntries(Object.entries(books).map(([id,book])=>[id,metrics(book,initialKrw,simDate,commonFrames)])),
+    variants:Object.fromEntries(bookEntries.map(([id,book])=>[id,metrics(book,initialKrw,simDate,commonFrames)])),
+    monthly:months.map(({anchor,ending,previousSession,...period})=>{
+      const complete=period.commonFrames===period.sessions&&ending?.date===period.lastDate&&
+        (previousSession===null||anchor?.date===previousSession);
+      return {...period,complete,returnPct:Object.fromEntries(bookEntries.map(([id])=>{
+        const start=anchor?.equities[id]??initialKrw;
+        return [id,complete&&start>0?100*(ending.equities[id]/start-1):null];
+      }))};
+    }),
     limitations:['실주문 없음. 성과 우위나 원금 보전을 판정하지 않습니다.',
       '선행 63거래일은 신호에만 쓰고 평가 수익률에는 넣지 않습니다.',
       '시가 체결량이 없거나 기업행사를 확인할 수 없으면 체결하지 않습니다.',
       '모든 전략의 가격을 확인한 공통 종가만 평가하며 장중 저점은 포함하지 않습니다.',
+      '월별 수익률은 공통 종가가 모두 있고 직전 거래일 기준값이 있을 때만 표시합니다.',
       '원본 거래일·적격 종목·상장폐지·가격 조정·세율의 완전성은 이 도구가 인증하지 않습니다.']};
 }

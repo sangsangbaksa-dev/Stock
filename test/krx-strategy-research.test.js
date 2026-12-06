@@ -94,3 +94,26 @@ test('the local-only lab is linked from both menus and excludes network and form
   const worker=await read('krx-research-worker.js');
   assert.doesNotMatch(script+worker,/\b(fetch|XMLHttpRequest|WebSocket|localStorage|sessionStorage)\b/);
 });
+
+test('reports stock exposure and rebases complete monthly returns to preceding shared close',()=>{
+  const out=compareKrxResearch(fixture({fall:true}));
+  assert.equal(out.variants['filtered-1'].meanStockWeightPct,0);
+  assert.equal(out.variants['filtered-1'].zeroStockCloses,45);
+  assert.ok(out.variants['fixed-1'].meanStockWeightPct>70);
+  assert.ok(out.monthly.length>=2);
+  assert.ok(out.monthly.every(p=>p.complete&&p.returnPct['filtered-1']===0));
+  const compounded=100*(out.monthly.reduce((value,m)=>value*(1+m.returnPct['fixed-1']/100),1)-1);
+  assert.ok(Math.abs(compounded-out.variants['fixed-1'].returnPct)<1e-8);
+});
+
+test('does not publish a monthly number with a missed close or a missing previous-month endpoint',()=>{
+  const a=fixture(), firstMonth=a.holdoutStart.slice(0,7);
+  const last=a.sessions.findLast(r=>r.date.startsWith(firstMonth));
+  for(const q of Object.values(last.quotes)) q.close=null;
+  const out=compareKrxResearch({...a,inputKind:'historical-unverified'});
+  assert.equal(out.status,'incomplete');
+  assert.equal(out.monthly[0].commonFrames,out.monthly[0].sessions-1);
+  assert.equal(out.monthly[0].returnPct['momentum-1'],null);
+  assert.equal(out.monthly[1].commonFrames,out.monthly[1].sessions);
+  assert.equal(out.monthly[1].returnPct['fixed-1'],null);
+});

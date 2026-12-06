@@ -33,3 +33,7 @@ JSON 최상위 항목은 아래와 같습니다.
 - [다음 시가, 비용 스트레스, 생존편향을 다룬 r/algotrading 글](https://www.reddit.com/r/algotrading/comments/1x2owmo/i_backtested_100_retail_trading_strategies_700/)
 - [추세·변동성·시장 참여율 아이디어](https://www.reddit.com/r/algotrading/comments/1v42762/regime_filters_matter_more_than_your_entry_rule/)와 [필터가 매매만 줄인다는 반대 사례](https://www.reddit.com/r/algotrading/comments/1skdizm/most_regime_filters_dont_improve_trading/)
 - [변동성에 따라 익스포저를 줄이는 연구](https://www.nber.org/papers/w22208)와 [한국 주식의 모멘텀과 투자자 관심 연구](https://www.e-kjfs.org/upload/pdf/KJFS-2020-08-49-4-589.pdf). 그대로 재현하거나 한국 주식에서 성과가 보장된다는 뜻은 아닙니다.
+
+## 노출과 기간별 비교
+
+평균 주식 비중과 전액 현금 일수를 함께 보면 위험 필터가 종목을 더 잘 골랐는지, 단순히 주식 노출을 줄였는지 구분하는 데 도움이 됩니다. 단, 노출을 맞춘 대조군은 아니므로 가설 검증의 출발점입니다. 월별 결과는 모든 공통 평가일 및 직전 거래일 기준점이 있을 때만 냅니다. 평가 첫날은 원금을 기준으로 하고 첫 달과 마지막 달을 온전한 한 달로 해석하지 않습니다.

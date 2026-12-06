@@ -20,7 +20,7 @@ function announce(text,failed=false){
   status.textContent=text;
   status.toggleAttribute('data-error',failed);
 }
-function render({status:state,holdout,variants,rounds}){
+function render({status:state,holdout,variants,rounds,monthly}){
   const label=state==='synthetic-only'?'가상 자료 · 실적 아님':state==='incomplete'?'비교 자료 불완전 · 실제 성과 판단 불가':'과거 입력 · 원본/성과 독립 미검증';
   e('research-sample').textContent=label+' | '+holdout.start+' ~ '+holdout.end;
   e('research-coverage').textContent='공통 종가 '+holdout.commonFrames+' / '+holdout.sessions+
@@ -36,6 +36,7 @@ function render({status:state,holdout,variants,rounds}){
       for(const [name,value] of [
         ['비용 차감 수익률',pct(variant.returnPct)],['최대 낙폭',pct(variant.maxDrawdownPct)],
         ['누적 거래비용',money.format(variant.costKrw)+'원'],['거래대금 / 원금',pct(variant.turnoverPct)],
+        ['평균 주식 비중',pct(variant.meanStockWeightPct)],['전액 현금인 공통 종가',variant.zeroStockCloses+'일'],
         ['체결 기록',number.format(variant.fills)+'건'],['미체결 / 부분체결',variant.blockedRounds+' / '+variant.partialRounds+'회'],
         ['마지막 공통 평가일',variant.markedAt??'없음'],
       ]){
@@ -43,6 +44,20 @@ function render({status:state,holdout,variants,rounds}){
         append(row,'dt',name);append(row,'dd',value);
       }
     }
+  }
+  const tableParent=e('research-months');tableParent.replaceChildren();
+  const table=append(tableParent,'table');
+  append(table,'caption','월별 비용 차감 수익률');
+  const title=append(append(table,'thead'),'tr');
+  for(const text of ['평가 구간','공통 종가',...Object.values(labels)]){
+    append(title,'th',text).scope='col';
+  }
+  const tbody=append(table,'tbody');
+  for(const period of monthly){
+    const tr=append(tbody,'tr');
+    append(tr,'th',period.firstDate+' ~ '+period.lastDate).scope='row';
+    append(tr,'td',period.commonFrames+' / '+period.sessions+'일');
+    for(const key of Object.keys(labels)) append(tr,'td',pct(period.returnPct[key+'-1']));
   }
   output.hidden=false;
 }

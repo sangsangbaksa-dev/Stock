@@ -45,3 +45,10 @@ small{margin-top:8px}
 summary{cursor:pointer;font-weight:700}
 .method li+li{margin-top:7px}
 .caution{font-size:.87rem;margin-top:15px}
+.monthly{margin-top:20px;padding-top:16px;border-top:1px solid var(--edge)}
+.monthly p{margin:8px 0 12px;color:var(--muted);font-size:.88rem}
+#research-months{max-width:100%;overflow:auto}
+#research-months table{width:100%;border-collapse:collapse;font-size:.88rem}
+#research-months caption{text-align:left;color:var(--muted);padding:4px 0 8px}
+#research-months :where(th,td){padding:8px;border-bottom:1px solid var(--edge);white-space:nowrap;text-align:right;font-variant-numeric:tabular-nums}
+#research-months :where(th,td):first-child{text-align:left}
