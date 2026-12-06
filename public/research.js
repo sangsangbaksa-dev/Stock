@@ -1,4 +1,5 @@
 import {makeKrxResearchDemo} from './krx-research-demo.js';
+import {krxResearchFileLimit} from './krx-research-format.js';
 
 const e=id=>document.getElementById(id);
 const demo=e('research-demo'), file=e('research-file'), cancel=e('research-cancel'), status=e('research-status');
@@ -87,7 +88,7 @@ demo.addEventListener('click',()=>begin({demo:true}));
 file.addEventListener('change',()=>{
   const value=file.files?.[0]; file.value='';
   if(!value) return;
-  if(value.size>48*1024*1024||!value.size){
+  if(value.size>krxResearchFileLimit||!value.size){
     output.hidden=true; results.replaceChildren();
     announce('내용이 있는 48 MB 이하 JSON 파일을 선택하세요.',true); return;
   }

@@ -117,3 +117,29 @@ test('does not publish a monthly number with a missed close or a missing previou
   assert.equal(out.monthly[1].commonFrames,out.monthly[1].sessions);
   assert.equal(out.monthly[1].returnPct['fixed-1'],null);
 });
+
+test('compact input preserves the complete comparison with explicit zero and missing values',async()=>{
+  const {packKrxResearch}=await import('../public/krx-research.js');
+  const a=fixture(),s='001011';
+  a.sessions[64].quotes[s].close=null;
+  a.sessions[68].quotes[s].openVolume=0;
+  a.sessions[68].universe[s].sellTaxBps=0;
+  a.sessions[70].universe['001000'].state='excluded';
+  const packed=JSON.parse(JSON.stringify(packKrxResearch(a)));
+  assert.equal(packed.format,'krx-research-compact-v1');
+  assert.deepEqual(compareKrxResearch(packed),compareKrxResearch(a));
+  assert.ok(JSON.stringify(packed).length<JSON.stringify(a).length/2);
+});
+
+test('rejects malformed compact rows, references, duplicate instruments and unknown versions',async()=>{
+  const {packKrxResearch}=await import('../public/krx-research.js');
+  const ok=packKrxResearch(fixture());
+  const bads=[a=>{a.days[0][1].push(a.days[0][1][0])},a=>{a.days[0][2].push(a.days[0][2][0])},
+    a=>{a.days[0][2][0][0]=-1},a=>{a.days[0][1][0][1]=999},a=>{a.days[0][2][0][5]=4},
+    a=>{a.days[0][1][0][2]=null},a=>{a.format='unknown'},a=>{a.symbols.push(a.symbols[0])}];
+  for(const edit of bads){
+    const a=structuredClone(ok);
+    edit(a);
+    assert.throws(()=>compareKrxResearch(a),/축약 JSON|형식/);
+  }
+});

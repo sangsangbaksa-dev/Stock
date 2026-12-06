@@ -2,6 +2,7 @@ import {krxSymbol} from './krx-result.js';
 import {cleanIndustryLabel} from './krx-industry.js';
 import {krxPaperPrice as price,krxPaperRate as rate,krxPaperObject as object,
   krxPaperCanMark,krxReplaySession,rebalanceKrxPaper,reconcileKrxPaper} from './krx-paper-execution.js';
+import {restoreKrxResearch,compactValidatedKrxResearch,krxResearchMaxRows,krxResearchMaxDates} from './krx-research-format.js';
 
 const SOURCES=Object.freeze({
   costs:'https://www.reddit.com/r/algotrading/comments/1x2owmo/i_backtested_100_retail_trading_strategies_700/',
@@ -11,7 +12,7 @@ const SOURCES=Object.freeze({
   korea:'https://www.e-kjfs.org/upload/pdf/KJFS-2020-08-49-4-589.pdf',
 });
 export const krxResearchSources=SOURCES;
-const MAX_COST=500, LOOKBACK=63, MIN_HOLDOUT=40, MAX_ROWS=1800000;
+const MAX_COST=500, LOOKBACK=63, MIN_HOLDOUT=40;
 const dayStamp=s=>{
   if(typeof s!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(s)) return NaN;
   const t=Date.parse(s+'T00:00:00Z');
@@ -33,7 +34,7 @@ function validate(input) {
     !rate(participationBps)||participationBps<1) throw Error('원화 원금, 0이 아닌 거래비용과 시가 체결량 참여율을 확인하세요.');
   if(!['synthetic','historical-unverified'].includes(inputKind)||typeof source!=='string'||!source.trim()||source.length>160)
     throw Error('자료 출처와 synthetic 또는 historical-unverified 구분을 입력하세요.');
-  if(!Array.isArray(sessions)||sessions.length>1500||sessions.length<LOOKBACK+MIN_HOLDOUT||
+  if(!Array.isArray(sessions)||sessions.length>krxResearchMaxDates||sessions.length<LOOKBACK+MIN_HOLDOUT||
     !object(calendar)) throw Error('공식 거래일 표와 63회 사전 기록, 최소 40회 평가 기록이 필요합니다.');
   const first=sessions[0]?.date,last=sessions.at(-1)?.date;
   if(!Number.isFinite(dayStamp(first))||!Number.isFinite(dayStamp(last))) throw Error('거래일 형식은 YYYY-MM-DD입니다.');
@@ -45,7 +46,7 @@ function validate(input) {
   const cutoff=openDates.indexOf(holdoutStart);
   if(cutoff<LOOKBACK||sessions.length-cutoff<MIN_HOLDOUT)
     throw Error('평가 시작일 전 63거래일, 이후 최소 40거래일을 지정하세요.');
-  let tableSize=0;
+  let quoteRows=0,rosterRows=0;
   for(const row of sessions){
     if(!krxReplaySession(dayStamp(row.date),calendar)||!object(row.quotes)||!object(row.universe))
       throw Error('거래 시간, 시세와 당시 확인된 종목 목록이 필요합니다.');
@@ -53,13 +54,14 @@ function validate(input) {
       if(!krxSymbol(s)||!object(u)||!['eligible','excluded'].includes(u.state)||
         !cleanIndustryLabel(u.sector)||!validCost(u.sellTaxBps))
         throw Error('종목코드, 업종, 당시 적격 여부와 날짜별 매도비용을 확인하세요.');
+      if(++rosterRows>krxResearchMaxRows) throw Error('종목 목록 행이 너무 많습니다.');
     }
     for(const [s,q] of Object.entries(row.quotes)){
       if(!krxSymbol(s)||!object(q)||q.open!=null&&!price(q.open)||q.close!=null&&!price(q.close)||
         q.signalClose!=null&&!price(q.signalClose)||q.openVolume!=null&&(!Number.isSafeInteger(q.openVolume)||q.openVolume<0)||
         typeof q.halted!=='boolean'||typeof q.corporateAction!=='boolean')
         throw Error('시가·종가·신호용 가격, 실제 시가 체결량, 거래정지·기업행사 표기를 확인하세요.');
-      if(++tableSize>MAX_ROWS) throw Error('자료 행이 너무 많습니다.');
+      if(++quoteRows>krxResearchMaxRows) throw Error('자료 행이 너무 많습니다.');
     }
   }
   return {initialKrw,feeBps,slippageBps,participationBps,sessions,calendar,cutoff,source,inputKind};
@@ -128,8 +130,14 @@ function metrics(book,initialKrw,simDate,commonFrames) {
     reconciled:reconcileKrxPaper(book,initialKrw)};
 }
 
+export function packKrxResearch(input) {
+  const restored=restoreKrxResearch(input);
+  validate(restored);
+  return compactValidatedKrxResearch(restored);
+}
+
 export function compareKrxResearch(input) {
-  const config=validate(input),{sessions,cutoff,calendar,initialKrw}=config;
+  const config=validate(restoreKrxResearch(input)),{sessions,cutoff,calendar,initialKrw}=config;
   const books=Object.fromEntries([1,2].flatMap(n=>modes.map(m=>[m+'-'+n,createBook(initialKrw)])));
   let lastWeek=null, commonFrames=0, skipped=0, weakBreadth=0, weakCoverage=0, totalRounds=0;
   let simDate=null, period=null, previousShared=null;
