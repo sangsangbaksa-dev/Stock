@@ -28,6 +28,11 @@ export function pagesMoveTarget(href){
     const anchor=next.searchParams.has('view')?'':old.hash;
     if(anchor==='#member-landing')next.hash=anchor;
   }
+  if(next.searchParams.get('view')==='guide'){
+    try{
+      if(/^guide-section-[\p{Letter}\p{Number}]+(?:-[\p{Letter}\p{Number}]+)*$/u.test(decodeURIComponent(old.hash.slice(1))))next.hash=old.hash;
+    }catch{/* malformed fragment: show guide without an anchor */}
+  }
   return next.href;
 }
 

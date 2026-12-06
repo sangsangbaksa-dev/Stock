@@ -73,3 +73,13 @@ test('local health, license, and selected graph evidence are documented as separ
   assert.ok(links.includes('/?view=flow'));
   assert.ok(links.includes('/?view=latest-decision'));
 });
+
+test('guide headings have deterministic Korean fragments without duplicate IDs',()=>{
+  const body=renderGuide(doc,'# Document\n## 일반 *토론*\n## 일반 토론 2\n### 일반 토론\n#### 안 내!\n## 안 내');
+  assert.deepEqual(body.childNodes.map(el=>el.id),[
+    'guide-section-일반-토론','guide-section-일반-토론-2','guide-section-일반-토론-3',
+    'guide-section-안-내','guide-section-안-내-2',
+  ]);
+  assert.ok(body.childNodes.every(el=>el.tabIndex===-1));
+  assert.equal(new Set(sections.filter(el=>el.id).map(el=>el.id)).size,sections.filter(el=>el.id).length);
+});

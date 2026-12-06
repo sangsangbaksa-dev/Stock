@@ -9,7 +9,7 @@ const source=fileURLToPath(new URL('../public/',import.meta.url));
 // These public entry points and critical bundles must all match the pinned source.
 export const canonicalFiles=Object.freeze([
   ['/', 'landing.html'], ['/?view=overview','index.html'], ['/office.html','office.html'],
-  ...['desk-menu.css','desk-menu.js','navigation.js','comparison.js','member.js','market-desk-guide.md',
+  ...['desk-menu.css','desk-menu.js','navigation.js','comparison.js','member.js','commands.css','market-desk-guide.md','guide.html','guide.js','guide.css',
     'office.js','office-scene.js','office-scene.css','research.html','research.css','research.js',
     'krx-research-worker.js','krx-research.js','krx-research-format.js','krx-research-demo.js','krx-paper-execution.js'].map(file=>['/'+file,file]),
 ].map(Object.freeze));

@@ -2,6 +2,15 @@ import {cleanupNotice,removeLegacy} from './desktop-legacy.js';
 
 const overview = 'overview';
 const flowAnchors = new Set(['#krx-flow-common','#krx-flow-auto','#krx-flow-rules','#krx-flow-manual']);
+function sectionAnchor(url, view) {
+  if (view === 'flow') return flowAnchors.has(url.hash) ? url.hash.slice(1) : null;
+  if (view !== 'guide') return null;
+  try {
+    const id = decodeURIComponent(url.hash.slice(1));
+    return id.startsWith('guide-section-') ? id : null;
+  } catch { return null; }
+}
+
 const legacy = new Map([['performance', overview], ['latest-decision', 'latest-decision'],
   ['universe', 'universe'], ['comparison', 'comparison'], ['portfolio', 'portfolio'],
   ['flow', 'flow'], ['team', 'team'], ['ops', 'ops'], ['guide', 'guide'], ['human-guide', 'human-guide'], ['commands', 'commands']]);
@@ -104,17 +113,23 @@ export function startDeskNavigation(doc, win, loadGuide = () => import('./guide.
       entry = makeEntry(target);
       win.history.replaceState({...win.history.state,marketDeskEntry:entry},'',target);
     }
-    const hasAnchor=view==='flow' && flowAnchors.has(url.hash);
+    const hasAnchor=Boolean(sectionAnchor(url,view));
     const reset=convert || (view===current && anchored && !hasAnchor);
     const position = !hasAnchor && entry.id !== activeEntry?.id ? scrollPositions.get(entry.id) : null;
     activeEntry = entry;
     if (view !== current || reset || position) show(view, {focus,reset,position});
     anchored=hasAnchor;
     restoreFlowAnchor(url,view,focus);
+    if (view === 'guide' && hasAnchor) {
+      const target = doc.getElementById(sectionAnchor(url,view));
+      if (focus) target?.focus({preventScroll:true});
+      target?.scrollIntoView({block:'start',behavior:'instant'});
+    }
   }
 
   doc.addEventListener('click',event=>{
     if (event.defaultPrevented || event.button !== 0 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    if (current === 'guide' && event.target?.closest?.('#guide-contents a')) rememberScroll();
     const link = event.target?.closest?.('a[data-desk-route]');
     const view = link?.dataset.deskRoute;
     if (!link || !panels.has(view) || link.hasAttribute('download') || link.target && link.target !== '_self') return;
@@ -122,7 +137,7 @@ export function startDeskNavigation(doc, win, loadGuide = () => import('./guide.
     const menu = link.closest('details.desk-more');
     menu?.removeAttribute('open');
     const url = new URL(win.location.href);
-    if (view === current && !(view === 'flow' && flowAnchors.has(url.hash))) {
+    if (view === current && !sectionAnchor(url,view)) {
       menu?.querySelector('summary')?.focus();
       return;
     }

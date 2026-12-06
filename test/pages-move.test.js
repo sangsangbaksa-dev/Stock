@@ -56,3 +56,11 @@ test('a happy HTTP status alone is not enough to replace the Pages fallback',asy
     {path:'/krx-research-worker.js',status:'mismatch'},
   ]);
 });
+
+test('Pages retains generated guide bookmarks, not unrelated data',()=>{
+  const fragment='#'+encodeURIComponent('guide-section-일반-심층-검토-모델-구성');
+  const origin='https://stock-market-desk-phi.vercel.app/';
+  assert.equal(pagesMoveTarget('https://example.github.io/Stock/guide.html?private=x'+fragment),origin+'?view=guide'+fragment);
+  assert.equal(pagesMoveTarget('https://example.github.io/Stock/desk.html?view=guide'+fragment),origin+'?view=guide'+fragment);
+  assert.equal(pagesMoveTarget('https://example.github.io/Stock/guide.html#guide-section-%ZZ'),origin+'?view=guide');
+});
