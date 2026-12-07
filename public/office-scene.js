@@ -773,6 +773,28 @@ export function mountOfficeScene(host,{onSelect,onInspect}={}){
     stateKey='',prior=new Map(),starts=new Map(),lastHand=null,handAt=-Infinity,picks=[],hover='',drag=null,cancelClick=false,lastCache='',staticCache=[];
   const remembered=new Map([[1,'session']]);
   const down=new Set(),listeners=[],listen=(n,e,fn,op)=>{n.addEventListener(e,fn,op);listeners.push(()=>n.removeEventListener(e,fn,op));};
+  // Move the actual controls, not a visual copy: touch, keyboard and screen readers
+  // encounter one set of controls in the same order. Only change layout at the breakpoint.
+  const phoneControls=win.matchMedia?.('(max-width: 650px) and (pointer: coarse)');
+  function placeWalkTools(){
+    const next=phoneControls?.matches?floorTools:monitorPane;
+    if(walkTools.nextElementSibling===next)return;
+    const active=doc.activeElement,restore=walkTools.contains(active);
+    root.insertBefore(walkTools,next);
+    if(restore)active.focus({preventScroll:true});
+  }
+  if(phoneControls?.matches)placeWalkTools();
+  if(phoneControls?.addEventListener)listen(phoneControls,'change',placeWalkTools);
+  function revealPhoneDock(){
+    if(!phoneControls?.matches)return;
+    const top=stage.getBoundingClientRect().top,bottom=walkTools.getBoundingClientRect().bottom;
+    const height=win.innerHeight;
+    // On deliberate entry only, frame the view and pad together. Don't pin the
+    // page or intercept normal scrolling in the gutter, during travel or on return.
+    if(bottom-top<=height-8&&(top<0||bottom>height)){
+      win.scrollBy({top:top-Math.max(4,Math.floor((height-(bottom-top))/2)),behavior:'instant'});
+    }
+  }
   const label=k=>labels.get(k)??k;
   const status=k=>{const a=state.agents.get(k);return a?.error?'오류 신호':a?.status==='idle'&&a.at?'대기 신호':actionCopy[a?.status]??actionCopy.idle;};
   let renderedAim;
@@ -888,7 +910,7 @@ export function mountOfficeScene(host,{onSelect,onInspect}={}){
   }
   function jump(){if(!trip&&view==='walk'&&eye.jump<=0&&eye.vy===0){eye.vy=3.75;schedule();}}
   listen(allBtn,'click',()=>{cancelTrip();dock='';notice='';view='all';focus=false;down.clear();hover='';lastCache='';ui();schedule();});
-  listen(walkBtn,'click',()=>{if(trip)return;floor=view==='all'?seatFor.get(chosen)?.floor??1:floor;setFloor(floor,true);canvas.focus({preventScroll:true});});
+  listen(walkBtn,'click',()=>{if(trip)return;floor=view==='all'?seatFor.get(chosen)?.floor??1:floor;setFloor(floor,true);canvas.focus({preventScroll:true});revealPhoneDock();});
   for(const [i,b] of floorButtons.entries())listen(b,'click',()=>{if(view==='walk')go(i+1,'lift');else setFloor(i+1);});
   listen(stairs,'click',()=>approach('stairs'));listen(lift,'click',()=>approach('lift'));
   listen(up,'click',()=>go(floor+1,'stairs'));listen(dn,'click',()=>go(floor-1,'stairs'));
