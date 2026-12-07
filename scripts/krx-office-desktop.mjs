@@ -24,7 +24,7 @@ const validResourceUri=value=>typeof value==='string'&&
   !/%(?![0-9A-Fa-f]{2})/.test(value)&&value.indexOf('#')===value.lastIndexOf('#')&&URL.canParse(value);
 
 export function makeOfficeDesktopConnector({readLatest,notify=()=>{}}){
-  let phase=0,watching=false,watched=undefined;
+  let phase=0,watching=false,watched=undefined,generation=0;
   return {
     async message(msg){
       if(!msg||msg.jsonrpc!=='2.0'||typeof msg.method!=='string')return error(null,-32600,'Invalid request');
@@ -62,11 +62,11 @@ export function makeOfficeDesktopConnector({readLatest,notify=()=>{}}){
         if(!params||typeof params!=='object'||Array.isArray(params)||!validResourceUri(params.uri))
           return error(id,-32602,'Invalid resource URI');
         if(params.uri!==uri)return error(id,-32002,'Resource not found');
-        if(method==='resources/unsubscribe'){watching=false;watched=undefined;return ok(id,{});}
+        if(method==='resources/unsubscribe'){generation++;watching=false;watched=undefined;return ok(id,{});}
         const state=await safeRead(readLatest);
         if(!state)return error(id,-32603,unreadable);
         if(method==='resources/read')return ok(id,{contents:[{uri,mimeType:resource.mimeType,text:JSON.stringify(state)}]});
-        watching=true;watched=state.at;
+        generation++;watching=true;watched=state.at;
         return ok(id,{});
       }
       return error(id,-32601,'Method not found');
@@ -74,9 +74,10 @@ export function makeOfficeDesktopConnector({readLatest,notify=()=>{}}){
     async refresh(){
       if(!watching)return;
       // Only a confirmed absent receipt resets the baseline, never a read failure.
+      const pollGeneration=generation;
       let receipt;
       try{receipt=await readLatest();}catch{return;}
-      if(!watching||receipt?.at===watched)return;
+      if(!watching||generation!==pollGeneration||receipt?.at===watched)return;
       watched=receipt?.at;
       notify({jsonrpc:'2.0',method:'notifications/resources/updated',params:{uri}});
     },

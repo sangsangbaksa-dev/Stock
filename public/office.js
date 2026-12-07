@@ -105,7 +105,10 @@ export function startOffice(doc,win,{fetcher=win.fetch.bind(win),makeScene=mount
       mode!=='live'?'공개 화면에는 실제 Claude 기록이 없습니다. 데모를 재생하거나 연결한 PC에서 실시간 화면을 여세요.':
       !recent?'아직 확인된 Claude Code 이벤트가 없습니다. 프로젝트 터미널에서 후크를 켰는지 확인하세요.':
       (history?'이전 세션 기록 · ':stale?'새 신호 없음 · ':closed?'종료 · ':problem?'오류 신호 · ':all?'서로 다른 세션의 관측 신호 · ':recentScheduled?'로컬 예약 실행 · ':'Claude Code 후크 · ')+'마지막 관측 '+time(recent.at)+' (한국시간). 신호가 없다고 작업 종료를 뜻하지는 않습니다.');
-    el('pause').hidden=mode!=='demo';el('pause').disabled=demoMillis>=officeDemoSeconds*1000;
+    const pause=el('pause'),demoEnded=mode==='demo'&&demoMillis>=officeDemoSeconds*1000;
+    // Disabling a focused button otherwise sends keyboard navigation to the document.
+    if(demoEnded&&doc.activeElement===pause)el('demo').focus({preventScroll:true});
+    pause.hidden=mode!=='demo';pause.disabled=demoEnded;
     stateText(el('pause'),demoPaused?'다시 재생':'일시정지');
     stateText(el('demo'),mode==='demo'?'데모 처음부터':'데모 재생');
     el('live').hidden=!loopback||mode==='live';

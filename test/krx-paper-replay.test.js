@@ -204,3 +204,39 @@ test('paper session clocks require strings and explicit, real ISO dates accept b
   assert.equal(krxReplaySession(valid,{'2028-02-29':{open:['09:00'],close:['15:30']}}),null);
   assert.ok(krxReplaySession(valid,{'2028-02-29':{open:'09:00',close:'15:30'}}));
 });
+
+test('paper replay leaves failed or unmarked activation out of strategy performance',()=>{
+  const f=fixture();
+  f.feeBps=0;f.slippageBps=0;
+  f.snapshots=[plan('01',[a])];
+  f.frames=[q('01',{[a]:quote(10000,10000,0)})];
+  let r=replayKrxBasket(f);
+  assert.deepEqual(r.activation,{status:'unverified',at:null});
+  assert.equal(r.strategy.markedEquityKrw,f.initialKrw,'the cash mark is retained');
+  for(const book of [r.strategy,r.baseline]){
+    assert.equal(book.returnPct,null);
+    assert.equal(book.maxDrawdownPct,null);
+  }
+  f.frames[0].quotes[a]=quote(10000,null);
+  r=replayKrxBasket(f);
+  assert.equal(r.activation.status,'stock-filled');
+  assert.equal(r.strategy.fills,1);
+  assert.equal(r.strategy.returnPct,null,'trade without a verified close');
+  f.frames=[
+    q('01',{[a]:quote(10000,10000,0)}),
+    q('01',{[a]:quote(10000,null)},'09:30','10:00'),
+  ];
+  r=replayKrxBasket(f);
+  assert.equal(r.strategy.lastMarkedAt,r.activation.at,'only the pre-activation cash mark is present');
+  assert.equal(r.strategy.returnPct,null);
+  f.frames=[q('01',{[a]:quote()})];
+  r=replayKrxBasket(f);
+  assert.equal(r.strategy.returnPct,0,'invested and marked flat is a valid zero');
+  assert.equal(r.strategy.maxDrawdownPct,0);
+  f.snapshots[0].holdings=[];
+  f.frames[0].quotes={};
+  r=replayKrxBasket(f);
+  assert.deepEqual(r.activation,{status:'confirmed-cash',at:'2026-12-01T00:00:00.000Z'});
+  assert.equal(r.strategy.fills,0);
+  assert.equal(r.strategy.returnPct,0,'explicitly confirmed cash with a mark is a valid zero');
+});
