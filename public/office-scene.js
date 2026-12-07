@@ -772,20 +772,35 @@ export function mountOfficeScene(host,{onSelect,onInspect}={}){
     disposed=false,visible=true,frameId=null,lastDraw=-Infinity,dirty=true,width=0,height=0,ratio=1,
     stateKey='',prior=new Map(),starts=new Map(),lastHand=null,handAt=-Infinity,picks=[],hover='',drag=null,cancelClick=false,lastCache='',staticCache=[];
   let blender=null,blenderAbort=null;
-  const figureCache=new Map();
-  function stopBlender(){
-    blender?.dispose();blender=null;figureCache.clear();stage.dataset.renderer='fallback';lastCache='';schedule();
+  const figureCache=new Map(),renderControls=node('div','md-atelier-tools md-at-render-controls'),renderSwitch=button('Blender 3D 보기'),renderStatus=node('small','md-at-render-status');
+  renderStatus.setAttribute('role','status');renderStatus.setAttribute('aria-live','polite');
+  renderControls.append(renderSwitch,renderStatus);bar.append(renderControls);
+  const renderCopy={canvas:'그래픽 · 기본 보기',loading:'그래픽 · 3D 사무실 불러오는 중',blender:'그래픽 · Blender 3D',fallback:'그래픽 · 기본 보기 (3D 불러오기 실패)'};
+  function rendererStatus(mode){
+    if(stage.dataset.renderer===mode)return;
+    stage.dataset.renderer=mode;renderStatus.textContent=renderCopy[mode];
+    renderSwitch.textContent=mode==='blender'||mode==='loading'?'기본 보기로 전환':'Blender 3D 보기';
   }
-  // A fixed, explicit preview path only. Default and no-WebGL devices retain
-  // the original office without loading the model or a second canvas context.
-  function startBlender(){
-    if(!ctx||new URLSearchParams(win.location?.search??'').get('renderer')!=='blender')return;
-    stage.dataset.renderer='loading';blenderAbort=new AbortController();
-    const signal=blenderAbort.signal;
-    import('./office-blender.js').then(m=>signal.aborted?null:m.openBlenderLayer(stage,canvas,signal,stopBlender)).then(layer=>{
+  function stopBlender(mode='fallback'){
+    blenderAbort?.abort();blender?.dispose();blender=null;figureCache.clear();rendererStatus(mode);lastCache='';schedule();
+  }
+  // Never use device-name heuristics or probe another account. Reduced-motion
+  // and data-saving clients keep the lighter view unless explicitly selected.
+  function requestBlender(){
+    if(!ctx){rendererStatus('fallback');return;}
+    blenderAbort?.abort();rendererStatus('loading');blenderAbort=new AbortController();
+    const signal=blenderAbort.signal,onLost=()=>{if(!disposed&&!signal.aborted)stopBlender();};
+    import('./office-blender.js').then(m=>signal.aborted?null:m.openBlenderLayer(stage,canvas,signal,onLost)).then(layer=>{
       if(signal.aborted){layer?.dispose();return;}
-      if(!layer){stopBlender();return;}blender=layer;schedule();
-    }).catch(()=>{if(!signal.aborted)stopBlender();});
+      if(!layer){onLost();return;}blender=layer;schedule();
+    }).catch(onLost);
+  }
+  function startBlender(){
+    const mode=new URLSearchParams(win.location?.search??'').get('renderer');
+    if(!ctx){rendererStatus('fallback');renderSwitch.disabled=true;return;}
+    if(mode==='canvas'||(mode!=='blender'&&(media?.matches||win.navigator?.connection?.saveData===true)))rendererStatus('canvas');
+    else requestBlender();
+    listen(renderSwitch,'click',()=>{if(['blender','loading'].includes(stage.dataset.renderer))stopBlender('canvas');else requestBlender();});
   }
   // Group immutable employee geometry by floor. Moving the camera never
   // regenerates figures; animated poses update at 12Hz while the lens is free.
@@ -1005,7 +1020,7 @@ export function mountOfficeScene(host,{onSelect,onInspect}={}){
       const frames=ids.map(id=>({id,y:offset(id),data:figures(id,walk,at,motion,hand,transient,handAge)}));
       drawn=blender.draw(camera,frames.map(({id,y,data})=>({level:id,offset:y,dynamicFaces:data.faces})),walk);
       if(drawn){
-        if(stage.dataset.renderer!=='blender')stage.dataset.renderer='blender';
+        rendererStatus('blender');
         for(const {y,data} of frames){
           anim=anim||data.anim;for(const {s,pos,status} of data.points)addPick(s,pos,status,y);
         }
