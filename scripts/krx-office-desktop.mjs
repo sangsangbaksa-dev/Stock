@@ -15,6 +15,10 @@ const safeRead=async readLatest=>{
 };
 const ok=(id,result)=>({jsonrpc:'2.0',id,result});
 const error=(id,code,message)=>({jsonrpc:'2.0',id,error:{code,message}});
+// Validate URI syntax only. Unknown schemes and paths are never resolved or read.
+const validResourceUri=value=>typeof value==='string'&&
+  /^[A-Za-z][A-Za-z0-9+.-]*:[-A-Za-z0-9._~:/?#\[\]@!$&'()*+,;=%]*$/.test(value)&&
+  !/%(?![0-9A-Fa-f]{2})/.test(value)&&value.indexOf('#')===value.lastIndexOf('#')&&URL.canParse(value);
 
 export function makeOfficeDesktopConnector({readLatest,notify=()=>{}}){
   let phase=0,watching=false,watched=undefined;
@@ -51,7 +55,9 @@ export function makeOfficeDesktopConnector({readLatest,notify=()=>{}}){
       if(method==='resources/list')return ok(id,{resources:[resource]});
       if(method==='resources/templates/list')return ok(id,{resourceTemplates:[]});
       if(['resources/read','resources/subscribe','resources/unsubscribe'].includes(method)){
-        if(params?.uri!==uri)return error(id,-32602,'Unknown resource');
+        if(!params||typeof params!=='object'||Array.isArray(params)||!validResourceUri(params.uri))
+          return error(id,-32602,'Invalid resource URI');
+        if(params.uri!==uri)return error(id,-32002,'Resource not found');
         if(method==='resources/read')return ok(id,{contents:[{uri,mimeType:resource.mimeType,text:JSON.stringify(await safeRead(readLatest))}]});
         watching=method==='resources/subscribe';
         watched=watching?(await safeRead(readLatest)).at:undefined;
