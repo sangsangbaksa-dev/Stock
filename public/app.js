@@ -47,7 +47,7 @@ function render() {
   chartData = history.filter(point=>Date.parse(point.t)>=cutoff);
   const hasEquity=paper.canShowValuation&&Number.isFinite(capital)&&capital>0;
   const pnl = hasEquity ? account.equity-capital : 0;
-  get('valuation-label').textContent=paper.historical?'이전 모의 평가액':(hasEquity?'현재 평가액':'모의 평가액');
+  get('valuation-label').textContent=paper.historical?'이전 모의 평가액':(hasEquity?'최근 모의 평가액':'모의 평가액');
   const valuationAsOf=get('valuation-asof');
   valuationAsOf.hidden=!hasEquity;
   valuationAsOf.textContent=hasEquity?recordedTime(paper.at):'';
@@ -141,7 +141,8 @@ function renderComparison(comparison,paper) {
       node('strong',Number.isFinite(metrics?.netReturn)?pct(result.netReturn*100):'—',Number.isFinite(metrics?.netReturn)?(result.netReturn>=0?'up':'down'):null),
       node('p','최대 낙폭 (30분봉 종가) '+(Number.isFinite(metrics?.drawdown)?display(result.drawdown*100)+'%':'—')),
       ...(comparison?.market==='KRX'?[node('p','장중 낙폭 (공통 관측) '+(Number.isFinite(metrics?.intrabarDrawdown)?
-        display(result.intrabarDrawdown*100)+'% · '+comparison.intrabar.intervalMinutes+'분 간격':'미확인'))]:[]),
+        display(result.intrabarDrawdown*100)+'% · '+comparison.intrabar.intervalMinutes+'분 표본 · 확인 시가 '+comparison.intrabar.openingObserved+'회'+
+        (comparison.intrabar.openingUnverified?' · 시가 미확인 '+comparison.intrabar.openingUnverified+'회':''):'미확인'))]:[]),
       node('p',(paper.valuationGap?'체결 원장 거래비용 (평가 이후 포함 가능) ':'누적 거래비용 ')+
         (result?money.format(result.cost):'—')));
     container.append(card);

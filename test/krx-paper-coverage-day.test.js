@@ -82,3 +82,12 @@ test('observed window cannot hide cash-only evidence or promote itself to a full
  const empty=make([packet(32,null)]);empty.source.window='observed-session';empty.source.frames=empty.source.frames.slice(1);
  assert.throws(()=>verify(empty.source,empty.ctx),/no-independent-market-benchmark/);
 });
+test('local coverage uses the same admitted KRW mark domain as paper replay',()=>{
+ const {source,ctx}=make();
+ source.frames[0].closePrices[a]=100000000;
+ assert.equal(verify(source,ctx).localCloseMarks,4);
+ for(const bad of [100000001,Number.MAX_SAFE_INTEGER]){
+   source.frames[0].closePrices[a]=bad;
+   assert.throws(()=>verify(source,ctx),/invalid-coverage-close-mark/);
+ }
+});

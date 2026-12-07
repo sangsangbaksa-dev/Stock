@@ -299,3 +299,17 @@ test('a competing same-slot claim or reversed dispatch times do not turn an unbo
     assert.deepEqual(f.counts(),{model:0,fallback:1},kind);
   }
 });
+
+test('an unsubstantiated or future full rules report cannot suppress real full-book recovery',async t=>{
+  for(const mutate of [r=>delete r.ruleReport,r=>r.ruleReport.generatedAt='2026-12-04T01:04:00Z',r=>r.ruleReport.mode='stale']){
+    const f=await fixture(t);
+    const {file}=await saveRuleObservation(f.file,{now});
+    const record=JSON.parse(await readFile(file,'utf8'));
+    mutate(record);
+    await save(file,record);
+    const first=await f.run();
+    assert.equal(first.result.recovered,'rules');
+    assert.deepEqual(f.counts(),{model:0,fallback:1});
+    assert.equal((await f.run()).health.state,'duplicate');
+  }
+});

@@ -102,6 +102,7 @@ function runKoreanComparison(input,expectedSymbols) {
       if(pending) supersededRounds++;
       pending=plan;
     }
+    const openingMarks=intrabarTracker.opening(frame,books);
     let initialJustFilled=false;
     if(initialStatus==='pending'){
       if(!initialWindow||frame.open>=initialWindow.expires) initialStatus='unfilled';
@@ -144,7 +145,7 @@ function runKoreanComparison(input,expectedSymbols) {
       book.drawdown=Math.max(book.drawdown,1-equity/book.peak);
       book.history.push({t:new Date(frame.close).toISOString(),value:equity});
     }
-    intrabarTracker.mark(frame,markedNames,books);
+    intrabarTracker.mark(frame,markedNames,books,openingMarks);
   }
   // A plan emitted on the final frame never silently extends beyond session close.
   const cutoff=records.at(-1).close;

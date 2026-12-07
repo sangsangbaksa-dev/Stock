@@ -8,7 +8,7 @@ test('the actual investment page labels input and cost-equivalent prices and exp
     const {chromium}=await import(driver);
     const browser=await chromium.launch({...(process.env.MARKET_DESK_CHROMIUM?{executablePath:process.env.MARKET_DESK_CHROMIUM}:{})});
     t.after(()=>browser.close());
-    const now='2026-12-04T02:00:00.000Z',open='2026-12-04T00:00:00.000Z',symbol='005930';
+    const now='2026-12-04T00:30:30.000Z',open='2026-12-04T00:00:00.000Z',symbol='005930';
     const input={
       version:1,market:'KRX',state:'complete',checkedAt:now,
       rows:[{symbol,route:'skip',currentBps:800,quoteAt:now,reason:'같은 비중 유지',invalidate:'완료된 봉의 근거가 다를 때',
@@ -29,10 +29,13 @@ test('the actual investment page labels input and cost-equivalent prices and exp
           const body=await readFile(new URL('../public/'+name,import.meta.url)).catch(()=>null);
           return body?route.fulfill({contentType:mime[name.split('.').at(-1)],body}):route.fulfill({status:404,body:'missing'});
         });
+        await page.clock.setFixedTime(new Date('2026-12-04T00:31:00.000Z'));
         await page.goto('https://stock.test/?view=portfolio');
         await page.locator('#desktop-file').setInputFiles({name:'synthetic.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(input))});
         const exportButton=page.getByRole('button',{name:'전체 모의 체결 기록 내보내기'});
         await exportButton.waitFor({state:'visible'});
+        assert.equal(await page.locator('#valuation-label').textContent(),'최근 모의 평가액');
+        assert.match(await page.locator('#valuation-asof').textContent(),/09:30:00.*KST/);
         const fills=await page.locator('#fills').innerText();
         assert.match(fills,/입력 시가.*13,000.*비용환산 단가.*13,020/s);
         assert.match(fills,/실제 체결가나 주문 가능 가격이 아닙니다/);

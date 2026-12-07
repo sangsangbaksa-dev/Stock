@@ -1,4 +1,4 @@
-import {krxPaperObject,krxPaperPrice,krxPaperTime,krxPaperDay} from './krx-paper-execution.js';
+import {krxPaperObject,krxPaperPrice,krxPaperTime,krxPaperDay,usableKrxOpen} from './krx-paper-execution.js';
 
 const minute=60000;
 
@@ -17,7 +17,7 @@ export function krxSubintervalTracker(evidence,records,names,capital) {
     if(!expectedTimes.has(at)||maps.has(at)||!krxPaperObject(point?.close)){complete=false;break;}
     maps.set(at,point.close);
   }
-  let observed=0,previous=null;
+  let observed=0,previous=null,openingObserved=0,openingUnverified=0;
   const put=(name,value)=>{
     const b=books.get(name);
     b.peak=Math.max(b.peak,value);
@@ -26,13 +26,35 @@ export function krxSubintervalTracker(evidence,records,names,capital) {
 
   return {
     skip(){complete=false;},
-    mark(frame,active,positions) {
+    opening(frame,positions) {
+      if(!complete)return null;
+      // Read units and cash before this candle's synthetic orders. A price
+      // alone is not an opening print: require the recorded volume and flags.
+      return Object.fromEntries(names.map(name=>{
+        const {cash,positions:units}=positions[name];
+        if(!units.size)return [name,{holding:false,value:cash}];
+        let value=cash;
+        for(const [symbol,count] of units){
+          const quote=frame.quotes[symbol];
+          if(!usableKrxOpen(quote))return [name,{holding:true,value:null}];
+          value+=count*quote.open;
+        }
+        return [name,{holding:true,value:Number.isSafeInteger(value)?value:null}];
+      }));
+    },
+    mark(frame,active,positions,opening) {
       if(!complete) return;
       if(previous!==null&&krxPaperDay(previous)===krxPaperDay(frame.open)&&previous!==frame.open) {
         complete=false;
         return;
       }
       previous=frame.close;
+      if(opening&&active.some(name=>opening[name].holding)){
+        if(active.every(name=>Number.isSafeInteger(opening[name].value))){
+          openingObserved++;
+          for(const name of active) put(name,opening[name].value);
+        }else openingUnverified++;
+      }
       for(let at=frame.open+cadence;at<frame.close;at+=cadence){
         const prices=maps.get(at);
         if(!prices){complete=false;return;}
@@ -55,7 +77,7 @@ export function krxSubintervalTracker(evidence,records,names,capital) {
     result(){
       const verified=complete&&observed>0&&observed===expectedTimes.size;
       return {status:verified?'observed':evidence===undefined?'unavailable':'incomplete',
-        intervalMinutes:declared?interval:null,observed,expected:expectedTimes.size,
+        intervalMinutes:declared?interval:null,observed,expected:expectedTimes.size,openingObserved,openingUnverified,
         drawdowns:verified?Object.fromEntries([...books].map(([name,book])=>[name,book.drawdown])):null};
     }
   };
