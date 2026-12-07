@@ -41,6 +41,9 @@ export const schedulerDayStates=new Map([
   ['completed','실행 종료'],['busy','중복 실행 대기'],['degraded','미완료'],
   ['missing','실행 기록 없음'],['unreadable','기록 확인 실패'],['pending','기록 대기'],['upcoming','예정'],
 ]);
+// This describes absence of a receipt at the report's own as-of time, never today's clock.
+export const schedulerEmptySlotState=(dueAt,asOf)=>
+  asOf<dueAt?'upcoming':asOf<dueAt+13*minute?'pending':'missing';
 const observations=new Set(['rules','watched','partial-watch','no-opinion']);
 export function countKrxSchedulerDay(slots) {
   const count=(...states)=>slots.filter(s=>states.includes(s.state)).length;
@@ -64,17 +67,20 @@ export function parseKrxSchedulerDay(value,{now=Date.now()}={}){
     const minimal=s?.state==='unreadable'&&exactKeys(s,['at','dueAt','state']);
     if((!minimal&&!exactKeys(s,['at','dueAt','state','outcome','attempts']))||
       !schedulerDayStates.has(s.state)||!timestamp(s.at)||!timestamp(s.dueAt))throw fail();
-    const at=Date.parse(s.at);
+    const at=Date.parse(s.at),dueAt=Date.parse(s.dueAt);
     if(at<dayStart||at>=dayStart+24*60*minute||at%schedulerSlotMs!==0||
-      Date.parse(s.dueAt)!==at+schedulerDelayMs||(previous!==null&&at!==previous+schedulerSlotMs))throw fail();
+      dueAt!==at+schedulerDelayMs||(previous!==null&&at!==previous+schedulerSlotMs))throw fail();
     previous=at;
     const {attempts,outcome}=minimal?{attempts:0,outcome:null}:s;
     if(['completed','busy','degraded'].includes(s.state)){
-      if(Date.parse(s.dueAt)>generatedAt||![1,2].includes(attempts)||!scheduleOutcomeLabels.has(outcome)||
+      if(dueAt>generatedAt||![1,2].includes(attempts)||!scheduleOutcomeLabels.has(outcome)||
         (s.state==='completed'&&!scheduleAttemptOk(outcome,0))||
         ((s.state==='busy')!==(outcome==='busy'))||
         (attempts===2&&outcome==='watched'))throw fail();
-    } else if(attempts!==0||outcome!==null)throw fail();
+    }else{
+      const expected=schedulerEmptySlotState(dueAt,generatedAt);
+      if(attempts!==0||outcome!==null||(s.state==='unreadable'?expected==='upcoming':s.state!==expected))throw fail();
+    }
     return {at:s.at,dueAt:s.dueAt,state:s.state,outcome,attempts};
   });
   const summary=countKrxSchedulerDay(slots);

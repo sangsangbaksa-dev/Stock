@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {spawnSync} from 'node:child_process';
 import {existsSync,readdirSync} from 'node:fs';
 import {mkdtemp,mkdir,readFile,writeFile,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
@@ -313,4 +314,63 @@ test('a waiting publication that runs into expiry immediately reconciles the dur
     assert.equal(result.days[0].state,'verified');
     assert.deepEqual(JSON.parse(await readFile(published,'utf8')),result);
   }
+});
+
+test('a restarted paper week cannot erase verified progress when the local clock rolls back across close',async t=>{
+  const root=await temp(t),day=days[0];
+  await save(root,fixture(day));
+  const at=new Date(day+'T06:32:00Z');
+  const first=await runKrxPaperWeek(root,plan,{now:at});
+  assert.equal(first.verifiedDays,1);
+  const dir=join(root,'paper-weeks',plan.weekId),files=[join(dir,'last-status.json'),join(root,'paper-week-status.json'),join(dir,'plan-digest.json')];
+  const snapshot=()=>Promise.all(files.map(path=>readFile(path)));
+  const original=await snapshot();
+  let reads=0;
+  for(const moved of [day+'T06:29:00Z',day+'T06:31:59.999Z']){
+    await assert.rejects(runKrxPaperWeek(root,plan,{now:new Date(moved),read:()=>{reads++;throw Error('no reads');}}),/^Error: invalid-clock$/);
+    assert.equal(reads,0);
+    assert.deepEqual(await snapshot(),original);assert.equal(existsSync(join(dir,'final.json')),false);
+  }
+  const program=`import {runKrxPaperWeek} from ${JSON.stringify(new URL('../lib/krx-paper-week.js',import.meta.url).href)};
+    const [root,raw,at]=process.argv.slice(1);let reads=0;
+    try{await runKrxPaperWeek(root,JSON.parse(raw),{now:new Date(at),read(){reads++;throw Error('unexpected-read')}})}
+    catch(e){console.log(e.message+':'+reads);}`;
+  const child=spawnSync(process.execPath,['--input-type=module','-e',program,root,JSON.stringify(plan),day+'T06:29:00Z'],
+    {encoding:'utf8',timeout:15000,windowsHide:true});
+  assert.equal(child.status,0,child.stderr);assert.equal(child.stdout.trim(),'invalid-clock:0');
+  assert.deepEqual(await snapshot(),original);
+  assert.deepEqual(await runKrxPaperWeek(root,plan,{now:at}),first);
+  const advanced=await runKrxPaperWeek(root,plan,{now:new Date(day+'T06:33:00Z')});
+  assert.equal(advanced.verifiedDays,1);
+  assert.equal(advanced.generatedAt,day+'T06:33:00.000Z');
+});
+
+test('a valid legacy waiting receipt protects its original bytes; an unrelated plan owns its own clock floor',async t=>{
+  const root=await temp(t),at=new Date(days[0]+'T06:32:00Z');
+  await save(root,fixture(days[0]));
+  const original=await runKrxPaperWeek(root,plan,{now:at});
+  const {comparisonState,...fields}=original;
+  const legacy=JSON.stringify({...fields,version:1,days:fields.days.map(({day,state})=>({day,state}))},null,2);
+  const progress=join(root,'paper-weeks',plan.weekId,'last-status.json'),published=join(root,'paper-week-status.json');
+  await writeFile(progress,legacy);await writeFile(published,legacy);
+  const before=new Date(+at-180000);
+  await assert.rejects(runKrxPaperWeek(root,plan,{now:before}),/^Error: invalid-clock$/);
+  assert.equal(await readFile(progress,'utf8'),legacy);assert.equal(await readFile(published,'utf8'),legacy);
+  const other=await runKrxPaperWeek(root,{...plan,weekId:'independent'},{now:before,read:()=>assert.fail('too early')});
+  assert.equal(other.weekId,'independent');assert.equal(other.verifiedDays,0);
+  assert.equal(await readFile(progress,'utf8'),legacy);
+});
+
+test('malformed or unbound future-looking progress is not evidence of a clock movement',async t=>{
+  const root=await temp(t),at=new Date(days[0]+'T06:32:00Z');
+  const result=await runKrxPaperWeek(root,plan,{now:at});
+  const dir=join(root,'paper-weeks',plan.weekId),progress=join(dir,'last-status.json'),published=join(root,'paper-week-status.json');
+  await writeFile(progress,JSON.stringify({...result,verifiedDays:4}));
+  const before=new Date(+at-180000);
+  await assert.rejects(runKrxPaperWeek(root,plan,{now:before}),/^Error: invalid-progress$/);
+  assert.deepEqual(JSON.parse(await readFile(published,'utf8')),result);
+  await writeFile(progress,JSON.stringify(result));await rm(join(dir,'plan-digest.json'));
+  await assert.rejects(runKrxPaperWeek(root,plan,{now:before}),/^Error: unbound-progress$/);
+  assert.equal(existsSync(join(dir,'plan-digest.json')),false);
+  assert.deepEqual(JSON.parse(await readFile(published,'utf8')),result);
 });

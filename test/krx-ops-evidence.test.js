@@ -126,7 +126,8 @@ test('mixed feed, manual and scheduler evidence remains independent; filter matc
   ].map(([state,outcome,attempts],index)=>({state,outcome,attempts,at:iso(Date.parse(slot)+index*1800000),
     dueAt:iso(Date.parse(slot)+index*1800000+120000)}));
   const day={kind:'krx-scheduler-day',version:1,market:'KRX',day:'2026-12-04',
-    generatedAt:iso(moment+6500000),calendar:'planned-session',slots,
+    // At export, the 01:30 UTC slot was missing and the 02:00 slot was not due yet.
+    generatedAt:'2026-12-04T01:50:00.000Z',calendar:'planned-session',slots,
     summary:{planned:4,recorded:2,observed:1,problems:2,pending:1}};
   await p.choose(file(day));
   assert.equal(p.ui['day-tools'].hidden,false);
