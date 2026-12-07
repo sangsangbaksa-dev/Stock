@@ -178,7 +178,8 @@ function packStatic(model){
     if(!integer(level)||level<1||level>3||found.has(level)||!Array.isArray(p)||p.length<9||
       p.length%3||p.length>MAX_POINTS*3||!Array.isArray(t)||!t.length||t.length%4)return invalid();
     const count=t.length/4,cut='interiorTriangleStart' in row?row.interiorTriangleStart:count;
-    if(!integer(cut)||cut<0||cut>count)return invalid();
+    const exteriorEnd='exteriorTriangleEnd' in row?row.exteriorTriangleEnd:count;
+    if(!integer(cut)||cut<0||cut>count||!integer(exteriorEnd)||exteriorEnd<cut||exteriorEnd>count)return invalid();
     total+=count;if(total>MAX_STATIC)return invalid();
     for(const x of p)if(!integer(x)||Math.abs(x)>128000)return invalid();
     const block=createBlock(count*3);
@@ -195,7 +196,7 @@ function packStatic(model){
       const color=palette[k],r=Math.round(color[0]*light),g=Math.round(color[1]*light),bl=Math.round(color[2]*light);
       for(const i of [ia,ib,ic])vertex(block,n++,p[i]/1000,p[i+1]/1000,p[i+2]/1000,r,g,bl);
     }
-    found.set(level,{bytes:block.rgba,count:count*3,cut:cut*3});
+    found.set(level,{bytes:block.rgba,count:count*3,cut:cut*3,exteriorEnd:exteriorEnd*3});
   }
   return found;
 }
@@ -261,9 +262,9 @@ export function createOfficeBlenderGPU(canvas,model,{onUnavailable}={}){
       matrix=gl.getUniformLocation(program,'uProjection'),offset=gl.getUniformLocation(program,'uFloor');
     if(pos<0||col<0||matrix===null||offset===null)throw Error();
     const gpuBuffer=()=>{const b=gl.createBuffer();if(!b)throw Error();owned.push(b);return b;};
-    for(const [level,{bytes,count,cut}] of mesh){
+    for(const [level,{bytes,count,cut,exteriorEnd}] of mesh){
       const fixed=gpuBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,fixed);gl.bufferData(gl.ARRAY_BUFFER,bytes,gl.STATIC_DRAW);
-      batches.set(level,{fixed,count,cut,mutable:null,dynamicCount:0,lastFaces:null,scratch:null,signs:[]});
+      batches.set(level,{fixed,count,cut,exteriorEnd,mutable:null,dynamicCount:0,lastFaces:null,scratch:null,signs:[]});
       stats.staticUploads++;stats.staticTriangles+=count/3;
     }
     // The model JSON and CPU-side static data are no longer retained.
@@ -316,7 +317,7 @@ export function createOfficeBlenderGPU(canvas,model,{onUnavailable}={}){
       gl.disableVertexAttribArray(g.pos);gl.disableVertexAttribArray(g.uv);
       stats.lastDrawCalls++;stats.lastTriangles+=g.count/3;stats.lastSignDraws=1;
     }
-    function render({projection,floors,width,height,interior=false}={}){
+    function render({projection,floors,width,height,interior=false,exterior=false}={}){
       if(disposed)return false;
       if(!Number.isSafeInteger(width)||width<1||!Number.isSafeInteger(height)||height<1||
         !projection||projection.length!==16||!Array.prototype.every.call(projection,finite)||!Array.isArray(floors)||floors.length>3)return false;
@@ -334,7 +335,7 @@ export function createOfficeBlenderGPU(canvas,model,{onUnavailable}={}){
         stats.lastDrawCalls=0;stats.lastTriangles=0;stats.lastSignDraws=0;
         const signPlanes=[];
         for(const {level,offset:y,dynamicFaces} of floors){
-          const b=batches.get(level);gl.uniform1f(offset,y);const count=interior?b.count:b.cut;if(count)draw(b.fixed,count);
+          const b=batches.get(level);gl.uniform1f(offset,y);const count=exterior?b.exteriorEnd:interior?b.count:b.cut;if(count)draw(b.fixed,count);
           if(!dynamicFaces?.length)continue;
           if(b.lastFaces!==dynamicFaces){
             const pack=prepareDynamic(b,dynamicFaces,level);

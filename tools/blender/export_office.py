@@ -31,10 +31,16 @@ def export_office(scene, out):
         raise ValueError("Expected three native floor collections")
     for group in floors:
         n=group["marketdesk_floor"]
-        lookup={}; loc=[]; tri=[]; cut=None
-        objs=sorted((o for o in group.all_objects if o.type=="MESH"),key=lambda o:(bool(o.get("interior")),o.name))
+        lookup={}; loc=[]; tri=[]; cut=None; exterior_end=None
+        def visibility(o):
+            if o.get("exterior_hidden"):
+                if not o.get("interior"): raise ValueError("Walk-only backdrop needs interior flag: "+o.name)
+                return 2
+            return 1 if o.get("interior") else 0
+        objs=sorted((o for o in group.all_objects if o.type=="MESH"),key=lambda o:(visibility(o),o.name))
         for ob in objs:
             if ob.get("interior") and cut is None: cut=len(tri)//4
+            if ob.get("exterior_hidden") and exterior_end is None: exterior_end=len(tri)//4
             mesh=ob.data; mesh.calc_loop_triangles(); vi={}
             for v in mesh.vertices:
                 co=ob.matrix_world @ v.co
@@ -50,7 +56,11 @@ def export_office(scene, out):
                     raise ValueError("Assign a Market Desk swatch to "+ob.name)
                 tri.extend(q+[index[ob.material_slots[t.material_index].material.name]])
         if cut is None or not 0<cut<len(tri)//4: raise ValueError("Missing walking shell: "+group.name)
-        export["floors"].append({"level":n,"positions":loc,"triangles":tri,"interiorTriangleStart":cut})
+        storey={"level":n,"positions":loc,"triangles":tri,"interiorTriangleStart":cut}
+        if exterior_end is not None:
+            if not cut<=exterior_end<=len(tri)//4: raise ValueError("Invalid exterior cutoff: "+group.name)
+            storey["exteriorTriangleEnd"]=exterior_end
+        export["floors"].append(storey)
     out.parent.mkdir(parents=True,exist_ok=True)
     out.write_text(json.dumps(export,separators=(",",":"),ensure_ascii=True)+"\n",encoding="utf8")
     for g in hidden: g.hide_viewport=True

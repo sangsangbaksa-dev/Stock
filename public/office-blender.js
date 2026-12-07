@@ -29,11 +29,11 @@ export async function openBlenderLayer(stage,foreground,signal,onLost){
   if(!gl||signal.aborted){gl?.dispose();return null;}
   const original=foreground.style.position;foreground.style.position='relative';stage.insertBefore(holder,foreground);
   return {
-    draw(camera,floors,walk){
+    draw(camera,floors,walk,exterior=false){
       // UI and text retain device DPR; the WebGL layer has its own pixel budget.
       const mobile=foreground.clientWidth<600;
       const scale=Math.min(1,Math.sqrt((mobile?390000:890000)/(foreground.width*foreground.height)));
-      const ok=gl.render({projection:clipMatrix(camera.rows),floors,interior:walk,width:Math.max(1,Math.round(foreground.width*scale)),height:Math.max(1,Math.round(foreground.height*scale))});
+      const ok=gl.render({projection:clipMatrix(camera.rows),floors,interior:walk,exterior,width:Math.max(1,Math.round(foreground.width*scale)),height:Math.max(1,Math.round(foreground.height*scale))});
       if(ok)holder.style.display='block';return ok;
     },
     dispose(){holder.remove();foreground.style.position=original;gl.dispose();}

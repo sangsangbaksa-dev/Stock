@@ -14,6 +14,12 @@ args.add_argument("--blend", type=Path, help="optional editable native scene, ou
 cfg = args.parse_args(sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else [])
 bpy.ops.wm.read_factory_settings(use_empty=True)
 
+def load_art(module):
+    return runpy.run_path(str(Path(__file__).with_name(module+".py")))
+facade=load_art("office_facade")
+entrance=load_art("office_entrance")
+city=load_art("office_city")
+
 # Design in the app's right-handed coordinates (X east, Y up, Z south). Each
 # storey is an editable Blender collection; a camera and lights are edit aids,
 # not shipped runtime content. No downloaded models, images, typefaces or HDRI.
@@ -27,6 +33,7 @@ P = {
     "burgundy":"#674453","violet":"#9A7888","paper":"#E5DCBF","glass":"#B7D3CB",
     "lcd":"#183438","leaf":"#477F66","leaflight":"#89B38A","shadow":"#A59F8D"
 }
+P.update(city["CITY_PALETTE"])
 materials = {}
 for label, hx in P.items():
     m = bpy.data.materials.new(label.title())
@@ -140,6 +147,9 @@ def staircase(base):
             z=za+(i+.5)*(zb-za)/10
             y=base+lo+(i+1)*RISE/20
             slab("Folded stair tread",x,y-.104,z,1.20,.104,abs(zb-za)/10+.011,"oaklight")
+        for dx in (-.32,.32):
+            rod("Stringer / closed steel",(x+dx,base+lo-.049,za),
+                (x+dx,base+lo+RISE/2-.049,zb),.047,"slate")
         for dx in (-.58,.58):
             for j in (0,3,6,10):
                 z=za+(zb-za)*j/10;y=base+lo+RISE*j/20
@@ -154,12 +164,7 @@ def shell(n,accent):
     slab("Shadow joint, brass fascia",0,-.107,4.77,14.80,.036,.025,"bronze")
     slab("North mass",0,.0,-4.71,14.95,3.02,.16,"plaster")
     slab("North crown",0,2.90,-4.64,14.99,.16,.27,"slate")
-    slab("West parapet",-7.42,0,0,.13,.55,9.49,"lightstone")
-    for j in range(5):
-        z=-3.79+j*1.81
-        slab("West ribbon window",-7.42,.56,z,.075,1.80,1.78,"glass")
-        slab("West mullion",-7.39,.54,z-.88,.13,1.96,.050,"slate")
-    slab("West rail",-7.40,2.33,0,.15,.095,9.46,"silver")
+    facade["west"](n,slab=slab,face=face)
     # Facade windows flank a large identifying centre wall. Lighting is geometric, static.
     for x in (-5.99,5.9):
         slab("Window recess",x,.56,-4.58,2.55,2.01,.07,"slate")
@@ -297,17 +302,10 @@ def interior(n,accent):
     # Descending stairs belong to the occupied floor in walk mode only.
     # 2 mm recess prevents a coplanar flash against the lower physical flight in transit.
     if n>1: staircase(-RISE-.002)
-    slab("Front / spandrel",0,0,4.74,14.94,.48,.12,"lightstone")
-    # Eye-height view is a continuous skyline with dark framing, not an unlit void.
-    for i in range(7):
-        x=-6.39+i*2.13
-        slab("Front / ribbon glazing",x,.48,4.765,2.12,2.29,.070,"glass")
-        slab("Front / mullion",x-1.055,.44,4.697,.052,2.43,.07,"slate")
-        for j in range(3):
-            xx=x-.70+.70*j;h=.31+.14*((j+2*i+n)%5)
-            # Draw skyline on the inside-facing (-Z) surface.
-            face("Front / city silhouette",[(xx-.32,.49,4.721),(xx-.32,.49+h,4.721),(xx+.32,.49+h,4.721),(xx+.32,.49,4.721)],"aqua")
-    slab("Inside sill",0,.44,4.64,14.8,.06,.18,"oak")
+    spans=entrance["south_front_spans"]
+    facade["south"](n,slab=slab,face=face,spans=spans)
+    facade["east"](n,slab=slab)
+    facade["roof"](n,slab=slab,face=face,rod=rod)
     slab("East / corridor wall",7.42,.0,-1.03,.12,2.90,7.44,"plaster")
     slab("East / doorway header",7.42,2.50,3.71,.12,.40,2.07,accent)
     slab("Ceiling / acoustic field",0,2.915,0,14.92,.14,9.46,"plaster")
@@ -318,6 +316,7 @@ def interior(n,accent):
         slab("Ceiling / collector",0,2.884,z,14.78,.034,.075,"stone")
 
 # Build the original art and tag the cutaway partition before exporting.
+primitives=dict(slab=slab,wall_rect=wall_rect,floor_rect=floor_rect,face=face,rod=rod,oval=oval)
 for lev in (1,2,3):
     accent=["green","blue","burgundy"][lev-1]
     shell(lev,accent);(operations,research,council)[lev-1]()
@@ -331,8 +330,21 @@ for lev in (1,2,3):
     slab("Window / radiator cover",5.64,.026,-4.08,1.83,.67,.63,"oak",.06)
     for j in range(9):wall_rect("Radiator vent",4.94+j*.176,.18,-3.759,.062,.36,"slate")
     leaf("Terracotta planter",-6.48,.09,.04,.95);leaf("Landing tree",6.55,.03,-3.18,.94)
+    entrance["build_entrance"](lev,**primitives,interior=False)
     before=set(groups[lev].objects)
     interior(lev,accent)
+    entrance["build_entrance"](lev,**primitives,interior=True)
+    before_city=set(groups[lev].objects)
+    city["build_city"](lev,**primitives)
+    for ob in groups[lev].objects:
+        if ob in before_city: continue
+        city_visibility=ob.get("marketdesk_city")
+        if city_visibility not in ("both","walk-only"): raise ValueError("Missing city art visibility: "+ob.name)
+        if lev>1 or city_visibility=="walk-only":
+            # Interior windows need a street in front; aerial landmark cameras must
+            # never pass through it. Retain the ground-level street and rear blocks
+            # on 1F, rather than drawing three overlapping copies from every floor.
+            ob["exterior_hidden"]=True
     for ob in groups[lev].objects:
         if ob not in before: ob["interior"]=True
 

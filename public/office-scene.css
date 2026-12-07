@@ -94,3 +94,7 @@
 .md-atelier-ident,.md-atelier-compass{padding:3px 6px;border-radius:2px;background:#14221ee6;color:#edf2e7}
 @media(max-width:650px){.md-at-floor{padding:7px 5px}.md-at-floor-name{font-size:12px}.md-atelier-stage:not(.md-at-first){height:clamp(290px,82vw,450px)}}
 @media(min-width:781px){.md-atelier-stage:not(.md-at-first){height:clamp(390px,52svh,560px)}}
+
+/* Architectural model backdrop, not market data or a generic panoramic image. */
+.md-atelier-stage.md-at-exterior{background:linear-gradient(180deg,#718d9b 0%,#b3c4c2 44%,#d9c9ae 67%,#b3b19c 100%)}
+.md-at-exterior .md-atelier-ident,.md-at-exterior .md-atelier-compass{background:#203930e6;color:#fff6df;border-color:#6d8175}
