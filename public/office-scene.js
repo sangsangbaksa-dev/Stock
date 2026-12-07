@@ -633,6 +633,7 @@ export function officeWalkable(x,z,floor){
   return atFloor(floor)&&Number.isFinite(x)&&Number.isFinite(z)&&!collides(x,z,floor);
 }
 function advance(eye,input,dt,floor){
+  const {x:beforeX,z:beforeZ,yaw:beforeYaw,jump:beforeJump,vy:beforeVy}=eye;
   const forward=Number(input.has('forward'))-Number(input.has('back')),strafe=Number(input.has('right'))-Number(input.has('left'));
   eye.yaw+=(Number(input.has('turnR'))-Number(input.has('turnL')))*dt*1.65;
   if(forward||strafe){
@@ -641,6 +642,7 @@ function advance(eye,input,dt,floor){
     if(officeWalkable(x,eye.z,floor))eye.x=x;if(officeWalkable(eye.x,z,floor))eye.z=z;
   }
   if(eye.jump>0||eye.vy>0){eye.vy-=dt*10.5;eye.jump=Math.max(0,eye.jump+eye.vy*dt);if(!eye.jump)eye.vy=0;}
+  return eye.x!==beforeX||eye.z!==beforeZ||eye.yaw!==beforeYaw||eye.jump!==beforeJump||eye.vy!==beforeVy;
 }
 const dom=(doc,tag,cls,text)=>{const n=doc.createElement(tag);if(cls)n.className=cls;if(text)n.textContent=text;return n;};
 const noMotion=new Set(['offline','unavailable','disconnected','empty','idle','stale','stopped','error','waiting','none']);
@@ -781,7 +783,7 @@ export function mountOfficeScene(host,{onSelect,onInspect}={}){
   const media=win.matchMedia?.('(prefers-reduced-motion: reduce)'),now=()=>win.performance?.now?.()??Date.now();
   let trip=null,tripTimer=null,tripAt=0,dock='',notice='';
   let state=safeState(),view='all',floor=1,rotation=0,chosen='session',focus=false,monOpen=false,eye=freshEye(),
-    disposed=false,visible=true,frameId=null,lastDraw=-Infinity,dirty=true,width=0,height=0,ratio=1,
+    disposed=false,visible=true,frameId=null,lastDraw=-Infinity,cameraStepping=false,dirty=true,width=0,height=0,ratio=1,
     stateKey='',prior=new Map(),starts=new Map(),lastHand=null,handAt=-Infinity,picks=[],hover='',drag=null,cancelClick=false,lastCache='',staticCache=[];
   let blender=null,blenderAbort=null,officeMesh=null,people=null,peopleAttempt=null,autoExterior=true,ambientEnabled=false,ambientWake=null,ambientDeadline=null,ambientNext=null;
   const rest=button('휴식 연출'),restLabel=node('small','md-at-rest-label');rest.hidden=restLabel.hidden=true;
@@ -1050,9 +1052,13 @@ export function mountOfficeScene(host,{onSelect,onInspect}={}){
   listen(focusBtn,'click',()=>{view='floor';floor=seatFor.get(chosen)?.floor??floor;focus=!focus;lastCache='';ui();schedule();});
   listen(use,'click',useSightline);
   listen(monBtn,'click',()=>monOpen?returnFocus():inspect());listen(closeMon,'click',returnFocus);
+  // Opposing directions or a solid wall can put the renderer to sleep.
+  // Wake only when the direction set changes, including releasing one of a pair.
+  function pressMove(action){if(!down.has(action)){down.add(action);schedule();}}
+  function releaseMove(action){if(down.delete(action)&&down.size)schedule();}
   for(const [b,name] of moveButtons){
-    listen(b,'pointerdown',e=>{if(view!=='walk')return;e.preventDefault();b.setPointerCapture?.(e.pointerId);down.add(name);schedule();});
-    for(const ev of ['pointerup','pointercancel','lostpointercapture'])listen(b,ev,()=>down.delete(name));
+    listen(b,'pointerdown',e=>{if(view!=='walk')return;e.preventDefault();b.setPointerCapture?.(e.pointerId);pressMove(name);});
+    for(const ev of ['pointerup','pointercancel','lostpointercapture'])listen(b,ev,()=>releaseMove(name));
     // Keyboard activation (or assistive tech's click without a pointer) takes a single step.
     listen(b,'click',e=>{if(view==='walk'&&e.detail===0){advance(eye,new Set([name]),.12,floor);schedule();}});
   }
@@ -1062,12 +1068,12 @@ export function mountOfficeScene(host,{onSelect,onInspect}={}){
   listen(canvas,'keydown',e=>{
     if(trip){if(e.code==='Escape'){e.preventDefault();arrive();}return;}
     if(view!=='walk'||e.ctrlKey||e.altKey||e.metaKey)return;
-    if(mapKeys[e.code]){e.preventDefault();down.add(mapKeys[e.code]);schedule();}
+    if(mapKeys[e.code]){e.preventDefault();pressMove(mapKeys[e.code]);}
     else if(e.code==='Space'){e.preventDefault();if(!e.repeat)jump();}
     else if(e.code==='KeyE'&&!e.repeat){e.preventDefault();useSightline();}
     else if(e.code==='Escape'){e.preventDefault();if(monOpen)returnFocus();else{allBtn.click();allBtn.focus();}}
   });
-  listen(canvas,'keyup',e=>{const a=mapKeys[e.code];if(a){if(view==='walk')e.preventDefault();down.delete(a);}});
+  listen(canvas,'keyup',e=>{const a=mapKeys[e.code];if(a){if(view==='walk')e.preventDefault();releaseMove(a);}});
   listen(canvas,'blur',()=>down.clear());listen(win,'blur',()=>{down.clear();drag=null;});
   const pickAt=e=>{
     const rect=canvas.getBoundingClientRect(),x=e.clientX-rect.left,y=e.clientY-rect.top;
@@ -1099,11 +1105,12 @@ export function mountOfficeScene(host,{onSelect,onInspect}={}){
     frameId=null;if(disposed||!visible||!ctx||doc.visibilityState==='hidden')return;
     if(!width||!height){measure();if(!width||!height)return;}
     const at=now(),walk=view==='walk',all=view==='all',ext=view==='exterior',entry=view==='entry',overall=ext||entry,moving=walk&&(down.size||eye.jump>0||eye.vy!==0);
-    if(!dirty&&at-lastDraw<(blender&&(moving||trip)?1000/65:1000/24)){schedule(false);return;}
+    if(!dirty&&at-lastDraw<(blender&&(moving&&cameraStepping||trip)?1000/65:1000/24)){schedule(false);return;}
     if(trip&&at-tripAt>=trip.duration){arrive();return;}
     const pose=trip?officeTripPose(trip,at-tripAt):null;
     if(!trip&&moving&&dock&&down.size){dock='';notice='';ui();}
-    if(!trip&&moving)advance(eye,down,clamp((at-lastDraw)/1000,0,1/20),floor);
+    const dt=clamp((at-lastDraw)/1000,0,1/20);
+    cameraStepping=!trip&&!!moving&&(dt===0||advance(eye,down,dt,floor));
     if(walk&&!trip){syncAim();plan.set(view,trip,floor,chosen,eye);}
     lastDraw=at;dirty=false;
     const camera=entry?walkCamera(width,height,{x:1.34,z:8.50,jump:.04,yaw:-.20,pitch:.07}):walk?walkCamera(width,height,pose??eye):ortho(width,height,rotation,all,floor,focus?seatFor.get(chosen):null,ext);
@@ -1175,7 +1182,7 @@ export function mountOfficeScene(host,{onSelect,onInspect}={}){
       badge.hidden=false;const half=Math.min(width/2,Math.max(38,badge.offsetWidth/2+2));
       badge.style.left=clamp(pick.x,half,width-half)+'px';badge.style.top=clamp(pick.y-10,45,height-2)+'px';
     }else badge.hidden=true;
-    setAmbientWake(ambientEnabled?ambientNext:null);if(anim||moving||trip)schedule(false);
+    setAmbientWake(ambientEnabled?ambientNext:null);if(anim||cameraStepping||trip)schedule(false);
   }
   function update(input={}){
     if(disposed)return;const next=safeState(input),key=JSON.stringify([next.mode,next.paused,next.selected,next.hand?.id,[...next.agents],next.signals]);
