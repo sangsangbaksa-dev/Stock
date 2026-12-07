@@ -10,6 +10,8 @@ export const officeRole=new Map(officeRoles.map(r=>[r.name,r]));
 export const eventLabels=Object.freeze({start:'시작',work:'작업 신호',idle:'다음 입력 대기',handoff:'인계 신호',end:'종료',error:'오류 신호'});
 export const statusLabels=Object.freeze({idle:'대기',working:'작업 신호',walking:'자리로 이동',talking:'인계 신호',stopped:'종료',stale:'갱신 없음'});
 const currentId=/^[a-z0-9_-]{1,48}$/i;
+const scheduledRole=role=>role==='scheduled-normal'||role==='scheduled-urgent';
+const scheduledKinds=new Set(['start','end','error']);
 const actorId=/^(?:[a-f0-9]{16}|actor-[1-9][0-9]{0,2})$/;
 const iso=s=>typeof s==='string'&&/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/.test(s)&&Number.isFinite(Date.parse(s))&&new Date(s).toISOString()===s;
 export const officeStaleMs=90_000;
@@ -21,7 +23,8 @@ export function readOfficeSnapshot(raw) {
   const events=[];
   for(const row of raw.events){
     if(!row||!officeRole.has(row.role)||!Object.hasOwn(eventLabels,row.kind)||!iso(row.at)||!currentId.test(row.run??'')||
-      Date.parse(row.at)>ceiling||(row.kind==='handoff'&&(!officeRole.has(row.target)||row.role===row.target)))continue;
+      Date.parse(row.at)>ceiling||(scheduledRole(row.role)&&!scheduledKinds.has(row.kind))||
+      (row.kind==='handoff'&&(!officeRole.has(row.target)||scheduledRole(row.target)||row.role===row.target)))continue;
     if(row.actor!==undefined&&(typeof row.actor!=='string'||!actorId.test(row.actor)||row.role==='session'||row.role.startsWith('scheduled-')))continue;
     events.push({at:row.at,run:row.run,role:row.role,kind:row.kind,...(row.actor===undefined?{}:{actor:row.actor}),
       ...(row.kind==='handoff'?{target:row.target}:{})});
