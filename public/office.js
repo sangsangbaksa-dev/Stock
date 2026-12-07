@@ -185,7 +185,12 @@ export function startOffice(doc,win,{fetcher=win.fetch.bind(win),makeScene=mount
     }catch{if(turn===fileRequest&&!disposed)openMsg('파일을 읽지 못했습니다.');}
   });
   el('file-close').addEventListener('click',()=>{
-    ++fileRequest;imported=null;replay=null;runOverride='';mode=loopback?'live':'waiting';render();openMsg('임시 기록을 닫았습니다.');void refresh();
+    // Rendering removes the focused close control from the tab order. Keep the
+    // keyboard at its visible counterpart without moving unrelated focus.
+    const restore=doc.activeElement===el('file-close');
+    ++fileRequest;imported=null;replay=null;runOverride='';mode=loopback?'live':'waiting';render();
+    if(restore)el('file-open').focus({preventScroll:true});
+    openMsg('임시 기록을 닫았습니다.');void refresh();
   });
   el('file-save').addEventListener('click',()=>{
     if(!loopback||mode!=='live'||replay)return;
