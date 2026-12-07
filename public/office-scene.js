@@ -782,7 +782,7 @@ export function mountOfficeScene(host,{onSelect,onInspect}={}){
   let state=safeState(),view='all',floor=1,rotation=0,chosen='session',focus=false,monOpen=false,eye=freshEye(),
     disposed=false,visible=true,frameId=null,lastDraw=-Infinity,dirty=true,width=0,height=0,ratio=1,
     stateKey='',prior=new Map(),starts=new Map(),lastHand=null,handAt=-Infinity,picks=[],hover='',drag=null,cancelClick=false,lastCache='',staticCache=[];
-  let blender=null,blenderAbort=null,autoExterior=true,ambientEnabled=false,ambientWake=null,ambientDeadline=null,ambientNext=null;
+  let blender=null,blenderAbort=null,officeMesh=null,autoExterior=true,ambientEnabled=false,ambientWake=null,ambientDeadline=null,ambientNext=null;
   const rest=button('휴식 연출'),restLabel=node('small','md-at-rest-label');rest.hidden=restLabel.hidden=true;
   rest.setAttribute('aria-pressed','false');
   function setAmbientWake(next){
@@ -810,7 +810,18 @@ export function mountOfficeScene(host,{onSelect,onInspect}={}){
     if(!ctx){rendererStatus('fallback');return;}
     blenderAbort?.abort();rendererStatus('loading');blenderAbort=new AbortController();
     const signal=blenderAbort.signal,onLost=()=>{if(!disposed&&!signal.aborted)stopBlender();};
-    import('./office-blender.js').then(m=>signal.aborted?null:m.openBlenderLayer(stage,canvas,signal,onLost)).then(layer=>{
+    // Request only this immutable, local asset and only after the visitor is
+    // eligible. Its fetch overlaps module loading. A successfully validated
+    // CPU mesh lives for this mount; every graphics context still starts new.
+    const pending=officeMesh?null:fetch(new URL('./office-blender-model.json',import.meta.url),{signal,credentials:'omit',redirect:'error'});
+    Promise.all([import('./office-blender.js'),pending]).then(async ([m,response])=>{
+      if(signal.aborted)return null;
+      const model=officeMesh??await m.boundedModel(response);
+      if(signal.aborted)return null;
+      const layer=m.openBlenderLayer(stage,canvas,signal,onLost,model);
+      if(layer&&!signal.aborted)officeMesh=model;
+      return layer;
+    }).then(layer=>{
       if(signal.aborted){layer?.dispose();return;}
       if(!layer){onLost();return;}blender=layer;outsideBtn.hidden=false;
       if(autoExterior&&view==='all'&&!focus&&!monOpen)view='exterior';ui();schedule();
@@ -1122,7 +1133,7 @@ export function mountOfficeScene(host,{onSelect,onInspect}={}){
     ui();measure();schedule();
   }
   function dispose(){
-    if(disposed)return;disposed=true;setAmbientWake(null);blenderAbort?.abort();blender?.dispose();figureCache.clear();cancelTrip();if(frameId!==null)win.cancelAnimationFrame(frameId);
+    if(disposed)return;disposed=true;officeMesh=null;setAmbientWake(null);blenderAbort?.abort();blender?.dispose();figureCache.clear();cancelTrip();if(frameId!==null)win.cancelAnimationFrame(frameId);
     for(const off of listeners.splice(0))off();media?.removeEventListener?.('change',pref);io?.disconnect();ro?.disconnect();picks=[];staticCache=[];root.remove();
   }
   function focusRole(key){
