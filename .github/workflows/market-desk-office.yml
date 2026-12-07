@@ -14,6 +14,8 @@ on:
       - 'scripts/krx-office*.mjs'
       - 'scripts/build-pages.mjs'
       - 'test/*office*.test.js'
+      - 'test/overnight-source-crosswalk.test.js'
+      - 'docs/market-desk-research-sources.md'
       - 'docs/krx-office.md'
       - 'docs/krx-automation-benchmarks.md'
       - '.github/workflows/market-desk-office.yml'
@@ -23,6 +25,8 @@ on:
       - 'public/office*'
       - 'lib/krx-office-events.js'
       - 'scripts/krx-office*.mjs'
+      - 'test/overnight-source-crosswalk.test.js'
+      - 'docs/market-desk-research-sources.md'
       - '.github/workflows/market-desk-office.yml'
 permissions:
   contents: read
