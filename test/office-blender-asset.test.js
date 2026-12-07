@@ -32,7 +32,7 @@ test('malformed meshes and extra data fail without revealing input contents',()=
 test('canonical link guard covers all fixed Blender assets',async()=>{
   const {canonicalFiles}=await import('../scripts/build-pages-move.mjs');
   const paths=new Map(canonicalFiles);
-  for(const file of ['office-blender.js','office-blender-gpu.js','office-blender-model.json'])
+  for(const file of ['office-blender.js','office-blender-gpu.js','office-ambience.js','office-arrival.js','office-blender-model.json'])
     assert.equal(paths.get('/'+file),file);
 });
 

@@ -11,7 +11,7 @@ const publicOrigin='https://office.test',localOrigin='http://127.0.0.1:4397';
 const url='/office.html?renderer=blender',mesh='/office-blender-model.json',state='/office-state';
 const staticNames=['/office.html','/office.css','/office-scene.css','/office-chat.css','/office-terminal.css',
   '/office.js','/office-scene.js','/office-state.js','/office-terminal.js','/office-chat.js','/krx-review-roles.js',
-  '/office-blender.js','/office-blender-gpu.js',mesh];
+  '/office-blender.js','/office-blender-gpu.js','/office-ambience.js',mesh];
 const mime={html:'text/html',js:'text/javascript',css:'text/css',json:'application/json'};
 const dir=process.env.MARKET_DESK_OFFICE_TEST_PUBLIC
   ?pathToFileURL(resolve(process.env.MARKET_DESK_OFFICE_TEST_PUBLIC)+'/'):new URL('../public/',import.meta.url);
@@ -28,7 +28,7 @@ async function fixture(page,origin,{local=false}={}){
   page.on('pageerror',e=>errors.push(e.message));
   await page.route('**/*',async route=>{
     const request=route.request(),link=new URL(request.url()),path=link.pathname;
-    const sameAsset=link.origin===origin&&staticNames.includes(path)&&(!link.search||path==='/office.html'&&link.search==='?renderer=blender');
+    const sameAsset=link.origin===origin&&(staticNames.includes(path)||local&&path==='/office-arrival.js')&&(!link.search||path==='/office.html'&&link.search==='?renderer=blender');
     const allowedLocal=local&&link.origin===origin&&path===state&&!link.search;
     if(request.method()!=='GET'||(!sameAsset&&!allowedLocal)){
       unexpected.push(request.method()+' '+link.href);return route.abort();
@@ -57,7 +57,7 @@ function checkNoPrivateNetwork(f){
   assert.deepEqual(f.unexpected,[]);
   assert.deepEqual(f.errors,[]);
   assert.ok(f.requests.every(row=>row.credentials===null),'requests carry no cookies or authorization');
-  for(const file of [mesh,'/office-blender.js','/office-blender-gpu.js'])
+  for(const file of [mesh,'/office-blender.js','/office-blender-gpu.js','/office-ambience.js'])
     assert.equal(f.requests.filter(row=>row.path===file).length,1,file+' is requested exactly once');
 }
 
@@ -84,7 +84,7 @@ test('Blender public assets do not open a feed; loopback receipts survive render
         assert.equal(await p.locator('#office-mode').textContent(),'공개 화면 · 데모 대기');
         assert.equal(await p.locator('#office-log-summary').textContent(),'');
         assert.ok(await p.locator('#office-live').isHidden());
-        assert.deepEqual(f.requests.filter(row=>row.path===state),[]);
+        assert.deepEqual(f.requests.filter(row=>[state,'/office-arrival.js','/office-presence'].includes(row.path)),[]);
         checkNoPrivateNetwork(f);
       }finally{f.release();await p.close();}
     });

@@ -14,7 +14,7 @@ const assets=[
   'krx-paper-execution.js','krx-paper-week-evidence.js','krx-result.js','krx-review-roles.js','krx-scheduler-report.js',
   'krx-subinterval-drawdown.js','krx-sweep.js','krx-watch-status.js','landing.css','landing.html',
   'landing.js','desk-menu.css','desk-menu.js','desktop-legacy.js','market-desk-guide.md','market-scope.js','navigation.js','office.html','office.css','office.js',
-  'office-blender.js','office-blender-gpu.js',officeBlenderAssetName,'office-state.js','office-terminal.js','office-terminal.css','office-chat.js','office-chat.css','office-scene.js','office-scene.css','ops-budget-receipt-panel.js',
+  'office-blender.js','office-blender-gpu.js','office-ambience.js','office-arrival.js',officeBlenderAssetName,'office-state.js','office-terminal.js','office-terminal.css','office-chat.js','office-chat.css','office-scene.js','office-scene.css','ops-budget-receipt-panel.js',
   'ops-observation-policy.js','performance-attribution.js','style.css','teams.js','trade-case.js',
   'universe.css','universe.js','research.html','research.css','research.js',
   'krx-research.js','krx-research-demo.js','krx-research-worker.js','krx-research-format.js',

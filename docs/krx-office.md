@@ -61,3 +61,5 @@
 - 이동 중 Esc는 목적층으로 바로 가기, 평상시 Esc는 전체 보기입니다. 층을 오가는 것은 화면 이동일 뿐, 작업 실행·손익·에이전트 근거·채팅 기록을 만들지 않습니다.
 
 **재현 검사:** `node --test test/office-state.test.js`는 이동 경계와 경로 기하를 검사합니다. Chromium과 Playwright가 이미 설치된 개발 기기에서는 `MARKET_DESK_PLAYWRIGHT_MODULE`을 Playwright 또는 Playwright Core의 모듈 이름/경로로 설정한 뒤 `node --test test/office-circulation-browser.test.js`를 실행하세요. 시스템 Chromium을 쓰면 `MARKET_DESK_CHROMIUM`에 실행 파일 경로를 지정합니다. 세 가지 화면 폭에서 실제 사무실 페이지를 열어 계단 이동 중 터미널로 전환, 목적지 건너뛰기, 엘리베이터 취소·재출발, 동작 줄이기와 모니터를 확인합니다. 검사는 가상 도메인의 로컬 정적 파일로만 진행됩니다.
+
+[로컬 사무실 입장 인사와 Claude Desktop 연결](krx-office-presence.md): 기본은 꺼짐이며, 공개 페이지는 입장을 보내지 않습니다.

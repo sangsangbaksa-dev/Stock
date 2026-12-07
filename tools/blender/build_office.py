@@ -19,6 +19,7 @@ def load_art(module):
 facade=load_art("office_facade")
 entrance=load_art("office_entrance")
 city=load_art("office_city")
+lounge=load_art("office_lounge")
 
 # Design in the app's right-handed coordinates (X east, Y up, Z south). Each
 # storey is an editable Blender collection; a camera and lights are edit aids,
@@ -257,13 +258,7 @@ def research():
     slab("Proof table / base",.47,.075,2.09,.41,.73,1.46,"blue",.09)
     slab("Proof table / top",.47,.79,2.09,.57,.085,1.58,"oaklight",.075)
     for j,c in enumerate(["clay","blue","sage"]):slab("Material chip",.47,.879,1.54+j*.49,.32,.024,.34,c)
-    slab("Lounge / oak plinth",-3.33,.12,2.51,2.83,.25,.77,"oak")
-    slab("Lounge / seat",-3.33,.33,2.47,2.94,.32,.79,"blue",.11)
-    slab("Lounge / back",-3.33,.55,2.76,2.91,.55,.18,"aqua",.07)
-    for x in (-4.21,-3.33,-2.45):slab("Lounge / cushion",x,.635,2.42,.80,.08,.53,"glass",.06)
-    oval("Low table / pedestal",-3.33,.03,1.24,.51,.40,.44,"slate",8)
-    oval("Low table / top",-3.33,.43,1.24,1.60,.08,.69,"oaklight",12)
-    slab("Low table / folio",-3.53,.514,1.28,.37,.032,.32,"clay")
+    lounge["build_lounge"](2,**primitives,details_only=False)
 
 def council():
     oval("Tea table / fluted footing",-4.96,.05,2.02,.63,.49,.56,"walnut",10)
@@ -333,6 +328,7 @@ for lev in (1,2,3):
     entrance["build_entrance"](lev,**primitives,interior=False)
     before=set(groups[lev].objects)
     interior(lev,accent)
+    lounge["build_lounge"](lev,**primitives,details_only=True)
     entrance["build_entrance"](lev,**primitives,interior=True)
     before_city=set(groups[lev].objects)
     city["build_city"](lev,**primitives)

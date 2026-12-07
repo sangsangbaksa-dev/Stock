@@ -10,8 +10,8 @@ const driver=process.env.MARKET_DESK_PLAYWRIGHT_MODULE;
 const origin='https://office.test',model='/office-blender-model.json';
 const staticFiles=new Set(['/office.html','/office.css','/office-scene.css','/office-chat.css','/office-terminal.css',
   '/office.js','/office-scene.js','/office-state.js','/office-terminal.js','/office-chat.js','/krx-review-roles.js',
-  '/office-blender.js','/office-blender-gpu.js',model]);
-const previewFiles=['/office-blender.js','/office-blender-gpu.js',model];
+  '/office-blender.js','/office-blender-gpu.js','/office-ambience.js',model]);
+const previewFiles=['/office-blender.js','/office-blender-gpu.js','/office-ambience.js',model];
 const mime={html:'text/html',js:'text/javascript',css:'text/css',json:'application/json'};
 const dir=process.env.MARKET_DESK_OFFICE_TEST_PUBLIC
   ?pathToFileURL(resolve(process.env.MARKET_DESK_OFFICE_TEST_PUBLIC)+'/'):new URL('../public/',import.meta.url);

@@ -1,5 +1,6 @@
 // The opt-in gallery shares exactly the existing camera and controls. Never reads
 // event feeds, broker data, files, local storage, or third-party asset hosts.
+import {idleFrame,officeAmbienceLabel} from './office-ambience.js';
 import {createOfficeBlenderGPU} from './office-blender-gpu.js';
 const LIMIT=512*1024;
 export function clipMatrix(rows){
@@ -29,6 +30,7 @@ export async function openBlenderLayer(stage,foreground,signal,onLost){
   if(!gl||signal.aborted){gl?.dispose();return null;}
   const original=foreground.style.position;foreground.style.position='relative';stage.insertBefore(holder,foreground);
   return {
+    idleFrame,officeAmbienceLabel,
     draw(camera,floors,walk,exterior=false){
       // UI and text retain device DPR; the WebGL layer has its own pixel budget.
       const mobile=foreground.clientWidth<600;

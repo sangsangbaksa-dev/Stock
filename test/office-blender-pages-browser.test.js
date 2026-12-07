@@ -38,9 +38,10 @@ test('mirrored Blender office loads its fixed mesh and behaviors under the Pages
   await button('사장 1인칭').click();
   assert.equal(await page.locator('.md-atelier canvas[tabindex="0"]').count(),1);
   const paths=requests.map(row=>row[2]);
-  for(const name of ['office-blender.js','office-blender-gpu.js','office-blender-model.json'])
+  for(const name of ['office-blender.js','office-blender-gpu.js','office-ambience.js','office-blender-model.json'])
     assert.equal(paths.filter(p=>p==='/Stock/'+name).length,1);
   assert.deepEqual(requests.filter(row=>row[0]!=='GET'||row[1]!=='https://mirror.test'||!row[2].startsWith('/Stock/')),[]);
   assert.ok(!paths.some(p=>p.includes('office-state')&&!p.endsWith('.js')));
+  assert.ok(!paths.some(p=>p.endsWith('office-arrival.js')||p.endsWith('/office-presence')));
   assert.deepEqual(errors,[]);
 });

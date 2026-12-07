@@ -3,6 +3,7 @@ import {lstat,readFile} from 'node:fs/promises';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 import {join,resolve} from 'node:path';
 import {inspectOfficeBlenderAsset,officeBlenderAssetName,officeBlenderAssetLimit} from '../lib/office-blender-asset.js';
+import {createOfficePresence,officePresenceFolder,readOfficePresenceEvent} from '../lib/office-presence.js';
 import {officeEventFolder,officeHookEvents,readOfficeState} from '../lib/krx-office-events.js';
 
 const project=fileURLToPath(new URL('../',import.meta.url));
@@ -12,6 +13,7 @@ const assets=new Map([
   ['/office-blender.js',['office-blender.js',js]],['/office-blender-gpu.js',['office-blender-gpu.js',js]],
   ['/'+officeBlenderAssetName,[officeBlenderAssetName,'application/json; charset=utf-8']],
   ['/',['office.html',html]],['/office.html',['office.html',html]],
+  ['/office-ambience.js',['office-ambience.js',js]],['/office-arrival.js',['office-arrival.js',js]],
   ['/office-terminal.js',['office-terminal.js',js]],['/office-terminal.css',['office-terminal.css',css]],
   ['/office-chat.js',['office-chat.js',js]],['/office-chat.css',['office-chat.css',css]],
   ['/office.css',['office.css',css]],['/office.js',['office.js',js]],
@@ -66,7 +68,9 @@ export async function checkOfficeSetup({projectDir=project,marketDeskDir=process
 }
 
 export function createOfficeServer({folder=officeEventFolder(project,process.env.MARKET_DESK_DIR),
-  publicDir=join(project,'public'),clock=()=>new Date()}={}) {
+  publicDir=join(project,'public'),clock=()=>new Date(),
+  presence=createOfficePresence({folder:officePresenceFolder(folder),mode:process.env.MARKET_DESK_OFFICE_PRESENCE,
+    apiKey:process.env.MARKET_DESK_OFFICE_HAIKU_API_KEY,clock})}={}) {
   let cacheUntil=0,pending=null,cache=null;
   const server=createServer(async(req,res)=>{
     for(const [key,value] of Object.entries(secureHeaders))res.setHeader(key,value);
@@ -81,12 +85,22 @@ export function createOfficeServer({folder=officeEventFolder(project,process.env
       ['forwarded','x-forwarded-for','x-forwarded-host','x-forwarded-proto'].some(name=>name in req.headers)||
       ![undefined,'none','same-origin'].includes(req.headers['sec-fetch-site']))
       return write(403,'{"error":"local-origin-only"}');
-    if(!['GET','HEAD'].includes(req.method)){
-      res.setHeader('Allow','GET, HEAD');return write(405,'{"error":"method"}');
-    }
     const path=req.url?.split('?')[0];
     if(!/^\/[A-Za-z0-9_./-]*$/.test(path??'')||path.startsWith('//')||path.includes('..'))
       return write(404,'{"error":"route"}');
+    if(path==='/office-presence'){
+      if(['GET','HEAD'].includes(req.method))return write(200,JSON.stringify({enabled:presence.enabled===true}));
+      if(req.method==='POST'){
+        if(req.headers.origin!==origin)return write(403,'{"error":"local-origin-only"}');
+        const checked=await readOfficePresenceEvent(req);
+        if(checked.status!==200)return write(checked.status,'{"error":"invalid-presence-event"}');
+        return write(200,JSON.stringify(await presence.arrive()));
+      }
+      res.setHeader('Allow','GET, HEAD, POST');return write(405,'{"error":"method"}');
+    }
+    if(!['GET','HEAD'].includes(req.method)){
+      res.setHeader('Allow','GET, HEAD');return write(405,'{"error":"method"}');
+    }
     if(path==='/office-state'){
       try{
         const current=clock();
