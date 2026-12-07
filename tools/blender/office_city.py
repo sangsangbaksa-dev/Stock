@@ -11,7 +11,7 @@ CITY_PALETTE = {
     "city_canal": "#789EA2", "city_tree": "#637E6F", "city_leaf": "#93A48F",
     "city_shadow": "#71878B", "city_glass": "#91A9AD", "city_concrete": "#B4B8A9",
     "city_terra": "#AE9582", "city_haze": "#B5C1BE", "city_sky": "#CCD9DB",
-    "city_cloud": "#E1E5DF", "city_paint": "#E8D8B3",
+    "city_cloud": "#E1E5DF", "city_paint": "#E8D8B3", "city_sky_shaded": "#DFEDF0",
 }
 
 # Tagged solids rather than painted skyline strips. Adjacent buildings have
@@ -55,18 +55,27 @@ def build_city(level, *, slab, face, **_):
     def outside(v):
         return v + (gap if v>0 else -gap if v<0 else 0)
 
-    def box(name, x, y, z, w, h, d, mat, bevel=0):
-        return slab("District / "+name, outside(x), y-dy-base_gap, outside(z), w, h, d, mat, bevel)
+    def city_object(ob, view):
+        # 'both' pieces can go in the street-level exterior pass, while
+        # 'walk-only' remains behind the first-person window apertures.
+        if ob is not None:
+            ob["marketdesk_city"] = view
+        return ob
 
-    def quad(name, points, mat):
-        return face("District / "+name,
-                    [(outside(x), y-dy-base_gap, outside(z)) for x,y,z in points], mat)
+    def box(name, x, y, z, w, h, d, mat, bevel=0, *, view="both"):
+        return city_object(slab("District / "+name, outside(x), y-dy-base_gap,
+                                outside(z), w, h, d, mat, bevel), view)
+
+    def quad(name, points, mat, *, view="both"):
+        return city_object(face("District / "+name,
+                    [(outside(x), y-dy-base_gap, outside(z)) for x,y,z in points], mat), view)
 
     def xplot(name, x0, x1, z0, z1, y, mat):
         return quad(name, [(x0,y,z0),(x0,y,z1),(x1,y,z1),(x1,y,z0)], mat)
 
     # Different depth on these 3D slabs shows where the side street and
     # canal meet. Ground never runs through the office facade.
+    xplot("Street curb shadow", -11.05, 15.56, 5.04, 15.46, -.212, "city_road")
     xplot("South apron limestone", -7.68, 14.78, 5.04, 7.17, -.073, "city_paving")
     xplot("Vehicle lane", -11.05, 15.56, 7.17, 9.50, -.138, "city_road")
     xplot("Far sidewalk", -11.05, 15.55, 9.50, 15.46, -.079, "city_paving")
@@ -105,40 +114,52 @@ def build_city(level, *, slab, face, **_):
 
     def elevation(name, x,z,w,d,h,material,crown,side):
         y0 = -.07
-        box(name, x, y0, z, w, h, d, material)
+        view = "walk-only" if side=="south" else "both"
+        box(name, x, y0, z, w, h, d, material, view=view)
         if crown:
             box(name+" · inset crown", x+.09, h+y0-.002, z-.06, w*.73,
-                crown*.60, d*.65, "city_haze")
+                crown*.60, d*.65, "city_haze", view=view)
         # Setback relief is picked out with two muted continuous ribbon
         # bands, never thousands of individual decorative quads.
         rit=.011
-        for f,tint in ((.33,"city_shadow"),(.62,"city_haze")):
+        featured = name in {"Pier 06 offices", "Tidal Exchange", "Well House"}
+        bands = ((.34,"city_shadow"),(.63,"city_haze")) if not featured else ((.37,"city_glass"),(.68,"city_haze"))
+        for f,tint in bands:
             y = y0+h*f
-            if side == "west":
-                edge=x+w/2+rit
-                quad(name+" · balcony reveal", [(edge,y,z+d*.41),(edge,y,z-d*.41),
-                      (edge,y+.16,z-d*.41),(edge,y+.16,z+d*.41)], tint)
-            else:
-                edge=z+(d*.5+rit)*(1 if side=="north" else -1)
-                half=w*.415
-                order = [(x-half,y,edge),(x+half,y,edge),
-                         (x+half,y+.16,edge),(x-half,y+.16,edge)]
-                quad(name+" · ribbon reveal", order if side=="north" else order[::-1], tint)
+            bays = ((-.42,-.18),(-.14,.14),(.18,.42)) if featured else ((-.415,.415),)
+            for lo,hi in bays:
+                if side == "west":
+                    edge=x+w/2+rit
+                    quad(name+" · balcony reveal", [(edge,y,z+d*hi),(edge,y,z+d*lo),
+                         (edge,y+.18,z+d*lo),(edge,y+.18,z+d*hi)], tint, view=view)
+                else:
+                    edge=z+(d*.5+rit)*(1 if side=="north" else -1)
+                    order = [(x+w*lo,y,edge),(x+w*hi,y,edge),
+                             (x+w*hi,y+.18,edge),(x+w*lo,y+.18,edge)]
+                    quad(name+" · ribbon reveal", order if side=="north" else order[::-1], tint, view=view)
 
     for wing,row in (("south", SOUTH),("west", WEST),("north", NORTH)):
         for name,x,z,w,d,h,material,crown in row:
             elevation(name,x,z,w,d,h,material,crown,wing)
 
-    # Backdrop only: real 3D foreground always renders in front of the quiet
-    # horizon. Tall enough that room window framing clips its top, preserving
-    # visible sky at the upper storey rather than showing a dark cutout.
-    # The small west/south corner closes the oblique view without leaking sky
-    # into the office roof or widening the cutaway camera fit.
-    for low,high,mat in ((-.20,3.25,"city_haze"),(3.25,5.15,"city_sky"),
-                         (5.15,dy+7.72,"city_cloud")):
-        quad("South atmosphere", [(-15.62,low,15.68),(15.58,low,15.68),
-                                  (15.58,high,15.68),(-15.62,high,15.68)], mat)
-        quad("West atmosphere", [(-15.62,low,-15.64),(-15.62,low,15.68),
-                                 (-15.62,high,15.68),(-15.62,high,-15.64)], mat)
-        quad("North atmosphere", [(15.58,low,-15.64),(-15.62,low,-15.64),
-                                  (-15.62,high,-15.64),(15.58,high,-15.64)], mat)
+    # Background enclosure lives well beyond the glazing and physical street.
+    # A shallow overhead piece joins the far walls: it covers the sky for
+    # upward looks without exceeding the 8 m local Y limit or touching roofs.
+    # Only the far atmospheric cloud is planar; all nearby buildings, trees,
+    # paving and the canal have true scene depth.
+    roof = dy+7.89
+    quad("South atmosphere", [(-15.62,-.23,15.68),(15.58,-.23,15.68),
+                              (15.58,roof,15.68),(-15.62,roof,15.68)], "city_sky", view="walk-only")
+    quad("West atmosphere", [(-15.62,-.23,-15.64),(-15.62,-.23,15.68),
+                            (-15.62,roof,15.68),(-15.62,roof,-15.64)], "city_sky", view="walk-only")
+    quad("North atmosphere", [(15.58,-.23,-15.64),(-15.62,-.23,-15.64),
+                             (-15.62,roof,-15.64),(15.58,roof,-15.64)], "city_sky_shaded", view="walk-only")
+    quad("Upper sky", [(-15.62,roof,-15.64),(15.58,roof,-15.64),
+                       (15.58,roof,15.68),(-15.62,roof,15.68)], "city_sky_shaded", view="walk-only")
+    quad("East atmosphere", [(15.58,-.23,15.68),(15.58,-.23,-15.64),
+                            (15.58,roof,-15.64),(15.58,roof,15.68)], "city_sky_shaded", view="walk-only")
+    quad("Distant ground", [(-15.62,-.23,-15.64),(-15.62,-.23,15.68),
+                            (15.58,-.23,15.68),(15.58,-.23,-15.64)], "city_concrete", view="walk-only")
+    quad("Iridescent morning cloud", [(-9.8,6.10,15.59),(-13.15,6.28,15.59),
+                                       (-5.21,6.73,15.59),(1.26,6.61,15.59),
+                                       (-4.76,6.27,15.59)], "city_cloud", view="walk-only")
