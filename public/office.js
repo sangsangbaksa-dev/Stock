@@ -1,6 +1,7 @@
 import {mountOfficeTerminal} from './office-terminal.js';
 import {mountOfficeChat} from './office-chat.js';
 import {mountOfficeScene} from './office-scene.js';
+import {mountOfficeArrival} from './office-arrival.js';
 import {officeRoles,officeRole,eventLabels,statusLabels,readOfficeSnapshot,officeRuns,reduceOffice,officeAllRuns,pinOfficeReplay,
   officeDemoEvents,officeDemoSeconds,officeIsLoopback,officeReplayByteLimit,makeOfficeReplay,readOfficeReplay} from './office-state.js';
 
@@ -14,7 +15,7 @@ export function startOffice(doc,win,{fetcher=win.fetch.bind(win),makeScene=mount
   let demoEpoch=0,demoMillis=0,clockAnchor=0,demoPaused=false,requesting=false,healthy=false,controller;
   let lastRenderedLog=null,lastRunList=null;
   const stateText=(node,msg)=>{if(node.textContent!==msg)node.textContent=msg;};
-  let view='scene',replaySource=null,rendered={visible:null,run:null};
+  let view='scene',replaySource=null,rendered={visible:null,run:null},arrival=null;
   const setView=(next,{save=false,focus=false}={})=>{
     view=next;
     el('scene-view').hidden=next!=='scene';el('terminal').hidden=next!=='terminal';
@@ -26,6 +27,7 @@ export function startOffice(doc,win,{fetcher=win.fetch.bind(win),makeScene=mount
       win.history.replaceState(null,'',url);
     }
     if(focus)el('view-'+next).focus();
+    arrival?.sync();
   };
   const terminal=mountOfficeTerminal(el('terminal'),{
     onSelect(role){select(role);terminal.focusRole(role);},
@@ -36,6 +38,7 @@ export function startOffice(doc,win,{fetcher=win.fetch.bind(win),makeScene=mount
   if(new URL(win.location.href).searchParams.get('view')==='terminal')setView('terminal');
   const chat=el('chat')?mountOfficeChat(el('chat')):null;
   const scene=makeScene(el('scene'),{onSelect:select,onInspect:role=>chat?.openDM(role)});
+  arrival=mountOfficeArrival(el('scene'),{win,fetcher,ready:()=>!disposed&&mode==='live'&&!replay&&view==='scene'});
   const localLink=el('local-link');
   if(loopback){
     localLink.hidden=true;el('live').hidden=false;
@@ -75,6 +78,7 @@ export function startOffice(doc,win,{fetcher=win.fetch.bind(win),makeScene=mount
   }
   function render(){
     if(disposed)return;
+    arrival?.sync();
     const {events,now,stale}=selectedEvents(),runs=officeRuns(events);
     const all=['live','file'].includes(mode)&&runOverride===officeAllRuns&&runs.length>1;
     const run=all?officeAllRuns:runs.some(([id])=>id===runOverride)?runOverride:runs[0]?.[0];
@@ -220,7 +224,7 @@ export function startOffice(doc,win,{fetcher=win.fetch.bind(win),makeScene=mount
   win.addEventListener('pagehide',event=>{
     if(event.persisted)return;
     disposed=true;controller?.abort();win.clearInterval(ticker);
-    if(polling)win.clearInterval(polling);doc.removeEventListener('visibilitychange',refresh);scene.dispose();chat?.destroy();
+    if(polling)win.clearInterval(polling);doc.removeEventListener('visibilitychange',refresh);arrival?.dispose();scene.dispose();chat?.destroy();
   });
   return {select};
 }
