@@ -241,13 +241,18 @@ export function createOfficeBlenderGPU(canvas,model,{onUnavailable}={}){
   const notify=why=>{if(!notified){notified=true;onUnavailable?.(why);}};
   function dispose(){
     if(disposed)return;disposed=true;off();
-    if(gl){
+    if(gl&&!gl.isContextLost()){
       for(const b of owned)gl.deleteBuffer(b);
       if(program)gl.deleteProgram(program);
       if(signLayer?.texture)gl.deleteTexture(signLayer.texture);
       if(signLayer?.program)gl.deleteProgram(signLayer.program);
+      // The layer never reuses a detached canvas. Release its graphics
+      // context now, rather than letting retained canvases exhaust the
+      // browser's context pool until it runs garbage collection. The loss
+      // listener was removed above, so this intentional close is silent.
+      gl.getExtension('WEBGL_lose_context')?.loseContext();
     }
-    signLayer=null;
+    gl=null;program=null;canvas=null;signLayer=null;
     batches.clear();owned=[];
   }
   let mesh;try{mesh=packStatic(model);}catch{notify('invalid-model');return null;}
@@ -255,7 +260,7 @@ export function createOfficeBlenderGPU(canvas,model,{onUnavailable}={}){
     gl=canvas?.getContext?.('webgl',{alpha:true,depth:true,stencil:false,antialias:true,
       premultipliedAlpha:false,preserveDrawingBuffer:false,powerPreference:'low-power'});
     if(!gl){notify('webgl-unavailable');return null;}
-    const lost=e=>{e.preventDefault();dispose();notify('context-lost');};
+    const lost=()=>{dispose();notify('context-lost');};
     canvas.addEventListener('webglcontextlost',lost);off=()=>canvas.removeEventListener('webglcontextlost',lost);
     program=makeProgram(gl,VS,FS);
     const pos=gl.getAttribLocation(program,'aPosition'),col=gl.getAttribLocation(program,'aColor'),
