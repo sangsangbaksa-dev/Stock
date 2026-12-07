@@ -2,6 +2,7 @@ import {jurySummary,runComparison,time} from './comparison.js';
 
 import {krxSymbol,validateKrxTargets} from './krx-result.js';
 import {normaliseKrxCoverage} from './krx-coverage.js';
+import {krxBarMs} from './trade-case.js';
 
 const iso = value => Number.isFinite(time(value)) ? new Date(time(value)).toISOString() : null;
 const str = (value,length=200) => typeof value==='string' ? value.trim().slice(0,length) : '';
@@ -63,7 +64,12 @@ export function desktopState(input) {
     throw Error('점검 이후 판정은 비교 기록에 사용할 수 없습니다.');
   }
   const comparison=input.comparison ? runComparison(input.comparison,[...seen],korean) : null;
-  if (comparison && time(comparison.asOf)>time(checkedAt)) throw Error('점검 이후 가격을 비교 기록에 사용할 수 없습니다.');
+  if (comparison) {
+    // A KRX frame may create fills without producing a closing valuation. Compare
+    // the end of the last validated, chronologically ordered bar, not the last mark.
+    const evidenceEnd=korean?time(input.comparison.frames.at(-1).at)+krxBarMs:time(comparison.asOf);
+    if (evidenceEnd>time(checkedAt)) throw Error('점검 이후 가격을 비교 기록에 사용할 수 없습니다.');
+  }
   const coverage=korean?normaliseKrxCoverage(input.coverage,input.rows,input.checkedAt):null;
   const decision=routing.some(row=>row.verdict)?'watch':'hold';
   const success=input.state==='complete'?checkedAt:iso(input.lastSuccessAt);

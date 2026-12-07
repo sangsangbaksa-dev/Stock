@@ -1090,7 +1090,8 @@ export function mountOfficeScene(host,{onSelect,onInspect}={}){
     const ranked=picks.map(p=>({k:p.key,d:Math.min(Math.hypot(x-p.x,(y-p.y)*.78),Math.hypot(x-p.mx,y-p.my))})).sort((a,b)=>a.d-b.d);
     return ranked[0]&&ranked[0].d<(view==='all'?13:view==='walk'?42:25)?ranked[0].k:'';
   };
-  listen(canvas,'pointerdown',e=>{if(trip||view!=='walk'||e.button!==0)return;
+  // The first canvas contact owns look until release; a movement-pad finger can be primary.
+  listen(canvas,'pointerdown',e=>{if(trip||view!=='walk'||drag||e.button!==0)return;
     cancelClick=false;canvas.focus({preventScroll:true});canvas.setPointerCapture?.(e.pointerId);drag={id:e.pointerId,x:e.clientX,y:e.clientY,total:0};});
   const endLook=e=>{if(drag?.id===e.pointerId){cancelClick=drag.total>5;drag=null;}};
   listen(canvas,'pointermove',e=>{
@@ -1103,7 +1104,7 @@ export function mountOfficeScene(host,{onSelect,onInspect}={}){
     if(e.pointerType!=='touch'){const k=pickAt(e);if(k!==hover){hover=k;schedule();}}
   });
   listen(canvas,'pointerup',endLook);listen(canvas,'lostpointercapture',endLook);
-  listen(canvas,'pointercancel',()=>{drag=null;cancelClick=false;});
+  listen(canvas,'pointercancel',e=>{if(drag?.id===e.pointerId){drag=null;cancelClick=false;}});
   listen(canvas,'pointerleave',()=>{if(hover){hover='';schedule();}});
   listen(canvas,'click',e=>{if(cancelClick){cancelClick=false;return;}const k=pickAt(e);if(k)inspect(k);});
   listen(doc,'visibilitychange',()=>{if(doc.visibilityState==='hidden'){down.clear();setAmbientWake(null);}else{measure();schedule();}});

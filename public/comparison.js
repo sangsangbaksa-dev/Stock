@@ -82,7 +82,7 @@ function runKoreanComparison(input,expectedSymbols) {
     fills:[],history:[],peak:capital,drawdown:0,markedPositions:new Map(),markedCash:capital}]));
   const intrabarTracker=krxSubintervalTracker(input.intrabar,records,names,capital);
   const initialWindow=krxOrderWindow(records[0].open,calendar);
-  let initialStatus=[...initial.values()].some(n=>n>0)?'pending':'cash',firstStockEntryAt=null;
+  let initialStatus=[...initial.values()].some(n=>n>0)?'pending':'cash';
   let next=0,pending=null,pairedRounds=0,appliedRounds=0,supersededRounds=0,expiredRounds=0,unverifiedRounds=0,
     partialRounds=0,unmarkedFrames=0,completeComparison=true,peerUnavailable=null,halted=false;
   const expire=stamp=>{
@@ -111,7 +111,6 @@ function runKoreanComparison(input,expectedSymbols) {
         if(['filled','partial'].includes(played)){
           for(const name of names.slice(1)) rebalanceKrxPaper(books[name],initial,frame,config,{reason:'initial'});
           initialStatus=played;
-          firstStockEntryAt=frame.open;
           initialJustFilled=true;
         } else if(played==='action') initialStatus='unfilled';
       }
@@ -155,9 +154,11 @@ function runKoreanComparison(input,expectedSymbols) {
   const {drawdowns,...intrabar}=intrabarTracker.result();
   const strategies=Object.fromEntries(names.filter(n=>n!=='noDebate'||completeComparison&&pairedRounds>0).map(name=>{
     const b=books[name],last=b.history.at(-1);
-    // Keep the original cash mark for audit, but it never priced shares bought
-    // on or after that timestamp. The first stock valuation needs a later close.
-    const equity=last&&(firstStockEntryAt===null||time(last.t)>firstStockEntryAt)?last.value:null;
+    // Every book starts in cash; its first real buy may be an initial or a
+    // discretionary fill. Cash observations at or before that buy never priced
+    // the shares. Once valued, keep that dated stock mark through later gaps.
+    const firstBuy=b.fills.find(fill=>fill.side==='buy');
+    const equity=last&&(!firstBuy||time(last.t)>time(firstBuy.at))?last.value:null;
     const positions=Object.fromEntries([...b.positions].map(([s,n])=>{
       const current=b.markedPositions.get(s);
       return [s,current?.units===n&&b.fills.every(f=>f.symbol!==s||time(f.at)<=time(asOf))?current:{units:n,mark:null,at:null}];
