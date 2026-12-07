@@ -941,7 +941,7 @@ export function mountOfficeScene(host,{onSelect,onInspect}={}){
     stairs.hidden=lift.hidden=!!trip||!!dock;up.hidden=dn.hidden=dock!=='stairs'||!!trip;
     up.disabled=floor===3;dn.disabled=floor===1;leave.hidden=!dock||!!trip;skip.hidden=!trip;
     transitState.textContent=notice;monBtn.disabled=!!trip;selector.disabled=!!trip;
-    for(const b of floorButtons)b.disabled=!ctx||!!trip;
+    for(const [i,b] of floorButtons.entries())b.disabled=!ctx||!!trip||(walk&&i+1===floor);
     if(trip)compass.textContent=(trip.method==='stairs'?'계단':'엘리베이터')+' · '+trip.from+'F → '+trip.to+'F';
     else if(walk&&dock)compass.textContent=dock==='lift'?'엘리베이터 홀':'계단실';
     stage.classList.toggle('md-at-first',walk);
@@ -1075,15 +1075,18 @@ export function mountOfficeScene(host,{onSelect,onInspect}={}){
     return ranked[0]&&ranked[0].d<(view==='all'?13:view==='walk'?42:25)?ranked[0].k:'';
   };
   listen(canvas,'pointerdown',e=>{if(trip||view!=='walk'||e.button!==0)return;
-    canvas.focus({preventScroll:true});canvas.setPointerCapture?.(e.pointerId);drag={id:e.pointerId,x:e.clientX,y:e.clientY,total:0};});
+    cancelClick=false;canvas.focus({preventScroll:true});canvas.setPointerCapture?.(e.pointerId);drag={id:e.pointerId,x:e.clientX,y:e.clientY,total:0};});
+  const endLook=e=>{if(drag?.id===e.pointerId){cancelClick=drag.total>5;drag=null;}};
   listen(canvas,'pointermove',e=>{
     if(drag&&view==='walk'&&drag.id===e.pointerId){
+      // Mouse pointerup waits for the last button, not the end of a primary drag.
+      if(e.pointerType==='mouse'&&!(e.buttons&1)){endLook(e);return;}
       const dx=e.clientX-drag.x,dy=e.clientY-drag.y;drag.x=e.clientX;drag.y=e.clientY;drag.total+=Math.abs(dx)+Math.abs(dy);
       eye.yaw+=dx*.006;eye.pitch=clamp(eye.pitch-dy*.004,-.63,.53);schedule();return;
     }
     if(e.pointerType!=='touch'){const k=pickAt(e);if(k!==hover){hover=k;schedule();}}
   });
-  listen(canvas,'pointerup',e=>{if(!drag||drag.id!==e.pointerId)return;cancelClick=drag.total>5;drag=null;});
+  listen(canvas,'pointerup',endLook);listen(canvas,'lostpointercapture',endLook);
   listen(canvas,'pointercancel',()=>{drag=null;cancelClick=false;});
   listen(canvas,'pointerleave',()=>{if(hover){hover='';schedule();}});
   listen(canvas,'click',e=>{if(cancelClick){cancelClick=false;return;}const k=pickAt(e);if(k)inspect(k);});
@@ -1108,7 +1111,7 @@ export function mountOfficeScene(host,{onSelect,onInspect}={}){
     const ids=(all||overall)?[1,2,3]:trip?Array.from({length:1+Math.abs(trip.to-trip.from)},(_,i)=>base+i):[floor],camKey=walk?['w',floor,pose?.progress,trip?.method,eye.x,eye.z,eye.yaw,eye.pitch,eye.jump,width,height].join('|'):[view,width,height,rotation,floor,focus?chosen:''].join('|');
     ctx.setTransform(ratio,0,0,ratio,0,0);ctx.clearRect(0,0,width,height);
     const motion=!state.paused&&!media?.matches&&!noMotion.has(state.mode),hand=(noMotion.has(state.mode)?null:state.hand);
-    const handAge=at-handAt,transient=motion&&hand&&handAge>=0&&handAge<1800;let anim=!!transient;
+    const handAge=at-handAt,transient=motion&&hand&&handAge>=0&&handAge<1800;let anim=false;
     picks=[];
     const offset=id=>ext||entry?(id-1)*physicalRise:all?(id-1)*levelStep:trip?(id-base)*physicalRise:0;
     function addPick(s,pos,status,y){
@@ -1144,6 +1147,7 @@ export function mountOfficeScene(host,{onSelect,onInspect}={}){
           const status=state.agents.get(s.key)?.status??'idle',elapsed=Math.max(0,at-(starts.get(s.key)??at));
           if(motion&&(status==='working'||status==='talking'||(status==='walking'&&elapsed<1300)))anim=true;
           const travel=transient&&hand.from===s.key&&!['stopped','stale','working'].includes(status)?Math.sin(Math.PI*handAge/1800)*.90:0;
+          if(transient&&hand.from===s.key&&!['stopped','stale','working'].includes(status))anim=true;
           const pos=avatar(people,s,i,status,elapsed,motion,travel);
           addPick(s,pos,status,level.y);
         }
@@ -1155,7 +1159,7 @@ export function mountOfficeScene(host,{onSelect,onInspect}={}){
     const sel=hover||chosen;
     if(hand){
       const a=picks.find(s=>s.key===hand.from),b=picks.find(s=>s.key===hand.to);
-      if(a&&b){const cx=(a.x+b.x)/2,cy=Math.min(a.y,b.y)-18;
+      if(a&&b){if(transient)anim=true;const cx=(a.x+b.x)/2,cy=Math.min(a.y,b.y)-18;
         ctx.save();ctx.strokeStyle='#f4cf87';ctx.lineWidth=1.6;ctx.setLineDash([3,5]);ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.quadraticCurveTo(cx,cy,b.x,b.y);ctx.stroke();ctx.restore();
         const t=transient?clamp(handAge/1800,0,1):1,p=1-t;
         ctx.fillStyle='#ffe8ac';ctx.beginPath();ctx.arc(p*p*a.x+2*t*p*cx+t*t*b.x,p*p*a.y+2*t*p*cy+t*t*b.y,2.9,0,TAU);ctx.fill();

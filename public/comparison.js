@@ -1,4 +1,4 @@
-import {krxPaperPrice,krxPaperRate,krxPaperObject,krxOrderWindow,krxReplaySession,krxCanTry,
+import {krxPaperTime,krxPaperPrice,krxPaperRate,krxPaperObject,krxOrderWindow,krxReplaySession,krxCanTry,
   krxPaperCanMark,rebalanceKrxPaper,reconcileKrxPaper} from './krx-paper-execution.js';
 import {krxSubintervalTracker} from './krx-subinterval-drawdown.js';
 
@@ -51,8 +51,8 @@ function runKoreanComparison(input,expectedSymbols) {
   const initial=initialWeights===undefined?new Map(symbols.map(s=>[s,800])):normaliseWeights(initialWeights,{sparse:true});
   const config={participationBps,feeBps,slippageBps,sellTaxBps};
   const records=frames.map((frame,i)=>{
-    const open=time(frame?.at),close=open+1800000;
-    if(!Number.isFinite(open)||i>0&&open<time(frames[i-1]?.at)+1800000) throw Error('비교 시세는 겹치지 않는 시간순 30분봉이어야 합니다.');
+    const open=krxPaperTime(frame?.at),close=open+1800000;
+    if(!Number.isFinite(open)||i>0&&open<krxPaperTime(frames[i-1]?.at)+1800000) throw Error('비교 시세는 겹치지 않는 시간순 30분봉이어야 합니다.');
     if(frame.quotes!==undefined&&!krxPaperObject(frame.quotes)) throw Error('개장 체결 근거 형식을 확인하세요.');
     const quotes=Object.fromEntries(symbols.flatMap(symbol=>{
       const q=frame.quotes!==undefined?frame.quotes[symbol]:{
@@ -68,7 +68,7 @@ function runKoreanComparison(input,expectedSymbols) {
       return [[symbol,q]];
     }));
     const hasPlan=Object.hasOwn(frame,'ai')||Object.hasOwn(frame,'noDebate'),paired=Object.hasOwn(frame,'noDebate');
-    const decidedAt=time(frame.decidedAt);
+    const decidedAt=krxPaperTime(frame.decidedAt);
     if(hasPlan&&(!Object.hasOwn(frame,'ai')||!Number.isFinite(decidedAt)||decidedAt<close||paired&&frame.isolated!==true)) {
       throw Error('판정 시각과 토론 생략 전략의 독립 실행 여부가 필요합니다.');
     }
@@ -102,6 +102,7 @@ function runKoreanComparison(input,expectedSymbols) {
       if(pending) supersededRounds++;
       pending=plan;
     }
+    const openingMarks=intrabarTracker.opening(frame,books);
     let initialJustFilled=false;
     if(initialStatus==='pending'){
       if(!initialWindow||frame.open>=initialWindow.expires) initialStatus='unfilled';
@@ -144,7 +145,7 @@ function runKoreanComparison(input,expectedSymbols) {
       book.drawdown=Math.max(book.drawdown,1-equity/book.peak);
       book.history.push({t:new Date(frame.close).toISOString(),value:equity});
     }
-    intrabarTracker.mark(frame,markedNames,books);
+    intrabarTracker.mark(frame,markedNames,books,openingMarks);
   }
   // A plan emitted on the final frame never silently extends beyond session close.
   const cutoff=records.at(-1).close;

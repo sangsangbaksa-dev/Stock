@@ -179,3 +179,76 @@ test('sector whitespace aliases cannot create a fourth holding or defeat the cap
   assert.equal(result.strategy.positions[d],undefined);
   assert.ok(result.strategy.positions[a]>0);
 });
+
+test('paper replay rejects calendar rollover evidence instead of filling on a different day',()=>{
+  const f=fixture();
+  const positions=[...f.snapshots];
+  f.snapshots=[{...positions[0],observedAt:'2026-02-30T08:45:00+09:00',universeAsOf:'2026-03-02T08:30:00+09:00'}];
+  f.frames=[{...f.frames[0],at:'2026-03-02T09:00:00+09:00',closeAt:'2026-03-02T09:30:00+09:00'}];
+  assert.throws(()=>replayKrxBasket(f),/당시 저장한 종목 목록과 관찰 시각/);
+  f.snapshots[0].observedAt='2026-03-02T08:45:00+09:00';
+  f.frames[0].at='2026-02-30T09:00:00+09:00';
+  assert.throws(()=>replayKrxBasket(f),/체결 기록의 시각/);
+  f.frames[0].at='2026-03-02T00:00Z';
+  assert.equal(replayKrxBasket(f).baseline.fills,1);
+});
+
+test('paper session clocks require strings and explicit, real ISO dates accept both local and UTC equivalents',async()=>{
+  const {krxReplaySession,krxPaperTime}=await import('../public/krx-paper-execution.js');
+  for(const value of ['2026-02-30T09:00:00+09:00','2026-03-01T24:00:00+09:00','2026-12-04T09:00:00Z\n','2026-12-04T09:00:00.1234Z','2026-12-04T09:00:00']){
+    assert.ok(Number.isNaN(krxPaperTime(value)),value);
+  }
+  const valid=krxPaperTime('2028-02-29T09:00:00.25+09:00');
+  assert.equal(valid,krxPaperTime('2028-02-29T00:00:00.250Z'));
+  assert.ok(Number.isFinite(valid));
+  assert.equal(krxReplaySession(valid,{'2028-02-29':{open:['09:00'],close:['15:30']}}),null);
+  assert.ok(krxReplaySession(valid,{'2028-02-29':{open:'09:00',close:'15:30'}}));
+});
+
+test('paper replay leaves failed or unmarked activation out of strategy performance',()=>{
+  const f=fixture();
+  f.feeBps=0;f.slippageBps=0;
+  f.snapshots=[plan('01',[a])];
+  f.frames=[q('01',{[a]:quote(10000,10000,0)})];
+  let r=replayKrxBasket(f);
+  assert.deepEqual(r.activation,{status:'unverified',at:null});
+  assert.equal(r.strategy.markedEquityKrw,f.initialKrw,'the cash mark is retained');
+  for(const book of [r.strategy,r.baseline]){
+    assert.equal(book.returnPct,null);
+    assert.equal(book.maxDrawdownPct,null);
+  }
+  f.frames[0].quotes[a]=quote(10000,null);
+  r=replayKrxBasket(f);
+  assert.equal(r.activation.status,'stock-filled');
+  assert.equal(r.strategy.fills,1);
+  assert.equal(r.strategy.returnPct,null,'trade without a verified close');
+  f.frames=[
+    q('01',{[a]:quote(10000,10000,0)}),
+    q('01',{[a]:quote(10000,null)},'09:30','10:00'),
+  ];
+  r=replayKrxBasket(f);
+  assert.equal(r.strategy.lastMarkedAt,r.activation.at,'only the pre-activation cash mark is present');
+  assert.equal(r.strategy.returnPct,null);
+  f.frames=[q('01',{[a]:quote()})];
+  r=replayKrxBasket(f);
+  assert.equal(r.strategy.returnPct,0,'invested and marked flat is a valid zero');
+  assert.equal(r.strategy.maxDrawdownPct,0);
+  f.snapshots[0].holdings=[];
+  f.frames[0].quotes={};
+  r=replayKrxBasket(f);
+  assert.deepEqual(r.activation,{status:'confirmed-cash',at:'2026-12-01T00:00:00.000Z'});
+  assert.equal(r.strategy.fills,0);
+  assert.equal(r.strategy.returnPct,0,'explicitly confirmed cash with a mark is a valid zero');
+});
+
+test('absent close cannot become a mark for an admitted pre-epoch synthetic date',()=>{
+  const f=fixture();
+  f.snapshots=[plan('01',[a])];
+  f.frames=[q('01',{[a]:quote(10000,null)})];
+  for(const k of ['observedAt','universeAsOf'])f.snapshots[0][k]=f.snapshots[0][k].replace('2026','1965');
+  for(const k of ['at','closeAt'])f.frames[0][k]=f.frames[0][k].replace('2026','1965');
+  const r=replayKrxBasket(f);
+  assert.equal(r.activation.status,'stock-filled');
+  assert.equal(r.strategy.lastMarkedAt,null);
+  assert.equal(r.strategy.returnPct,null);
+});

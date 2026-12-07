@@ -1,3 +1,4 @@
+import {krxPaperFillPriceBasis} from './krx-paper-execution.js';
 import {renderKrxObservationPolicy} from './ops-observation-policy.js';
 import {createKrxBudgetReceiptPanel} from './ops-budget-receipt-panel.js';
 import {krxReviewTeamGroups} from './krx-review-roles.js';
@@ -46,7 +47,7 @@ function render() {
   chartData = history.filter(point=>Date.parse(point.t)>=cutoff);
   const hasEquity=paper.canShowValuation&&Number.isFinite(capital)&&capital>0;
   const pnl = hasEquity ? account.equity-capital : 0;
-  get('valuation-label').textContent=paper.historical?'이전 모의 평가액':(hasEquity?'현재 평가액':'모의 평가액');
+  get('valuation-label').textContent=paper.historical?'이전 모의 평가액':(hasEquity?'최근 모의 평가액':'모의 평가액');
   const valuationAsOf=get('valuation-asof');
   valuationAsOf.hidden=!hasEquity;
   valuationAsOf.textContent=hasEquity?recordedTime(paper.at):'';
@@ -140,7 +141,8 @@ function renderComparison(comparison,paper) {
       node('strong',Number.isFinite(metrics?.netReturn)?pct(result.netReturn*100):'—',Number.isFinite(metrics?.netReturn)?(result.netReturn>=0?'up':'down'):null),
       node('p','최대 낙폭 (30분봉 종가) '+(Number.isFinite(metrics?.drawdown)?display(result.drawdown*100)+'%':'—')),
       ...(comparison?.market==='KRX'?[node('p','장중 낙폭 (공통 관측) '+(Number.isFinite(metrics?.intrabarDrawdown)?
-        display(result.intrabarDrawdown*100)+'% · '+comparison.intrabar.intervalMinutes+'분 간격':'미확인'))]:[]),
+        display(result.intrabarDrawdown*100)+'% · '+comparison.intrabar.intervalMinutes+'분 표본 · 확인 시가 '+comparison.intrabar.openingObserved+'회'+
+        (comparison.intrabar.openingUnverified?' · 시가 미확인 '+comparison.intrabar.openingUnverified+'회':''):'미확인'))]:[]),
       node('p',(paper.valuationGap?'체결 원장 거래비용 (평가 이후 포함 가능) ':'누적 거래비용 ')+
         (result?money.format(result.cost):'—')));
     container.append(card);
@@ -287,10 +289,11 @@ function renderPortfolio(post,account,paper){
     fills.append(node('p','전체 '+account.fills.length.toLocaleString('ko-KR')+'건 · '+
       (account.reconciled?'모의 보유 수량과 현금 대조 완료':'모의 보유 수량 또는 현금 대조 불일치'),'portfolio-meta'));
     if(account.fills.length) {
+      fills.append(node('p','비용환산 단가는 입력 시가에 슬리피지를 적용한 값입니다. 실제 체결가나 주문 가능 가격이 아닙니다.','portfolio-meta'));
       const download=node('button','전체 모의 체결 기록 내보내기','account-link');
       download.type='button';
       download.onclick=()=>{
-        const file=new Blob([JSON.stringify({market:'KRX',fills:account.fills,reconciled:account.reconciled},null,2)],{type:'application/json'});
+        const file=new Blob([JSON.stringify({market:'KRX',fillPriceBasis:krxPaperFillPriceBasis,fills:account.fills,reconciled:account.reconciled},null,2)],{type:'application/json'});
         const url=URL.createObjectURL(file), link=document.createElement('a');
         link.href=url;link.download='market-desk-paper-fills.json';link.click();
         setTimeout(()=>URL.revokeObjectURL(url),1000);
@@ -300,8 +303,11 @@ function renderPortfolio(post,account,paper){
   }
   for (const item of (account?.fills || []).slice(-8).reverse()) {
     const row=node('div','','portfolio-row');
+    const price=Number.isFinite(item.price)?(Number.isFinite(item.referencePrice)?
+      ' · 입력 시가 '+money.format(item.referencePrice)+' · 비용환산 단가 '+money.format(item.price):
+      ' × '+money.format(item.price)):'';
     row.append(node('strong',item.symbol+' · '+(item.side==='buy'?'매수':'매도')),
-      node('span',dateLabel(item.at)),node('p',display(item.units,Number.isFinite(item.cost)?0:4)+'주'+(Number.isFinite(item.price)?' × '+money.format(item.price):'')+
+      node('span',dateLabel(item.at)),node('p',display(item.units,Number.isFinite(item.cost)?0:4)+'주'+price+
         ' · '+(Number.isFinite(item.cost)?'비용 '+money.format(item.cost):'수수료 '+money.format(item.fee))),
       ...(Number.isFinite(item.cost)?[node('p',(item.reason==='initial'?'초기 배분':'모의 판단')+
         ' · 수수료 '+money.format(item.fee)+' · 세금 '+money.format(item.tax)+' · 슬리피지 '+money.format(item.slippage))]:[]));

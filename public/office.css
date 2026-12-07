@@ -84,3 +84,7 @@ body.office-body{margin:0;color:var(--text);background:var(--base);font:16px/1.5
   .office-intro>div>p:last-child{font-size:.84rem}
 }
 @media(max-width:650px){.office-main{padding-top:13px}}
+
+/* Keep every header destination reachable when mobile readers enlarge text. */
+.office-top,.office-top nav{flex-wrap:wrap}
+.office-top nav{max-width:100%}

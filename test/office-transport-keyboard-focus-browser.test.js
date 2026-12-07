@@ -24,6 +24,7 @@ test('keyboard transport hands focus to the next valid destination and never ste
       const arrives=n=>page.waitForFunction(n=>document.querySelector('.md-atelier-ident').textContent.startsWith('FLOOR 0'+n),n,{timeout:7000});
       await button('사장 1인칭').press('Enter');
       await button('엘리베이터 호출').press('Enter');
+      assert.ok(await floor(1).isDisabled(),'the current landing is not an actionable lift destination');
       assert.ok(await active(floor(2)),'calling the lift on 1F focuses its nearest destination rather than BODY');
       await page.keyboard.press('Enter');
       const terminalTab=button('분석 터미널');
@@ -43,6 +44,8 @@ test('keyboard transport hands focus to the next valid destination and never ste
       assert.ok(await active(button('계단 내려가기')),'top-floor stairs do not focus the disabled up button');
       await button('사무실로').press('Enter');
       await button('엘리베이터 호출').press('Enter');
+      assert.ok(await floor(3).isDisabled(),'arrival updates the excluded destination');
+      assert.ok(await floor(1).isEnabled(),'the prior landing becomes a destination again');
       assert.ok(await active(floor(2)),'calling the lift on 3F focuses the floor below');
     }finally{await context.close();}
   });

@@ -107,7 +107,7 @@ test('auditable synchronized intrabar marks expose a sampled drop hidden from al
   const r=run({...simple,intrabar:{source:'synthetic supervised sample',intervalMinutes:15,samples}});
   assert.equal(r.strategies.ai.drawdown,0);
   assert.ok(Math.abs(r.strategies.ai.intrabarDrawdown-.04)<1e-10);
-  assert.deepEqual(r.intrabar,{status:'observed',intervalMinutes:15,observed:2,expected:2});
+  assert.deepEqual(r.intrabar,{status:'observed',intervalMinutes:15,observed:2,expected:2,openingObserved:1,openingUnverified:0});
   assert.equal(run(simple).strategies.ai.intrabarDrawdown,null);
   for(const invalid of [samples.slice(0,1),[samples[0],samples[0]], [samples[0],{...samples[1],close:{}}], [samples[0],{...samples[1],at:stamp('04','09:46')}]]){
     const fail=run({...simple,intrabar:{source:'synthetic',intervalMinutes:15,samples:invalid}});
@@ -158,4 +158,49 @@ test('a confirmed corporate action in either required paper book still freezes p
   ]));
   assert.equal(r.halted,true);
   assert.equal(r.asOf,new Date(stamp('04','09:30')).toISOString());
+});
+
+test('KRX web comparison refuses a rollover input for a frame or model decision',()=>{
+  const from=input([a],[frame('04','09:00',{[a]:quote()})]);
+  from.frames[0].at='2026-02-30T09:00:00+09:00';
+  assert.throws(()=>run(from),/시계|시세.*시간순/);
+  from.frames[0].at='2026-03-02T09:00:00+09:00';
+  from.frames[0].decidedAt='2026-02-30T09:31:00+09:00';
+  from.frames[0].ai={[a]:0};
+  assert.throws(()=>run(from),/판정 시각/);
+});
+
+test('paper replay identifies a slippage cost equivalent without claiming an executable print',()=>{
+  const f=input([a],[frame('04','09:00',{[a]:quote(100_000,13_000)})],{slippageBps:15});
+  const report=local(f);
+  assert.deepEqual(report.fillPriceBasis,{price:'slippage-adjusted-cost-equivalent',referencePrice:'input-opening-print',actualExecution:false});
+  const fill=report.strategy.fillRecords[0];
+  assert.equal(fill.referencePrice,13_000);
+  assert.equal(fill.price,13_020);
+  assert.equal(run(f).strategies.ai.fills[0].price,fill.price);
+  assert.equal(report.strategy.reconciled,true);
+});
+
+test('sampled intrabar drawdown includes a verified opening print on pre-trade holdings',()=>{
+  const unchanged=quote(), gap={...quote(),open:7500};
+  const prices=[
+    frame('04','09:00',{[a]:unchanged}),
+    frame('04','09:30',{[a]:unchanged},{decidedAt:stamp('04','10:00'),ai:{[a]:0}}),
+    frame('04','10:00',{[a]:unchanged}),
+    frame('04','10:30',{[a]:gap}),
+  ];
+  const intrabar={source:'synthetic',intervalMinutes:15,samples:['09:15','09:45','10:15','10:45'].map(clock=>
+    ({at:stamp('04',clock),close:{[a]:10000}}))};
+  const f=input([a],prices,{feeBps:0,sellTaxBps:{[a]:0},intrabar});
+  const r=run(f);
+  assert.equal(r.strategies.ai.fills.at(-1).side,'sell');
+  assert.equal(r.strategies.equal.drawdown,0,'the buy-and-hold 30 minute closes miss the drop');
+  assert.ok(Math.abs(r.strategies.equal.intrabarDrawdown-.02)<1e-10);
+  assert.ok(Math.abs(r.strategies.ai.intrabarDrawdown-.02)<1e-10,'the gap applies before selling');
+  assert.equal(r.intrabar.openingObserved,3);
+  f.frames[3].quotes[a]={...gap,openVolume:null};
+  const missing=run(f);
+  assert.equal(missing.intrabar.openingObserved,2);
+  assert.equal(missing.intrabar.openingUnverified,1);
+  assert.equal(missing.strategies.ai.intrabarDrawdown,0,'no price is invented for the unverified open');
 });

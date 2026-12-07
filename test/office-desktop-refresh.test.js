@@ -30,3 +30,22 @@ test('a failed refresh does not replay an arrival; confirmed removal does reset 
   await rm(path);await c.refresh();await c.refresh();assert.deepEqual(notices,[uri,uri]);
   await put();await c.refresh();assert.deepEqual(notices,[uri,uri,uri]);
 });
+
+test('in-flight poll cannot replay an old receipt after resubscription',async()=>{
+  const uri='market-desk://office/latest-arrival',notices=[];
+  let read=async()=>({at:'first'});
+  const c=makeOfficeDesktopConnector({readLatest:()=>read(),notify:x=>notices.push(x)});
+  const msg=(method,params)=>c.message({jsonrpc:'2.0',id:1,method,params});
+  await msg('initialize',{protocolVersion:'2025-11-25'});
+  await c.message({jsonrpc:'2.0',method:'notifications/initialized'});
+  await msg('resources/subscribe',{uri});
+  let release;
+  read=()=>new Promise(resolve=>{release=resolve;});
+  const pending=c.refresh();
+  await msg('resources/unsubscribe',{uri});
+  read=async()=>({at:'latest'});
+  await msg('resources/subscribe',{uri});
+  release({at:'first'});await pending;await c.refresh();
+  assert.equal(notices.length,0);
+  read=async()=>({at:'new'});await c.refresh();assert.equal(notices.length,1);
+});

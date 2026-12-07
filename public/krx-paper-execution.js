@@ -1,7 +1,17 @@
 // Shared browser/CLI paper execution. No price or liquidity is inferred from other candles.
 const minute=60000, offset=9*60*minute, clock=/^(?:[01]\d|2[0-3]):[0-5]\d$/;
-export const krxPaperTime=value=>typeof value==='string'&&/(?:Z|[+-]\d{2}:\d{2})$/.test(value)?Date.parse(value):NaN;
+const evidenceTime=/^(\d{4}-\d{2}-\d{2})T(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d{1,3})?)?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)$/;
+export function krxPaperTime(value) {
+  const match=typeof value==='string'&&evidenceTime.exec(value);
+  if(!match||match[0]!==value) return NaN;
+  // Date.parse may roll February 30 into March. Check the original calendar
+  // date independently of the supplied UTC offset before accepting evidence.
+  const midnight=Date.parse(match[1]+'T00:00:00Z');
+  if(!Number.isFinite(midnight)||new Date(midnight).toISOString().slice(0,10)!==match[1]) return NaN;
+  return Date.parse(value);
+}
 export const krxPaperDay=stamp=>new Date(stamp+offset).toISOString().slice(0,10);
+export const krxPaperFillPriceBasis=Object.freeze({price:"slippage-adjusted-cost-equivalent",referencePrice:"input-opening-print",actualExecution:false});
 export const krxPaperPrice=n=>Number.isSafeInteger(n)&&n>0&&n<=100000000;
 export const krxPaperRate=n=>Number.isSafeInteger(n)&&n>=0&&n<=1000;
 export const krxPaperObject=x=>x!==null&&typeof x==='object'&&!Array.isArray(x);
@@ -18,7 +28,8 @@ export function krxReplaySession(at,sessions) {
     if(weekday===0||weekday===6) return null;
     entry={open:'09:00',close:'15:30'};
   }
-  if(!krxPaperObject(entry)||!clock.test(entry.open)||!clock.test(entry.close)) return null;
+  if(!krxPaperObject(entry)||typeof entry.open!=='string'||typeof entry.close!=='string'||
+     !clock.test(entry.open)||!clock.test(entry.close)) return null;
   const open=Date.parse(date+'T'+entry.open+':00+09:00'),close=Date.parse(date+'T'+entry.close+':00+09:00');
   return open>=midnight&&close>open?{open,close}:null;
 }

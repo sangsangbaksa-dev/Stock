@@ -28,3 +28,16 @@ test('scheduled browser signals and replays enforce the local writer lifecycle a
   assert.equal(buildOfficeTerminal(reduceOffice(legitimate.events,{run:'run-1',now:Date.parse(at)})).watchCount,0);
   for(const row of rejected) assert.equal(replay([...accepted,row]),null);
 });
+
+test('an inadmissible receipt cannot be laundered into a scheduled start by browser import',()=>{
+  const good=signal('scheduled-urgent','start');
+  const bad=[{...good,target:'risk-juror'},{...good,target:null},{...good,run:[run]},
+    {...good,run:1234567890123456},{...good,kind:['start']},{...good,role:'risk-juror',kind:['start']}];
+  for(const candidate of bad){
+    assert.equal(validOfficeEvent(candidate),null);
+    const actual=snapshot([candidate]);
+    assert.deepEqual(actual.events,[],'an impossible receipt must not light up a desk');
+    assert.equal(replay([good,candidate]),null,'an invalid file must not be partially accepted');
+  }
+  assert.deepEqual(snapshot([good]).events,[good]);
+});

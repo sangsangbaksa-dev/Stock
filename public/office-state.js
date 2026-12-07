@@ -22,7 +22,8 @@ export function readOfficeSnapshot(raw) {
   const ceiling=raw.serverAt?Date.parse(raw.serverAt)+5000:Infinity;
   const events=[];
   for(const row of raw.events){
-    if(!row||!officeRole.has(row.role)||!Object.hasOwn(eventLabels,row.kind)||!iso(row.at)||!currentId.test(row.run??'')||
+    if(!row||!officeRole.has(row.role)||typeof row.kind!=='string'||!Object.hasOwn(eventLabels,row.kind)||!iso(row.at)||
+      typeof row.run!=='string'||!currentId.test(row.run)||(row.kind!=='handoff'&&row.target!==undefined)||
       Date.parse(row.at)>ceiling||(scheduledRole(row.role)&&!scheduledKinds.has(row.kind))||
       (row.kind==='handoff'&&(!officeRole.has(row.target)||scheduledRole(row.target)||row.role===row.target)))continue;
     if(row.actor!==undefined&&(typeof row.actor!=='string'||!actorId.test(row.actor)||row.role==='session'||row.role.startsWith('scheduled-')))continue;
