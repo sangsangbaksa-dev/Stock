@@ -9,6 +9,7 @@ import {budgetPlan,budgetTier,observedUsage,dailyUsage} from '../public/krx-budg
 import {claimKrxBudget,checkKrxBudgetClaim,readKrxBudgetStatus,startKrxManualUrgent} from '../lib/krx-budget-store.js';
 
 import {krxEntryPolicy} from '../lib/krx-universe.js';
+import {priceOrigin} from '../public/trade-case.js';
 import {runKrxScreenedAutomatic} from '../lib/krx-auto.js';
 import {runKrxAutoCycle} from '../lib/krx-auto-cycle.js';
 import {krxSessionWindow} from '../lib/krx-feed.js';
@@ -82,8 +83,15 @@ test('claims are packet-bound and require fresh usage before the next claim in a
   const folder=await mkdtemp(join(tmpdir(),'stock-budget-'));
   const usage=join(folder,'2026-12-03-usage.json');
   await install(folder);
-  const p=packet(),raw=JSON.stringify(p);
-  const changed={...p.draft,rows:[{...p.draft.rows[7],route:'debate',targetBps:100}]};
+  const p=packet(), row=p.draft.rows[7], symbol=row.symbol, day='2026-12-03', filingId='20261203000001';
+  row.listingMarket='KOSPI';
+  p.universe={dates:{KOSPI:day}};
+  p.entryEligibility={[symbol]:{policy:krxEntryPolicy,market:'KOSPI',group:'ST',day,block:null}};
+  p.priceEvidenceIds={[symbol]:priceOrigin(symbol)};
+  p.independentEvidence={[symbol]:[{symbol,source:'OpenDART',id:'krx:opendart:'+filingId,filingId,publishedDate:day,
+    observedAt:row.quoteAt,title:'합성 공시',url:'https://dart.fss.or.kr/dsaf001/main.do?rcpNo='+filingId}]};
+  const raw=JSON.stringify(p);
+  const changed={...p.draft,rows:[{...row,route:'debate',targetBps:100}]};
   try {
     await assert.rejects(checkKrxBudgetClaim(folder,raw,changed),/검토권/);
     assert.equal((await claimKrxBudget(folder,raw,'full',now)).mode,'observe');

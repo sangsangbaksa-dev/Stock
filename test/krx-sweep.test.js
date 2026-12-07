@@ -5,9 +5,10 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {planKrxPortfolio,krxPortfolioBaseline} from '../public/krx-sweep.js';
 import {budgetPlan,krxBudgetId} from '../public/krx-budget.js';
-import {krxBarMs,krxReviewPolicy} from '../public/trade-case.js';
+import {krxBarMs,krxReviewPolicy,priceOrigin} from '../public/trade-case.js';
 import {validateKrxTargets} from '../public/krx-result.js';
 import {runKrxAutomatic} from '../lib/krx-auto.js';
+import {krxEntryPolicy} from '../lib/krx-universe.js';
 import {claimKrxBudget,checkKrxBudgetClaim} from '../lib/krx-budget-store.js';
 
 const now=new Date('2026-12-04T00:32:01Z');
@@ -110,7 +111,17 @@ test('automatic runner records no second route when urgent capacity is exhausted
 
 test('manual claim screens six but validates no more than five and rechecks the positions file',async()=>{
   const folder=await mkdtemp(join(tmpdir(),'stock-debate-recheck-')),day='2026-12-04';
-  const raw=JSON.stringify(make());
+  const p=make(),proven=symbols.slice(0,5);
+  for (const row of p.draft.rows) row.listingMarket='KOSPI';
+  p.universe={dates:{KOSPI:day}};
+  p.entryEligibility=Object.fromEntries(proven.map(symbol=>[symbol,{policy:krxEntryPolicy,market:'KOSPI',group:'ST',day,block:null}]));
+  p.priceEvidenceIds=Object.fromEntries(proven.map(symbol=>[symbol,priceOrigin(symbol)]));
+  p.independentEvidence=Object.fromEntries(proven.map((symbol,i)=>{
+    const filingId='2026120400000'+(i+1);
+    return [symbol,[{symbol,source:'OpenDART',id:'krx:opendart:'+filingId,filingId,publishedDate:day,
+      observedAt:quoteAt,title:'합성 공시',url:'https://dart.fss.or.kr/dsaf001/main.do?rcpNo='+filingId}]];
+  }));
+  const raw=JSON.stringify(p);
   try {
     await writeFile(join(folder,day+'-usage.json'),JSON.stringify(usage));
     await writeFile(join(folder,'positions.json'),JSON.stringify(positions));
