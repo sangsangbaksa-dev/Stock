@@ -884,15 +884,16 @@ export function mountOfficeScene(host,{onSelect,onInspect}={}){
   const down=new Set(),listeners=[],listen=(n,e,fn,op)=>{n.addEventListener(e,fn,op);listeners.push(()=>n.removeEventListener(e,fn,op));};
   // Move the actual controls, not a visual copy: touch, keyboard and screen readers
   // encounter one set of controls in the same order. Only change layout at the breakpoint.
-  const phoneControls=win.matchMedia?.('(max-width: 650px) and (pointer: coarse)');
+  const phoneControls=win.matchMedia?.('(max-width: 650px) and (pointer: coarse), (max-height: 540px) and (orientation: landscape) and (pointer: coarse)');
   function placeWalkTools(){
     const next=phoneControls?.matches?floorTools:monitorPane;
+    root.classList.toggle("md-at-touch-dock",!!phoneControls?.matches);
     if(walkTools.nextElementSibling===next)return;
     const active=doc.activeElement,restore=walkTools.contains(active);
     root.insertBefore(walkTools,next);
     if(restore)active.focus({preventScroll:true});
   }
-  if(phoneControls?.matches)placeWalkTools();
+  placeWalkTools();
   if(phoneControls?.addEventListener)listen(phoneControls,'change',placeWalkTools);
   function revealPhoneDock(){
     if(!phoneControls?.matches)return;

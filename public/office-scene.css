@@ -97,12 +97,13 @@
 
 /* A local, in-flow movement dock: keep the entire map and sightline unobstructed.
    Gutters retain ordinary document scrolling; only the controls capture motion. */
-@media(max-width:650px) and (pointer:coarse){
-  .md-atelier-stage.md-at-first{height:clamp(235px,min(86vw,63svh),460px)}
-  .md-atelier-walk-tools{width:100%;max-width:none;padding:6px 9px;gap:4px;
-    border-block:1px solid #43584b;background:#1b2b23}
-  .md-atelier-walk-tools .md-at-jump{border-inline-start:2px solid #c0b387;color:#f7e7b9}
+.md-at-touch-dock .md-atelier-stage.md-at-first{height:clamp(235px,min(86vw,63svh),460px)}
+@media (max-height:540px) and (orientation:landscape){
+  .md-at-touch-dock .md-atelier-stage.md-at-first{max-height:calc(100svh - 112px)}
 }
+.md-at-touch-dock .md-atelier-walk-tools{width:100%;max-width:none;padding:6px 9px;gap:4px;
+    border-block:1px solid #43584b;background:#1b2b23}
+.md-at-touch-dock .md-atelier-walk-tools .md-at-jump{border-inline-start:2px solid #c0b387;color:#f7e7b9}
 
 /* Architectural model backdrop, not market data or a generic panoramic image. */
 .md-atelier-stage.md-at-exterior{background:linear-gradient(180deg,#718d9b 0%,#b3c4c2 44%,#d9c9ae 67%,#b3b19c 100%)}
