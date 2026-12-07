@@ -25,18 +25,22 @@ test('unsupported WebGL reports it once with no animation or canvas mutation',()
   assert.deepEqual(reasons,['webgl-unavailable']);assert.equal(c.width,320);assert.equal(c.height,180);
 });
 const driver=process.env.MARKET_DESK_PLAYWRIGHT_MODULE;
-test('WebGL pixels: storey interior, actor occlusion both directions, upload reuse and context loss',{skip:!driver,timeout:45_000},async t=>{
+async function openTestCanvas(t){
   const {chromium}=await import(driver),browser=await chromium.launch({...(process.env.MARKET_DESK_CHROMIUM?{executablePath:process.env.MARKET_DESK_CHROMIUM}:{}),
     args:['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
   t.after(()=>browser.close());
   const page=await browser.newPage(),errors=[],source=await readFile(new URL('../public/office-blender-gpu.js',import.meta.url),'utf8');
   await page.route('**/*',async r=>{
     const url=r.request().url();
-    if(url==='https://office.test/')return r.fulfill({contentType:'text/html',body:'<canvas id="stage" width="80" height="80"></canvas>'});
+    if(url==='https://office.test/')return r.fulfill({contentType:'text/html',body:'<canvas id="stage" width="320" height="240"></canvas>'});
     if(url==='https://office.test/office-blender-gpu.js')return r.fulfill({contentType:'text/javascript',body:source});
     errors.push(url);return r.abort();
   });
   await page.goto('https://office.test/');
+  return {page,errors};
+}
+test('WebGL pixels: storey interior, actor occlusion both directions, upload reuse and context loss',{skip:!driver,timeout:45_000},async t=>{
+  const {page,errors}=await openTestCanvas(t);
   const result=await page.evaluate(async m=>{
     const {createOfficeBlenderGPU}=await import('./office-blender-gpu.js'),stage=document.querySelector('#stage'),reasons=[];
     const gpu=createOfficeBlenderGPU(stage,m,{onUnavailable:r=>reasons.push(r)});
@@ -68,4 +72,68 @@ test('WebGL pixels: storey interior, actor occlusion both directions, upload reu
   assert.equal(interiorStats.dynamicUploads,2);assert.equal(interiorStats.lastTriangles,3);
   assert.equal(result.invalid,false);assert.deepEqual(result.cleared,[0,0,0,0]);assert.equal(result.blank.lastDrawCalls,0);
   assert.deepEqual(result.reasons,['context-lost']);assert.equal(result.afterLoss,false);
+});
+
+test('WebGL directory ink is readable on both faces, hides behind real walls and reuses one atlas',
+  {skip:!driver,timeout:45_000},async t=>{
+  const {page,errors}=await openTestCanvas(t);
+  const m=model();m.palette=['#232c24'];
+  m.floors=m.floors.map(({level})=>({level,positions:[
+    -900,-350,-250,900,-350,-250,900,350,-250,-900,350,-250,
+    -1000,-400,400,0,-400,400,0,400,400,-1000,400,400,
+  ],triangles:[0,1,2,0,0,2,3,0,4,5,6,0,4,6,7,0],interiorTriangleStart:2}));
+  const result=await page.evaluate(async mesh=>{
+    const {createOfficeBlenderGPU}=await import('./office-blender-gpu.js'),canvas=document.querySelector('#stage'),why=[];
+    const gpu=createOfficeBlenderGPU(canvas,mesh,{onUnavailable:r=>why.push(r)});
+    if(!gpu)return {why};
+    const gl=canvas.getContext('webgl'),color='rgb(53, 73, 63)',w=320,h=240;
+    const front={vertices:[[-.9,-.35,.02],[.9,-.35,.02],[.9,.35,.02],[-.9,.35,.02]],color,sign:{floor:1,east:'→'}};
+    const back={vertices:[[.9,-.35,-.02],[-.9,-.35,-.02],[-.9,.35,-.02],[.9,.35,-.02]],color,sign:{floor:1,east:'←'}};
+    const solid=[front,back].map(({vertices,color})=>({vertices,color}));
+    const matrix=(fromFront)=>[fromFront?1:-1,0,0,0,0,1,0,0,0,0,fromFront?-1:1,0,0,0,0,1];
+    function draw(faces,{fromFront=true,interior=false,floors=null}={}){
+      if(!gpu.render({width:w,height:h,projection:matrix(fromFront),interior,
+        floors:floors??[{level:1,offset:0,dynamicFaces:faces}]}))throw Error('directory frame failed: '+why.join(','));
+      const pixels=new Uint8Array(w*h*4);gl.readPixels(0,0,w,h,gl.RGBA,gl.UNSIGNED_BYTE,pixels);return pixels;
+    }
+    function visible(before,after,x0,x1){
+      let count=0;
+      for(let y=80;y<160;y++)for(let x=x0;x<x1;x++){
+        const i=(y*w+x)*4;
+        if(after[i]-before[i]>20&&after[i+1]-before[i+1]>20)count++;
+      }
+      return count;
+    }
+    draw(solid);const cold=gpu.stats;
+    const emptyA=draw(solid),paintedA=draw([front,back]),facing=gpu.stats;
+    const emptyW=draw(solid,{interior:true}),paintedW=draw([front,back],{interior:true});
+    const emptyB=draw(solid,{fromFront:false}),paintedB=draw([front,back],{fromFront:false});
+    // The static back surface is behind the ±.02 boards in the front
+    // view and covers the boards in the reverse view. Omit that storey in
+    // this direct reverse-side check by positioning the reverse face
+    // in front of the back surface.
+    const reverseVisible={...back,vertices:back.vertices.map(([x,y])=>[x,y,-.40])};
+    const emptyR=draw([{vertices:reverseVisible.vertices,color}],{fromFront:false}),
+      paintedR=draw([reverseVisible],{fromFront:false});
+    draw([front,back]);const beforeReuse=gpu.stats;
+    draw([front,back,{vertices:[[.94,-.8,0],[.94,-.7,0],[.98,-.7,0]],color}]);
+    const afterReuse=gpu.stats;
+    const second={...front,sign:{floor:2,east:'→'}};
+    draw(null,{floors:[{level:1,offset:0,dynamicFaces:[front,back]},{level:2,offset:.8,dynamicFaces:[second]}]});
+    const threeSigns=gpu.stats;
+    return {why,cold,facing,beforeReuse,afterReuse,threeSigns,
+      front:visible(emptyA,paintedA,16,304),occludedLeft:visible(emptyW,paintedW,16,155),
+      openRight:visible(emptyW,paintedW,165,304),behind:visible(emptyB,paintedB,16,304),
+      reverse:visible(emptyR,paintedR,16,304),glError:gl.getError()};
+  },m);
+  assert.deepEqual(errors,[]);assert.deepEqual(result.why,[]);
+  assert.equal(result.cold.signTextureUploads,0);assert.equal(result.facing.signTextureUploads,1);
+  assert.equal(result.facing.lastSignDraws,1);assert.equal(result.facing.signUploads,1);
+  assert.ok(result.front>500&&result.reverse>500,JSON.stringify(result));
+  assert.equal(result.occludedLeft,0);assert.equal(result.behind,0);
+  assert.ok(result.openRight>120,JSON.stringify(result));
+  assert.equal(result.afterReuse.signUploads,result.beforeReuse.signUploads);
+  assert.equal(result.afterReuse.dynamicUploads,result.beforeReuse.dynamicUploads+1);
+  assert.equal(result.threeSigns.signTextureUploads,1);assert.equal(result.threeSigns.lastSignDraws,1);
+  assert.equal(result.glError,0);
 });
