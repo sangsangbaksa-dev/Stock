@@ -1,7 +1,7 @@
-:root{color-scheme:dark;--base:#111715;--panel:#18211d;--border:#344239;--text:#f0f2e9;--muted:#bec8ba;--accent:#d4e5c1;--demo:#ffd18a;--error:#ffb0a5}
+:root{color-scheme:dark;--base:#121916;--panel:#1a2420;--border:#3c4b42;--text:#f3f2e9;--muted:#c4cbc0;--accent:#e0d0a5;--demo:#ffd18a;--error:#ffb0a5}
 *{box-sizing:border-box}
 [hidden]{display:none!important}
-body.office-body{margin:0;color:var(--text);background:var(--base);font:16px/1.5 "Pretendard","Noto Sans KR",system-ui,sans-serif}
+body.office-body{margin:0;color:var(--text);background:linear-gradient(135deg,#1f2b25 0,transparent 460px),var(--base);font:16px/1.5 "Pretendard","Noto Sans KR",system-ui,sans-serif}
 .office-body a{color:var(--accent);text-underline-offset:.24em}
 .office-body button,.office-body select{font:inherit;color:inherit}
 .office-body :focus-visible{outline:2px solid #bcffeb;outline-offset:3px}
@@ -15,7 +15,7 @@ body.office-body{margin:0;color:var(--text);background:var(--base);font:16px/1.5
 .office-main{padding-block:clamp(18px,2.2vw,34px) 3.6rem}
 .office-intro{display:flex;align-items:end;justify-content:space-between;flex-wrap:wrap;gap:6px 1rem;margin-bottom:clamp(12px,1.4vw,20px)}
 .office-intro h1{font-weight:720;font-size:clamp(1.8rem,3.45vw,3.1rem);letter-spacing:-.06em;line-height:1.12;margin:.13em 0 .15em}
-.office-intro h1 span{color:#c7b787}.office-intro p{margin:0;color:var(--muted);font-size:clamp(.78rem,1.6vw,.91rem)}
+.office-intro .office-kicker span{color:#d0b784;margin-inline:.24em}.office-intro p{margin:0;color:var(--muted);font-size:clamp(.78rem,1.6vw,.91rem)}
 .office-main .office-kicker,.office-sheet-id{color:#bdcdb7;font:650 .64rem/1.4 ui-monospace,monospace;letter-spacing:.13em;margin:0}
 .office-intro .office-badge{display:inline-flex;align-items:center;gap:7px;max-width:100%;padding:.25rem .6rem;border:1px solid #516050;border-radius:3px;color:#dfe6d8;font-size:.74rem;line-height:1.5}
 .office-badge::before{content:"";flex:none;width:6px;height:6px;border-radius:50%;border:1px solid currentColor}
@@ -23,7 +23,7 @@ body.office-body{margin:0;color:var(--text);background:var(--base);font:16px/1.5
 .office-badge[data-mode=live]::before,.office-badge[data-mode=demo]::before{background:currentColor}
 .office-intro .office-badge[data-mode=demo]{color:var(--demo);border-color:#846b43}
 .office-layout{display:grid;grid-template-columns:minmax(0,2.5fr) minmax(15rem,.95fr);gap:clamp(10px,1.15vw,18px);align-items:start}
-.office-panel{min-width:0;padding:clamp(.7rem,1.25vw,1.1rem);border:1px solid var(--border);border-radius:.55rem;background:var(--panel)}
+.office-panel{min-width:0;padding:clamp(.7rem,1.25vw,1.1rem);border:1px solid var(--border);border-radius:.7rem;background:var(--panel)}
 .office-panel-head{display:flex;align-items:center;justify-content:space-between;gap:.55rem;flex-wrap:wrap;margin-bottom:.7rem}
 .office-panel h2{font-size:clamp(1.05rem,1.7vw,1.3rem);letter-spacing:-.035em;margin:.04rem 0 0}
 .office-sheet-id{color:#a5b5a8;letter-spacing:.07em}
@@ -92,4 +92,21 @@ body.office-body{margin:0;color:var(--text);background:var(--base);font:16px/1.5
 /* On phones, keep the demo's three playback actions together below the view picker. */
 @media(max-width:500px){
   .office-view-bar:has(#office-demo-exit:not([hidden])) .office-controls{grid-column:1/-1;grid-row:2;justify-content:flex-start}
+}
+
+/* Brass directory markers, a quiet reception backdrop, and a single emphasis on the live viewport. */
+.office-intro h1{font-weight:760;letter-spacing:-.05em}
+.office-floor>.office-panel-head,.office-detail>.office-panel-head{min-height:46px;align-items:center}
+.office-floor>.office-panel-head{padding:10px clamp(10px,1.5vw,18px) 9px;margin:0}
+.office-sheet-id{padding:.23rem .52rem;border:1px solid #7e7359;border-radius:4px;color:#f1e1b5;background:#2b2c22;white-space:nowrap}
+.office-detail .office-panel-head{margin-bottom:.35rem}
+.office-detail .office-panel-head>div{display:grid;gap:2px}
+.office-role-detail{background:linear-gradient(100deg,#2d3429,#24322b);border-left-color:#d6bc81}
+.office-floor-note{background:#18231d}
+@media(min-width:1051px){
+  .office-layout{grid-template-columns:minmax(0,1fr) minmax(16rem,27%)}
+}
+@media(max-width:500px){
+  .office-floor>.office-panel-head{gap:5px}
+  .office-floor>.office-panel-head>div{gap:5px 8px;flex-wrap:wrap}
 }

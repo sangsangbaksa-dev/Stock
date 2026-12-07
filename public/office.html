@@ -19,9 +19,9 @@
 </header>
 <main class="office-main">
   <header class="office-intro">
-    <div><p class="office-kicker">MARKET DESK HQ</p>
-       <h1>에이전트 사무실<span>.</span></h1>
-       <p>층을 골라 좌석을 살펴보고, 터미널에서 활동 기록을 확인하세요.</p></div>
+    <div><p class="office-kicker">MARKET DESK <span aria-hidden="true">/</span> 본사</p>
+       <h1>에이전트 사무실</h1>
+       <p>건물과 좌석은 3D에서, 확인된 활동은 분석 터미널에서 볼 수 있어요.</p></div>
     <p class="office-badge" id="office-mode" data-mode="waiting">연결 대기</p>
   </header>
   <div class="office-view-bar">
@@ -49,19 +49,19 @@
   <div id="office-terminal" class="office-terminal" role="region" aria-label="분석 터미널" hidden></div>
   <div class="office-layout" id="office-scene-view">
     <section class="office-panel office-floor" aria-labelledby="office-floor-title">
-      <div class="office-panel-head"><div><p class="office-kicker">BUILDING VIEW</p><h2 id="office-floor-title">회사 둘러보기</h2></div><span class="office-sheet-id" aria-hidden="true">HQ · 01—03</span>
+      <div class="office-panel-head"><div><p class="office-kicker">공간 안내</p><h2 id="office-floor-title">사옥 둘러보기</h2></div><span class="office-sheet-id">1–3층</span>
       </div>
       <div class="office-scene-wrap" id="office-scene" aria-label="3D 에이전트 좌석과 역할"></div>
-      <p class="office-caption office-floor-note">1인칭으로 걸어서 층을 둘러볼 수 있습니다. 움직임은 활동 신호를 나타내며, 실제 대화나 주문 내용은 표시하지 않습니다.</p>
+      <p class="office-caption office-floor-note">1인칭으로 걸어서 층을 둘러볼 수 있습니다. 인물의 이동은 연출이며 실제 활동은 신호 기록에서 확인하세요.</p>
     </section>
     <aside class="office-panel office-detail" aria-labelledby="office-detail-title">
-      <div class="office-panel-head"><div><p class="office-kicker">ROLE DIRECTORY</p><h2 id="office-detail-title">역할과 상태</h2></div></div>
+      <div class="office-panel-head"><div><p class="office-kicker">직원 안내</p><h2 id="office-detail-title">좌석과 역할</h2></div></div>
       <div class="office-role-detail"><h3 id="office-role-title">Claude Code 세션</h3><p id="office-role-model"></p><p id="office-role-task"></p></div>
       <ul class="office-roles" id="office-roles" aria-label="역할 선택"></ul>
     </aside>
     <section class="office-panel office-chat" id="office-chat" aria-label="사무실 채팅"></section>
     <section class="office-panel office-timeline" aria-labelledby="office-log-title">
-      <div class="office-panel-head"><div><p class="office-kicker">RUN LOG</p><h2 id="office-log-title">활동 타임라인</h2></div>
+      <div class="office-panel-head"><div><p class="office-kicker">관측 기록</p><h2 id="office-log-title">활동 타임라인</h2></div>
         <div class="office-logs-controls">
           <label>이벤트 <select id="office-filter"><option value="">전체</option><option value="work">작업</option><option value="handoff">인계</option><option value="error">오류</option></select></label>
         </div></div>
