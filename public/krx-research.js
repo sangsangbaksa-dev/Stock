@@ -27,7 +27,7 @@ const ordered=(a,b)=>a<b?-1:a>b?1:0;
 const validCost=n=>rate(n)&&n<=MAX_COST;
 const modes=['fixed','momentum','matched','filtered'];
 
-function validate(input) {
+function validate(input,asOf) {
   const {initialKrw,feeBps,slippageBps,participationBps,sessions,calendar,holdoutStart,source,inputKind}=input??{};
   if(!Number.isSafeInteger(initialKrw)||initialKrw<10000||initialKrw>1e12||
     !validCost(feeBps)||!validCost(slippageBps)||feeBps+slippageBps===0||
@@ -46,6 +46,12 @@ function validate(input) {
   const cutoff=openDates.indexOf(holdoutStart);
   if(cutoff<LOOKBACK||sessions.length-cutoff<MIN_HOLDOUT)
     throw Error('평가 시작일 전 63거래일, 이후 최소 40거래일을 지정하세요.');
+  // Historical input cannot contain a session whose KST close is still ahead.
+  // A local clock is a sanity check, not proof of exchange data provenance.
+  const finalSession=krxReplaySession(dayStamp(last),calendar);
+  if(inputKind==='historical-unverified'&&finalSession&&
+    (!Number.isFinite(asOf)||finalSession.close>asOf))
+    throw Error('과거 자료는 한국시간 기준 장 마감이 지난 거래일까지 입력하세요.');
   let quoteRows=0,rosterRows=0;
   for(const row of sessions){
     if(!krxReplaySession(dayStamp(row.date),calendar)||!object(row.quotes)||!object(row.universe))
@@ -82,6 +88,8 @@ function candidates(sessions,i) {
     const avg=mean(moves), vol=Math.sqrt(mean(moves.map(r=>(r-avg)**2))*252);
     ranked.push({symbol,sector:cleanIndustryLabel(info.sector).toLowerCase(),momentum,up,vol});
   }
+  // Every basket shares the signal-period rank and deterministic tie-break.
+  ranked.sort((a,b)=>b.momentum-a.momentum||ordered(a.symbol,b.symbol));
   const breadth=ranked.length?ranked.filter(x=>x.up).length/ranked.length:null;
   const completeness=eligible.length?ranked.length/eligible.length:0;
   return {ranked,breadth,completeness,eligible:eligible.length};
@@ -90,7 +98,7 @@ function candidates(sessions,i) {
 function basket(candidates,filtered,limit=10){
   const weights=new Map(), counts=new Map();
   if(limit===0) return weights;
-  for(const x of [...candidates].sort((a,b)=>b.momentum-a.momentum||ordered(a.symbol,b.symbol))){
+  for(const x of candidates){
     if(filtered&&(!x.up||x.vol>0.45||x.momentum<=0)) continue;
     const used=counts.get(x.sector)||0;
     if(used>=3) continue;
@@ -105,17 +113,22 @@ const createBook=initial=>({cash:initial,positions:new Map(),marks:new Map(),cos
   current:initial,peak:initial,drawdown:0,blocked:0,partial:0,unmarked:0,paused:false,markedAt:null,
   stockWeightSum:0,zeroStockCloses:0});
 
-function action(book,weights,session,row,config,signalDate,signalUniverse,stress) {
+function action(book,weights,session,row,config,signalDate,stress) {
   if(book.paused) return;
   const relevant=[...new Set([...book.positions.keys(),...weights.keys()])];
-  if(relevant.some(s=>row.quotes[s]?.corporateAction)) {book.paused=true;return;}
+  // An unresolved action on a held name can break valuation. An action on
+  // an unowned buy candidate prevents that round's fills, not all future marks.
+  if([...book.positions.keys()].some(s=>row.quotes[s]?.corporateAction)) {book.paused=true;return;}
+  if(relevant.some(s=>row.quotes[s]?.corporateAction)) {book.blocked++;return;}
   // The sell-rate is observed for the execution day, even for a name removed from the roster.
   if(relevant.some(s=>!row.universe[s]||weights.has(s)&&row.universe[s].state!=='eligible')) {book.blocked++;return;}
   const multiplier=stress?2:1;
   const result=rebalanceKrxPaper(book,weights,{open:session.open,quotes:row.quotes},{
     ...config,feeBps:config.feeBps*multiplier,slippageBps:config.slippageBps*multiplier,
     sellTaxBps:Object.fromEntries(relevant.map(s=>[s,row.universe[s].sellTaxBps*multiplier])),
-    sectors:new Map(relevant.map(s=>[s,cleanIndustryLabel((signalUniverse[s]??row.universe[s]).sector).toLowerCase()])),
+    // The target basket is already frozen at the previous close. Apply the
+    // opening roster only as an entry constraint, including to surviving holdings.
+    sectors:new Map(relevant.map(s=>[s,cleanIndustryLabel(row.universe[s].sector).toLowerCase()])),
   },{reason:'decision',decisionAt:krxReplaySession(dayStamp(signalDate),config.calendar).close});
   if(result==='missing'||result==='unfilled') book.blocked++;
   if(result==='partial') book.partial++;
@@ -131,14 +144,44 @@ function metrics(book,initialKrw,simDate,commonFrames) {
     reconciled:reconcileKrxPaper(book,initialKrw)};
 }
 
-export function packKrxResearch(input) {
+// Pre-specified pair: same planned entry count and weight, same clock and
+// cost assumptions. This is a diagnostic gap, never factor-adjusted alpha.
+export function compareKrxResearchPair(variants,{sessions,commonFrames,evaluated,skipped}) {
+  const commonIssues=[];
+  if(!sessions||commonFrames!==sessions)commonIssues.push('incomplete-common-closes');
+  if(!evaluated||skipped)commonIssues.push('incomplete-selection');
+  const comparableRows=[1,2].map(multiplier=>{
+    const left=variants['filtered-'+multiplier],right=variants['matched-'+multiplier];
+    const reasons=[...commonIssues];
+    if(!left||!right||[left,right].some(v=>v.paused||v.blockedRounds||v.partialRounds||!v.latestCommon||!v.reconciled))
+      reasons.push('execution-unverified');
+    if(!left?.fills||!right?.fills)reasons.push('no-observed-fills');
+    const finite=[left?.returnPct,right?.returnPct,left?.meanStockWeightPct,right?.meanStockWeightPct,left?.costKrw,right?.costKrw].every(Number.isFinite);
+    if(!finite&&!reasons.length)reasons.push('comparison-value-missing');
+    const values=!reasons.length&&finite?{
+      netGapPp:left.returnPct-right.returnPct,
+      stockExposureGapPp:left.meanStockWeightPct-right.meanStockWeightPct,
+      costGapKrw:left.costKrw-right.costKrw,
+    }:null;
+    return {multiplier,reasons,values};
+  });
+  let costAgreement='insufficient';
+  if(comparableRows.every(row=>row.values)){
+    const sign=value=>Math.abs(value)<0.005?0:Math.sign(value);
+    const [base,stress]=comparableRows.map(row=>sign(row.values.netGapPp));
+    costAgreement=base===0&&stress===0?'both-near-zero':!base||!stress?'one-near-zero':base===stress?'same-direction':'direction-changes';
+  }
+  return {benchmark:'matched',variant:'filtered',costAgreement,rows:comparableRows};
+}
+
+export function packKrxResearch(input,{asOf=Date.now()}={}) {
   const restored=restoreKrxResearch(input);
-  validate(restored);
+  validate(restored,asOf);
   return compactValidatedKrxResearch(restored);
 }
 
-export function compareKrxResearch(input) {
-  const config=validate(restoreKrxResearch(input)),{sessions,cutoff,calendar,initialKrw}=config;
+export function compareKrxResearch(input,{asOf=Date.now()}={}) {
+  const config=validate(restoreKrxResearch(input),asOf),{sessions,cutoff,calendar,initialKrw}=config;
   const books=Object.fromEntries([1,2].flatMap(n=>modes.map(m=>[m+'-'+n,createBook(initialKrw)])));
   let lastWeek=null, commonFrames=0, skipped=0, weakBreadth=0, weakCoverage=0, totalRounds=0;
   let simDate=null, period=null, previousShared=null;
@@ -168,10 +211,10 @@ export function compareKrxResearch(input) {
         const matched=basket(data.ranked,false,filtered.size);
         for(const n of [1,2]){
           const base=books['fixed-'+n];
-          if(totalRounds===1) action(base,momentum,session,row,config,signal.date,signal.universe,n===2);
-          action(books['momentum-'+n],momentum,session,row,config,signal.date,signal.universe,n===2);
-          action(books['matched-'+n],matched,session,row,config,signal.date,signal.universe,n===2);
-          action(books['filtered-'+n],filtered,session,row,config,signal.date,signal.universe,n===2);
+          if(totalRounds===1) action(base,momentum,session,row,config,signal.date,n===2);
+          action(books['momentum-'+n],momentum,session,row,config,signal.date,n===2);
+          action(books['matched-'+n],matched,session,row,config,signal.date,n===2);
+          action(books['filtered-'+n],filtered,session,row,config,signal.date,n===2);
         }
       }
     }
@@ -202,9 +245,11 @@ export function compareKrxResearch(input) {
   const onlySynthetic=config.inputKind==='synthetic';
   const status=onlySynthetic?'synthetic-only':commonFrames<holdoutSessions||weakCoverage||!totalRounds||
     Object.values(books).some(b=>b.paused||b.blocked||b.partial)||books['fixed-1'].fills.length===0||books['fixed-2'].fills.length===0?'incomplete':'historical-unverified';
-  return {kind:'paper-research',status,source:config.source,holdout:{start:sessions[cutoff].date,end:simDate,
-    sessions:holdoutSessions,commonFrames},rounds:{evaluated:totalRounds,skipped,weakBreadth,weakCoverage},
-    variants:Object.fromEntries(bookEntries.map(([id,book])=>[id,metrics(book,initialKrw,simDate,commonFrames)])),
+  const holdout={start:sessions[cutoff].date,end:simDate,sessions:holdoutSessions,commonFrames};
+  const rounds={evaluated:totalRounds,skipped,weakBreadth,weakCoverage};
+  const variants=Object.fromEntries(bookEntries.map(([id,book])=>[id,metrics(book,initialKrw,simDate,commonFrames)]));
+  return {kind:'paper-research',status,source:config.source,holdout,rounds,variants,
+    paired:compareKrxResearchPair(variants,{...holdout,...rounds}),
     monthly:months.map(({anchor,ending,previousSession,...period})=>{
       const complete=period.commonFrames===period.sessions&&ending?.date===period.lastDate&&
         (previousSession===null||anchor?.date===previousSession);
@@ -216,6 +261,7 @@ export function compareKrxResearch(input) {
     limitations:['실주문 없음. 성과 우위나 원금 보전을 판정하지 않습니다.',
       '선행 63거래일은 신호에만 쓰고 평가 수익률에는 넣지 않습니다.',
       '시가 체결량이 없거나 기업행사를 확인할 수 없으면 체결하지 않습니다.',
+      '수량은 입력 시가를 본 뒤 산출하는 모의 가정입니다. 같은 시가 단일가에 미리 그 수량을 냈거나 결제됐다는 증거가 아닙니다.',
       '모든 전략의 가격을 확인한 공통 종가만 평가하며 장중 저점은 포함하지 않습니다.',
       '편입 수 대조군은 선별 당시 목표 비중만 맞춥니다. 실제 체결량과 보유 비중은 달라질 수 있습니다.',
       '월별 수익률은 공통 종가가 모두 있고 직전 거래일 기준값이 있을 때만 표시합니다.',

@@ -83,3 +83,15 @@ test('guide headings have deterministic Korean fragments without duplicate IDs',
   assert.ok(body.childNodes.every(el=>el.tabIndex===-1));
   assert.equal(new Set(sections.filter(el=>el.id).map(el=>el.id)).size,sections.filter(el=>el.id).length);
 });
+
+
+test('public guide separates office visuals, intentional local arrival and paid provider processing',()=>{
+  assert.match(guide,/휴식 연출.*Claude 작업 기록이 아닙니다/);
+  const arrival=textFor(section('같은 PC에서 로비 입장 확인'));
+  assert.match(arrival,/입장 기록은 기본적으로 꺼져 있습니다/);
+  assert.match(arrival,/공개 페이지 방문이나 새로고침은 입장으로 기록하지 않습니다/);
+  assert.match(arrival,/새 채팅을 자동으로 시작하지는 않습니다/);
+  assert.match(arrival,/별도 설정과 API 키.*별도 요금/);
+  const normal=textFor(section('일반 심층 검토의 단계별 종료 조건'));
+  assert.match(normal,/공식 공시를 함께 확인한 후보가 없으면.*검토권도 예약하지 않는다/);
+});

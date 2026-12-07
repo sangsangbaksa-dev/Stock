@@ -1,0 +1,64 @@
+// Optional browser check: input, output and requests stay on a local fixture.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createServer} from 'node:http';
+import {once} from 'node:events';
+import {readFile} from 'node:fs/promises';
+import {makeKrxResearchDemo} from '../public/krx-research-demo.js';
+const driver=process.env.MARKET_DESK_PLAYWRIGHT_MODULE;
+
+test('research flags synthetic gaps and then clears warnings on a complete run', {skip:!driver,timeout:30_000},async t=>{
+  const calls=[], mime={js:'text/javascript',html:'text/html',css:'text/css'};
+  const server=createServer(async(req,res)=>{
+    calls.push([req.method,req.url]);
+    const file=req.url?.slice(1);
+    if(req.method!=='GET'||!/^[a-z0-9-]+\.(js|html|css)$/.test(file))return res.writeHead(404).end();
+    const bytes=await readFile(new URL('../public/'+file,import.meta.url)).catch(()=>null);
+    if(!bytes)return res.writeHead(404).end();
+    res.writeHead(200,{'Content-Type':mime[file.split('.').at(-1)]}).end(bytes);
+  });
+  server.listen(0,'127.0.0.1');await once(server,'listening');
+  t.after(()=>new Promise(resolve=>server.close(resolve)));
+  const {chromium}=await import(driver);
+  const browser=await chromium.launch({headless:true,...(process.env.MARKET_DESK_CHROMIUM?{executablePath:process.env.MARKET_DESK_CHROMIUM}:{})});
+  t.after(()=>browser.close());
+  for(const width of [320,1440]){
+    const context=await browser.newContext({viewport:{width,height:740}});
+    try{
+      const page=await context.newPage(), errors=[];
+      page.on('pageerror',e=>errors.push(e.message));
+      await page.goto('http://127.0.0.1:'+server.address().port+'/research.html');
+      const data=makeKrxResearchDemo();
+      // Holdout day 63 offers no opening trades; remove another close after
+      // the momentum baskets are established, then render a complete fixture.
+      for(const q of Object.values(data.sessions[63].quotes))q.openVolume=0;
+      for(const q of Object.values(data.sessions[79].quotes))q.close=null;
+      await page.locator('#research-file').setInputFiles({name:'fixture.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(data))});
+      const quality=page.locator('#research-quality');
+      await quality.waitFor({state:'visible'});
+      assert.match(await quality.innerText(),/공통 종가만 반영.*미체결.*첫 바스켓이 체결되지 않아/);
+      assert.match(await page.locator('#research-pair').innerText(),/비교 보류.*공통 종가 누락/s);
+      assert.match(await page.locator('#research-sample').innerText(),/가상 자료 · 실적 아님/);
+      const complete=makeKrxResearchDemo();
+      complete.feeBps=1;complete.slippageBps=0;
+      for(const day of complete.sessions)for(const item of Object.values(day.universe))item.sellTaxBps=0;
+      await page.locator('#research-file').setInputFiles({name:'complete.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(complete))});
+      await page.locator('#research-output').waitFor({state:'visible'});
+      assert.equal(await quality.isVisible(),false);
+      assert.equal(await page.getByText(/순수익률 차이/).count(),2);
+      assert.equal(await page.getByText(/평균 주식 비중 차이/).count(),2);
+      assert.equal(await page.locator('#research-results article').count(),8);
+      const shift=date=>'2990'+date.slice(4);
+      complete.inputKind='historical-unverified';
+      complete.calendar=Object.fromEntries(Object.entries(complete.calendar).map(([date,hours])=>[shift(date),hours]));
+      complete.holdoutStart=shift(complete.holdoutStart);
+      for(const day of complete.sessions)day.date=shift(day.date);
+      await page.locator('#research-file').setInputFiles({name:'future.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(complete))});
+      await page.getByText(/과거 자료는 한국시간 기준 장 마감/).waitFor();
+      assert.equal(await page.locator('#research-output').isVisible(),false);
+      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+      assert.deepEqual(errors,[]);
+    }finally{await context.close();}
+  }
+  assert.ok(calls.every(([method,url])=>method==='GET'&&!url.startsWith('/api/')));
+});

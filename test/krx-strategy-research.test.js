@@ -162,3 +162,52 @@ test('matched momentum shares the same entry count and risk-off cash policy with
   assert.equal(out.variants['filtered-1'].reconciled,true);
   assert.notEqual(out.variants['matched-1'].returnPct,out.variants['filtered-1'].returnPct);
 });
+
+test('weekly ranking keeps a full 63-close history and stable ties regardless of input key order',()=>{
+  const mixed=fixture();
+  // Earliest required close affects only the first round; an invalid later
+  // close also changes eligibility even when that value is outside the 20-day trend.
+  for(const symbol of ['001000','001001','001002','001003'])mixed.sessions[0].quotes[symbol].signalClose=null;
+  const first=compareKrxResearch(mixed);
+  assert.equal(first.rounds.skipped,1);
+  assert.equal(first.rounds.weakCoverage,1);
+  assert.ok(first.rounds.evaluated>0);
+
+  const tied=fixture();
+  for(const [i,day] of tied.sessions.entries()) for(const q of Object.values(day.quotes)){
+    q.signalClose=20000+i*45; // Tie on signal; execution quotes remain different.
+  }
+  const reversed={...tied,sessions:tied.sessions.map(row=>({...row,
+    universe:Object.fromEntries(Object.entries(row.universe).reverse()),
+    quotes:Object.fromEntries(Object.entries(row.quotes).reverse()),
+  }))};
+  assert.deepEqual(compareKrxResearch(reversed),compareKrxResearch(tied));
+});
+
+test('an execution-day corporate action on an unowned candidate blocks the round, not future valuation',()=>{
+  const data=fixture(), first=data.sessions[63];
+  first.quotes['001011'].corporateAction=true;
+  const result=compareKrxResearch({...data,inputKind:'historical-unverified'});
+  assert.equal(result.status,'incomplete');
+  assert.equal(result.holdout.commonFrames,result.holdout.sessions);
+  assert.equal(result.variants['fixed-1'].fills,0,'the fixed basket never retries its missed first entry');
+  assert.equal(result.variants['fixed-1'].blockedRounds,1);
+  assert.equal(result.variants['momentum-1'].blockedRounds,1);
+  assert.ok(result.variants['momentum-1'].fills>0,'a later planned round can fill');
+  assert.ok(Object.values(result.variants).every(v=>!v.paused&&v.latestCommon));
+});
+
+
+test('past-data runs and packing refuse a session before its stated KST close',async()=>{
+  const {packKrxResearch}=await import('../public/krx-research.js');
+  const input=fixture(), last=input.sessions.at(-1).date;
+  input.calendar[last].close='14:45'; // Use the supplied early close, not a hard-coded 15:30.
+  const historical={...input,inputKind:'historical-unverified'};
+  const close=Date.parse(last+'T14:45:00+09:00');
+  for(const f of [packKrxResearch,compareKrxResearch]){
+    assert.throws(()=>f(historical,{asOf:close-1}),/장 마감이 지난 거래일/);
+    assert.doesNotThrow(()=>f(historical,{asOf:close}));
+    assert.doesNotThrow(()=>f(input,{asOf:close-60000}));
+  }
+  assert.throws(()=>compareKrxResearch(packKrxResearch(historical,{asOf:close}),{asOf:close-1}),/장 마감이 지난 거래일/);
+});

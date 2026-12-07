@@ -5,6 +5,7 @@ import {mkdir,mkdtemp,readFile,readdir,rm,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
+import {pinKrxIndependentEvidence} from '../lib/krx-manual-proof.js';
 import {krxEntryPolicy} from '../lib/krx-universe.js';
 import {parseFlowImport} from '../public/flow-observation.js';
 import {krxBudgetId} from '../public/krx-budget.js';
@@ -19,11 +20,18 @@ const keyed=fn=>Object.fromEntries(symbols.map(s=>[s,fn(s)]));
 const positions=keyed(()=>800), cost=20;
 const draft={version:1,market:'KRX',reviewPolicy:krxReviewPolicy,state:'complete',checkedAt,nextAt:null,
   rows:symbols.map(symbol=>({symbol,currentBps:positions[symbol],listingMarket:'KOSPI',route:'skip',quoteAt,sources:[]}))};
+const currentMaterial=symbols.map((symbol,i)=>{
+  const filingId=day.replaceAll('-','')+String(i+1).padStart(6,'0');
+  return {filingId,symbol,corpCode:String(i+1).padStart(8,'0'),publishedDate:day,
+    title:'합성 OpenDART 공시',url:'https://dart.fss.or.kr/dsaf001/main.do?rcpNo='+filingId};
+});
+const independentEvidence=pinKrxIndependentEvidence(draft.rows,[{version:1,source:'OpenDART',complete:true,
+  day,checkedAt:quoteAt,currentMaterial}],quoteAt);
 const packet={mode:'full',reviewPolicy:krxReviewPolicy,budgetPolicy:krxBudgetId,draft,review:symbols,
   portfolioBaseline:krxPortfolioBaseline(positions,null),universe:{dates:{KOSPI:day}},
   entryEligibility:keyed(()=>({policy:krxEntryPolicy,market:'KOSPI',group:'ST',day,block:null})),
   facts:symbols.map(symbol=>({symbol,fresh:true,move:.02})),daily:symbols.map(symbol=>({symbol,sessions:24})),
-  priceEvidenceIds:keyed(priceOrigin),roundTripCostBps:keyed(()=>cost)};
+  priceEvidenceIds:keyed(priceOrigin),independentEvidence,roundTripCostBps:keyed(()=>cost)};
 const alternative={targetBps:1200,origin:priceOrigin(withArchive),roundTripCostBps:cost,horizonSessions:1,
   reason:'합성 점검에서 비교만 한 확대안'};
 
@@ -73,6 +81,7 @@ test('offline manual claim archives two unchanged decisions; only the preserved 
   const claim=readOutput(desk('--claim-daily','full',raw));
   assert.equal(claim.mode,'claimed');
   assert.deepEqual(claim.symbols,symbols);
+  assert.equal(claim.screening.evidenceReadyDebates,2);
   const actual=[{...holds[0],auditAlternative:alternative},holds[1]];
   await put(result,{...draft,claimId:claim.claimId,rows:[
     {...actual[0],auditAlternative:{...alternative,origin:priceOrigin(withoutArchive)}},actual[1]]});

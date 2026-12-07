@@ -4,6 +4,7 @@ import {fileURLToPath} from 'node:url';
 import {parseEnv} from 'node:util';
 import {readKrxWindowsSnapshot} from '../lib/krx-windows-pipe.js';
 import {inspectKrxWindowsTask} from '../lib/krx-windows-doctor.js';
+import {readKrxAutomaticCompletionMarker} from '../lib/krx-budget-store.js';
 import {hasKrxFeedAccess} from '../lib/krx-feed-access.js';
 import {krxSchedulerFreshness,readKrxSchedulerReceipt} from '../lib/krx-scheduled-tick.js';
 
@@ -35,10 +36,11 @@ try{
   const effective=key=>boolEnv(process.env,key)??boolEnv(config,key);
   const dataSetting=effective('MARKET_DESK_DIR')||'.market-desk';
   const root=path.resolve(workingDirectory,dataSetting,'kr');
-  let receipt={state:'not-read'},feed={sourceRecorded:null,externalModelApproved:null};
+  let automaticCompletionMarker='unreadable',receipt={state:'not-read'},feed={sourceRecorded:null,externalModelApproved:null};
   // Do not contact UNC/share paths during an offline diagnosis.
   const isDrivePath=localForm(workingDirectory)&&localForm(root)&&!/^\\\\/.test(dataSetting);
   if(isDrivePath&&dotenv!=='unreadable'){
+    automaticCompletionMarker=await readKrxAutomaticCompletionMarker(root,now);
     try{
       const receiptPath=path.join(root,'scheduler-status.json');
       const fs=await lstat(receiptPath).catch(error=>{if(error.code==='ENOENT')return null;throw error;});
@@ -52,7 +54,7 @@ try{
     feed={sourceRecorded,externalModelApproved};
   }
   console.log(JSON.stringify({version:1,kind:'krx-windows-doctor',task,local:{
-    dotenv,drivePath:isDrivePath,configuredAutomaticModel:dotenv==='unreadable'?null:effective('KRX_AUTO_ENABLED')==='true',receipt,feed
+    dotenv,drivePath:isDrivePath,configuredAutomaticModel:dotenv==='unreadable'?null:effective('KRX_AUTO_ENABLED')==='true',automaticCompletionMarker,receipt,feed
   }}));
 }catch{
   console.error('Market Desk Windows preflight failed: '+phase+'.');

@@ -5,9 +5,10 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {claimKrxBudget,checkKrxBudgetClaim,readKrxBudgetStatus,claimedKrxSignals,startKrxManualUrgent} from '../lib/krx-budget-store.js';
 import {krxBudgetId,krxSlotCaps,dailyUsage} from '../public/krx-budget.js';
-import {krxReviewPolicy,krxBarMs} from '../public/trade-case.js';
+import {krxReviewPolicy,krxBarMs,priceOrigin} from '../public/trade-case.js';
 import {krxPortfolioBaseline} from '../public/krx-sweep.js';
 import {runKrxAutomatic} from '../lib/krx-auto.js';
+import {krxEntryPolicy} from '../lib/krx-universe.js';
 
 const day='2026-12-04', checkedAt=day+'T00:31:00Z', quoteAt=day+'T00:30:00Z';
 const t=minutes=>new Date(day+'T00:'+String(minutes).padStart(2,'0')+':00Z');
@@ -143,6 +144,13 @@ test('ordinary same-slot work can be a manual reservation plus one nonoverlappin
     p.facts.push({symbol,fresh:true,move:symbol==='100005'?0:.02});p.daily.push({symbol,sessions:22});
     p.roundTripCostBps[symbol]=25;
   }
+  const symbol=symbols[0],filingId='20261204000001';
+  p.draft.rows[0].listingMarket='KOSPI';
+  p.universe={dates:{KOSPI:day}};
+  p.entryEligibility={[symbol]:{policy:krxEntryPolicy,market:'KOSPI',group:'ST',day,block:null}};
+  p.priceEvidenceIds={[symbol]:priceOrigin(symbol)};
+  p.independentEvidence={[symbol]:[{symbol,source:'OpenDART',id:'krx:opendart:'+filingId,filingId,publishedDate:day,
+    observedAt:quoteAt,title:'합성 공시',url:'https://dart.fss.or.kr/dsaf001/main.do?rcpNo='+filingId}]};
   const raw=JSON.stringify(p);
   await usage(31);
   const manual=await claimKrxBudget(folder,raw,'full',t(32));

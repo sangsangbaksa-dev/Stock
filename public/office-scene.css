@@ -60,3 +60,50 @@
 .md-at-transit button:disabled{opacity:.42;cursor:default}
 .md-at-transit button:focus-visible{outline:2px solid #e8cc91;outline-offset:2px}
 .md-at-transit-status{font-size:.82rem;color:#ced9cf}
+
+/* In-world orientation, independently collapsible; the drawing never intercepts walking gestures outside the card. */
+.md-at-plan{position:absolute;bottom:9px;left:9px;z-index:2;max-width:calc(100% - 18px);color:#edf0e7;font:500 12px/1.4 system-ui,sans-serif}
+.md-at-plan summary{display:flex;align-items:center;gap:7px;min-height:44px;width:max-content;max-width:100%;padding:6px 12px;background:#17251ff5;border:1px solid #7f9285;border-radius:7px;cursor:pointer;list-style:none;user-select:none}
+.md-at-plan summary::-webkit-details-marker{display:none}
+.md-at-plan summary::before{content:'▦';color:#efcf88;font:18px/1 ui-monospace,monospace}
+.md-at-plan summary::after{content:'+';font:16px/1 ui-monospace,monospace;color:#bfcec1}
+.md-at-plan[open] summary::after{content:'−'}
+.md-at-plan summary:focus-visible{outline:2px solid #ffe5ad;outline-offset:2px}
+.md-at-plan-card{width:196px;max-width:100%;margin-top:3px;padding:7px 10px;border:1px solid #72887b;border-radius:6px;background:#17251ffa;box-shadow:0 4px 14px #0b150f3b;pointer-events:none}
+.md-at-plan-card strong{font:650 12px/1.35 system-ui,sans-serif;color:#f9e5b2}
+.md-at-plan-card svg{display:block;width:100%;height:auto;margin:3px 0}
+.md-at-plan-card span{display:block;font-size:10px;color:#d7dfd5;overflow-wrap:anywhere}
+.md-at-plan-legend{font-weight:700;letter-spacing:.02em}.md-at-plan-zone,.md-at-plan-seat{margin-top:2px}
+.md-at-plan .plan-room{fill:#33463b;stroke:#aebcaa;stroke-width:.095}.md-at-plan .plan-core{fill:#475649;stroke:#a8b8a6;stroke-width:.09}
+.md-at-plan .plan-tread{fill:none;stroke:#c4cdb9;stroke-width:.10}.md-at-plan .plan-furniture{fill:#677467}
+.md-at-plan .plan-seat{fill:#8c9e94;stroke:#c6d0c4;stroke-width:.065}.md-at-plan .plan-target{fill:#edbb6a;stroke:#ffe3a3;stroke-width:.18}
+.md-at-plan .plan-needle{fill:#b3f3e3;stroke:#152b25;stroke-width:.14}
+@media(max-width:650px){.md-at-plan-card{width:163px;padding:4px 7px}.md-at-plan{bottom:7px;left:7px;max-width:min(163px,calc(50% - 14px))}}
+
+.md-atelier-reticle.md-at-acquired{border-color:#18372d;background:#f5d38b;box-shadow:0 0 0 2px #f5d38b}
+.md-at-aim{position:absolute;z-index:1;pointer-events:none;left:50%;top:calc(49% + 12px);transform:translateX(-50%);max-width:75%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:3px 8px;border-radius:4px;background:#17261ff0;color:#ffedbf;font:600 11px/1.4 system-ui,sans-serif}
+.md-at-transit .md-at-use:enabled{border-color:#c2cba6;background:#344b3d}
+
+/* A flush drawing frame and three color-coded floor plates echo the building directory. */
+.office-floor .md-atelier{border-inline:0;border-radius:0}
+.md-at-floor{--floor-key:#a4c5ad;border-inline-start:3px solid transparent;padding-inline:10px}
+.md-at-floor:nth-child(2){--floor-key:#a8c9d8}.md-at-floor:nth-child(3){--floor-key:#d6c49f}
+.md-at-floor[aria-pressed=true]{border-inline-start-color:var(--floor-key);box-shadow:inset 0 2px var(--floor-key);background:#304638}
+.md-at-floor .md-at-floor-index{justify-self:start;min-width:24px;padding:2px 4px;background:#17271f;color:var(--floor-key);border:1px solid var(--floor-key);border-radius:2px;text-align:center;font-variant-numeric:tabular-nums}
+.md-at-floor-purpose,.md-at-floor-status{font-size:11px;line-height:1.45}.md-at-floor-name{font-size:13px}
+.md-atelier-ident,.md-atelier-compass{padding:3px 6px;border-radius:2px;background:#14221ee6;color:#edf2e7}
+@media(max-width:650px){.md-at-floor{padding:7px 5px}.md-at-floor-name{font-size:12px}.md-atelier-stage:not(.md-at-first){height:clamp(290px,82vw,450px)}}
+@media(min-width:781px){.md-atelier-stage:not(.md-at-first){height:clamp(390px,52svh,560px)}}
+
+/* A local, in-flow movement dock: keep the entire map and sightline unobstructed.
+   Gutters retain ordinary document scrolling; only the controls capture motion. */
+@media(max-width:650px) and (pointer:coarse){
+  .md-atelier-stage.md-at-first{height:clamp(235px,min(86vw,63svh),460px)}
+  .md-atelier-walk-tools{width:100%;max-width:none;padding:6px 9px;gap:4px;
+    border-block:1px solid #43584b;background:#1b2b23}
+  .md-atelier-walk-tools .md-at-jump{border-inline-start:2px solid #c0b387;color:#f7e7b9}
+}
+
+/* Architectural model backdrop, not market data or a generic panoramic image. */
+.md-atelier-stage.md-at-exterior{background:linear-gradient(180deg,#718d9b 0%,#b3c4c2 44%,#d9c9ae 67%,#b3b19c 100%)}
+.md-at-exterior .md-atelier-ident,.md-at-exterior .md-atelier-compass{background:#203930e6;color:#fff6df;border-color:#6d8175}

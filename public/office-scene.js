@@ -103,11 +103,12 @@ function monitor(out,x,z,upper,active=false){
 }
 function workstation(out,s,i){
   const {x,z}=s;const w=i===3?2.55:2.67;
+  const desktop=['#d4b798','#c3af95','#b39378'][s.floor-1];
   for(const dx of [-w/2+.19,w/2-.19]){
     box(out,x+dx,.03,z,.115,.91,.7,palette.steel);
     box(out,x+dx,.035,z,.33,.075,.94,'#76837a');
   }
-  box(out,x,.92,z,w,.14,1.16,i===3?'#c99780':palette.wood);
+  box(out,x,.92,z,w,.14,1.16,desktop);
   monitor(out,x-.22,z-.24,1.06);
   box(out,x-.2,1.067,z+.28,.73,.039,.22,'#68736a');
   box(out,x+.03,1.11,z+.28,.13,.007,.10,'#899284');
@@ -120,7 +121,13 @@ function workstation(out,s,i){
   box(out,x,.55,cz,.63,.12,.57,'#526862');box(out,x,.66,cz+.27,.61,.53,.10,'#688075');
   for(const dx of [-.24,.24])for(const dz of [-.17,.17])box(out,x+dx,.065,cz+dz,.1,.085,.13,'#414943');
 }
-function avatar(out,s,index,status,elapsed,animate,handwalk=0){
+function workingMonitor(out,s,actionTime,animate){
+  box(out,s.x-.22,1.365,s.z-.176,.91,.49,.012,'#558b78');
+  for(let row=0;row<3;row++)box(out,s.x-.37,1.74-row*.082,s.z-.16,.43-row*.075,.026,.008,row===0?'#efd293':'#addac0');
+  const cursorShift=animate ? .11*Math.sin(actionTime*.009) : 0;
+  box(out,s.x-.19+cursorShift,1.57,s.z-.15,.05,.055,.013,'#ecdda2');
+}
+function avatar(out,s,index,status,elapsed,animate,handwalk=0,cosmetic=null){
   // Render status, not a simulated performance metric or synthetic transcript.
   const working=status==='working',talking=status==='talking',walking=status==='walking';
   const actionTime=animate?Math.max(0,elapsed):0;
@@ -128,7 +135,7 @@ function avatar(out,s,index,status,elapsed,animate,handwalk=0){
   const stepping=animate&&((walking&&travel>.001)||handwalk>.005);
   const gait=stepping?Math.sin(actionTime*.015)*.09:0;
   const x=s.x+travel*.84,z=s.z+.85+travel*1.16;
-  const up=travel>.03||talking, y=.15*(talking?1:travel)+Math.abs(gait)*.25;
+  const up=travel>.03||talking||(cosmetic?.rise??0)>.50, y=.15*(talking?1:travel)+Math.abs(gait)*.25+(cosmetic?.liftY??0);
   const skin=['#ce9e7b','#ae8567','#d4a789','#b88970','#d9b08e','#b98062'][index%6];
   const hair=['#51493e','#5f5444','#67523e','#554a46','#735a45','#474840'][index%6];
   const top=(working||talking||walking||handwalk>0)?s.ink:status==='stale'?'#89958d':status==='stopped'?'#849086':'#9ea99a';
@@ -147,6 +154,7 @@ function avatar(out,s,index,status,elapsed,animate,handwalk=0){
   taper(out,x,1.17+y,z,.32,.19,.18,top,8,.70);
   taper(out,x,1.29+y,z,.14,.13,.19,skin,8,.86);
   const tilt=working?-.067+(animate?Math.sin(actionTime*.006+index)*.036:0):0;
+  const headStart=out.length;
   taper(out,x,1.40+y,z+tilt,.17,.26,.14,skin,8,.94);
   taper(out,x,1.53+y,z+tilt,.26,.26,.24,skin,8,.94);
   taper(out,x,1.76+y,z+tilt,.26,.19,.11,skin,8,.94);
@@ -159,6 +167,14 @@ function avatar(out,s,index,status,elapsed,animate,handwalk=0){
   if(index%4===1){taper(out,x,1.82+y,z+.22+tilt,.105,.11,.13,hair,7,.87);}
   if(index%4===2){box(out,x+.18,1.70+y,z+.12+tilt,.14,.205,.11,hair);box(out,x-.18,1.70+y,z+.12+tilt,.14,.205,.11,hair);}
   if(index%4===3){box(out,x,1.78+y,z+.16+tilt,.36,.075,.17,'#505b5c');}
+  if(cosmetic&&(cosmetic.headYaw||cosmetic.headTilt)){
+    const yaw=cosmetic.headYaw,tiltZ=cosmetic.headTilt,c=Math.cos(yaw),d=Math.sin(yaw),a=Math.cos(tiltZ),b=Math.sin(tiltZ);
+    const pivot=[x,1.41+y,z+tilt],move=(v,n)=>{
+      const dx=v[0]-(n?0:pivot[0]),dy=v[1]-(n?0:pivot[1]),dz=v[2]-(n?0:pivot[2]),rx=dx*c+dz*d;
+      return [rx*a-dy*b+(n?0:pivot[0]),rx*b+dy*a+(n?0:pivot[1]),-dx*d+dz*c+(n?0:pivot[2])];
+    };
+    for(let j=headStart;j<out.length;j++){const f=out[j];f.vertices=f.vertices.map(v=>move(v,false));f.center=move(f.center,false);f.normal=move(f.normal,true);}
+  }
   box(out,x,1.22+y,z+.10,.36,.074,.13,stripe);
   box(out,x,1.061+y,z+.162,.045,.25,.039,stripe);
   if(index%3===0){
@@ -175,16 +191,11 @@ function avatar(out,s,index,status,elapsed,animate,handwalk=0){
       const g=animate?Math.sin(actionTime*.004)*.036:0;
       elbow=P(x+.39,1.14+y,z-.09);end=P(x+.45,1.41+y+g,z-.18);
     }else{
-      elbow=P(x+sign*.31,.99+y,z-.04+sign*gait);end=P(x+sign*.29,.80+y,z-.13+sign*gait*1.7);
+      const stretch=cosmetic?.stretch??0;elbow=P(x+sign*(.31+stretch),.99+y+stretch,z-.04+sign*gait);end=P(x+sign*(.29+stretch*1.4),.80+y+stretch*2.4,z-.13+sign*gait*1.7);
     }
     beam(out,start,elbow,.095,top);beam(out,elbow,end,.067,skin);
   }
-  if(working) {
-    box(out,s.x-.22,1.365,s.z-.176,.91,.49,.012,'#558b78');
-    for(let row=0;row<3;row++)box(out,s.x-.37,1.74-row*.082,s.z-.16,.43-row*.075,.026,.008,row===0?'#efd293':'#addac0');
-    const cursorShift=animate ? .11*Math.sin(actionTime*.009) : 0;
-    box(out,s.x-.19+cursorShift,1.57,s.z-.15,.05,.055,.013,'#ecdda2');
-  }
+  if(working)workingMonitor(out,s,actionTime,animate);
   return {x,y:y+1.95,z};
 }
 // Three cutaway storeys. The overview uses an exploded section; first person is
@@ -267,6 +278,8 @@ function landing(out,doors,index,theme){
   box(out,liftX+.92,1.08,2.53,.062,.066,.018,'#ffd68a');
   box(out,liftX,2.38,2.70,.44,.11,.018,'#263e37');
   for(let i=0;i<index;i++)box(out,liftX-.105+i*.086,2.40,2.716,.045,.068,.008,'#f9cf7e');
+  // Tactile warning strip precedes the stair nosing, without interfering with the shared landing.
+  for(let j=0;j<5;j++)inlay(out,8.12+j*.22,.059,2.80,.12,.13,'#c6aa71');
   box(out,8.04,.06,3.20,.67,.023,.11,theme.accent);
   box(out,9.51,.06,3.20,.67,.023,.11,theme.accent);
 }
@@ -278,19 +291,34 @@ function floorFeature(props,index){
     box(props,-.27,.11,2.012,2.48,.08,.03,'#c1aa7a');
     for(let j=0;j<12;j++)box(props,-1.43+j*.205,.24,2.015,.038,.68,.025,'#8d765e');
     box(props,.74,1.13,1.54,.29,.16,.15,'#54685d');
+    // Linear brass pendant belongs to the reception counter's footprint.
+    for(const x of [-1.12,.6])beam(props,P(x,2.53,1.63),P(x,2.85,1.63),.012,'#847966');
+    box(props,-.26,2.50,1.63,2.36,.06,.15,'#b49569');
+    box(props,-.26,2.487,1.63,2.27,.018,.11,'#f4e4b7');
   }else if(index===2){
-    // Pinned material samples and review notes; never live data.
-    box(props,.46,.12,2.07,.09,1.82,1.61,'#aa946e');
-    for(let i=0;i<4;i++)box(props,.515,.84+(i%2)*.42,1.68+Math.floor(i/2)*.64,.02,.31,.47,i%2?'#dbd1a8':'#9bafa9');
-    for(const z of [1.43,2.69])box(props,.46,.03,z,.56,.08,.18,'#75867a');
+    // Waist-high proofing island, not an eye-level partition: visitors arriving
+    // from the lift can see the east directory over the mounted sample rail.
+    for(const z of [1.43,2.69]){
+      box(props,.46,.03,z,.48,.08,.18,'#697d75');
+      box(props,.46,.10,z,.072,.79,.09,'#61786d');
+    }
+    box(props,.46,.88,2.07,.44,.075,1.61,'#b99772');
+    box(props,.56,.955,2.07,.036,.25,1.55,'#88876e');
+    for(let i=0;i<3;i++)inlay(props,.42,.958,1.58+i*.48,.19,.34,['#e7d8bd','#99aaa5','#b99f87'][i]);
   }else{
-    box(props,1.07,.82,1.73,2.57,.105,1.14,'#ad8e71');
+    box(props,1.07,.82,1.73,2.57,.105,1.14,'#a18269');
+    // Brass portal pendant defines the council table in the cutaway. Its
+    // open middle keeps the first-person line of sight to the directory.
+    for(const x of [.37,1.77])beam(props,P(x,2.51,1.73),P(x,2.85,1.73),.012,'#857969');
+    for(const z of [1.50,1.96])box(props,1.07,2.48,z,1.99,.055,.045,'#a38d70');
+    for(const x of [.10,2.04])box(props,x,2.48,1.73,.045,.055,.46,'#a38d70');
     for(const x of [.17,1.97])box(props,x,.045,1.73,.20,.77,.48,'#748475');
     for(const x of [.41,1.72])for(const z of [.81,2.60]){
       box(props,x,.33,z,.61,.12,.52,'#687c73');
       box(props,x,.09,z,.34,.24,.28,'#879286');
       box(props,x,.44,z+(z>2?.19:-.19),.60,.48,.08,'#77897e');
     }
+    inlay(props,1.07,.928,1.73,.27,1.08,'#84766e');
     box(props,.78,.93,1.71,.54,.025,.38,'#ddd8bf');box(props,1.58,.93,1.76,.37,.025,.48,'#8fa5a0');
   }
 }
@@ -308,20 +336,92 @@ function shelf(out,x,z){
     box(out,x-.65+i*.19,.13+y*.487,z,.145,h,.28,['#a29079','#72857e','#89979d','#b29a73'][(i+y)%4]);
   }
 }
+// Small material inlays use one fixed face, not five sides of a tiny box.
+// No image requests, screen ticks, additional canvases or per-frame mesh creation.
+function inlay(out,x,y,z,w,d,color){
+  face(out,[P(x-w/2,y,z-d/2),P(x-w/2,y,z+d/2),P(x+w/2,y,z+d/2),P(x+w/2,y,z-d/2)],P(0,1,0),color);
+}
+function backPanel(out,x,y,z,w,h,color){
+  face(out,[P(x-w/2,y,z),P(x+w/2,y,z),P(x+w/2,y+h,z),P(x-w/2,y+h,z)],P(0,0,1),color);
+}
+// Three interior finishes at architectural scale. The central bays become
+// an embossed lobby street atlas, a pin-up wall, or an acoustic timber gallery.
+// These are fitted wall decorations, never fabricated quotes or activity.
+function featureWall(walls,index){
+  const x=-1.71,z=-4.48;
+  if(index===1){
+    box(walls,x,.67,z,6.17,1.80,.085,'#465e53');
+    backPanel(walls,x,.78,z+.048,5.94,1.56,'#819b87');
+    for(const [j,w] of [1.07,.73,1.18,.58,.98].entries()){
+      const left=x-2.58+j*1.17;
+      backPanel(walls,left,.89,z+.05,w,.50+j%2*.12,'#a8bba5');
+      backPanel(walls,left-.08,1.68,z+.05,w*.8,.48-j%2*.1,'#6c8c78');
+    }
+    for(const [a,b,c,d] of [[-2.96,1.21,-.80,1.21],[-.80,1.21,-.13,1.80],[-.13,1.80,2.93,1.80]]){
+      beam(walls,P(x+a,b,z+.066),P(x+c,d,z+.066),.027,'#e0c38d');
+    }
+    return;
+  }
+  if(index===2){
+    box(walls,x,.70,z,6.17,1.70,.08,'#796851');
+    for(let i=0;i<3;i++){
+      const mid=x-2.04+i*2.04;
+      backPanel(walls,mid,.76,z+.047,1.94,1.56,i===1?'#ba9b75':'#c4ab87');
+      for(const [j,ink] of ['#eae0c6','#889da0','#ede7d5'].entries()){
+        const px=mid-.63+j*.58,y=.99+(i+j)%2*.23;
+        backPanel(walls,px,y,z+.051,.45,.69,ink);
+        backPanel(walls,px,y+.48,z+.054,.30,.032,'#74817d');
+        backPanel(walls,px,y+.36,z+.054,.22,.022,'#98a498');
+      }
+    }
+    return;
+  }
+  box(walls,x,.17,z,6.17,2.37,.09,'#997b65');
+  for(let i=0;i<13;i++)backPanel(walls,x-2.86+i*.47,.19,z+.05,.026,2.32,'#6e594a');
+  // Three framed abstract prints, kept abstract at every zoom.
+  for(let i=0;i<3;i++){
+    const mid=x-1.28+i*1.28;
+    box(walls,mid,.96,z+.065,1.06,1.30,.05,'#584d45');
+    backPanel(walls,mid,1.01,z+.095,.97,1.20,'#dbc9ac');
+    backPanel(walls,mid,1.19,z+.098,.71,.83,['#829b90','#b39679','#899697'][i]);
+    face(walls,[P(mid-.355,1.19,z+.10),P(mid+.355,1.19,z+.10),P(mid+.355,1.63+i*.07,z+.10),P(mid-.355,1.41+i*.04,z+.10)],P(0,0,1),'#586b63');
+  }
+}
+function floorFinish(tile,index,theme){
+  if(index===3){
+    for(let k=0;k<12;k++){
+      const z=-4.35+k*.785;
+      inlay(tile,0,.013,z,14.85,.77,['#ba9c82','#c2a48a','#b8987b'][k%3]);
+      for(let j=0;j<3;j++)inlay(tile,-5.84+j*4.5+(k%3)*.54,.015,z,.022,.77,'#a78a72');
+    }
+    // Upholstered council setting: a single woven field and narrow bound edge.
+    inlay(tile,1.07,.021,1.73,3.72,2.91,'#685e62');inlay(tile,1.07,.023,1.73,3.59,2.77,'#9d8e90');
+  }else{
+    for(let i=1;i<12;i++)inlay(tile,-7.42+i*1.24,.012,0,.017,9.50,'#a8aea0');
+    for(let i=1;i<8;i++)inlay(tile,0,.013,-4.75+i*1.19,14.85,.017,'#abb0a3');
+    if(index===2){
+      inlay(tile,-3.32,.021,1.98,3.78,2.28,'#748b87');inlay(tile,-3.32,.023,1.98,3.66,2.16,'#91a49a');
+    }else{
+      inlay(tile,-.27,.021,1.63,3.13,1.39,'#bba78a');inlay(tile,-.27,.023,1.63,3.01,1.27,'#d4c6aa');
+    }
+  }
+  inlay(tile,-1.49,.028,-2.04,11.91,2.78,theme.carpet);
+  // Paired threshold bands only at the east portal; no raised obstacle.
+  for(const x of [6.91,7.10])inlay(tile,x,.030,3.66,.065,1.48,theme.accent);
+}
 function level(index){
   const theme=floors[index-1],slab=[],tile=[],walls=[],props=[];
   box(slab,0,-.32,0,15,.33,9.64,'#586862');
   box(slab,0,-.18,4.81,15,.034,.026,theme.accent);
   box(slab,0,-.04,0,14.91,.05,9.52,theme.floor);
-  for(let i=1;i<12;i++)box(tile,-7.42+i*1.24,.012,0,.017,.003,9.50,'#a8aea0');
-  for(let i=1;i<8;i++)box(tile,0,.012,-4.75+i*1.19,14.85,.003,.017,'#abb0a3');
-  box(tile,-1.49,.019,-2.04,11.91,.013,2.78,theme.carpet);
+  floorFinish(tile,index,theme);
   // Continuous trim, asymmetric cutaway walls, industrial glazing and mullions.
   box(walls,0,0,-4.70,14.92,2.73,.13,theme.wall);
   box(walls,-7.41,0,0,.13,2.39,9.48,theme.wall);
   box(walls,0,2.71,-4.69,14.96,.115,.23,'#78877b');box(walls,-7.41,2.35,0,.22,.09,9.5,'#8f998b');
   box(walls,0,.08,-4.58,14.8,.13,.10,'#929d92');
   for(let i=0;i<5;i++){
+    if(i>0&&i<4)continue; // The three central bays carry the floor-specific fit-out.
     const px=-5.95+i*2.12;
     box(walls,px,.67,-4.59,2.03,1.74,.07,i%2?'#b0c4bf':'#b8ccc3');
     for(let j=0;j<5;j++){
@@ -330,6 +430,7 @@ function level(index){
     }
     box(walls,px-1.01,.63,-4.53,.052,1.82,.064,'#586f67');box(walls,px,1.53,-4.52,2.03,.038,.06,'#7e9286');
   }
+  featureWall(walls,index);
   box(walls,-1.7,.61,-4.49,10.72,.105,.27,theme.wood);
   box(walls,5.18,1.02,-4.55,3.66,1.29,.10,theme.accent);
   for(const px of [-7.06,7.04])box(walls,px,.04,-4.43,.23,2.66,.24,'#9caaa0');
@@ -395,7 +496,15 @@ function level(index){
   for(const x of [-4.9,-.6,3.8])for(const z of [-1.9,2.3]){
     ceiling(x,2.83,z,2.11,.36,'#b3bdb1');ceiling(x,2.80,z,2.00,.26,'#fffbe5');
   }
-  return {slab,tile,walls,props,interior,core,doors};
+  // Two-sided suspended directory at the corridor junction. The east wing is
+  // on the right from reception and the left when approaching from the desks.
+  const directory=[],cx=-.55,cz=-.91;
+  for(const x of [cx-.98,cx+.98])box(directory,x,2.56,cz,.025,.29,.025,'#626e64');
+  const first=directory.length;
+  box(directory,cx,2.13,cz,2.59,.45,.065,'#35493f');
+  directory[first+3].sign={floor:index,east:'→'};
+  directory[first+4].sign={floor:index,east:'←'};
+  return {slab,tile,walls,props,interior,core,doors,directory};
 }
 const lowerFlight=stairMeshes.actual.map(f=>({...f,
   vertices:f.vertices.map(([x,y,z])=>[x,y-physicalRise,z]),center:[f.center[0],f.center[1]-physicalRise,f.center[2]]}));
@@ -405,17 +514,17 @@ const geometry=[1,2,3].map(id=>{
   g.fixed={
     all:[...current,...g.doors,...(id<3?stairMeshes.overview:[])],
     floor:[...current,...g.doors,...upper],
-    walk:[...current,...g.doors,...upper,...below],
+    walk:[...current,...g.doors,...upper,...below,...g.directory],
     corridor:[...current,...g.doors,...upper],
     lift:[...current,...upper],
   };return g;
 });
 const angleViews=[.49,.70,.90];
-function ortho(w,h,rotation,all,floor,focus){
-  const a=Math.sin(angleViews[rotation]),b=Math.cos(angleViews[rotation]),pitch=all?.34:.575,c=Math.cos(pitch),d=Math.sin(pitch);
+function ortho(w,h,rotation,all,floor,focus,exterior=false){
+  const angle=exterior?[.55,.87,.20][rotation]:angleViews[rotation],a=Math.sin(angle),b=Math.cos(angle),pitch=exterior?.31:all?.34:.575,c=Math.cos(pitch),d=Math.sin(pitch);
   const normal=[a*c,d,b*c],local=([x,y,z])=>[x*b-z*a,(x*a+z*b)*d-y*c];
   const points=[];
-  for(const x of [-7.62,12.28])for(const z of [-4.96,4.96])for(const y of [-.36,(all?2*levelStep:0)+2.91])points.push(local([x,y,z]));
+  for(const x of (exterior?[-8.3,12.8]:[-7.62,12.28]))for(const z of (exterior?[-5.4,6.3]:[-4.96,4.96]))for(const y of [-.36,exterior?10.6:(all?2*levelStep:0)+2.91])points.push(local([x,y,z]));
   const xs=points.map(p=>p[0]),ys=points.map(p=>p[1]),minX=Math.min(...xs),maxX=Math.max(...xs),minY=Math.min(...ys),maxY=Math.max(...ys);
   const top=w<480?38:41,bot=18,scale=Math.min((w-24)/(maxX-minX),(h-top-bot)/(maxY-minY))*(focus?1.85:1);
   const center=focus?local([focus.x,.98,focus.z+.45]):[(minX+maxX)/2,(minY+maxY)/2];
@@ -459,12 +568,25 @@ function surfaces(mesh,camera,yOffset=0,depthSort=true){
     if(pts.length<3)continue;
     if(!camera.ortho&&(pts.every(p=>p[0]<0)||pts.every(p=>p[0]>camera.w)||pts.every(p=>p[1]<0)||pts.every(p=>p[1]>camera.h)))continue;
     const anchor=f.orderAnchor?[f.orderAnchor[0],f.orderAnchor[1]+yOffset,f.orderAnchor[2]]:center;
-    faces.push({pts,color:f.color,depth:camera.depth(anchor)+(f.orderBias||0)});
+    const projected={pts,color:f.color,depth:camera.depth(anchor)+(f.orderBias||0)};
+    // Clipping may create a new quadrilateral. Don't texture that as a complete sign.
+    if(f.sign&&vertices.every(v=>camera.view(v)[2]>=nearPlane))projected.sign=f.sign;
+    faces.push(projected);
   }
   return depthSort?faces.sort((a,b)=>a.depth-b.depth):faces;
 }
 function paint(ctx,f){
   const p=f.pts;ctx.beginPath();ctx.moveTo(p[0][0],p[0][1]);for(let i=1;i<p.length;i++)ctx.lineTo(p[i][0],p[i][1]);ctx.closePath();ctx.fillStyle=f.color;ctx.fill();
+  if(f.sign&&p.length===4){
+    const [bl,,tr,tl]=p;
+    if(Math.hypot(tr[0]-tl[0],tr[1]-tl[1])<55)return;
+    ctx.save();ctx.clip();
+    ctx.transform((tr[0]-tl[0])/220,(tr[1]-tl[1])/220,(bl[0]-tl[0])/39,(bl[1]-tl[1])/39,tl[0],tl[1]);
+    ctx.fillStyle='#e8bb73';ctx.fillRect(0,0,3,39);ctx.font='700 18px system-ui,sans-serif';ctx.fillText('0'+f.sign.floor,9,25);
+    ctx.fillStyle='#eef0dd';ctx.font='650 12px system-ui,sans-serif';ctx.fillText(floors[f.sign.floor-1].name,40,16);
+    ctx.fillStyle='#c7d5c7';ctx.font='600 9px system-ui,sans-serif';ctx.fillText(floors[f.sign.floor-1].en,40,29);
+    ctx.fillStyle='#f4dfac';ctx.font='600 12px system-ui,sans-serif';ctx.fillText('계단·승강기 '+f.sign.east,135,24);ctx.restore();
+  }
 }
 // Cab moves with its passenger; glazed door seams and handrails stay at eye level.
 function paintCab(ctx,camera,pose,trip){
@@ -492,7 +614,9 @@ function wallLabel(ctx,camera,index,offset){
   ctx.fillStyle='#fcf5dc';ctx.font='700 17px system-ui,sans-serif';ctx.fillText(levelSigns[index-1],0,0);
   ctx.fillStyle='#e0e6d8';ctx.font='600 9px system-ui,sans-serif';ctx.fillText('M A R K E T   D E S K',0,15);ctx.restore();
 }
-const freshEye=()=>({x:.28,z:3.92,yaw:-.16,pitch:-.06,jump:0,vy:0});
+// Enter council from the chair-free east aisle rather than looking over a
+// chair back. Both poses are inside their existing walkable circulation.
+const freshEye=(floor=1)=>({x:floor===3?3.03:.28,z:3.92,yaw:floor===3?-.55:-.16,pitch:-.06,jump:0,vy:0});
 function collides(x,z,floor){
   if(x>7.10)return !(x<11.86&&z>=2.86&&z<4.41);
   if(x< -7.10||Math.abs(z)>4.4)return true;
@@ -529,6 +653,77 @@ function safeState(input={}){
   return {agents,hand,signals,selected:seatFor.has(input.selected)?input.selected:'',mode:Object.hasOwn(modes,input.mode)?input.mode:'waiting',paused:input.paused===true||['file','replay'].includes(input.mode)};
 }
 
+// Intersect the *same* forward ray as the perspective camera/reticle with
+// front-facing workstation LCDs and landing entrances. The small tolerance
+// (world units, not pixels) also works on small touch displays.
+function sightTarget(eye,floor){
+  const cp=Math.cos(eye.pitch),dx=Math.sin(eye.yaw)*cp,dy=Math.sin(eye.pitch),dz=-Math.cos(eye.yaw)*cp;
+  if(dz>=-.001)return null;
+  let nearest=3.8,best=null;
+  const hit=(z,x0,x1,y0,y1,item)=>{
+    const t=(z-eye.z)/dz;
+    if(t<.16||t>nearest)return;
+    const x=eye.x+t*dx,y=1.56+eye.jump+t*dy;
+    if(x<x0||x>x1||y<y0||y>y1)return;
+    nearest=t;best=item;
+  };
+  if(eye.z>2.70&&eye.x>7.25){
+    hit(2.59,liftX-.86,liftX+.86,.12,2.39,'lift');
+    hit(stairLayout.foot,stairLayout.left-.62,stairLayout.right+.62,.1,2.35,'stairs');
+  }else{
+    for(const s of seats)if(s.floor===floor)hit(s.z-.18,s.x-.22-.59,s.x-.22+.59,1.26,1.98,s.key);
+  }
+  return best;
+}
+// A stationary plan (not a spinning radar): drafted in the same world X/Z
+// coordinates as the desks and circulation geometry. No inferred agent activity.
+function makeWalkPlan(doc){
+  const el=(tag,cls,text)=>dom(doc,tag,cls,text);
+  const svg=(tag,attrs={})=>{
+    const n=doc.createElementNS('http://www.w3.org/2000/svg',tag);
+    for(const [k,v] of Object.entries(attrs))n.setAttribute(k,v);return n;
+  };
+  const panel=el('details','md-at-plan'),summary=el('summary','','층 안내도'),box=el('div','md-at-plan-card');
+  const title=el('strong'),diagram=svg('svg',{viewBox:'-8.05 -5.35 20.8 10.66','aria-hidden':'true',focusable:'false'});
+  const path=(d,cls)=>svg('path',{d,class:cls});
+  // The wing connects only at the southern aisle; neither the shaft nor the stair opening is a walkable room.
+  diagram.append(path('M-7.5 -4.82H7.5V2.61H12.12V4.82H-7.5Z','plan-room'));
+  diagram.append(path('M7.5 2.61V-2H10.3V2.61ZM7.6 -1.48H10.2M8.9 -1.48V2.61','plan-core'));
+  for(let i=0;i<5;i++){const z=(stairLayout.turn+.53+i*.69).toFixed(2);diagram.append(path('M7.68 '+z+'h2.42','plan-tread'));}
+  diagram.append(svg('rect',{x:liftX-.89,y:1.28,width:1.78,height:1.4,class:'plan-core'}));
+  diagram.append(path('M10.72 2.18l.40-.55 .40.55','plan-tread'));
+  const features=svg('g'),desks=svg('g');
+  const me=svg('g',{class:'plan-you'});
+  me.append(path('M0 -.91L.55 .50 0 .30 -.55 .50Z','plan-needle'));
+  diagram.append(features,desks,me);
+  const legend=el('span','md-at-plan-legend','▲ 내 위치　▰ 선택 좌석');
+  const zone=el('span','md-at-plan-zone'),seatLabel=el('span','md-at-plan-seat');
+  box.append(title,diagram,legend,zone,seatLabel);panel.append(summary,box);
+  panel.open=doc.defaultView.matchMedia?.('(min-width: 651px)').matches??false;
+  let signature='',previous='',place='';
+  function set(view,trip,floor,chosen,eye){
+    panel.hidden=view!=='walk'||!!trip;
+    if(panel.hidden||!panel.open)return;
+    const key=floor+':'+chosen;
+    if(key!==signature){
+      signature=key;title.textContent=floor+'F / '+floors[floor-1].name;
+      seatLabel.textContent='선택 좌석 · '+(labels.get(chosen)??chosen);
+      const furniture=[[-.27,1.63,2.71,.88],[.46,2.07,.22,1.61],[1.07,1.73,2.57,1.14]][floor-1];
+      const [x,z,w,d]=furniture;
+      features.replaceChildren(svg('rect',{x:x-w/2,y:z-d/2,width:w,height:d,class:'plan-furniture'}));
+      desks.replaceChildren(...seats.filter(s=>s.floor===floor).map(s=>svg('rect',{
+        x:s.x-1.24,y:s.z-.52,width:2.48,height:1.04,rx:.13,class:s.key===chosen?'plan-seat plan-target':'plan-seat'
+      })));
+    }
+    const transform='translate('+eye.x.toFixed(2)+' '+eye.z.toFixed(2)+') rotate('+(eye.yaw*180/Math.PI).toFixed(1)+')';
+    if(previous!==transform){previous=transform;me.setAttribute('transform',transform);}
+    const name=(eye.x>10.24?'엘리베이터 홀':eye.x>7.25?'계단실 앞':eye.z>2.82?'앞쪽 통로':'업무 구역');
+    const copy='현위치 · '+name;
+    if(place!==copy){place=copy;zone.textContent=copy;}
+  }
+  return {panel,set};
+}
+
 /** Local renderer. Input is sanitized role/status metadata only; no remote
  * account, screen capture, camera, mic, or model capability is requested.
  * Existing update/dispose and onSelect signature preserved. */
@@ -539,7 +734,7 @@ export function mountOfficeScene(host,{onSelect,onInspect}={}){
   const button=(label,cls='')=>{const n=node('button',cls,label);n.type='button';return n;};
   const root=node('section','md-atelier'),stage=node('div','md-atelier-stage'),canvas=node('canvas'),
     ident=node('div','md-atelier-ident','MARKET DESK / HQ'),compass=node('div','md-atelier-compass'),
-    badge=node('span','md-atelier-tag'),reticle=node('span','md-atelier-reticle'),
+    badge=node('span','md-atelier-tag'),reticle=node('span','md-atelier-reticle'),aimLabel=node('span','md-at-aim'),
     fallback=node('p','md-atelier-fallback','이 기기는 3D 그래픽을 표시하지 못합니다. 역할 선택과 모니터는 계속 쓸 수 있습니다.'),
     bar=node('div','md-atelier-bar'),viewTools=node('div','md-atelier-tools md-at-view'),
     floorTools=node('div','md-atelier-tools md-at-floors'),seatTools=node('div','md-atelier-tools md-at-seats'),
@@ -553,8 +748,11 @@ export function mountOfficeScene(host,{onSelect,onInspect}={}){
   canvas.tabIndex=0;canvas.setAttribute('role','group');canvas.setAttribute('aria-describedby','office-walk-hint');reticle.setAttribute('aria-hidden','true');
   selector.setAttribute('aria-label','사무실 역할 선택');monitorPane.setAttribute('aria-label','선택한 자리 모니터');monitorPane.hidden=true;reticle.hidden=badge.hidden=true;
   viewTools.setAttribute('aria-label','보기 방식');floorTools.setAttribute('aria-label','층 선택');
+  const plan=makeWalkPlan(doc);stage.append(plan.panel);
+  const outsideBtn=button('사옥 외관'),doorBtn=button('정문 가까이');
+  outsideBtn.hidden=doorBtn.hidden=true;
   const options=new Map();for(const s of seats){const op=node('option',null,labels.get(s.key));op.value=s.key;selector.append(op);options.set(s.key,op);}
-  viewTools.append(allBtn,walkBtn,orbitBtn);
+  viewTools.append(outsideBtn,doorBtn,allBtn,walkBtn,orbitBtn);
   for(const row of officeFloorDirectory()){
     const b=button('', 'md-at-floor'),index=node('span','md-at-floor-index',row.level+'F');
     const name=node('strong','md-at-floor-name',row.name),purpose=node('span','md-at-floor-purpose',row.purpose);
@@ -564,17 +762,17 @@ export function mountOfficeScene(host,{onSelect,onInspect}={}){
     status.id='md-at-floor-'+row.level+'-status';
     b.append(index,name,purpose,status);floorButtons.push(b);floorStatus.push(status);floorTools.append(b);
   }
-  seatTools.append(selector,focusBtn,monBtn);stage.append(canvas,ident,compass,badge,reticle,fallback);
+  seatTools.append(selector,focusBtn,monBtn);aimLabel.setAttribute('aria-hidden','true');aimLabel.hidden=true;stage.append(canvas,ident,compass,badge,reticle,aimLabel,fallback);
   const touchActions=[['turnL','왼쪽 회전','↶'],['forward','앞으로','↑'],['turnR','오른쪽 회전','↷'],['left','왼쪽 이동','←'],['back','뒤로','↓'],['right','오른쪽 이동','→']];
   const moveButtons=new Map();for(const [a,label,icon] of touchActions){const b=button(icon);b.title=label;b.setAttribute('aria-label',label);walkTools.append(b);moveButtons.set(b,a);}
   const jumpBtn=button('점프','md-at-jump');walkTools.append(jumpBtn);walkTools.hidden=true;
-  const transport=node('nav','md-at-transit'),up=button('계단 올라가기'),dn=button('계단 내려가기'),
+  const transport=node('nav','md-at-transit'),use=button('바라보는 대상 열기','md-at-use'),up=button('계단 올라가기'),dn=button('계단 내려가기'),
     lift=button('엘리베이터 호출'),stairs=button('계단실로'),skip=button('도착층 바로 보기'),leave=button('사무실로'),
     transitState=node('span','md-at-transit-status');
   transport.setAttribute('aria-label','건물 내 이동');transitState.setAttribute('role','status');
-  transport.append(lift,stairs,dn,up,skip,leave,transitState);
+  transport.append(use,lift,stairs,dn,up,skip,leave,transitState);
   hint.id='office-walk-hint';
-  hint.textContent='WASD 이동 · ← → 회전 · Space 점프 · E 가까운 설비 또는 모니터 · Esc 나가기. 모바일은 화면을 드래그하고 이동 버튼을 길게 누르세요.';
+  hint.textContent='WASD 이동 · ← → 회전 · Space 점프 · E 또는 ‘바라보는 대상 열기’로 가까운 모니터 정면이나 승강장을 선택합니다. ‘모니터 열기’는 목록에서 고른 좌석입니다. Esc 나가기. 모바일은 드래그로 둘러보고 이동 버튼을 길게 누르세요.';
   hint.hidden=true;
   const monHead=node('header');monHead.append(monTitle,closeMon);monitorPane.append(monHead,monMode,monRole,monList,monFoot);
   bar.append(viewTools,seatTools,info);root.append(stage,floorTools,bar,transport,hint,walkTools,monitorPane);host.append(root);
@@ -585,21 +783,159 @@ export function mountOfficeScene(host,{onSelect,onInspect}={}){
   let state=safeState(),view='all',floor=1,rotation=0,chosen='session',focus=false,monOpen=false,eye=freshEye(),
     disposed=false,visible=true,frameId=null,lastDraw=-Infinity,dirty=true,width=0,height=0,ratio=1,
     stateKey='',prior=new Map(),starts=new Map(),lastHand=null,handAt=-Infinity,picks=[],hover='',drag=null,cancelClick=false,lastCache='',staticCache=[];
+  let blender=null,blenderAbort=null,officeMesh=null,people=null,peopleAttempt=null,autoExterior=true,ambientEnabled=false,ambientWake=null,ambientDeadline=null,ambientNext=null;
+  const rest=button('휴식 연출'),restLabel=node('small','md-at-rest-label');rest.hidden=restLabel.hidden=true;
+  rest.setAttribute('aria-pressed','false');
+  function setAmbientWake(next){
+    if(next===ambientDeadline)return;
+    if(ambientWake!==null)win.clearTimeout(ambientWake);ambientWake=null;ambientDeadline=next;
+    if(next!==null)ambientWake=win.setTimeout(()=>{ambientWake=null;ambientDeadline=null;schedule();},Math.max(12,next-Date.now()));
+  }
+  const figureCache=new Map(),renderControls=node('div','md-atelier-tools md-at-render-controls'),renderSwitch=button('Blender 3D 보기'),renderStatus=node('small','md-at-render-status');
+  renderStatus.setAttribute('role','status');renderStatus.setAttribute('aria-live','polite');
+  renderControls.append(renderSwitch,renderStatus,rest,restLabel);bar.append(renderControls);
+  const renderCopy={canvas:'그래픽 · 기본 보기',loading:'그래픽 · 3D 사무실 불러오는 중',blender:'그래픽 · Blender 3D',fallback:'그래픽 · 기본 보기 (3D 불러오기 실패)'};
+  function rendererStatus(mode){
+    if(stage.dataset.renderer===mode)return;
+    stage.dataset.renderer=mode;renderStatus.textContent=renderCopy[mode];
+    renderSwitch.textContent=mode==='blender'||mode==='loading'?'기본 보기로 전환':'Blender 3D 보기';
+  }
+  // Geometry for people is optional. Art failure never changes the building,
+  // the current camera, focused control, evidence, or model-call budget.
+  function loadPeople(signal){
+    if(people){if(stage.dataset.people!=='makehuman')stage.dataset.people='makehuman';return;}
+    if(peopleAttempt===signal)return;peopleAttempt=signal;stage.dataset.people='loading';
+    import('./office-makehuman.js').then(m=>signal.aborted?null:m.loadOfficePeople(signal)).then(a=>{
+      if(signal.aborted||disposed||!blender)return;
+      if(!a){stage.dataset.people='basic';return;}
+      people=a;stage.dataset.people='makehuman';figureCache.clear();schedule();
+    }).catch(()=>{if(!signal.aborted&&!disposed)stage.dataset.people='basic';});
+  }
+  function stopBlender(mode='fallback'){
+    const returnToBuilding=[outsideBtn,doorBtn,rest].includes(doc.activeElement);
+    ambientEnabled=false;setAmbientWake(null);stage.dataset.people='basic';
+    blenderAbort?.abort();blender?.dispose();blender=null;figureCache.clear();if(view==='exterior'||view==='entry')view='all';outsideBtn.hidden=doorBtn.hidden=true;rendererStatus(mode);ui();if(returnToBuilding&&root.getClientRects().length)allBtn.focus({preventScroll:true});lastCache='';schedule();
+  }
+  // Never use device-name heuristics or probe another account. Reduced-motion
+  // and data-saving clients keep the lighter view unless explicitly selected.
+  function requestBlender(){
+    if(!ctx){rendererStatus('fallback');return;}
+    blenderAbort?.abort();rendererStatus('loading');blenderAbort=new AbortController();
+    const signal=blenderAbort.signal,onLost=()=>{if(!disposed&&!signal.aborted)stopBlender();};
+    // Request only this immutable, local asset and only after the visitor is
+    // eligible. Its fetch overlaps module loading. A successfully validated
+    // CPU mesh lives for this mount; every graphics context still starts new.
+    const pending=officeMesh?null:fetch(new URL('./office-blender-model.json',import.meta.url),{signal,credentials:'omit',redirect:'error'});
+    Promise.all([import('./office-blender.js'),pending]).then(async ([m,response])=>{
+      if(signal.aborted)return null;
+      const model=officeMesh??await m.boundedModel(response);
+      if(signal.aborted)return null;
+      const layer=m.openBlenderLayer(stage,canvas,signal,onLost,model);
+      if(layer&&!signal.aborted)officeMesh=model;
+      return layer;
+    }).then(layer=>{
+      if(signal.aborted){layer?.dispose();return;}
+      if(!layer){onLost();return;}blender=layer;outsideBtn.hidden=false;
+      if(autoExterior&&view==='all'&&!focus&&!monOpen)view='exterior';ui();schedule();
+    }).catch(onLost);
+  }
+  function startBlender(){
+    const mode=new URLSearchParams(win.location?.search??'').get('renderer');
+    if(!ctx){rendererStatus('fallback');renderSwitch.disabled=true;return;}
+    if(mode==='canvas'||(mode!=='blender'&&(media?.matches||win.navigator?.connection?.saveData===true)))rendererStatus('canvas');
+    else requestBlender();
+    listen(rest,'click',()=>{if(!blender||media?.matches)return;ambientEnabled=!ambientEnabled;figureCache.clear();setAmbientWake(null);ui();schedule();});
+    listen(renderSwitch,'click',()=>{if(['blender','loading'].includes(stage.dataset.renderer))stopBlender('canvas');else requestBlender();});
+  }
+  // Group immutable employee geometry by floor. Moving the camera never
+  // regenerates figures; animated poses update at 12Hz while the lens is free.
+  function figures(id,walk,at,motion,hand,transient,handAge){
+    const workers=[];let anim=false,amb=false;const epoch=Date.now();
+    for(const [i,s] of seats.entries())if(s.floor===id){
+      const status=state.agents.get(s.key)?.status??'idle',age=at-(starts.get(s.key)??at);
+      const event=transient&&hand.from===s.key&&!['stopped','stale','working'].includes(status);
+      const active=motion&&(status==='working'||status==='talking'||(status==='walking'&&age<1300)||event);
+      const observed=state.agents.get(s.key),result=ambientEnabled?blender?.idleFrame({key:s.key,floor:id,at:epoch,mode:state.mode,status,atSignal:observed?.at?Date.parse(observed.at):null,
+        enabled:ambientEnabled,visible:visible&&doc.visibilityState!=='hidden',renderable:!!blender,paused:state.paused,reduced:!!media?.matches,error:!!observed?.error,
+        blocked:!!trip||monOpen||view==='entry'||view==='exterior'}):null;
+      const pose=result?.pose??null;amb=amb||!!pose;
+      if(result?.nextAt!=null)ambientNext=ambientNext===null?result.nextAt:Math.min(ambientNext,result.nextAt);
+      workers.push({i,s,status,age,event,active,pose});anim=anim||active;
+    }
+    const key=[walk,motion,!!people,workers.map(w=>w.status).join('|'),anim?Math.floor(at/84):0,amb?Math.floor(epoch/100):0].join(':');
+    let data=figureCache.get(id);if(data?.key===key)return data;
+    const faces=walk?[...geometry[id-1].directory]:[],points=[];
+    for(const {i,s,status,age,event,pose} of workers){
+      const travel=event?Math.sin(Math.PI*handAge/1800)*.9:0;
+      let pos=null;
+      if(people){
+        const count=faces.length;
+        try{
+          pos=people.poseActor(faces,{x:s.x,z:s.z+.85,index:i,status,elapsed:Math.max(0,age),motion:motion||!!pose,travel,cosmetic:pose});
+          if(!pos||![pos.x,pos.y,pos.z].every(Number.isFinite))throw Error('invalid role anchor');
+          if(status==='working')workingMonitor(faces,s,Math.max(0,age),motion);
+        }catch{faces.length=count;people=null;figureCache.clear();stage.dataset.people='basic';pos=null;schedule();}
+      }
+      points.push({s,status,pos:pos??avatar(faces,s,i,status,Math.max(0,age),motion,travel,pose)});
+    }
+    data={key,faces,points,anim};figureCache.set(id,data);return data;
+  }
+  const remembered=new Map([[1,'session']]);
   const down=new Set(),listeners=[],listen=(n,e,fn,op)=>{n.addEventListener(e,fn,op);listeners.push(()=>n.removeEventListener(e,fn,op));};
+  // Move the actual controls, not a visual copy: touch, keyboard and screen readers
+  // encounter one set of controls in the same order. Only change layout at the breakpoint.
+  const phoneControls=win.matchMedia?.('(max-width: 650px) and (pointer: coarse)');
+  function placeWalkTools(){
+    const next=phoneControls?.matches?floorTools:monitorPane;
+    if(walkTools.nextElementSibling===next)return;
+    const active=doc.activeElement,restore=walkTools.contains(active);
+    root.insertBefore(walkTools,next);
+    if(restore)active.focus({preventScroll:true});
+  }
+  if(phoneControls?.matches)placeWalkTools();
+  if(phoneControls?.addEventListener)listen(phoneControls,'change',placeWalkTools);
+  function revealPhoneDock(){
+    if(!phoneControls?.matches)return;
+    const top=stage.getBoundingClientRect().top,bottom=walkTools.getBoundingClientRect().bottom;
+    const height=win.innerHeight;
+    // On deliberate entry only, frame the view and pad together. Don't pin the
+    // page or intercept normal scrolling in the gutter, during travel or on return.
+    if(bottom-top<=height-8&&(top<0||bottom>height)){
+      win.scrollBy({top:top-Math.max(4,Math.floor((height-(bottom-top))/2)),behavior:'instant'});
+    }
+  }
   const label=k=>labels.get(k)??k;
   const status=k=>{const a=state.agents.get(k);return a?.error?'오류 신호':a?.status==='idle'&&a.at?'대기 신호':actionCopy[a?.status]??actionCopy.idle;};
+  let renderedAim;
+  function syncAim(){
+    const enabled=view==='walk'&&!trip,target=enabled?sightTarget(eye,floor):null;
+    use.hidden=!enabled;
+    if(renderedAim===target)return;renderedAim=target;
+    use.disabled=!target;aimLabel.hidden=!target;
+    reticle.classList.toggle('md-at-acquired',!!target);
+    const name=target==='lift'?'엘리베이터':target==='stairs'?'계단실':target?label(target)+' 모니터':'';
+    aimLabel.textContent=name;use.textContent=name?'바라보는 대상 열기 · '+name:'바라보는 대상 열기';
+  }
   function ui(){
-    const walk=view==='walk',all=view==='all';
+    syncAim();
+    plan.set(view,trip,floor,chosen,eye);
+    const walk=view==='walk',all=view==='all',ext=view==='exterior'||view==='entry';
+    outsideBtn.setAttribute('aria-pressed',String(view==='exterior'));doorBtn.hidden=!ext||!blender;doorBtn.textContent=view==='entry'?'로비 입장':'정문 가까이';
+    if(view==='entry'&&blender)doorBtn.dataset.officeLobbyEnter='';else delete doorBtn.dataset.officeLobbyEnter;
+    rest.hidden=!blender;rest.disabled=!!media?.matches;rest.setAttribute('aria-pressed',String(ambientEnabled));restLabel.hidden=!ambientEnabled||!blender;
+    if(blender&&ambientEnabled)restLabel.textContent=blender.officeAmbienceLabel;
+    stage.classList.toggle('md-at-exterior',ext);stage.dataset.officeView=view;stage.dataset.officeFloor=String(floor);
     allBtn.setAttribute('aria-pressed',String(all));walkBtn.setAttribute('aria-pressed',String(walk));focusBtn.setAttribute('aria-pressed',String(focus));
     for(const [i,row] of floorDirectory(state).entries()){
       const button=floorButtons[i],statusNode=floorStatus[i];
-      button.setAttribute('aria-pressed',String(!all&&row.level===floor));
+      button.setAttribute('aria-pressed',String(!all&&!ext&&row.level===floor));
       const copy=row.seats+'석 · '+(row.active?row.source+' 신호 '+row.active+'건':'작업 신호 없음');
       if(statusNode.textContent!==copy)statusNode.textContent=copy;
     }
-    ident.textContent=all?'MARKET DESK / HQ':('FLOOR 0'+floor+' / '+floors[floor-1].en);
-    compass.textContent=all?'건물 전체':walk?'사장 1인칭':'층별 조감도';
-    info.textContent=all?'전 층을 펼쳐 본 단면도입니다. 층이나 좌석을 고르면 가까이 볼 수 있습니다.':walk?floor+'층 '+floors[floor-1].name+' · 층 카드는 엘리베이터 목적지입니다.':floor+'층 '+floors[floor-1].name+' · 컴퓨터나 역할을 선택한 뒤 모니터를 열어 보세요.';
+    ident.textContent=ext?'MARKET DESK / HEADQUARTERS':all?'MARKET DESK / HQ':('FLOOR 0'+floor+' / '+floors[floor-1].en);
+    compass.textContent=view==='exterior'?'사옥 외관':view==='entry'?'1층 정문':all?'건물 전체':walk?'사장 1인칭':'층별 조감도';
+    info.textContent=view==='exterior'?'3층 사옥입니다. 정문에서 로비로 들어가거나 회사 전체를 눌러 층별 단면을 보세요.':view==='entry'?'정문을 바라보고 있습니다. 로비 입장을 누르면 1층에서 걸을 수 있습니다.':all?'전 층을 펼쳐 본 단면도입니다. 층이나 좌석을 고르면 가까이 볼 수 있습니다.':walk?floor+'층 '+floors[floor-1].name+' · 층 카드는 엘리베이터 목적지입니다.':floor+'층 '+floors[floor-1].name+' · 컴퓨터나 역할을 선택한 뒤 모니터를 열어 보세요.';
+    if(blender&&floor===2&&(view==='floor'||walk))info.textContent+=' 앞쪽 통로 옆, 초록 러그와 벤치가 있는 곳이 휴게실입니다.';
     transport.hidden=!walk;walkTools.hidden=hint.hidden=reticle.hidden=!walk||!!trip;
     stairs.hidden=lift.hidden=!!trip||!!dock;up.hidden=dn.hidden=dock!=='stairs'||!!trip;
     up.disabled=floor===3;dn.disabled=floor===1;leave.hidden=!dock||!!trip;skip.hidden=!trip;
@@ -608,7 +944,7 @@ export function mountOfficeScene(host,{onSelect,onInspect}={}){
     if(trip)compass.textContent=(trip.method==='stairs'?'계단':'엘리베이터')+' · '+trip.from+'F → '+trip.to+'F';
     else if(walk&&dock)compass.textContent=dock==='lift'?'엘리베이터 홀':'계단실';
     stage.classList.toggle('md-at-first',walk);
-    orbitBtn.hidden=walk;focusBtn.hidden=walk;selector.value=chosen;focusBtn.textContent=focus?'층 전체 보기':'자리 확대';
+    orbitBtn.hidden=walk||view==='entry';focusBtn.hidden=walk||ext;selector.value=chosen;focusBtn.textContent=focus?'층 전체 보기':'자리 확대';
     monBtn.setAttribute('aria-expanded',String(monOpen));monitorPane.hidden=!monOpen;
     if(monOpen){
       const s=seatFor.get(chosen),a=state.agents.get(chosen);
@@ -632,15 +968,25 @@ export function mountOfficeScene(host,{onSelect,onInspect}={}){
     if(tripTimer!==null)win.clearTimeout(tripTimer);
     tripTimer=null;trip=null;
   }
-  function setFloor(n,asWalk=view==='walk'){
+  function setFloor(n,asWalk=view==='walk',preferred){
     if(n<1||n>3)return;
-    cancelTrip();dock='';notice='';floor=n;view=asWalk?'walk':'floor';focus=false;eye=freshEye();down.clear();hover='';lastCache='';ui();schedule();
+    const pick=[preferred,chosen,remembered.get(n)].find(k=>seatFor.get(k)?.floor===n)??seats.find(s=>s.floor===n).key;
+    const changed=pick!==chosen;chosen=pick;remembered.set(n,pick);
+    cancelTrip();dock='';notice='';floor=n;view=asWalk?'walk':'floor';focus=false;eye=freshEye(n);down.clear();hover='';lastCache='';ui();schedule();
+    if(changed)onSelect?.(chosen);
   }
-  function approach(method){
+  function approach(method,keyboard=false){
     if(trip||view!=='walk')return;
     dock=method;notice=method==='lift'?'엘리베이터 홀입니다. 위에서 목적층 카드를 선택하세요.':'같은 층에서 계단실로 이동했습니다. 올라가거나 내려갈 수 있습니다.';
     eye={...freshEye(),x:method==='lift'?liftX:stairLayout.left,z:3.72,yaw:0,pitch:-.11};
     monOpen=false;down.clear();drag=null;hover='';lastCache='';ui();schedule();
+    if(keyboard){
+      // A deliberate keyboard activation hides the shortcut. Continue at the
+      // nearest valid destination, never at the document body or a disabled control.
+      const destinations=method==='lift'?[floorButtons[floor],floorButtons[floor-2]]:[up,dn];
+      const next=destinations.find(b=>b&&!b.disabled&&!b.hidden)??canvas;
+      next.focus();
+    }
   }
   function arrive(){
     if(!trip)return;const ended=trip,up=ended.to>ended.from,refocus=doc.activeElement===skip;
@@ -661,33 +1007,47 @@ export function mountOfficeScene(host,{onSelect,onInspect}={}){
     schedule();
   }
   function setSelected(k,emit=true){
-    if(!seatFor.has(k))return;chosen=k;
+    if(!seatFor.has(k))return;chosen=k;remembered.set(seatFor.get(k).floor,k);
     if(view==='floor'&&seatFor.get(k).floor!==floor){floor=seatFor.get(k).floor;lastCache='';}
     ui();schedule();if(emit)onSelect?.(k);
   }
-  function nearMonitor(){
-    return seats.filter(s=>s.floor===floor).map(s=>({s,dist:Math.hypot(eye.x-s.x,eye.z-s.z-.30)}))
-      .filter(v=>v.dist<3.8).sort((a,b)=>a.dist-b.dist)[0]?.s;
+  function useSightline(){
+    if(view!=='walk'||trip)return;
+    const target=sightTarget(eye,floor);
+    if(target==='lift'||target==='stairs')approach(target);
+    else if(target)inspect(target);
   }
   let monitorReturn=null;
   function inspect(k=chosen){
     if(trip||!seatFor.has(k))return;
-    monitorReturn=view==='walk'&&doc.activeElement===canvas?canvas:monBtn;
+    monitorReturn=view==='walk'&&[canvas,use].includes(doc.activeElement)?doc.activeElement:monBtn;
     setSelected(k);monOpen=true;ui();onInspect?.(k);
     if(win.CustomEvent)host.dispatchEvent(new win.CustomEvent('office-monitor-open',{bubbles:true,detail:{role:k,floor:seatFor.get(k).floor}}));
     closeMon.focus();
   }
-  function returnFocus(){monOpen=false;ui();(monitorReturn??monBtn).focus();monitorReturn=null;}
+  function returnFocus(){
+    monOpen=false;ui();
+    const restore=monitorReturn&&!monitorReturn.disabled&&!monitorReturn.hidden?monitorReturn:monBtn;
+    restore.focus();monitorReturn=null;
+  }
   function jump(){if(!trip&&view==='walk'&&eye.jump<=0&&eye.vy===0){eye.vy=3.75;schedule();}}
-  listen(allBtn,'click',()=>{cancelTrip();dock='';notice='';view='all';focus=false;down.clear();hover='';lastCache='';ui();schedule();});
-  listen(walkBtn,'click',()=>{if(trip)return;floor=view==='all'?seatFor.get(chosen)?.floor??1:floor;setFloor(floor,true);canvas.focus({preventScroll:true});});
+  const stopAutomatic=()=>{autoExterior=false;};
+  listen(root,'pointerdown',stopAutomatic,{capture:true,passive:true});listen(root,'keydown',stopAutomatic,true);
+  listen(outsideBtn,'click',()=>{if(!blender)return;cancelTrip();dock='';notice='';view='exterior';focus=false;down.clear();hover='';lastCache='';ui();schedule();});
+  listen(doorBtn,'click',()=>{if(!blender)return;if(view==='entry'){setFloor(1,true);canvas.focus({preventScroll:true});revealPhoneDock();return;}view='entry';ui();schedule();});
+  listen(allBtn,'click',()=>{autoExterior=false;cancelTrip();dock='';notice='';view='all';focus=false;down.clear();hover='';lastCache='';ui();schedule();});
+  listen(walkBtn,'click',()=>{if(trip)return;floor=view==='all'?seatFor.get(chosen)?.floor??1:floor;setFloor(floor,true);canvas.focus({preventScroll:true});revealPhoneDock();});
   for(const [i,b] of floorButtons.entries())listen(b,'click',()=>{if(view==='walk')go(i+1,'lift');else setFloor(i+1);});
-  listen(stairs,'click',()=>approach('stairs'));listen(lift,'click',()=>approach('lift'));
+  const keyboardShortcut=(event,button)=>event?.detail===0&&doc.activeElement===button;
+  listen(stairs,'click',event=>approach('stairs',keyboardShortcut(event,stairs)));
+  listen(lift,'click',event=>approach('lift',keyboardShortcut(event,lift)));
   listen(up,'click',()=>go(floor+1,'stairs'));listen(dn,'click',()=>go(floor-1,'stairs'));
   listen(skip,'click',arrive);listen(leave,'click',()=>{setFloor(floor,true);canvas.focus({preventScroll:true});});
-  listen(selector,'change',()=>{const k=selector.value;if(view==='walk'&&seatFor.get(k)?.floor!==floor)setFloor(seatFor.get(k).floor,true);setSelected(k);});
+  listen(plan.panel,'toggle',()=>{plan.set(view,trip,floor,chosen,eye);});
+  listen(selector,'change',()=>{const k=selector.value;if(view==='walk'&&seatFor.get(k)?.floor!==floor)setFloor(seatFor.get(k).floor,true,k);else setSelected(k);});
   listen(orbitBtn,'click',()=>{rotation=(rotation+1)%angleViews.length;lastCache='';schedule();});
   listen(focusBtn,'click',()=>{view='floor';floor=seatFor.get(chosen)?.floor??floor;focus=!focus;lastCache='';ui();schedule();});
+  listen(use,'click',useSightline);
   listen(monBtn,'click',()=>monOpen?returnFocus():inspect());listen(closeMon,'click',returnFocus);
   for(const [b,name] of moveButtons){
     listen(b,'pointerdown',e=>{if(view!=='walk')return;e.preventDefault();b.setPointerCapture?.(e.pointerId);down.add(name);schedule();});
@@ -703,8 +1063,7 @@ export function mountOfficeScene(host,{onSelect,onInspect}={}){
     if(view!=='walk'||e.ctrlKey||e.altKey||e.metaKey)return;
     if(mapKeys[e.code]){e.preventDefault();down.add(mapKeys[e.code]);schedule();}
     else if(e.code==='Space'){e.preventDefault();if(!e.repeat)jump();}
-    else if(e.code==='KeyE'&&!e.repeat){const nearDock=eye.z>2.7&&eye.x>7.25;if(nearDock){e.preventDefault();approach(eye.x>10.24?'lift':'stairs');return;}
-      const target=nearMonitor();if(target){e.preventDefault();inspect(target.key);}}
+    else if(e.code==='KeyE'&&!e.repeat){e.preventDefault();useSightline();}
     else if(e.code==='Escape'){e.preventDefault();if(monOpen)returnFocus();else{allBtn.click();allBtn.focus();}}
   });
   listen(canvas,'keyup',e=>{const a=mapKeys[e.code];if(a){if(view==='walk')e.preventDefault();down.delete(a);}});
@@ -727,53 +1086,71 @@ export function mountOfficeScene(host,{onSelect,onInspect}={}){
   listen(canvas,'pointercancel',()=>{drag=null;cancelClick=false;});
   listen(canvas,'pointerleave',()=>{if(hover){hover='';schedule();}});
   listen(canvas,'click',e=>{if(cancelClick){cancelClick=false;return;}const k=pickAt(e);if(k)inspect(k);});
-  listen(doc,'visibilitychange',()=>{if(doc.visibilityState==='hidden')down.clear();else{measure();schedule();}});
-  const pref=()=>{if(trip&&media?.matches)arrive();else schedule();};media?.addEventListener?.('change',pref);
+  listen(doc,'visibilitychange',()=>{if(doc.visibilityState==='hidden'){down.clear();setAmbientWake(null);}else{measure();schedule();}});
+  const pref=()=>{if(media?.matches){ambientEnabled=false;setAmbientWake(null);figureCache.clear();}ui();if(trip&&media?.matches)arrive();else schedule();};media?.addEventListener?.('change',pref);
   const ro=win.ResizeObserver?new win.ResizeObserver(measure):null;ro?.observe(stage);if(!ro)listen(win,'resize',measure);
-  const io=win.IntersectionObserver?new win.IntersectionObserver(entries=>{visible=entries.some(e=>e.isIntersecting);if(visible){measure();schedule();}else down.clear();}):null;io?.observe(stage);
+  const io=win.IntersectionObserver?new win.IntersectionObserver(entries=>{visible=entries.some(e=>e.isIntersecting);if(visible){measure();schedule();}else{down.clear();setAmbientWake(null);}}):null;io?.observe(stage);
 
   function draw(){
     frameId=null;if(disposed||!visible||!ctx||doc.visibilityState==='hidden')return;
     if(!width||!height){measure();if(!width||!height)return;}
-    const at=now(),walk=view==='walk',all=view==='all',moving=walk&&(down.size||eye.jump>0||eye.vy!==0);
-    if(!dirty&&at-lastDraw<1000/24){schedule(false);return;}
+    const at=now(),walk=view==='walk',all=view==='all',ext=view==='exterior',entry=view==='entry',overall=ext||entry,moving=walk&&(down.size||eye.jump>0||eye.vy!==0);
+    if(!dirty&&at-lastDraw<(blender&&(moving||trip)?1000/65:1000/24)){schedule(false);return;}
     if(trip&&at-tripAt>=trip.duration){arrive();return;}
     const pose=trip?officeTripPose(trip,at-tripAt):null;
     if(!trip&&moving&&dock&&down.size){dock='';notice='';ui();}
     if(!trip&&moving)advance(eye,down,clamp((at-lastDraw)/1000,0,1/20),floor);
+    if(walk&&!trip){syncAim();plan.set(view,trip,floor,chosen,eye);}
     lastDraw=at;dirty=false;
-    const camera=walk?walkCamera(width,height,pose??eye):ortho(width,height,rotation,all,floor,focus?seatFor.get(chosen):null);
+    const camera=entry?walkCamera(width,height,{x:1.34,z:8.50,jump:.04,yaw:-.20,pitch:.07}):walk?walkCamera(width,height,pose??eye):ortho(width,height,rotation,all,floor,focus?seatFor.get(chosen):null,ext);
     const base=trip?Math.min(trip.from,trip.to):floor;
-    const ids=all?[1,2,3]:trip?Array.from({length:1+Math.abs(trip.to-trip.from)},(_,i)=>base+i):[floor],camKey=walk?['w',floor,pose?.progress,trip?.method,eye.x,eye.z,eye.yaw,eye.pitch,eye.jump,width,height].join('|'):[view,width,height,rotation,floor,focus?chosen:''].join('|');
-    if(lastCache!==camKey){
-      lastCache=camKey;staticCache=ids.map(id=>{
-        const y=all?(id-1)*levelStep:trip?(id-base)*physicalRise:0,g=geometry[id-1];
-        const fixed=g.fixed[all?'all':!walk?'floor':!trip?'walk':trip.method==='lift'&&(id===trip.from||id===trip.to)?'lift':'corridor'];
-        return {id,y,shell:(walk?[g.interior,g.slab,g.tile,g.walls]:[g.slab,g.tile,g.walls]).map(m=>surfaces(m,camera,y,false)),props:surfaces(fixed,camera,y)};
-      });
-    }
+    const ids=(all||overall)?[1,2,3]:trip?Array.from({length:1+Math.abs(trip.to-trip.from)},(_,i)=>base+i):[floor],camKey=walk?['w',floor,pose?.progress,trip?.method,eye.x,eye.z,eye.yaw,eye.pitch,eye.jump,width,height].join('|'):[view,width,height,rotation,floor,focus?chosen:''].join('|');
     ctx.setTransform(ratio,0,0,ratio,0,0);ctx.clearRect(0,0,width,height);
     const motion=!state.paused&&!media?.matches&&!noMotion.has(state.mode),hand=(noMotion.has(state.mode)?null:state.hand);
     const handAge=at-handAt,transient=motion&&hand&&handAge>=0&&handAge<1800;let anim=!!transient;
     picks=[];
-    for(const level of staticCache){
-      for(const lane of level.shell)for(const face of lane)paint(ctx,face);
-      wallLabel(ctx,camera,level.id,level.y);
-      const people=[];
-      for(const [i,s] of seats.entries()){
-        if(s.floor!==level.id)continue;
-        const status=state.agents.get(s.key)?.status??'idle',elapsed=Math.max(0,at-(starts.get(s.key)??at));
-        if(motion&&(status==='working'||status==='talking'||(status==='walking'&&elapsed<1300)))anim=true;
-        const travel=transient&&hand.from===s.key&&!['stopped','stale','working'].includes(status)?Math.sin(Math.PI*handAge/1800)*.90:0;
-        const pos=avatar(people,s,i,status,elapsed,motion,travel);
-        const h=camera.project([pos.x,pos.y+level.y,pos.z]),m=camera.project([s.x-.22,1.61+level.y,s.z-.18]);
-        if(h||m){const a=h||m,b=m||h;
-          if(a[0]>-40&&a[0]<width+40&&a[1]>-40&&a[1]<height+40)picks.push({key:s.key,x:a[0],y:a[1],mx:b[0],my:b[1],status});}
+    const offset=id=>ext||entry?(id-1)*physicalRise:all?(id-1)*levelStep:trip?(id-base)*physicalRise:0;
+    function addPick(s,pos,status,y){
+      const h=camera.project([pos.x,pos.y+y,pos.z]),m=camera.project([s.x-.22,1.61+y,s.z-.18]);
+      if(!h&&!m)return;const a=h||m,b=m||h;
+      if(a[0]>-40&&a[0]<width+40&&a[1]>-40&&a[1]<height+40)picks.push({key:s.key,x:a[0],y:a[1],mx:b[0],my:b[1],status});
+    }
+    let drawn=false;ambientNext=null;
+    if(blender){
+      const frames=ids.map(id=>({id,y:offset(id),data:figures(id,walk,at,motion,hand,transient,handAge)}));
+      drawn=blender.draw(camera,frames.map(({id,y,data})=>({level:id,offset:y,dynamicFaces:data.faces})),walk||overall,ext);
+      if(drawn){
+        rendererStatus('blender');loadPeople(blenderAbort.signal);
+        for(const {y,data} of frames){
+          anim=anim||data.anim;for(const {s,pos,status} of data.points)addPick(s,pos,status,y);
+        }
+      }else stopBlender();
+    }
+    if(!drawn){
+      if(lastCache!==camKey){
+        lastCache=camKey;staticCache=ids.map(id=>{
+          const y=all?(id-1)*levelStep:trip?(id-base)*physicalRise:0,g=geometry[id-1];
+          const fixed=g.fixed[all?'all':!walk?'floor':!trip?'walk':trip.method==='lift'&&(id===trip.from||id===trip.to)?'lift':'corridor'];
+          return {id,y,shell:(walk?[g.interior,g.slab,g.tile,g.walls]:[g.slab,g.tile,g.walls]).map(m=>surfaces(m,camera,y,false)),props:surfaces(fixed,camera,y)};
+        });
       }
-      mergePaint(ctx,level.props,surfaces(people,camera,level.y));
+      for(const level of staticCache){
+        for(const lane of level.shell)for(const face of lane)paint(ctx,face);
+        wallLabel(ctx,camera,level.id,level.y);
+        const people=[];
+        for(const [i,s] of seats.entries()){
+          if(s.floor!==level.id)continue;
+          const status=state.agents.get(s.key)?.status??'idle',elapsed=Math.max(0,at-(starts.get(s.key)??at));
+          if(motion&&(status==='working'||status==='talking'||(status==='walking'&&elapsed<1300)))anim=true;
+          const travel=transient&&hand.from===s.key&&!['stopped','stale','working'].includes(status)?Math.sin(Math.PI*handAge/1800)*.90:0;
+          const pos=avatar(people,s,i,status,elapsed,motion,travel);
+          addPick(s,pos,status,level.y);
+        }
+        mergePaint(ctx,level.props,surfaces(people,camera,level.y));
+      }
     }
     if(trip?.method==='lift'&&pose)paintCab(ctx,camera,pose,trip);
-    if(trip)picks=[];
+    if(trip||overall)picks=[];
     const sel=hover||chosen;
     if(hand){
       const a=picks.find(s=>s.key===hand.from),b=picks.find(s=>s.key===hand.to);
@@ -788,12 +1165,12 @@ export function mountOfficeScene(host,{onSelect,onInspect}={}){
       const selected=p.key===sel;ctx.beginPath();ctx.arc(p.x,p.y-2,selected?3.5:2.1,0,TAU);ctx.fillStyle=selected?'#ffe4a2':p.status==='talking'?'#edbe7e':'#9ee5c2';ctx.fill();
     }
     const pick=picks.find(p=>p.key===sel);
-    if(pick&&(!walk||hover)){
+    if(pick&&(!walk||hover)&&(!all||width>=560||hover)){
       badge.textContent=label(sel)+(width>550?' · '+status(sel):'');
       badge.hidden=false;const half=Math.min(width/2,Math.max(38,badge.offsetWidth/2+2));
       badge.style.left=clamp(pick.x,half,width-half)+'px';badge.style.top=clamp(pick.y-10,45,height-2)+'px';
     }else badge.hidden=true;
-    if(anim||moving||trip)schedule(false);
+    setAmbientWake(ambientEnabled?ambientNext:null);if(anim||moving||trip)schedule(false);
   }
   function update(input={}){
     if(disposed)return;const next=safeState(input),key=JSON.stringify([next.mode,next.paused,next.selected,next.hand?.id,[...next.agents],next.signals]);
@@ -802,13 +1179,14 @@ export function mountOfficeScene(host,{onSelect,onInspect}={}){
     prior=new Map([...next.agents].map(([k,v])=>[k,v.status]));
     if(next.hand?.id!==lastHand){handAt=at;lastHand=next.hand?.id;}
     const changed=next.selected&&next.selected!==chosen;
-    state=next;if(next.selected)chosen=next.selected;
+    state=next;if(next.selected){chosen=next.selected;remembered.set(seatFor.get(chosen).floor,chosen);}
     if(changed&&view==='floor'){floor=seatFor.get(chosen).floor;lastCache='';}
+    if(changed&&view==='walk'&&seatFor.get(chosen).floor!==floor)setFloor(seatFor.get(chosen).floor,true,chosen);
     for(const [k,op] of options)op.textContent=label(k)+' · '+status(k);
     ui();measure();schedule();
   }
   function dispose(){
-    if(disposed)return;disposed=true;cancelTrip();if(frameId!==null)win.cancelAnimationFrame(frameId);
+    if(disposed)return;disposed=true;officeMesh=null;people=null;setAmbientWake(null);blenderAbort?.abort();blender?.dispose();figureCache.clear();cancelTrip();if(frameId!==null)win.cancelAnimationFrame(frameId);
     for(const off of listeners.splice(0))off();media?.removeEventListener?.('change',pref);io?.disconnect();ro?.disconnect();picks=[];staticCache=[];root.remove();
   }
   function focusRole(key){
@@ -817,5 +1195,5 @@ export function mountOfficeScene(host,{onSelect,onInspect}={}){
     if(ctx){setFloor(seatFor.get(key).floor,false);focus=true;lastCache='';}
     ui();measure();schedule();selector.focus();
   }
-  update({});return {update,dispose,focusRole};
+  update({});startBlender();return {update,dispose,focusRole};
 }

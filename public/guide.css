@@ -49,3 +49,8 @@
 .guide-text [id]{scroll-margin-top:16px}
 .desk-page .guide-text [id]{scroll-margin-top:110px}
 @media(max-width:900px){.desk-page .guide-text [id]{scroll-margin-top:146px}}
+
+/* Native fragment jumps and click-time reading positions must settle together.
+   Keep the dashboard's usual scrolling behavior outside the guide. */
+html:has(body > .guide-shell),
+html:has([data-desk-view="guide"]:not([hidden])){scroll-behavior:auto}

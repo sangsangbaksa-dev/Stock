@@ -38,3 +38,23 @@
 .office-terminal-filters label{display:flex;gap:.33rem;align-items:center;color:#b3c5cc;font-size:.8rem;max-width:100%}
 .office-terminal-filters select{min-height:44px;max-width:100%;background:#15262c;color:#e5edef;border:1px solid var(--line);border-radius:.35rem;font-size:.82rem;padding:.35rem}
 .office-terminal-result{font-size:.76rem;color:#b3c5cc;margin:.4rem 0}
+
+/* One instrument rail: change the view first, open optional recording tools on demand. */
+.office-view-bar{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:5px 8px;align-items:start;border-block:1px solid var(--border);padding:6px 0;margin-bottom:12px}
+.office-view-tabs{gap:2px;padding:0;border:0;border-radius:0;background:none}
+.office-view-tabs button,.office-controls button,.office-record-tools summary{min-height:44px;border-radius:4px}
+.office-view-tabs button{padding:.35rem .7rem;color:var(--muted);font-weight:650;font-size:.84rem}
+.office-view-tabs button[aria-pressed=true]{background:#dce4d3;border-color:#dce4d3;color:#15231a}
+.office-view-bar .office-controls{justify-content:flex-end}
+.office-controls button,.office-record-tools summary{border:1px solid #415345;background:#1c2a21;color:var(--text);font-size:.79rem}
+.office-record-tools{display:contents}.office-record-tools summary{grid-column:3;grid-row:1;display:flex;align-items:center;justify-content:center;gap:.4rem;padding:.3rem .65rem;cursor:pointer;list-style:none;white-space:nowrap}
+.office-record-tools summary::-webkit-details-marker{display:none}
+.office-record-tools summary::after{content:"";width:6px;height:6px;border-right:1px solid currentColor;border-bottom:1px solid currentColor;transform:translateY(-2px) rotate(45deg)}
+.office-record-tools[open] summary::after{transform:translateY(2px) rotate(225deg)}
+.office-record-sheet{display:flex;align-items:center;flex-wrap:wrap;gap:8px 15px;margin-top:2px;min-width:0;background:#1b251f;border:1px solid var(--border);padding:9px 12px;border-radius:4px}
+.office-record-tools::details-content{grid-column:1/-1}
+.office-record-sheet{grid-column:1/-1}
+.office-file-tools,.office-logs-controls,.office-file-tools span{min-width:0;overflow-wrap:anywhere}
+.office-record-sheet :is(button,select){min-height:44px}
+@media(max-width:650px){.office-view-bar{gap:4px}.office-view-tabs button,.office-controls button,.office-record-tools summary{font-size:.75rem;padding-inline:.42rem}.office-intro>div{flex:1 1 220px}.office-intro .office-badge{margin:0}.office-floor>.office-panel-head{padding:8px 10px 0}.office-panel-head{margin-bottom:7px}}
+@media(max-width:360px){.office-view-bar{column-gap:3px}.office-view-tabs button,.office-controls button,.office-record-tools summary{font-size:.72rem;padding-inline:.32rem}}

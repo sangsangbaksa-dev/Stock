@@ -5,8 +5,23 @@ const e=id=>document.getElementById(id);
 const demo=e('research-demo'), file=e('research-file'), cancel=e('research-cancel'), status=e('research-status');
 const output=e('research-output'), results=e('research-results');
 const labels={fixed:'첫 바스켓 보유',momentum:'모멘텀',matched:'편입 수 맞춘 모멘텀',filtered:'위험 필터 추가'};
+const pairedReason={
+  'incomplete-common-closes':'공통 종가 누락',
+  'incomplete-selection':'미평가 선별 회차',
+  'execution-unverified':'체결·평가 미확인',
+  'no-observed-fills':'대조군 또는 위험 필터의 체결 없음',
+  'comparison-value-missing':'비교값 미확인',
+};
+const pairedAgreement={
+  insufficient:'두 비용 가정을 모두 비교할 수 없습니다.',
+  'both-near-zero':'두 비용 모두 표시 기준에서 수익률 차이가 거의 없습니다.',
+  'one-near-zero':'한 비용 가정의 수익률 차이는 표시 기준에서 거의 없습니다.',
+  'same-direction':'두 비용 가정에서 차이의 방향이 같습니다. 성과 우위 검정은 아닙니다.',
+  'direction-changes':'비용 가정을 바꾸면 차이의 방향이 뒤집힙니다.',
+};
 const number=new Intl.NumberFormat('ko-KR');
 const money=new Intl.NumberFormat('ko-KR',{maximumFractionDigits:0});
+const points=n=>(Math.abs(n)<0.005?'0.00':(n>0?'+':'')+n.toFixed(2))+'%p';
 const pct=n=>n===null?'평가 불가':(Math.abs(n)<0.005?'0.00':n.toFixed(2))+'%';
 let active=null,currentReport=null;
 
@@ -22,13 +37,34 @@ function announce(text,failed=false){
   status.toggleAttribute('data-error',failed);
 }
 function render(result){
-  const {status:state,holdout,variants,rounds,monthly,limitations}=result;
+  const {status:state,holdout,variants,rounds,paired,monthly,limitations}=result;
   // Export only aggregate metrics. Do not include the operator-provided source or file metadata.
-  currentReport={format:'market-desk-research-summary-v1',status:state,holdout,variants,rounds,monthly,limitations};
+  currentReport={format:'market-desk-research-summary-v1',status:state,holdout,variants,rounds,paired,monthly,limitations};
   const label=state==='synthetic-only'?'가상 자료 · 실적 아님':state==='incomplete'?'비교 자료 불완전 · 실제 성과 판단 불가':'과거 입력 · 원본/성과 독립 미검증';
   e('research-sample').textContent=label+' | '+holdout.start+' ~ '+holdout.end;
   e('research-coverage').textContent='공통 종가 '+holdout.commonFrames+' / '+holdout.sessions+
     '거래일 · 선별 '+rounds.evaluated+'회 · 자료 부족으로 건너뜀 '+rounds.skipped+'회';
+  const quality=e('research-quality'), flags=[];
+  const reports=Object.values(variants);
+  if(!holdout.commonFrames)flags.push('모든 전략을 함께 평가할 수 있는 종가가 없습니다.');
+  else if(holdout.commonFrames<holdout.sessions)flags.push('수익률·낙폭은 빠진 날을 제외한 공통 종가만 반영합니다.');
+  if(rounds.skipped)flags.push('자료가 부족한 선별 회차가 있습니다.');
+  if(reports.some(v=>v.paused))flags.push('보유 종목의 기업행사로 일부 비교가 중단됐습니다.');
+  if(reports.some(v=>v.blockedRounds||v.partialRounds))flags.push('미체결·부분체결 회차가 있습니다.');
+  if(!rounds.evaluated)flags.push('평가 가능한 선별 회차가 없습니다.');
+  else if(!variants['fixed-1'].fills||!variants['fixed-2'].fills)flags.push('첫 바스켓이 체결되지 않아 매수 후 보유 성과로 볼 수 없습니다.');
+  quality.hidden=!flags.length;
+  quality.textContent=flags.join(' ');
+  const pair=e('research-pair');pair.replaceChildren();
+  for(const row of paired.rows){
+    const block=append(pair,'div',undefined,'pair-row');
+    append(block,'strong',row.multiplier===1?'기본 비용':'비용 2배');
+    if(!row.values){append(block,'span','비교 보류 · '+row.reasons.map(reason=>pairedReason[reason]).join(' · '));continue;}
+    append(block,'span','순수익률 차이 '+points(row.values.netGapPp));
+    append(block,'span','평균 주식 비중 차이 '+points(row.values.stockExposureGapPp));
+    append(block,'span','거래비용 차이 '+money.format(row.values.costGapKrw)+'원');
+  }
+  e('research-pair-note').textContent=pairedAgreement[paired.costAgreement];
   results.replaceChildren();
   for(const key of Object.keys(labels)){
     for(const cost of [1,2]){

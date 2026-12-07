@@ -24,7 +24,7 @@ export const krxFlowNodes = {
   reserve:item('에이전트 심층 검토권','Sonnet · High','종목·비용·예산 확인',
     '별도로 시작된 심층 검토는 에이전트 총괄이 맡습니다. 보유 전체를 검증하고 크기·시세·예산을 대조한 뒤 권한이 있는 종목만 맡깁니다. 검토권이 없으면 여기서 종료합니다. 긴급 검토권이 없으면 해당 신호를 일반 검토로 넘기지 않습니다. 심층 검토권은 에이전트가 하나씩 순차로 확보하며, 직전 검토 종료 뒤 실제 /usage를 갱신해야 다음 검토권을 확인할 수 있습니다. 같은 검토를 중복 실행하거나 지난 구간을 소급 실행하지 않습니다. '+slotLimit+'는 부여 상한이며 실제 부여 수는 더 적을 수 있습니다. '+dailyLimit,['npm run kr:agent-review -- "점검파일.json"','npm run kr:claim -- full "점검파일.json"','npm run kr:claim -- urgent "점검파일.json"']),
   triage:item('일반 후보 선별','Opus · High','토론 후보 0~'+maxKrxDebates+'종목',
-    '보유 전체 확인 후 일반 검토권을 받은 종목 중, 유지 판단을 바꿀 만한 근거가 있는 후보만 최대 '+maxKrxDebates+'종목까지 선별합니다. 후보가 0종목이면 토론·배심과 후속 모델 호출을 생략합니다. 검토권의 종목별 범위에서 관찰 전용, 축소 검토, 확대 검토 가능을 구분합니다. 확대 검토 가능은 승인과 다릅니다.','debate-triage'),
+    '보유 전체를 본 뒤, 같은 회차의 가격과 해당 종목 공식 공시가 모두 동결된 검토권 후보 중에서 유지 판단을 바꿀 만한 후보만 최대 '+maxKrxDebates+'종목까지 선별합니다. 후보가 0종목이면 토론·배심과 후속 모델 호출을 생략합니다. 가격·공시가 모두 있는 후보가 없으면 일반 변경 검토권부터 요청하지 않습니다. 가격·공시 ID가 있다는 것과 내용이 주장을 뒷받침한다는 것은 별개입니다. 검토권의 종목별 범위에서 관찰 전용, 축소 검토, 확대 검토 가능을 구분합니다. 확대 검토 가능은 승인과 다릅니다.','debate-triage'),
   debate:item('일반 토론','Opus · High','변경안과 기존 비중 유지 비교',
     'Opus High 찬성·반대 에이전트가 같은 원자료를 별도 세션에서 읽고 변경 근거와 유지 쪽의 가장 강한 반론을 대조합니다. 두 판단을 가를 관측과 무효화 조건을 남깁니다. 한 기사나 공시를 여러 곳에서 인용해도 원출처는 하나입니다.'),
   jury:item('일반 독립 배심','Opus · High','증거 · 위험 · 반론',
@@ -482,6 +482,12 @@ function mountKrxFlow(graph, details, legend, badge) {
   paperOps.dataset.deskRoute='ops';
   paper.append(el('strong','별도: 모의 5거래일 검증'),
     el('span','저장된 로컬 자료를 검증합니다. 30분 관찰이나 이 연결도의 에이전트 결과 검산에서 이어지지 않습니다.'),paperOps);
+  const research=el('aside',null,'krx-network-paper krx-network-research');
+  research.setAttribute('aria-label','실운영과 분리된 전략 가설 검증');
+  const researchLink=el('a','전략 실험실 열기','krx-network-paper-link');
+  researchLink.href='./research.html';
+  research.append(el('strong','별도: 연구 가설 → 모의 비교'),
+    el('span','논문은 가설의 출발점입니다. 같은 종가에서 편입 수 대조군과 두 비용 가정을 비교하며, 결과는 에이전트 표결·비중 변경·주문으로 전달되지 않습니다.'),researchLink);
   const broker=el('aside',null,'krx-network-broker');
   broker.setAttribute('aria-label','실주문 연결 상태');
   broker.append(el('strong','현재 실주문 미연결'),el('span','분석·모의 검토 전용. 증권사로 주문을 전송하지 않습니다.'),
@@ -496,7 +502,7 @@ function mountKrxFlow(graph, details, legend, badge) {
       paintNodeName(id,button);
     }
   });
-  graph.append(header,routes,routeReview,paper,selection,recorded.panel,hint,viewport,broker);
+  graph.append(header,routes,routeReview,paper,research,selection,recorded.panel,hint,viewport,broker);
   const key=el('ul',null,'krx-network-key');
   for (const [role,label] of Object.entries({common:'공통',ordinary:'일반',urgent:'긴급',rules:'규칙 대체',manual:'에이전트·판정'})) {
     const entry=el('li',label);

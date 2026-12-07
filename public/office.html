@@ -14,14 +14,14 @@
 </head>
 <body class="office-body">
 <header class="office-top">
-  <a class="office-wordmark" href="/" data-office-public><span aria-hidden="true">◈</span> MARKET DESK</a>
+  <a class="office-wordmark" href="/" data-office-public><svg aria-hidden="true" width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path d="m2 8 10-5 10 5-10 5zM2 12l10 5 10-5M2 16l10 5 10-5"/></svg> MARKET DESK</a>
   <nav aria-label="Market Desk"><a href="/?view=overview" data-office-public>대시보드</a><a href="/?view=flow" data-office-public>연결도</a><a href="/?view=guide" data-office-public>운영 지침</a></nav>
 </header>
 <main class="office-main">
   <header class="office-intro">
-    <div><p class="office-kicker">MARKET DESK / AGENT OPERATIONS</p>
+    <div><p class="office-kicker">MARKET DESK HQ</p>
        <h1>에이전트 사무실<span>.</span></h1>
-       <p>3층 사무실과 분석 터미널에서 같은 에이전트의 활동을 확인하세요.</p></div>
+       <p>층을 골라 좌석을 살펴보고, 터미널에서 활동 기록을 확인하세요.</p></div>
     <p class="office-badge" id="office-mode" data-mode="waiting">연결 대기</p>
   </header>
   <div class="office-view-bar">
@@ -29,9 +29,12 @@
       <button id="office-view-scene" type="button" aria-pressed="true" aria-controls="office-scene-view">3D 사무실</button>
       <button id="office-view-terminal" type="button" aria-pressed="false" aria-controls="office-terminal">분석 터미널</button>
     </div>
-    <div class="office-logs-controls"><label>세션 <select id="office-run" disabled><option>기록 없음</option></select></label></div>
     <div class="office-controls" id="office-controls"><button id="office-demo" type="button">데모 재생</button>
           <button id="office-pause" type="button" hidden>일시정지</button><button id="office-live" type="button" hidden>실시간 보기</button></div>
+    <details class="office-record-tools">
+      <summary>세션·파일</summary>
+      <div class="office-record-sheet">
+    <div class="office-logs-controls"><label>세션 <select id="office-run" disabled><option>기록 없음</option></select></label></div>
     <div class="office-file-tools">
         <button type="button" id="office-file-open">기록 파일 열기</button>
         <input id="office-file" type="file" accept=".json,application/json" aria-label="사무실 기록 파일" hidden>
@@ -39,15 +42,17 @@
         <button type="button" id="office-file-save" hidden>관측 기록 저장</button>
         <span id="office-file-status" role="status"></span>
     </div>
+      </div>
+    </details>
   </div>
   <div class="office-replay" id="office-replay" hidden><span id="office-replay-label"></span><button type="button" id="office-replay-exit">현재로 돌아가기</button></div>
   <div id="office-terminal" class="office-terminal" role="region" aria-label="분석 터미널" hidden></div>
   <div class="office-layout" id="office-scene-view">
     <section class="office-panel office-floor" aria-labelledby="office-floor-title">
-      <div class="office-panel-head"><div><p class="office-kicker">MARKET DESK HQ</p><h2 id="office-floor-title">회사 둘러보기</h2></div>
+      <div class="office-panel-head"><div><p class="office-kicker">BUILDING VIEW</p><h2 id="office-floor-title">회사 둘러보기</h2></div><span class="office-sheet-id" aria-hidden="true">HQ · 01—03</span>
       </div>
       <div class="office-scene-wrap" id="office-scene" aria-label="3D 에이전트 좌석과 역할"></div>
-      <p class="office-caption"><span aria-hidden="true">◉</span> 사장 1인칭에서는 직접 이동과 점프가 가능합니다. 봇의 이동·타자·인계는 활동 신호를 시각화한 것이며 화면에 실제 대화 전문이나 주문은 표시하지 않습니다.</p>
+      <p class="office-caption office-floor-note">1인칭으로 걸어서 층을 둘러볼 수 있습니다. 움직임은 활동 신호를 나타내며, 실제 대화나 주문 내용은 표시하지 않습니다.</p>
     </section>
     <aside class="office-panel office-detail" aria-labelledby="office-detail-title">
       <div class="office-panel-head"><div><p class="office-kicker">ROLE DIRECTORY</p><h2 id="office-detail-title">역할과 상태</h2></div></div>
