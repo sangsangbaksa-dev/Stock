@@ -26,6 +26,7 @@
     "kr:fallback": "node scripts/krx-fallback.mjs",
     "kr:kis-readonly-capture": "node scripts/krx-kis-readonly-capture.mjs",
     "kr:kis-capture": "node scripts/krx-kis-capture.mjs",
+    "kr:shortfall": "node scripts/krx-shortfall.mjs",
     "kr:paper-input-audit": "node scripts/krx-paper-input-audit.mjs",
     "kr:paper-week-calendar": "node scripts/krx-paper-week-calendar.mjs",
     "kr:paper-week-demo": "node scripts/krx-paper-week-demo.mjs",
