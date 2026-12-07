@@ -935,6 +935,7 @@ export function mountOfficeScene(host,{onSelect,onInspect}={}){
     ident.textContent=ext?'MARKET DESK / HEADQUARTERS':all?'MARKET DESK / HQ':('FLOOR 0'+floor+' / '+floors[floor-1].en);
     compass.textContent=view==='exterior'?'사옥 외관':view==='entry'?'1층 정문':all?'건물 전체':walk?'사장 1인칭':'층별 조감도';
     info.textContent=view==='exterior'?'3층 사옥입니다. 정문에서 로비로 들어가거나 회사 전체를 눌러 층별 단면을 보세요.':view==='entry'?'정문을 바라보고 있습니다. 로비 입장을 누르면 1층에서 걸을 수 있습니다.':all?'전 층을 펼쳐 본 단면도입니다. 층이나 좌석을 고르면 가까이 볼 수 있습니다.':walk?floor+'층 '+floors[floor-1].name+' · 층 카드는 엘리베이터 목적지입니다.':floor+'층 '+floors[floor-1].name+' · 컴퓨터나 역할을 선택한 뒤 모니터를 열어 보세요.';
+    if(blender&&floor===2&&(view==='floor'||walk))info.textContent+=' 앞쪽 통로 옆, 초록 러그와 벤치가 있는 곳이 휴게실입니다.';
     transport.hidden=!walk;walkTools.hidden=hint.hidden=reticle.hidden=!walk||!!trip;
     stairs.hidden=lift.hidden=!!trip||!!dock;up.hidden=dn.hidden=dock!=='stairs'||!!trip;
     up.disabled=floor===3;dn.disabled=floor===1;leave.hidden=!dock||!!trip;skip.hidden=!trip;

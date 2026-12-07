@@ -149,3 +149,20 @@ test('matches hypothetical undragged minus simulated realized payoff when all in
     }
   }
 });
+
+test('stable local execution IDs prevent duplicate/replayed fills without collapsing genuine identical trades', () => {
+  const first = { ...fill, executionId: 'sim:session-01' };
+  const second = { ...fill, executionId: 'sim:session-02' };
+  const genuine = measure({ ...sample, fills: [first, second] });
+  assert.equal(genuine.filledQuantity, 80);
+  assert.equal(genuine.implementationShortfallWon, 26_300);
+  for (const fills of [[first, { ...first }], [first, { ...first, priceWon: 10100 }],
+    [first, fill], [first, { ...second, executionId: null }], [{ ...first, executionId: ' x' }],
+    [{ ...first, executionId: 'x'.repeat(65) }]]) {
+    const rejected = measure({ ...sample, fills });
+    assert.equal(rejected.status, 'invalid');
+    assert.equal(rejected.reason, 'fill-identity');
+    assert.equal(rejected.implementationShortfallWon, null);
+  }
+  assert.equal(measure(sample).implementationShortfallWon, 38150);
+});

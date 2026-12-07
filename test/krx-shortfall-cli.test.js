@@ -137,3 +137,23 @@ test('CLI refuses a symlink even when its target would be a valid paper sample',
   assert.equal(result.status, 1);
   assert.equal(result.stdout, '');
 });
+
+test('CLI rejects duplicate execution IDs without exposing them and accepts distinct identical trades', async t => {
+  const { run, write, sample } = await workspace(t);
+  const x = sample();
+  const id = 'sim:opaque-record-1';
+  const named = { ...x.sample.fills[0], executionId: id };
+  x.sample.fills = [named, { ...named }];
+  await write('case.json', x);
+  const duplicated = run('case.json');
+  assert.equal(duplicated.status, 1);
+  assert.equal(duplicated.stdout, '');
+  assert.ok(!duplicated.stderr.includes(id));
+  x.sample.fills[1].executionId = 'sim:opaque-record-2';
+  await write('case.json', x);
+  const distinct = run('case.json');
+  assert.equal(distinct.status, 0);
+  assert.equal(distinct.stderr, '');
+  assert.equal(JSON.parse(distinct.stdout).filledQuantity, 80);
+  assert.ok(!distinct.stdout.includes(id));
+});

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {once} from 'node:events';
-import {mkdtemp,readdir,rm,writeFile} from 'node:fs/promises';
+import {mkdir,mkdtemp,readdir,rm,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {createOfficePresence,readOfficePresenceReceipt} from '../lib/office-presence.js';
@@ -46,6 +46,31 @@ test('local arrival is capability-gated, origin-bound and accepts the exact even
   assert.deepEqual(Object.keys(record),['schema','kind','at','source','message']);
   assert.equal(record.source,'local');
   assert.equal(invoked,0);
+});
+test('a failed local receipt does not start cooldown or reserve a greeting; a committed retry does',async t=>{
+  const folder=await stockFixture(t),destination=join(folder,'last-arrival.json');
+  let time=first,attempts=0;
+  const opts={folder,clock:()=>time,mode:'haiku',apiKey:'synthetic-not-a-real-key',
+    requestGreeting:async()=>{attempts++;return {status:'ok',greeting:'합성 인사'};}};
+  const office=createOfficePresence(opts);
+  // A directory at the receipt destination makes the atomic rename fail before any dispatch.
+  await mkdir(destination);
+  assert.deepEqual(await office.arrive(),{state:'disabled'});
+  assert.equal(await readOfficePresenceReceipt(folder),null);
+  assert.deepEqual(await readdir(folder),['last-arrival.json']);
+  assert.equal(attempts,0);
+  await rm(destination,{recursive:true});
+  time+=1000;
+  const acceptedAt=new Date(time).toISOString();
+  assert.deepEqual(await Promise.all([office.arrive(),office.arrive()]),
+    [{state:'greeted',message:'합성 인사'},{state:'cooldown'}]);
+  assert.equal((await readOfficePresenceReceipt(folder)).at,acceptedAt);
+  const restarted=createOfficePresence(opts);
+  time+=299999;
+  assert.deepEqual(await restarted.arrive(),{state:'cooldown'});
+  time+=1;
+  assert.equal((await restarted.arrive()).state,'local');
+  assert.equal(attempts,1);
 });
 test('Haiku attempts are at most once per KST day across restarts, including ambiguous API failures',async t=>{
   const root=await stockFixture(t),folder=join(root,'presence');

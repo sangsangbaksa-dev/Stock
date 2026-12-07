@@ -25,7 +25,7 @@ function sampleOf(input) {
       typeof sample.decision.at !== 'string' || typeof sample.evaluation.at !== 'string' ||
       !Number.isSafeInteger(sample.decision.priceWon) || !Number.isSafeInteger(sample.decision.quantity) ||
       (sample.fills != null && (!Array.isArray(sample.fills) || sample.fills.length > 10_000 ||
-        !sample.fills.every(fill => shape(fill, ['at', 'quantity', 'priceWon'], ['feeWon']))))) throw new Error();
+        !sample.fills.every(fill => shape(fill, ['at', 'quantity', 'priceWon'], ['feeWon', 'executionId']))))) throw new Error();
   return sample;
 }
 
