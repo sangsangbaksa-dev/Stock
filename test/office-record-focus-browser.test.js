@@ -33,6 +33,11 @@ test('closing a local office replay keeps keyboard focus inside the file tools',
       await summary.focus();await page.keyboard.press('Enter');
       await page.keyboard.press('Tab');assert.equal(await active(),'office-file-open');
       const fixture={name:'synthetic.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(replay))};
+      const invalid={...replay,events:[...replay.events,{at:recordedAt,run:'run-1',role:'scheduled-urgent',kind:'start',target:'risk-juror'}]};
+      await page.locator('#office-file').setInputFiles({...fixture,buffer:Buffer.from(JSON.stringify(invalid))});
+      await page.getByText('사무실 기록 형식을 확인하세요.',{exact:true}).waitFor();
+      assert.equal(await page.locator('#office-mode').textContent(),'공개 화면 · 데모 대기');
+      assert.equal(await close.isVisible(),false);
       await page.locator('#office-file').setInputFiles(fixture);
       await close.waitFor();await open.focus();await page.keyboard.press('Tab');
       assert.equal(await active(),'office-file-close');await page.keyboard.press('Enter');

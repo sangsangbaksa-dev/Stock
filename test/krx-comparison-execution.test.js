@@ -159,3 +159,24 @@ test('a confirmed corporate action in either required paper book still freezes p
   assert.equal(r.halted,true);
   assert.equal(r.asOf,new Date(stamp('04','09:30')).toISOString());
 });
+
+test('KRX web comparison refuses a rollover input for a frame or model decision',()=>{
+  const from=input([a],[frame('04','09:00',{[a]:quote()})]);
+  from.frames[0].at='2026-02-30T09:00:00+09:00';
+  assert.throws(()=>run(from),/시계|시세.*시간순/);
+  from.frames[0].at='2026-03-02T09:00:00+09:00';
+  from.frames[0].decidedAt='2026-02-30T09:31:00+09:00';
+  from.frames[0].ai={[a]:0};
+  assert.throws(()=>run(from),/판정 시각/);
+});
+
+test('paper replay identifies a slippage cost equivalent without claiming an executable print',()=>{
+  const f=input([a],[frame('04','09:00',{[a]:quote(100_000,13_000)})],{slippageBps:15});
+  const report=local(f);
+  assert.deepEqual(report.fillPriceBasis,{price:'slippage-adjusted-cost-equivalent',referencePrice:'input-opening-print',actualExecution:false});
+  const fill=report.strategy.fillRecords[0];
+  assert.equal(fill.referencePrice,13_000);
+  assert.equal(fill.price,13_020);
+  assert.equal(run(f).strategies.ai.fills[0].price,fill.price);
+  assert.equal(report.strategy.reconciled,true);
+});

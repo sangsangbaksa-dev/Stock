@@ -9,9 +9,12 @@ const uri='market-desk://office/latest-arrival',versions=['2025-11-25','2025-06-
 const tool='office_latest_arrival';
 const resource={uri,name:'Market Desk last lobby arrival',mimeType:'application/json',
   description:'Local lobby arrival only. Does not prove any work or trade occurred.'};
+const unreadable='The local arrival record could not be verified.';
 const safeRead=async readLatest=>{
-  const value=await readLatest().catch(()=>null);
-  return value?{recorded:true,at:value.at}:{recorded:false};
+  try{
+    const value=await readLatest();
+    return value?{recorded:true,at:value.at}:{recorded:false};
+  }catch{return null;} // A failed read is not evidence of an empty office history.
 };
 const ok=(id,result)=>({jsonrpc:'2.0',id,result});
 const error=(id,code,message)=>({jsonrpc:'2.0',id,error:{code,message}});
@@ -49,8 +52,9 @@ export function makeOfficeDesktopConnector({readLatest,notify=()=>{}}){
         const args=params.arguments;
         if(args!==undefined&&(!args||typeof args!=='object'||Array.isArray(args)||Object.keys(args).length))
           return error(id,-32602,'This tool does not accept arguments');
-        const text=JSON.stringify(await safeRead(readLatest));
-        return ok(id,{content:[{type:'text',text}]});
+        const state=await safeRead(readLatest);
+        if(!state)return ok(id,{isError:true,content:[{type:'text',text:unreadable}]});
+        return ok(id,{content:[{type:'text',text:JSON.stringify(state)}]});
       }
       if(method==='resources/list')return ok(id,{resources:[resource]});
       if(method==='resources/templates/list')return ok(id,{resourceTemplates:[]});
@@ -58,9 +62,11 @@ export function makeOfficeDesktopConnector({readLatest,notify=()=>{}}){
         if(!params||typeof params!=='object'||Array.isArray(params)||!validResourceUri(params.uri))
           return error(id,-32602,'Invalid resource URI');
         if(params.uri!==uri)return error(id,-32002,'Resource not found');
-        if(method==='resources/read')return ok(id,{contents:[{uri,mimeType:resource.mimeType,text:JSON.stringify(await safeRead(readLatest))}]});
-        watching=method==='resources/subscribe';
-        watched=watching?(await safeRead(readLatest)).at:undefined;
+        if(method==='resources/unsubscribe'){watching=false;watched=undefined;return ok(id,{});}
+        const state=await safeRead(readLatest);
+        if(!state)return error(id,-32603,unreadable);
+        if(method==='resources/read')return ok(id,{contents:[{uri,mimeType:resource.mimeType,text:JSON.stringify(state)}]});
+        watching=true;watched=state.at;
         return ok(id,{});
       }
       return error(id,-32601,'Method not found');

@@ -1075,15 +1075,18 @@ export function mountOfficeScene(host,{onSelect,onInspect}={}){
     return ranked[0]&&ranked[0].d<(view==='all'?13:view==='walk'?42:25)?ranked[0].k:'';
   };
   listen(canvas,'pointerdown',e=>{if(trip||view!=='walk'||e.button!==0)return;
-    canvas.focus({preventScroll:true});canvas.setPointerCapture?.(e.pointerId);drag={id:e.pointerId,x:e.clientX,y:e.clientY,total:0};});
+    cancelClick=false;canvas.focus({preventScroll:true});canvas.setPointerCapture?.(e.pointerId);drag={id:e.pointerId,x:e.clientX,y:e.clientY,total:0};});
+  const endLook=e=>{if(drag?.id===e.pointerId){cancelClick=drag.total>5;drag=null;}};
   listen(canvas,'pointermove',e=>{
     if(drag&&view==='walk'&&drag.id===e.pointerId){
+      // Mouse pointerup waits for the last button, not the end of a primary drag.
+      if(e.pointerType==='mouse'&&!(e.buttons&1)){endLook(e);return;}
       const dx=e.clientX-drag.x,dy=e.clientY-drag.y;drag.x=e.clientX;drag.y=e.clientY;drag.total+=Math.abs(dx)+Math.abs(dy);
       eye.yaw+=dx*.006;eye.pitch=clamp(eye.pitch-dy*.004,-.63,.53);schedule();return;
     }
     if(e.pointerType!=='touch'){const k=pickAt(e);if(k!==hover){hover=k;schedule();}}
   });
-  listen(canvas,'pointerup',e=>{if(!drag||drag.id!==e.pointerId)return;cancelClick=drag.total>5;drag=null;});
+  listen(canvas,'pointerup',endLook);listen(canvas,'lostpointercapture',endLook);
   listen(canvas,'pointercancel',()=>{drag=null;cancelClick=false;});
   listen(canvas,'pointerleave',()=>{if(hover){hover='';schedule();}});
   listen(canvas,'click',e=>{if(cancelClick){cancelClick=false;return;}const k=pickAt(e);if(k)inspect(k);});

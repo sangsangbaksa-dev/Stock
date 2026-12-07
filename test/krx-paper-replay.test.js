@@ -179,3 +179,28 @@ test('sector whitespace aliases cannot create a fourth holding or defeat the cap
   assert.equal(result.strategy.positions[d],undefined);
   assert.ok(result.strategy.positions[a]>0);
 });
+
+test('paper replay rejects calendar rollover evidence instead of filling on a different day',()=>{
+  const f=fixture();
+  const positions=[...f.snapshots];
+  f.snapshots=[{...positions[0],observedAt:'2026-02-30T08:45:00+09:00',universeAsOf:'2026-03-02T08:30:00+09:00'}];
+  f.frames=[{...f.frames[0],at:'2026-03-02T09:00:00+09:00',closeAt:'2026-03-02T09:30:00+09:00'}];
+  assert.throws(()=>replayKrxBasket(f),/당시 저장한 종목 목록과 관찰 시각/);
+  f.snapshots[0].observedAt='2026-03-02T08:45:00+09:00';
+  f.frames[0].at='2026-02-30T09:00:00+09:00';
+  assert.throws(()=>replayKrxBasket(f),/체결 기록의 시각/);
+  f.frames[0].at='2026-03-02T00:00Z';
+  assert.equal(replayKrxBasket(f).baseline.fills,1);
+});
+
+test('paper session clocks require strings and explicit, real ISO dates accept both local and UTC equivalents',async()=>{
+  const {krxReplaySession,krxPaperTime}=await import('../public/krx-paper-execution.js');
+  for(const value of ['2026-02-30T09:00:00+09:00','2026-03-01T24:00:00+09:00','2026-12-04T09:00:00Z\n','2026-12-04T09:00:00.1234Z','2026-12-04T09:00:00']){
+    assert.ok(Number.isNaN(krxPaperTime(value)),value);
+  }
+  const valid=krxPaperTime('2028-02-29T09:00:00.25+09:00');
+  assert.equal(valid,krxPaperTime('2028-02-29T00:00:00.250Z'));
+  assert.ok(Number.isFinite(valid));
+  assert.equal(krxReplaySession(valid,{'2028-02-29':{open:['09:00'],close:['15:30']}}),null);
+  assert.ok(krxReplaySession(valid,{'2028-02-29':{open:'09:00',close:'15:30'}}));
+});

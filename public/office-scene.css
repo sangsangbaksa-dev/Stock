@@ -108,3 +108,13 @@
 /* Architectural model backdrop, not market data or a generic panoramic image. */
 .md-atelier-stage.md-at-exterior{background:linear-gradient(180deg,#718d9b 0%,#b3c4c2 44%,#d9c9ae 67%,#b3b19c 100%)}
 .md-at-exterior .md-atelier-ident,.md-at-exterior .md-atelier-compass{background:#203930e6;color:#fff6df;border-color:#6d8175}
+
+/* Keep the floor name and map toggle in view on short landscape touch screens.
+   Only the map contents scroll; the scene, reticle and walking controls stay put. */
+@media (orientation:landscape) and (max-height:450px){
+  .md-at-touch-dock .md-at-first .md-at-plan[open]{top:44px;bottom:7px;width:196px;pointer-events:none}
+  .md-at-touch-dock .md-at-first .md-at-plan[open] summary{pointer-events:auto}
+  .md-at-touch-dock .md-at-first .md-at-plan[open] .md-at-plan-card{
+    position:absolute;top:47px;left:0;width:100%;margin-top:0;max-height:calc(100% - 47px);overflow-y:auto;pointer-events:auto;touch-action:pan-y;overscroll-behavior:contain
+  }
+}
