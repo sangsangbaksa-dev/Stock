@@ -13,12 +13,12 @@ test('opt-in rest is clearly labeled and never sends events; only the explicit e
     window.mutableUploads=0;WebGLRenderingContext.prototype.bufferData=function(...args){if(args[2]===this.DYNAMIC_DRAW)window.mutableUploads++;return real.apply(this,args);};
   });
   await page.route('**/*',async r=>{const u=new URL(r.request().url()),n=u.pathname.slice(1);requests.push(n);
-    if(u.origin!=='https://office.test'||(!/^[a-z0-9-]+\.(css|html|js)$/.test(n)&&n!=='office-blender-model.json')){errors.push('unexpected request '+n);return r.abort();}
+    if(u.origin!=='https://office.test'||(!/^[a-z0-9-]+\.(css|html|js)$/.test(n)&&!['office-blender-model.json','office-makehuman-people.json'].includes(n))){errors.push('unexpected request '+n);return r.abort();}
     return r.fulfill({contentType:({css:'text/css',html:'text/html',js:'text/javascript',json:'application/json'})[n.split('.').at(-1)],body:await readFile(new URL('../public/'+n,import.meta.url))});
   });
   await page.goto('https://office.test/office.html');
   const b=n=>page.getByRole('button',{name:n,exact:true}),stage=page.locator('.md-atelier-stage'),mode=m=>page.locator('.md-atelier-stage[data-renderer=blender][data-office-view='+m+']').waitFor();
-  await mode('exterior');const rest=b('휴식 연출'),hint=page.getByText('휴식 연출 · 업무 기록 아님',{exact:true});
+  await mode('exterior');await page.locator('.md-atelier-stage[data-people=makehuman]').waitFor();const rest=b('휴식 연출'),hint=page.getByText('휴식 연출 · 업무 기록 아님',{exact:true});
   assert.equal(await rest.getAttribute('aria-pressed'),'false');assert.equal(await hint.isVisible(),false);assert.equal(await page.locator('[data-office-lobby-enter]').count(),0);
   await b('정문 가까이').click();await mode('entry');assert.equal(await page.locator('button[data-office-lobby-enter]').count(),1);
   await b('로비 입장').click();await mode('walk');assert.equal(await stage.getAttribute('data-office-floor'),'1');assert.equal(await page.locator('[data-office-lobby-enter]').count(),0);

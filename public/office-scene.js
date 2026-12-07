@@ -121,6 +121,12 @@ function workstation(out,s,i){
   box(out,x,.55,cz,.63,.12,.57,'#526862');box(out,x,.66,cz+.27,.61,.53,.10,'#688075');
   for(const dx of [-.24,.24])for(const dz of [-.17,.17])box(out,x+dx,.065,cz+dz,.1,.085,.13,'#414943');
 }
+function workingMonitor(out,s,actionTime,animate){
+  box(out,s.x-.22,1.365,s.z-.176,.91,.49,.012,'#558b78');
+  for(let row=0;row<3;row++)box(out,s.x-.37,1.74-row*.082,s.z-.16,.43-row*.075,.026,.008,row===0?'#efd293':'#addac0');
+  const cursorShift=animate ? .11*Math.sin(actionTime*.009) : 0;
+  box(out,s.x-.19+cursorShift,1.57,s.z-.15,.05,.055,.013,'#ecdda2');
+}
 function avatar(out,s,index,status,elapsed,animate,handwalk=0,cosmetic=null){
   // Render status, not a simulated performance metric or synthetic transcript.
   const working=status==='working',talking=status==='talking',walking=status==='walking';
@@ -189,12 +195,7 @@ function avatar(out,s,index,status,elapsed,animate,handwalk=0,cosmetic=null){
     }
     beam(out,start,elbow,.095,top);beam(out,elbow,end,.067,skin);
   }
-  if(working) {
-    box(out,s.x-.22,1.365,s.z-.176,.91,.49,.012,'#558b78');
-    for(let row=0;row<3;row++)box(out,s.x-.37,1.74-row*.082,s.z-.16,.43-row*.075,.026,.008,row===0?'#efd293':'#addac0');
-    const cursorShift=animate ? .11*Math.sin(actionTime*.009) : 0;
-    box(out,s.x-.19+cursorShift,1.57,s.z-.15,.05,.055,.013,'#ecdda2');
-  }
+  if(working)workingMonitor(out,s,actionTime,animate);
   return {x,y:y+1.95,z};
 }
 // Three cutaway storeys. The overview uses an exploded section; first person is
@@ -782,7 +783,7 @@ export function mountOfficeScene(host,{onSelect,onInspect}={}){
   let state=safeState(),view='all',floor=1,rotation=0,chosen='session',focus=false,monOpen=false,eye=freshEye(),
     disposed=false,visible=true,frameId=null,lastDraw=-Infinity,dirty=true,width=0,height=0,ratio=1,
     stateKey='',prior=new Map(),starts=new Map(),lastHand=null,handAt=-Infinity,picks=[],hover='',drag=null,cancelClick=false,lastCache='',staticCache=[];
-  let blender=null,blenderAbort=null,officeMesh=null,autoExterior=true,ambientEnabled=false,ambientWake=null,ambientDeadline=null,ambientNext=null;
+  let blender=null,blenderAbort=null,officeMesh=null,people=null,peopleAttempt=null,autoExterior=true,ambientEnabled=false,ambientWake=null,ambientDeadline=null,ambientNext=null;
   const rest=button('휴식 연출'),restLabel=node('small','md-at-rest-label');rest.hidden=restLabel.hidden=true;
   rest.setAttribute('aria-pressed','false');
   function setAmbientWake(next){
@@ -799,9 +800,20 @@ export function mountOfficeScene(host,{onSelect,onInspect}={}){
     stage.dataset.renderer=mode;renderStatus.textContent=renderCopy[mode];
     renderSwitch.textContent=mode==='blender'||mode==='loading'?'기본 보기로 전환':'Blender 3D 보기';
   }
+  // Geometry for people is optional. Art failure never changes the building,
+  // the current camera, focused control, evidence, or model-call budget.
+  function loadPeople(signal){
+    if(people){if(stage.dataset.people!=='makehuman')stage.dataset.people='makehuman';return;}
+    if(peopleAttempt===signal)return;peopleAttempt=signal;stage.dataset.people='loading';
+    import('./office-makehuman.js').then(m=>signal.aborted?null:m.loadOfficePeople(signal)).then(a=>{
+      if(signal.aborted||disposed||!blender)return;
+      if(!a){stage.dataset.people='basic';return;}
+      people=a;stage.dataset.people='makehuman';figureCache.clear();schedule();
+    }).catch(()=>{if(!signal.aborted&&!disposed)stage.dataset.people='basic';});
+  }
   function stopBlender(mode='fallback'){
     const returnToBuilding=[outsideBtn,doorBtn,rest].includes(doc.activeElement);
-    ambientEnabled=false;setAmbientWake(null);
+    ambientEnabled=false;setAmbientWake(null);stage.dataset.people='basic';
     blenderAbort?.abort();blender?.dispose();blender=null;figureCache.clear();if(view==='exterior'||view==='entry')view='all';outsideBtn.hidden=doorBtn.hidden=true;rendererStatus(mode);ui();if(returnToBuilding&&root.getClientRects().length)allBtn.focus({preventScroll:true});lastCache='';schedule();
   }
   // Never use device-name heuristics or probe another account. Reduced-motion
@@ -850,12 +862,21 @@ export function mountOfficeScene(host,{onSelect,onInspect}={}){
       if(result?.nextAt!=null)ambientNext=ambientNext===null?result.nextAt:Math.min(ambientNext,result.nextAt);
       workers.push({i,s,status,age,event,active,pose});anim=anim||active;
     }
-    const key=[walk,motion,workers.map(w=>w.status).join('|'),anim?Math.floor(at/84):0,amb?Math.floor(epoch/100):0].join(':');
+    const key=[walk,motion,!!people,workers.map(w=>w.status).join('|'),anim?Math.floor(at/84):0,amb?Math.floor(epoch/100):0].join(':');
     let data=figureCache.get(id);if(data?.key===key)return data;
     const faces=walk?[...geometry[id-1].directory]:[],points=[];
     for(const {i,s,status,age,event,pose} of workers){
       const travel=event?Math.sin(Math.PI*handAge/1800)*.9:0;
-      points.push({s,status,pos:avatar(faces,s,i,status,Math.max(0,age),motion,travel,pose)});
+      let pos=null;
+      if(people){
+        const count=faces.length;
+        try{
+          pos=people.poseActor(faces,{x:s.x,z:s.z+.85,index:i,status,elapsed:Math.max(0,age),motion:motion||!!pose,travel,cosmetic:pose});
+          if(!pos||![pos.x,pos.y,pos.z].every(Number.isFinite))throw Error('invalid role anchor');
+          if(status==='working')workingMonitor(faces,s,Math.max(0,age),motion);
+        }catch{faces.length=count;people=null;figureCache.clear();stage.dataset.people='basic';pos=null;schedule();}
+      }
+      points.push({s,status,pos:pos??avatar(faces,s,i,status,Math.max(0,age),motion,travel,pose)});
     }
     data={key,faces,points,anim};figureCache.set(id,data);return data;
   }
@@ -1067,7 +1088,7 @@ export function mountOfficeScene(host,{onSelect,onInspect}={}){
       const frames=ids.map(id=>({id,y:offset(id),data:figures(id,walk,at,motion,hand,transient,handAge)}));
       drawn=blender.draw(camera,frames.map(({id,y,data})=>({level:id,offset:y,dynamicFaces:data.faces})),walk||overall,ext);
       if(drawn){
-        rendererStatus('blender');
+        rendererStatus('blender');loadPeople(blenderAbort.signal);
         for(const {y,data} of frames){
           anim=anim||data.anim;for(const {s,pos,status} of data.points)addPick(s,pos,status,y);
         }
@@ -1133,7 +1154,7 @@ export function mountOfficeScene(host,{onSelect,onInspect}={}){
     ui();measure();schedule();
   }
   function dispose(){
-    if(disposed)return;disposed=true;officeMesh=null;setAmbientWake(null);blenderAbort?.abort();blender?.dispose();figureCache.clear();cancelTrip();if(frameId!==null)win.cancelAnimationFrame(frameId);
+    if(disposed)return;disposed=true;officeMesh=null;people=null;setAmbientWake(null);blenderAbort?.abort();blender?.dispose();figureCache.clear();cancelTrip();if(frameId!==null)win.cancelAnimationFrame(frameId);
     for(const off of listeners.splice(0))off();media?.removeEventListener?.('change',pref);io?.disconnect();ro?.disconnect();picks=[];staticCache=[];root.remove();
   }
   function focusRole(key){
