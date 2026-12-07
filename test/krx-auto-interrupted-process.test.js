@@ -14,11 +14,24 @@ const day='2026-12-04', symbol='900001';
 const firstTime=day+'T00:32:00.000Z', nextTime=day+'T01:02:00.000Z';
 const worker=`
 import { appendFileSync } from 'node:fs';
+import fs from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
 import { runKrxScreenedAutomatic } from ${JSON.stringify(new URL('../lib/krx-auto.js',import.meta.url).href)};
 import { subscriptionExecutionFailure } from ${JSON.stringify(new URL('../lib/claude-subscription.js',import.meta.url).href)};
 const [root,file,time,hash,log,behavior]=process.argv.slice(1);
+if(behavior==='timeout-stop-write-failed') {
+  const write=fs.writeFile;
+  fs.writeFile=async(path,...args)=>{
+    if(typeof path==='string'&&path.endsWith('-auto-stop.json')) {
+      throw Object.assign(Error('synthetic ENOSPC writing only the day stop'),{code:'ENOSPC'});
+    }
+    return write(path,...args);
+  };
+  syncBuiltinESMExports();
+}
 const result=await runKrxScreenedAutomatic(root,file,{
-  now:new Date(time),expectedPacketSha256:hash,authorizeDispatch:()=>true,readSharedInstruction:null,
+  now:new Date(time),expectedPacketSha256:hash,authorizeDispatch:()=>behavior!=='next-day-local-only',
+  readSharedInstruction:null,
   clientFactory:()=>({
     verify:()=>appendFileSync(log,'auth\\n'),
     ask:()=>{
@@ -27,7 +40,7 @@ const result=await runKrxScreenedAutomatic(root,file,{
       appendFileSync(log,'prompt received\\n');
       if(behavior==='force-signal') process.kill(process.pid,'SIGKILL');
       if(behavior==='abrupt-exit') process.exit(86);
-      if(behavior==='timeout') throw subscriptionExecutionFailure('dispatch',{code:'ETIMEDOUT'});
+      if(behavior==='timeout'||behavior==='timeout-stop-write-failed') throw subscriptionExecutionFailure('dispatch',{code:'ETIMEDOUT'});
       throw Error('Unexpected second invocation');
     }
   })
@@ -42,18 +55,20 @@ async function fixture(t) {
   await mkdir(daily);
   const write=(file,data)=>writeFile(file,JSON.stringify(data));
   await write(join(root,'positions.json'),{[symbol]:800});
-  const setUsage=checkedAt=>write(join(root,day+'-usage.json'),{
+  const setUsage=checkedAt=>write(join(root,checkedAt.slice(0,10)+'-usage.json'),{
     checkedAt,sessionPct:10,weeklyPct:10,fableWeeklyPct:40,observedBps:0
   });
   async function packet(name,checkedAt,quoteAt) {
-    const file=join(daily,name);
+    const packetDay=checkedAt.slice(0,10), folder=join(root,packetDay);
+    await mkdir(folder,{recursive:true});
+    const file=join(folder,name);
     await write(file,{
       mode:'full',budgetPolicy:krxBudgetId,reviewPolicy:krxReviewPolicy,review:[symbol],
       portfolioBaseline:{version:1,source:'configured',symbols:[symbol]},
       facts:[{symbol,fresh:true,move:.021,bars:[{t:quoteAt,c:1000}]}],
       daily:[{symbol,sessions:25}],roundTripCostBps:{[symbol]:20},
-      universe:{dates:{KOSPI:day}},
-      entryEligibility:{[symbol]:{policy:krxEntryPolicy,market:'KOSPI',group:'ST',day,block:null}},
+      universe:{dates:{KOSPI:packetDay}},
+      entryEligibility:{[symbol]:{policy:krxEntryPolicy,market:'KOSPI',group:'ST',day:packetDay,block:null}},
       draft:{version:1,state:'complete',market:'KRX',reviewPolicy:krxReviewPolicy,checkedAt,
         rows:[{symbol,currentBps:800,route:'skip',quoteAt,listingMarket:'KOSPI'}]}
     });
@@ -68,7 +83,7 @@ async function fixture(t) {
     assert.ifError(result.error);
     return result;
   }
-  return {root,claims,log,setUsage,first,next,run,stop:join(root,day+'-auto-stop.json')};
+  return {root,claims,log,setUsage,first,next,packet,run,stop:join(root,day+'-auto-stop.json')};
 }
 
 async function exercise(t,behavior) {
@@ -113,3 +128,38 @@ test('portable forced process exit after stub receipt: persistent claim and foll
 test('POSIX SIGKILL after stub receipt: no second request in the same or next slot',
   {skip:process.platform==='win32'?'POSIX signal reporting only':false},
   async t=>exercise(t,'force-signal'));
+
+test('a disk failure persisting an uncertain transport stop retains durable claim and day guard',
+  async t=>{
+    const {root,claims,log,setUsage,first,next,packet,run,stop}=await fixture(t);
+    await setUsage(firstTime);
+    const failed=run(first,firstTime,'timeout-stop-write-failed');
+    assert.equal(failed.status,1);
+    assert.match(failed.stderr,/synthetic ENOSPC/);
+    await assert.rejects(readFile(stop),{code:'ENOENT'});
+    const recorded=(await readdir(claims)).sort();
+    assert.equal(recorded.filter(name=>/^\d+-\d+\.json$/.test(name)).length,1);
+    assert.ok(recorded.includes('.automatic-follow-through'));
+    const sameTime=day+'T00:36:00.000Z';
+    assert.equal((await recoverKrxSlot(root,first.file,new Date(sameTime))).action,'rules-only');
+    const same=run(first,sameTime,'deny');
+    await setUsage(nextTime);
+    const sameDayNextSlot=run(next,nextTime,'deny');
+    for (const result of [same,sameDayNextSlot]) {
+      assert.equal(result.status,0,result.stderr);
+      assert.match(JSON.parse(result.stdout).reason,/종료됐는지 확인할 수 없어/);
+    }
+    assert.equal(await readFile(log,'utf8'),'auth\nprompt received\n');
+    const nextDay='2026-12-07', later=nextDay+'T00:32:00.000Z';
+    const newSession=await packet('0030Z.json',later,nextDay+'T00:30:00.000Z');
+    assert.equal((await recoverKrxSlot(root,first.file,new Date(later))).action,'skip');
+    await setUsage(later);
+    const authorizedLocalOnlyRun=run(newSession,later,'next-day-local-only');
+    // The retained marker applies only to the old day. The new session can pass
+    // authentication and decline external dispatch; the old observation is never retried.
+    assert.equal(authorizedLocalOnlyRun.status,0,authorizedLocalOnlyRun.stderr);
+    assert.match(JSON.parse(authorizedLocalOnlyRun.stdout).reason,/외부 모델 처리 허가/);
+    assert.equal(await readFile(log,'utf8'),'auth\nprompt received\nauth\n');
+    assert.deepEqual(await readdir(join(root,nextDay,'claims')),[]);
+    assert.deepEqual((await readdir(claims)).sort(),recorded);
+  });
