@@ -130,3 +130,8 @@
 .md-atelier:fullscreen .md-atelier-stage,.md-atelier.md-at-large .md-atelier-stage{height:86vh;height:86dvh}
 @media(orientation:landscape) and (max-height:540px){.md-atelier:fullscreen .md-atelier-stage,.md-atelier.md-at-large .md-atelier-stage{height:72vh;height:72dvh}}
 @media(max-width:480px){.md-at-immersion{right:6px;bottom:7px;flex-direction:column;align-items:end}}
+
+.md-at-entry-action{position:absolute;z-index:3;top:40px;right:9px;min-width:44px;min-height:44px;padding:6px 10px;border:1px solid #d5bf87;border-radius:6px;background:#17251ff5;color:#ffedbc;font:650 12px/1.25 system-ui,sans-serif;cursor:pointer}
+.md-at-entry-action:hover{background:#31483c}
+.md-at-entry-action:focus-visible{outline:2px solid #ffe5ad;outline-offset:2px}
+@media(max-width:480px){.md-at-entry-action{top:37px;right:6px}}

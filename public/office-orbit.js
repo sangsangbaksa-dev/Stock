@@ -158,7 +158,7 @@ export function mountOfficeOrbit(host,{win=host?.ownerDocument?.defaultView}={})
   const frame=buffer();
   const rolePoints=new Float32Array(MAX_ROLES*3);
   const motion=win.matchMedia?.('(prefers-reduced-motion: reduce)');
-  let width=0,height=0,dpr=1,bg,coreGlow,request=0,last=0,angle=-.49,stopped=false,manualPause=false,
+  let width=0,height=0,dpr=1,displayDpr=0,densityQuery,bg,coreGlow,request=0,last=0,angle=-.49,stopped=false,manualPause=false,
     checked=!win.IntersectionObserver,roles=[],identity='',dirty=true,measure=true;
   if(!ctx){image.hidden=true;toggle.hidden=true;}
   function labelButton(){
@@ -179,11 +179,21 @@ export function mountOfficeOrbit(host,{win=host?.ownerDocument?.defaultView}={})
     });
     legend.replaceChildren(...children);
   }
+  // A window can move to another display without changing the CSS box. A
+  // resolution query wakes paused canvases; active frames also check DPR on
+  // browsers that omit both a resize and a media-query event.
+  const currentDpr=()=>Number(win.devicePixelRatio)||1;
   function dimensions(){
     if(!ctx)return false;
     const w=image.clientWidth,h=image.clientHeight;
     if(w<1||h<1)return false;
-    const next=clip(Number(win.devicePixelRatio)||1,1,2);
+    const density=currentDpr();
+    if(displayDpr!==density){
+      densityQuery?.removeEventListener?.('change',resize);
+      displayDpr=density;densityQuery=win.matchMedia?.(`(resolution: ${density}dppx)`);
+      densityQuery?.addEventListener?.('change',resize);
+    }
+    const next=clip(density,1,2);
     const ratio=Math.min(next,Math.sqrt(PIXEL_LIMIT/(w*h)),2048/w,2048/h);
     if(w!==width||h!==height||ratio!==dpr){
       width=w;height=h;dpr=ratio;
@@ -206,7 +216,7 @@ export function mountOfficeOrbit(host,{win=host?.ownerDocument?.defaultView}={})
   };
   function step(t){
     request=0;
-    if(!canDraw()||(measure&&!dimensions())){last=0;return;}
+    if(!canDraw()||((measure||displayDpr!==currentDpr())&&!dimensions())){last=0;return;}
     measure=false;
     if(dirty||!last||t-last>=FRAME_MS-1){
       if(rotates()&&last)angle=(angle+Math.min(.075,(t-last)/1000)*.63)%TAU;
@@ -218,14 +228,14 @@ export function mountOfficeOrbit(host,{win=host?.ownerDocument?.defaultView}={})
   const resize=()=>{measure=true;dirty=true;ready();};
   const changeMotion=()=>{labelButton();cancel();dirty=true;ready();};
   const pause=()=>{manualPause=!manualPause;changeMotion();};
-  toggle.addEventListener('click',pause);doc.addEventListener('visibilitychange',ready);
+  toggle.addEventListener('click',pause);doc.addEventListener('visibilitychange',resize);
   motion?.addEventListener?.('change',changeMotion);
   const intersection=win.IntersectionObserver?new win.IntersectionObserver(events=>{
     const entry=events.find(e=>e.target===image);
     if(entry){checked=entry.isIntersecting;ready();}
   }):null;
   const sizing=win.ResizeObserver?new win.ResizeObserver(resize):null;
-  if(ctx){intersection?.observe(image);sizing?.observe(image);if(!sizing)win.addEventListener('resize',resize);}
+  if(ctx){intersection?.observe(image);sizing?.observe(image);win.addEventListener('resize',resize);}
   labelButton();rebuild(example);ready();
   return {
     update(state){
@@ -238,8 +248,8 @@ export function mountOfficeOrbit(host,{win=host?.ownerDocument?.defaultView}={})
     },
     dispose(){
       if(stopped)return;stopped=true;cancel();intersection?.disconnect();sizing?.disconnect();
-      if(!sizing)win.removeEventListener('resize',resize);
-      motion?.removeEventListener?.('change',changeMotion);doc.removeEventListener('visibilitychange',ready);
+      win.removeEventListener('resize',resize);densityQuery?.removeEventListener?.('change',resize);
+      motion?.removeEventListener?.('change',changeMotion);doc.removeEventListener('visibilitychange',resize);
       toggle.removeEventListener('click',pause);root.remove();
     },
   };

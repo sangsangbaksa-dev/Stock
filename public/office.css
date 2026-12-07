@@ -142,3 +142,5 @@ body.office-body{margin:0;color:var(--text);background:linear-gradient(135deg,#1
 .md-plan-note,.md-plan-handoff{margin:0 clamp(.75rem,2vw,1.5rem) .7rem}.md-plan-handoff{font-weight:650;color:#b3e5d1}
 @media(max-width:760px){.md-plan-body{grid-template-columns:minmax(0,1fr);gap:.6rem}.md-plan-index{margin-top:.2rem}}
 @media(max-width:500px){.office-view-bar .office-view-tabs{grid-column:1/3;flex-wrap:wrap;min-width:0}.office-view-bar .office-controls{grid-column:1/-1;grid-row:2;justify-content:flex-start}.md-plan-body{padding:.65rem}.md-plan-head{padding:.7rem}.md-plan-row{font-size:.85rem}.md-plan-source{font-size:.76rem}}
+
+.md-plan-wire-recorded{stroke:#46625a;stroke-dasharray:2 5}

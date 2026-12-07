@@ -43,11 +43,16 @@ test('2D atlas shares real role/replay state and never starts the GPU for a plan
       await page.locator('#office-replay-exit').click();
       assert.ok(await page.locator('#office-view-plan').evaluate(n=>n===document.activeElement));
       const at='2026-01-02T01:00:00.000Z';
-      const sample={kind:'market-desk-office-replay',version:1,recordedAt:at,events:[{role:'risk-juror',kind:'error',at,run:'private-sample',prompt:'should-not-appear'}]};
+      const sample={kind:'market-desk-office-replay',version:1,recordedAt:at,events:[
+        {role:'evidence-juror',target:'final-judge',kind:'handoff',at:'2026-01-02T00:59:00.000Z',run:'private-sample'},
+        {role:'risk-juror',kind:'error',at,run:'private-sample',prompt:'should-not-appear'},
+      ]};
       await page.locator('#office-file').setInputFiles({name:'sample.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(sample))});
       await atlas.getByRole('button',{name:'3층',exact:true}).click();
       await page.waitForFunction(()=>document.querySelector('.md-plan-source')?.textContent==='기록 파일 · 실시간 아님');
       assert.equal(await atlas.locator('.md-plan-row[data-signal=error]').count(),1);
+      assert.match(await atlas.locator('.md-plan-handoff').textContent(),/기록된 인계:.*09:59:00 KST/);
+      assert.ok(await atlas.locator('.md-plan-wire-recorded').isVisible());
       assert.doesNotMatch(await atlas.textContent(),/private-sample|should-not-appear/);
       assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
       for(const b of await atlas.locator('button:visible').all())assert.ok((await b.boundingBox()).height>=44);

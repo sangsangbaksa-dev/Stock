@@ -41,7 +41,7 @@ export function mountOfficePlan(host,{onSelect,onOffice}){
   const path=(p,d,c)=>svg('path',p,{d,class:c});
   const txt=(p,x,y,s,c)=>svg('text',p,{x,y,class:c},s);
   const rect=(p,x,y,width,height,cls,rx=0)=>svg('rect',p,{x,y,width,height,rx,class:cls});
-  let deskNodes=new Map(),rowNodes=new Map(),wire;
+  let deskNodes=new Map(),rowNodes=new Map(),wire,handoff=null,eventsSeen=null,recordedHandoff=null;
   function draw(){
     view.replaceChildren();list.replaceChildren();deskNodes=new Map();rowNodes=new Map();const r=rooms[level-1];
     for(const [i,b] of floorTabs.entries())b.setAttribute('aria-pressed',String(i+1===level));
@@ -90,11 +90,12 @@ export function mountOfficePlan(host,{onSelect,onOffice}){
     write(title,role?.label??'좌석 선택');write(task,role?.task??'역할을 선택하세요.');
     write(last,a?.at?'최근 신호 '+time.format(new Date(a.at))+' KST':'이 역할에서 관측된 신호가 없습니다.');
     jump.hidden=!role;
-    const h=state.lastHandoff,from=seats.get(h?.from),to=seats.get(h?.to);
+    const from=seats.get(handoff?.from),to=seats.get(handoff?.to);
     wire.setAttribute('display','none');
     if(from&&to&&(from.floor===level||to.floor===level)){
-      const label=id=>seats.get(id).floor+'층 '+officeRole.get(id).label;
-      write(pathText,'관측된 인계: '+label(h.from)+' → '+label(h.to));
+      const h=handoff,label=id=>seats.get(id).floor+'층 '+officeRole.get(id).label;
+      wire.classList.toggle('md-plan-wire-recorded',!state.lastHandoff);
+      write(pathText,(state.lastHandoff?'관측된 인계: ':'기록된 인계: ')+label(h.from)+' → '+label(h.to)+' · '+time.format(new Date(h.at))+' KST');
       // A cross-floor signal terminates at the labelled lift, not a guessed workstation.
       const [x1,y1]=from.floor===level?from.xy:[653,89],[x2,y2]=to.floor===level?to.xy:[653,89];
       const dock=y=>y<171?y+57:y-36;
@@ -104,6 +105,12 @@ export function mountOfficePlan(host,{onSelect,onOffice}){
   draw();
   return {update(next,id,badge){const changed=id!==selection;selection=id;state=next;sourceText=badge;
     if(changed&&seats.has(id)&&seats.get(id).floor!==level){level=seats.get(id).floor;draw();}
-    const key=JSON.stringify([level,id,badge,next.lastHandoff,next.agents.map(a=>[a.role,a.at,a.status,a.error])]);
+    if(eventsSeen!==next.events){
+      eventsSeen=next.events;
+      const past=next.events.findLast(e=>e.kind==='handoff'&&e.role!==e.target&&seats.has(e.role)&&seats.has(e.target));
+      recordedHandoff=past?{from:past.role,to:past.target,at:past.at}:null;
+    }
+    handoff=next.lastHandoff??recordedHandoff;
+    const key=JSON.stringify([level,id,badge,!!next.lastHandoff,handoff,next.agents.map(a=>[a.role,a.at,a.status,a.error])]);
     if(key!==lastKey){lastKey=key;refresh();}}};
 }
