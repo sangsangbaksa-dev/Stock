@@ -82,7 +82,7 @@ function runKoreanComparison(input,expectedSymbols) {
     fills:[],history:[],peak:capital,drawdown:0,markedPositions:new Map(),markedCash:capital}]));
   const intrabarTracker=krxSubintervalTracker(input.intrabar,records,names,capital);
   const initialWindow=krxOrderWindow(records[0].open,calendar);
-  let initialStatus=[...initial.values()].some(n=>n>0)?'pending':'cash';
+  let initialStatus=[...initial.values()].some(n=>n>0)?'pending':'cash',firstStockEntryAt=null;
   let next=0,pending=null,pairedRounds=0,appliedRounds=0,supersededRounds=0,expiredRounds=0,unverifiedRounds=0,
     partialRounds=0,unmarkedFrames=0,completeComparison=true,peerUnavailable=null,halted=false;
   const expire=stamp=>{
@@ -111,6 +111,7 @@ function runKoreanComparison(input,expectedSymbols) {
         if(['filled','partial'].includes(played)){
           for(const name of names.slice(1)) rebalanceKrxPaper(books[name],initial,frame,config,{reason:'initial'});
           initialStatus=played;
+          firstStockEntryAt=frame.open;
           initialJustFilled=true;
         } else if(played==='action') initialStatus='unfilled';
       }
@@ -153,13 +154,16 @@ function runKoreanComparison(input,expectedSymbols) {
   const asOf=books.ai.history.at(-1)?.t??null;
   const {drawdowns,...intrabar}=intrabarTracker.result();
   const strategies=Object.fromEntries(names.filter(n=>n!=='noDebate'||completeComparison&&pairedRounds>0).map(name=>{
-    const b=books[name],equity=b.history.at(-1)?.value??null;
+    const b=books[name],last=b.history.at(-1);
+    // Keep the original cash mark for audit, but it never priced shares bought
+    // on or after that timestamp. The first stock valuation needs a later close.
+    const equity=last&&(firstStockEntryAt===null||time(last.t)>firstStockEntryAt)?last.value:null;
     const positions=Object.fromEntries([...b.positions].map(([s,n])=>{
       const current=b.markedPositions.get(s);
       return [s,current?.units===n&&b.fills.every(f=>f.symbol!==s||time(f.at)<=time(asOf))?current:{units:n,mark:null,at:null}];
     }));
     return [name,{equity,cash:b.cash,positions,markedCash:b.markedCash,netReturn:equity===null?null:equity/capital-1,
-      drawdown:equity===null?null:b.drawdown,intrabarDrawdown:drawdowns?.[name]??null,cost:b.cost,history:b.history,fills:b.fills,notional:b.notional,
+      drawdown:equity===null?null:b.drawdown,intrabarDrawdown:equity===null?null:drawdowns?.[name]??null,cost:b.cost,history:b.history,fills:b.fills,notional:b.notional,
       valuationCurrent:asOf===new Date(cutoff).toISOString(),reconciled:reconcileKrxPaper(b,capital)}];
   }));
   return {market:'KRX',initialCapital:capital,startedAt:new Date(records[0].open).toISOString(),asOf,

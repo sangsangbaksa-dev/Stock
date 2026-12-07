@@ -883,7 +883,7 @@ export function mountOfficeScene(host,{onSelect,onInspect}={}){
     data={key,faces,points,anim};figureCache.set(id,data);return data;
   }
   const remembered=new Map([[1,'session']]);
-  const down=new Set(),listeners=[],listen=(n,e,fn,op)=>{n.addEventListener(e,fn,op);listeners.push(()=>n.removeEventListener(e,fn,op));};
+  const down=new Map(),listeners=[],listen=(n,e,fn,op)=>{n.addEventListener(e,fn,op);listeners.push(()=>n.removeEventListener(e,fn,op));};
   // Move the actual controls, not a visual copy: touch, keyboard and screen readers
   // encounter one set of controls in the same order. Only change layout at the breakpoint.
   const phoneControls=win.matchMedia?.('(max-width: 650px) and (pointer: coarse), (max-height: 540px) and (orientation: landscape) and (pointer: coarse)');
@@ -1054,11 +1054,21 @@ export function mountOfficeScene(host,{onSelect,onInspect}={}){
   listen(monBtn,'click',()=>monOpen?returnFocus():inspect());listen(closeMon,'click',returnFocus);
   // Opposing directions or a solid wall can put the renderer to sleep.
   // Wake only when the direction set changes, including releasing one of a pair.
-  function pressMove(action){if(!down.has(action)){down.add(action);schedule();}}
-  function releaseMove(action){if(down.delete(action)&&down.size)schedule();}
+  // Multiple physical keys or pointers can hold one action. Repeats and
+  // duplicate pointerup/lostcapture must not change another holder's state.
+  function pressMove(action,source){
+    const holders=down.get(action);
+    if(holders){holders.add(source);return;}
+    down.set(action,new Set([source]));schedule();
+  }
+  function releaseMove(action,source){
+    const holders=down.get(action);
+    if(!holders?.delete(source)||holders.size)return;
+    down.delete(action);if(down.size)schedule();
+  }
   for(const [b,name] of moveButtons){
-    listen(b,'pointerdown',e=>{if(view!=='walk')return;e.preventDefault();b.setPointerCapture?.(e.pointerId);pressMove(name);});
-    for(const ev of ['pointerup','pointercancel','lostpointercapture'])listen(b,ev,()=>releaseMove(name));
+    listen(b,'pointerdown',e=>{if(view!=='walk')return;e.preventDefault();b.setPointerCapture?.(e.pointerId);pressMove(name,e.pointerId);});
+    for(const ev of ['pointerup','pointercancel','lostpointercapture'])listen(b,ev,e=>releaseMove(name,e.pointerId));
     // Keyboard activation (or assistive tech's click without a pointer) takes a single step.
     listen(b,'click',e=>{if(view==='walk'&&e.detail===0){advance(eye,new Set([name]),.12,floor);schedule();}});
   }
@@ -1068,12 +1078,12 @@ export function mountOfficeScene(host,{onSelect,onInspect}={}){
   listen(canvas,'keydown',e=>{
     if(trip){if(e.code==='Escape'){e.preventDefault();arrive();}return;}
     if(view!=='walk'||e.ctrlKey||e.altKey||e.metaKey)return;
-    if(mapKeys[e.code]){e.preventDefault();pressMove(mapKeys[e.code]);}
+    if(mapKeys[e.code]){e.preventDefault();pressMove(mapKeys[e.code],e.code);}
     else if(e.code==='Space'){e.preventDefault();if(!e.repeat)jump();}
     else if(e.code==='KeyE'&&!e.repeat){e.preventDefault();useSightline();}
     else if(e.code==='Escape'){e.preventDefault();if(monOpen)returnFocus();else{allBtn.click();allBtn.focus();}}
   });
-  listen(canvas,'keyup',e=>{const a=mapKeys[e.code];if(a){if(view==='walk')e.preventDefault();releaseMove(a);}});
+  listen(canvas,'keyup',e=>{const a=mapKeys[e.code];if(a){if(view==='walk')e.preventDefault();releaseMove(a,e.code);}});
   listen(canvas,'blur',()=>down.clear());listen(win,'blur',()=>{down.clear();drag=null;});
   const pickAt=e=>{
     const rect=canvas.getBoundingClientRect(),x=e.clientX-rect.left,y=e.clientY-rect.top;

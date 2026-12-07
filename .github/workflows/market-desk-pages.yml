@@ -13,6 +13,7 @@ on:
       - 'test/pages-mirror.test.js'
       - 'test/krx-comparison-execution.test.js'
       - 'test/krx-ultra-paper-initial-unit.test.js'
+      - 'test/krx-ultra-paper-entry-mark.test.js'
       - 'test/paper-performance-presentation.test.js'
       - 'test/member-account.test.js'
       - 'test/krx-agent-review.test.js'
@@ -39,6 +40,7 @@ on:
       - 'test/pages-mirror.test.js'
       - 'test/krx-comparison-execution.test.js'
       - 'test/krx-ultra-paper-initial-unit.test.js'
+      - 'test/krx-ultra-paper-entry-mark.test.js'
       - 'test/paper-performance-presentation.test.js'
       - 'test/member-account.test.js'
       - 'test/krx-agent-review.test.js'
@@ -75,7 +77,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-      - run: node build.mjs && node --test test/krx-comparison-execution.test.js test/paper-performance-presentation.test.js test/krx-ultra-paper-initial-unit.test.js test/pages-mirror.test.js test/pages-move.test.js test/landing.test.js test/navigation.test.js test/command-shared-freshness-ui.test.js test/member-account.test.js test/krx-agent-review.test.js test/flow-krx.test.js && node scripts/build-pages.mjs _mirror-check
+      - run: node build.mjs && node --test test/krx-comparison-execution.test.js test/paper-performance-presentation.test.js test/krx-ultra-paper-initial-unit.test.js test/krx-ultra-paper-entry-mark.test.js test/pages-mirror.test.js test/pages-move.test.js test/landing.test.js test/navigation.test.js test/command-shared-freshness-ui.test.js test/member-account.test.js test/krx-agent-review.test.js test/flow-krx.test.js && node scripts/build-pages.mjs _mirror-check
       - id: pages
         if: github.repository == 'sangsangbaksa-dev/Stock' && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         env:
