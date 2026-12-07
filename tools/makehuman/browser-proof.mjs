@@ -36,11 +36,31 @@ try{
       const first=gpu.stats;gpu.render({projection:proj,width,height,floors:[{level:1,offset:0,dynamicFaces:fs}]});
       const gl=canvas.getContext('webgl'),px=new Uint8Array(width*height*4);gl.readPixels(0,0,width,height,gl.RGBA,gl.UNSIGNED_BYTE,px);
       let covered=0;for(let i=3;i<px.length;i+=4)if(px[i]>32)covered++;
+      window.restProof=()=>{
+        const render=(cosmetic,status='idle',motion=true)=>{
+          const faces=[];const head=kit.poseActor(faces,{x:0,z:0,index:3,status,motion,cosmetic});
+          if(!gpu.render({projection:proj,width,height,floors:[{level:1,offset:0,dynamicFaces:faces}]}))throw Error('Rest draw failed');
+          const pixels=new Uint8Array(width*height*4);gl.readPixels(0,0,width,height,gl.RGBA,gl.UNSIGNED_BYTE,pixels);
+          return {pixels,head};
+        };
+        const sample={cosmetic:true,kind:'look',xOffset:0,zOffset:0,headYaw:.30,headTilt:0,rise:0,stretch:0,liftY:0};
+        const diff=(a,b)=>{let n=0;for(let i=0;i<a.pixels.length;i+=4)if([0,1,2,3].some(k=>a.pixels[i+k]!==b.pixels[i+k]))n++;return n;};
+        const base=render(null),look=render(sample),stretch=render({...sample,kind:'stretch',headYaw:.06,headTilt:.08,stretch:.13}),
+          paused=render(sample,'idle',false),stale=render(sample,'stale');
+        const cpu=[];for(let time=0;time<140;time++){const start=performance.now(),faces=[];
+          for(let i=0;i<13;i++)kit.poseActor(faces,{index:i,x:(i%4)*2,z:Math.floor(i/4),status:'idle',motion:true,
+            cosmetic:i===3?{...sample,headYaw:.3*Math.sin(time*.15)}:null});
+          if(time>=20)cpu.push(performance.now()-start);
+        }cpu.sort((a,b)=>a-b);
+        return {lookChanged:diff(base,look),stretchChanged:diff(base,stretch),pausedChanged:diff(base,paused),staleChanged:diff(base,stale),headStable:JSON.stringify(base.head)===JSON.stringify(look.head),poseOnlyMsP50:cpu[60],poseOnlyMsP95:cpu[114]};
+      };
       return{covered,first,next:gpu.stats,glError:gl.getError()};
     },{width,height});
     await page.screenshot({path:join(out,'people-webgl-'+width+'.png')});
     assert(res.covered>4000);assert.equal(res.glError,0);assert.equal(res.first.dynamicUploads,1);assert.equal(res.next.dynamicUploads,1);
     assert.equal(res.first.lastDrawCalls,2);assert.equal(json,1);assert.equal(unexpected,0);
-    console.log(width+'x'+height,JSON.stringify(res));await page.close();
+    const rest=await page.evaluate(()=>window.restProof());
+    assert(rest.lookChanged>15&&rest.stretchChanged>80);assert.equal(rest.pausedChanged,0);assert.equal(rest.staleChanged,0);assert(rest.headStable);
+    console.log(width+'x'+height,JSON.stringify({...res,rest}));await page.close();
   }
 }finally{await browser.close();}

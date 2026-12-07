@@ -41,6 +41,14 @@ export function createOfficePeople(m){
   for(const n of names){
     frames[n]=Float32Array.from(m.poses[n],x=>x*.001);head[n]=m.head[n].map(x=>x*.001);
   }
+  // Bind-space head membership does not depend on palette, posture or camera.
+  // Includes the measured scalp, eyes and accessory geometry, fades through the neck;
+  // high cuffs must not follow a head turn when the forearms are raised.
+  const neckMask=new Float32Array(coords/3),bind=frames.stand;
+  for(let j=0;j<neckMask.length;j++){
+    const k=3*j;if(Math.abs(bind[k])<.112)
+      neckMask[j]=Math.max(0,Math.min(1,(bind[k+1]-1.407)/.065));
+  }
   const colors=new Map(),cache=new Map();
   function lighting(n,pi){
     const key=n+':'+pi;if(colors.has(key))return colors.get(key);
@@ -62,13 +70,22 @@ export function createOfficePeople(m){
     const walking=motion&&offset>.025, standing=status==='talking';
     // Blend only retained local poses; phase steps and immutable cached world faces avoid
     // redoing all the geometry on camera updates. Camera motion is never agent activity.
-    const rise=motion&&!walking&&!standing?Math.round(number(cosmetic?.rise,0,1)*8)/8:0;
+    // Only the scene's explicitly labelled, stationary, opt-in rest frame may
+    // adjust posture. A stale or stopped role, arbitrary object, physical input
+    // or an observed action cannot acquire rest motion via this adapter.
+    const rest=motion===true&&status==='idle'&&offset===0&&cosmetic?.cosmetic===true&&
+      ['look','rise','stretch'].includes(cosmetic.kind)&&cosmetic.xOffset===0&&cosmetic.zOffset===0&&
+      ![['headYaw',-.30,.30],['headTilt',0,.08],['rise',0,1],['stretch',0,.13],['liftY',0,.12]]
+        .some(([k,lo,hi])=>!Number.isFinite(cosmetic[k])||cosmetic[k]<lo||cosmetic[k]>hi)?cosmetic:null;
+    const snap=(v,n)=>Math.round(v*n)/n;
+    const rise=rest?.kind==='rise'?snap(rest.rise,8):0,yaw=rest?snap(rest.headYaw,20):0,
+      tilt=rest?.kind==='stretch'?snap(rest.headTilt,50):0,stretch=rest?.kind==='stretch'?snap(rest.stretch,50):0;
     const n=walking?'walkA':standing?'stand':'sit',other=walking?'walkB':rise?'stand':n;
     const t=walking?Math.round((.5-.5*Math.cos(ms*.011))*8)/8:rise;
     const distance=Math.round(offset*48)/48,dx=x+distance*.84,dz=z+distance*1.16;
     const task=motion&&!walking&&rise===0&&status==='working'?'typing':motion&&standing?'gesture':'none';
     const phase=task==='none'?0:Math.round(Math.sin(ms*(task==='typing'?.011:.0032)+index)*3)/3;
-    const key=[x,z,n,other,t,distance,pi,task,phase].join('/'),previous=cache.get(index);
+    const key=[x,z,n,other,t,distance,pi,task,phase,yaw,tilt,stretch].join('/'),previous=cache.get(index);
     if(previous?.key===key){for(const f of previous.faces)out.push(f);return previous.head;}
     const primary=frames[n],secondary=frames[other],vs=new Array(coords/3);
     // This building has a 0.645 m task-chair cushion and 1.095 m input surface.
@@ -78,13 +95,20 @@ export function createOfficePeople(m){
       const y=b*1.12+seat*.19*Math.min(1,Math.max(0,b/.445));
       return [dx-a*1.12,y,dz-c*1.12-seat*.065];
     };
+    const rot=!!(yaw||tilt),cx=Math.cos(yaw),sx=Math.sin(yaw),cz=Math.cos(tilt),sz=Math.sin(tilt);
+    const anchorY=head[n][1]+(head[other][1]-head[n][1])*t-.153,anchorZ=.033;
     for(let i=0,j=0;i<coords;i+=3,j++){
-      const a=primary[i]+(secondary[i]-primary[i])*t,b=primary[i+1]+(secondary[i+1]-primary[i+1])*t,c=primary[i+2]+(secondary[i+2]-primary[i+2])*t;
+      let a=primary[i]+(secondary[i]-primary[i])*t,b=primary[i+1]+(secondary[i+1]-primary[i+1])*t,c=primary[i+2]+(secondary[i+2]-primary[i+2])*t;
+      if(rot&&neckMask[j]){
+        const w=neckMask[j],ry=b-anchorY,rz=c-anchorZ,xx=a*cx+rz*sx,zz=-a*sx+rz*cx;
+        a+=(xx*cz-ry*sz-a)*w;b+=(xx*sz+ry*cz-ry)*w;c+=(zz-rz)*w;
+      }
       const point=position(a,b,c),w=arm[j]/7;
       // Gait is cosmetic. Keyboard/gesturing accents only accompany already observed
       // working/talking state. Blank, stale, reduced-motion and stopped sessions are still.
       if(w&&task==='typing'){point[1]+=.011*phase*w;point[2]-=.008*phase*w;}
       else if(w>0&&task==='gesture'){point[1]+=(.052+.027*phase)*w;point[2]-=(.058+.018*phase)*w;}
+      if(w&&stretch){point[0]-=.57*stretch*w;point[1]+=.93*stretch*Math.abs(w);point[2]+=.20*stretch*Math.abs(w);}
       vs[j]=point;
     }
     const shade=lighting(t>.5?other:n,pi),faces=[];

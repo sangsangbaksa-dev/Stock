@@ -61,3 +61,29 @@ test('loader is fixed to one local JSON, omits credentials, does not follow redi
   await stub(new Uint8Array(66000),{'content-type':'application/json'},false);
   await stub(raw,{'content-type':'application/json','content-length':'100000'},false);
 });
+const restFrame=(over={})=>({cosmetic:true,kind:'look',xOffset:0,zOffset:0,headYaw:.30,headTilt:0,stretch:0,rise:0,liftY:0,...over});
+test('labelled look and stretch affect only head/forearms; feet and hit target never drift',()=>{
+  const api=createOfficePeople(model);const idle={status:'idle',motion:true,index:2};
+  const base=sample(api,idle),turn=sample(api,{...idle,cosmetic:restFrame()}),
+    stretch=sample(api,{...idle,cosmetic:restFrame({kind:'stretch',headYaw:.06,headTilt:.08,stretch:.13})});
+  const flat=o=>o.fs.flatMap(f=>f.vertices),a=flat(base),b=flat(turn),c=flat(stretch);
+  let head=0,arms=0;
+  for(let i=0;i<a.length;i++){
+    if(a[i].some((n,j)=>Math.abs(n-b[i][j])>1e-6)){assert(a[i][1]>1.25);head++;}
+    if(a[i][1]<1.20&&a[i].some((n,j)=>Math.abs(n-c[i][j])>1e-6)){assert(a[i][1]>.78);arms++;}
+    if(a[i][1]<.69){assert.deepEqual(b[i],a[i]);assert.deepEqual(c[i],a[i]);}
+  }
+  assert(head>50&&head<a.length/2);assert(arms>25);
+  assert.deepEqual(turn.h,base.h);assert.deepEqual(stretch.h,base.h);
+});
+test('unlabelled, paused, malformed and non-idle states never inherit optional rest geometry',()=>{
+  const api=createOfficePeople(model),rf=restFrame();
+  for(const props of [{status:'idle',motion:false},...['stale','stopped','working','talking','walking'].map(status=>({status,motion:true})),{status:'idle',motion:true,travel:.5}]){
+    const on=sample(api,{...props,cosmetic:rf}),off=sample(api,props);assert.equal(on.fs[0],off.fs[0]);
+  }
+  for(const cosmetic of [null,{...rf,cosmetic:false},{...rf,xOffset:1},{...rf,headYaw:Infinity},{...rf,rise:NaN},{...rf,kind:'working'}]){
+    const off=sample(api,{motion:true}),on=sample(api,{motion:true,cosmetic});assert.equal(on.fs[0],off.fs[0]);
+  }
+  const a=sample(api,{motion:true,cosmetic:restFrame({headYaw:.25})}),b=sample(api,{motion:true,cosmetic:restFrame({headYaw:.247})});
+  assert.equal(a.fs[0],b.fs[0]);
+});
