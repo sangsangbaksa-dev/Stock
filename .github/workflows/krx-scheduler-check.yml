@@ -25,7 +25,7 @@ jobs:
       - name: Run local scheduler fixtures
         run: node --test test/krx-scheduled-tick.test.js test/krx-scheduler-durability.test.js test/krx-scheduler-future-proof.test.js test/krx-scheduler-retry-provenance.test.js test/krx-auto-feed-gate.test.js test/krx-health-ui.test.js test/krx-windows-doctor.test.js test/krx-windows-pipe.test.js
       - name: Verify saved-packet and interrupted recovery boundaries
-        run: node --test test/krx-auto-recovery-size.test.js test/krx-auto-recovery.test.js
+        run: node --test test/krx-auto-recovery-size.test.js test/krx-auto-recovery.test.js test/krx-automatic-completion-status.test.js
       - name: Verify the offline XML and CIM snapshot adapter
         shell: powershell
         run: ./test/windows/krx-scheduler-doctor-bridge.ps1
