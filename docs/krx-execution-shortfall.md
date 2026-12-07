@@ -24,4 +24,12 @@
 
 필수 정보가 없으면 해당 결과는 `null`이며 `incomplete`에 누락 필드를 표시한다. 초과 체결, 시간 범위 밖 입력, 잘못된 입력 단위, 결과 원 단위 정밀도 초과는 `invalid`이며 숫자를 내보내지 않는다. 중간 계산에는 정수 연산을 쓴다. 거래량이나 체결 가능성을 추정하거나 원시 체결 내역을 대체하지 않는다.
 
+## 터미널에서 한 건 검산하기
+
+1. `npm run kr:shortfall -- --example`로 가상의 입력 형식을 확인한다.
+2. 별도 UTF-8 JSON 파일에 `{ "schema": 1, "scope": "hypothetical-paper", "decisionBasis": "pre-frozen", "sample": { … } }` 형식으로 데이터를 입력한다. `sample`은 위의 입력 계약을 따른다. CLI는 사전 결정 가격·수량·시각과 별도 평가 시각이 없는 입력을 받지 않는다. 평가 가격·전체 체결 또는 체결 비용이 없으면 `null`이나 생략으로 남긴다.
+3. `npm run kr:shortfall -- ./paper-shortfall.json`을 실행한다. 계산 결과는 표준출력 JSON으로만 나온다. 종료 코드 `0`은 계산 완료 또는 예제 출력, `2`는 일부 미확인, `1`은 잘못된 명령·파일·입력이다. 파일 크기 최대 2MiB, 파일 자체가 심볼릭 링크인 경우와 일반 파일이 아닌 경우는 거절한다. 오류 메시지에는 경로와 입력 원문이 나오지 않는다.
+
+`decisionBasis`는 입력 제공자의 선언이다. CLI는 결정 기록의 사전 동결이나 데이터 출처를 인증하지 않는다. 예제 수치는 가상이며 실제 수수료도 매매 권고도 아니다. 로컬 파일 하나를 읽을 뿐 네트워크, 기존 원장, 자동화 경로, 모델 호출 및 계좌에 접근하지 않는다.
+
 근거: André F. Perold, [The Implementation Shortfall: Paper versus Reality (1988)](https://doi.org/10.3905/JPM.1988.409150) ([출판사 재수록 본문](https://www.degruyterbrill.com/document/doi/10.1515/9781400829408-014/html)); [미국 SEC 개념 릴리스, III.B](https://www.sec.gov/rules-regulations/2003/12/request-comments-measures-improve-disclosure-mutual-fund-transaction-costs). SEC 문서는 계산 개념의 예시이며 한국이나 미국에서 이 지표를 적용해야 한다는 규정으로 인용하지 않는다.
