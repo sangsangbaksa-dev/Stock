@@ -860,11 +860,18 @@ export function mountOfficeScene(host,{onSelect,onInspect}={}){
     cancelTrip();dock='';notice='';floor=n;view=asWalk?'walk':'floor';focus=false;eye=freshEye(n);down.clear();hover='';lastCache='';ui();schedule();
     if(changed)onSelect?.(chosen);
   }
-  function approach(method){
+  function approach(method,keyboard=false){
     if(trip||view!=='walk')return;
     dock=method;notice=method==='lift'?'엘리베이터 홀입니다. 위에서 목적층 카드를 선택하세요.':'같은 층에서 계단실로 이동했습니다. 올라가거나 내려갈 수 있습니다.';
     eye={...freshEye(),x:method==='lift'?liftX:stairLayout.left,z:3.72,yaw:0,pitch:-.11};
     monOpen=false;down.clear();drag=null;hover='';lastCache='';ui();schedule();
+    if(keyboard){
+      // A deliberate keyboard activation hides the shortcut. Continue at the
+      // nearest valid destination, never at the document body or a disabled control.
+      const destinations=method==='lift'?[floorButtons[floor],floorButtons[floor-2]]:[up,dn];
+      const next=destinations.find(b=>b&&!b.disabled&&!b.hidden)??canvas;
+      next.focus();
+    }
   }
   function arrive(){
     if(!trip)return;const ended=trip,up=ended.to>ended.from,refocus=doc.activeElement===skip;
@@ -912,7 +919,9 @@ export function mountOfficeScene(host,{onSelect,onInspect}={}){
   listen(allBtn,'click',()=>{cancelTrip();dock='';notice='';view='all';focus=false;down.clear();hover='';lastCache='';ui();schedule();});
   listen(walkBtn,'click',()=>{if(trip)return;floor=view==='all'?seatFor.get(chosen)?.floor??1:floor;setFloor(floor,true);canvas.focus({preventScroll:true});revealPhoneDock();});
   for(const [i,b] of floorButtons.entries())listen(b,'click',()=>{if(view==='walk')go(i+1,'lift');else setFloor(i+1);});
-  listen(stairs,'click',()=>approach('stairs'));listen(lift,'click',()=>approach('lift'));
+  const keyboardShortcut=(event,button)=>event?.detail===0&&doc.activeElement===button;
+  listen(stairs,'click',event=>approach('stairs',keyboardShortcut(event,stairs)));
+  listen(lift,'click',event=>approach('lift',keyboardShortcut(event,lift)));
   listen(up,'click',()=>go(floor+1,'stairs'));listen(dn,'click',()=>go(floor-1,'stairs'));
   listen(skip,'click',arrive);listen(leave,'click',()=>{setFloor(floor,true);canvas.focus({preventScroll:true});});
   listen(plan.panel,'toggle',()=>{plan.set(view,trip,floor,chosen,eye);});
