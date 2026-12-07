@@ -38,6 +38,26 @@ export function buildOfficeTerminal(state={}) {
   return {groups,signals:recent,recent:recent.slice(-12).reverse(),count,watchCount,observed,first,last};
 }
 
+// Signals are repainted as new evidence arrives. Keep keyboard focus on the
+// same event, not its old row number (which now belongs to a newer signal).
+export function officeSignalFocus(host,fallback){
+  const keys=new WeakMap(),current=new Map();
+  function target(source){
+    if(host.closest('[hidden]'))return null;
+    if(source?.isConnected&&host.contains(source))return source;
+    // Ambiguous duplicates or an expired row: return to the local filter.
+    return current.get(keys.get(source))??fallback;
+  }
+  return {
+    target,
+    register(button,key){keys.set(button,key);current.set(key,current.has(key)?null:button);},
+    beforeReplace(){
+      const source=host.ownerDocument.activeElement;current.clear();
+      return keys.has(source)?()=>target(source)?.focus({preventScroll:true}):()=>{};
+    },
+  };
+}
+
 export function mountOfficeTerminal(host,{onSelect,onOffice,onEvent}={}){
   const doc=host.ownerDocument;
   const el=(tag,cls,value)=>{
@@ -70,6 +90,7 @@ export function mountOfficeTerminal(host,{onSelect,onOffice,onEvent}={}){
   const filterKind=filterSelect('신호 종류',[['','전체 종류'],...Object.entries(eventLabels)]);
   signals.append(filters,result);
   const roles=table(progress,['팀','에이전트','상태']),events=table(signals,['시각','종류','역할']);
+  const rowFocus=officeSignalFocus(events,filterRole);
   const report=panel('report','현재 리포트 / Current Report');
   const options=el('div','office-terminal-stages');
   options.setAttribute('role','group');options.setAttribute('aria-label','리포트 단계');
@@ -127,7 +148,8 @@ export function mountOfficeTerminal(host,{onSelect,onOffice,onEvent}={}){
     const count=total>rows.length?'일치 '+total+'건 중 최근 '+rows.length+'건':'일치 '+total+'건';
     if(result.textContent!==count)result.textContent=count;
     if(key===lastEventKey)return;
-    lastEventKey=key;events.replaceChildren();
+    lastEventKey=key;
+    const restore=rowFocus.beforeReplace();events.replaceChildren();
     if(!rows.length){
       const empty=el('td','office-terminal-empty',role||kind?'선택한 조건의 신호가 없습니다.':'아직 받은 신호가 없습니다.');empty.colSpan=3;
       const line=el('tr');line.append(empty);events.append(line);
@@ -136,9 +158,11 @@ export function mountOfficeTerminal(host,{onSelect,onOffice,onEvent}={}){
       const tr=el('tr'),at=el('time','',kst.format(new Date(e.at))),timeCell=el('td'),who=el('td');
       at.dateTime=e.at;timeCell.append(at);
       const label=officeRole.get(e.role).label+(officeRole.has(e.target)?' → '+officeRole.get(e.target).label:'');
-      const link=button(label,()=>onEvent?.(e,link));link.title='이 신호 시점 재생';
+      const link=button(label,()=>onEvent?.(e,()=>rowFocus.target(link)));
+      rowFocus.register(link,JSON.stringify(e));link.title='이 신호 시점 재생';
       who.append(link);tr.append(timeCell,el('td','',eventLabels[e.kind]),who);events.append(tr);
     }
+    restore();
   }
   filterRole.addEventListener('change',paintSignals);
   filterKind.addEventListener('change',paintSignals);

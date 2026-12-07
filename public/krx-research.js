@@ -63,6 +63,8 @@ function validate(input,asOf) {
       if(++rosterRows>krxResearchMaxRows) throw Error('종목 목록 행이 너무 많습니다.');
     }
     for(const [s,q] of Object.entries(row.quotes)){
+      if(object(q)&&Object.hasOwn(q,'cashDividendPerShareKrw'))
+        throw Error('현금배당 금액 입력은 지원하지 않습니다. 배당·예수금 이자를 포함한 총수익률을 평가할 수 없습니다.');
       if(!krxSymbol(s)||!object(q)||q.open!=null&&!price(q.open)||q.close!=null&&!price(q.close)||
         q.signalClose!=null&&!price(q.signalClose)||q.openVolume!=null&&(!Number.isSafeInteger(q.openVolume)||q.openVolume<0)||
         typeof q.halted!=='boolean'||typeof q.corporateAction!=='boolean')
@@ -248,7 +250,8 @@ export function compareKrxResearch(input,{asOf=Date.now()}={}) {
   const holdout={start:sessions[cutoff].date,end:simDate,sessions:holdoutSessions,commonFrames};
   const rounds={evaluated:totalRounds,skipped,weakBreadth,weakCoverage};
   const variants=Object.fromEntries(bookEntries.map(([id,book])=>[id,metrics(book,initialKrw,simDate,commonFrames)]));
-  return {kind:'paper-research',status,source:config.source,holdout,rounds,variants,
+  return {kind:'paper-research',status,source:config.source,returnBasis:'net-price-excluding-dividends-and-cash-interest',
+    holdout,rounds,variants,
     paired:compareKrxResearchPair(variants,{...holdout,...rounds}),
     monthly:months.map(({anchor,ending,previousSession,...period})=>{
       const complete=period.commonFrames===period.sessions&&ending?.date===period.lastDate&&
@@ -262,6 +265,7 @@ export function compareKrxResearch(input,{asOf=Date.now()}={}) {
       '선행 63거래일은 신호에만 쓰고 평가 수익률에는 넣지 않습니다.',
       '시가 체결량이 없거나 기업행사를 확인할 수 없으면 체결하지 않습니다.',
       '수량은 입력 시가를 본 뒤 산출하는 모의 가정입니다. 같은 시가 단일가에 미리 그 수량을 냈거나 결제됐다는 증거가 아닙니다.',
+      '수익률은 거래비용을 차감한 가격 수익률입니다. 배당과 예수금 이자는 포함하지 않습니다.',
       '모든 전략의 가격을 확인한 공통 종가만 평가하며 장중 저점은 포함하지 않습니다.',
       '편입 수 대조군은 선별 당시 목표 비중만 맞춥니다. 실제 체결량과 보유 비중은 달라질 수 있습니다.',
       '월별 수익률은 공통 종가가 모두 있고 직전 거래일 기준값이 있을 때만 표시합니다.',

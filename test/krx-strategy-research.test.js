@@ -211,3 +211,17 @@ test('past-data runs and packing refuse a session before its stated KST close',a
   }
   assert.throws(()=>compareKrxResearch(packKrxResearch(historical,{asOf:close}),{asOf:close-1}),/장 마감이 지난 거래일/);
 });
+
+test('marks the price-only return basis and does not silently discard explicit dividend amounts',async()=>{
+  const {packKrxResearch}=await import('../public/krx-research.js');
+  const a=fixture();
+  const result=compareKrxResearch(a);
+  assert.equal(result.returnBasis,'net-price-excluding-dividends-and-cash-interest');
+  assert.ok(result.limitations.some(line=>line.includes('배당과 예수금 이자')));
+  const quote=Object.values(a.sessions.at(-1).quotes)[0];
+  for(const amount of [1000,0,null]){
+    quote.cashDividendPerShareKrw=amount;
+    assert.throws(()=>compareKrxResearch(a),/현금배당 금액 입력은 지원하지 않습니다/);
+    assert.throws(()=>packKrxResearch(a),/현금배당 금액 입력은 지원하지 않습니다/);
+  }
+});
