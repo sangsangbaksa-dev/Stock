@@ -81,6 +81,7 @@ function runKoreanComparison(input,expectedSymbols) {
   const books=Object.fromEntries(names.map(name=>[name,{cash:capital,positions:new Map(),marks:new Map(),cost:0,notional:0,
     fills:[],history:[],peak:capital,drawdown:0,markedPositions:new Map(),markedCash:capital}]));
   const intrabarTracker=krxSubintervalTracker(input.intrabar,records,names,capital);
+  const appliedDecisions=[]; // One receipt per accepted plan, not per fill or closing valuation.
   const initialWindow=krxOrderWindow(records[0].open,calendar);
   let initialStatus=[...initial.values()].some(n=>n>0)?'pending':'cash';
   let next=0,pending=null,pairedRounds=0,appliedRounds=0,supersededRounds=0,expiredRounds=0,unverifiedRounds=0,
@@ -118,11 +119,13 @@ function runKoreanComparison(input,expectedSymbols) {
     if(holdingCorporateAction(books.ai,frame)||holdingCorporateAction(books.equal,frame)) halted=true;
     if(completeComparison&&holdingCorporateAction(books.noDebate,frame)) omitPeer('corporate-action');
     if(!halted&&!initialJustFilled&&!['pending','unfilled'].includes(initialStatus)&&pending&&krxCanTry(frame,pending.window)){
+      const before=books.ai.fills.length;
       const played=pending.ai===null?'filled':rebalanceKrxPaper(books.ai,pending.ai,frame,config,{decisionAt:pending.at});
       if(played==='action') {unverifiedRounds++;pending=null;}
       else if(played==='missing'||played==='unfilled') unverifiedRounds++;
       else {
         appliedRounds++;
+        appliedDecisions.push({decidedAt:new Date(pending.at).toISOString(),appliedAt:new Date(frame.open).toISOString(),fills:books.ai.fills.length-before});
         if(played==='partial') partialRounds++;
         const peer=completeComparison&&pending.paired&&(pending.noDebate===null||
           ['filled','partial'].includes(rebalanceKrxPaper(books.noDebate,pending.noDebate,frame,config,{decisionAt:pending.at})));
@@ -168,7 +171,7 @@ function runKoreanComparison(input,expectedSymbols) {
       valuationCurrent:asOf===new Date(cutoff).toISOString(),reconciled:reconcileKrxPaper(b,capital)}];
   }));
   return {market:'KRX',initialCapital:capital,startedAt:new Date(records[0].open).toISOString(),asOf,
-    symbolCount:symbols.length,initialStatus,observations:books.ai.history.length,pairedRounds,appliedRounds,supersededRounds,
+    replayThrough:new Date(cutoff).toISOString(),symbolCount:symbols.length,initialStatus,observations:books.ai.history.length,pairedRounds,appliedRounds,appliedDecisions,supersededRounds,
     pendingRounds:plans.length-next+(pending?1:0),expiredRounds,unverifiedRounds,partialRounds,unmarkedFrames,
     liquidityConfigured:participationBps>0,halted,peerUnavailable,intrabar,strategies};
 }

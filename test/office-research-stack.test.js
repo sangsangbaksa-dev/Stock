@@ -8,7 +8,10 @@ test('20 ordered, categorized candidate sources with explicit review status; no 
   assert.deepEqual(RESEARCH_STACK_REPOS.map(r=>r.id),Array.from({length:20},(_,i)=>i+1));
   assert.equal(new Set(RESEARCH_STACK_REPOS.map(r=>r.slug)).size,20);
   assert.deepEqual(Object.values(RESEARCH_STACK_REPOS.reduce((o,r)=>{
-    assert.equal(r.status,'검토 예정');assert.equal(r.url,'https://github.com/'+r.slug);
+    assert.match(r.revision,/^[a-f0-9]{40}$/);
+    assert.ok(r.url.startsWith('https://github.com/'+r.slug+'/blob/'+r.revision+'/'));
+    assert.ok(['기존 적용','이번 개선','원리만 참고','연구 참고','연결 제외'].includes(r.status));
+    assert.ok(r.license&&r.mechanism&&r.boundary);
     assert.ok(Object.isFrozen(r));assert.ok(r.note);
     o[r.group]=(o[r.group]||0)+1;return o;
   },{})),[6,3,4,3,4]);
@@ -39,7 +42,13 @@ test('Chromium reference atlas: desktop and mobile, shared state, rendered telem
       assert.ok(geom.every(h=>h>=44));
       if(process.env.MARKET_DESK_STACK_SCREENSHOT_DIR)await page.screenshot({path:process.env.MARKET_DESK_STACK_SCREENSHOT_DIR+'/office-research-stack-'+width+'.png',fullPage:true});
       await cards.nth(15).click();assert.equal(await page.locator('.ors-repo-title').innerText(),'quantstats');
-      assert.equal(await page.locator('.ors-info a').getAttribute('href'),'https://github.com/ranaroussi/quantstats');
+      const selected=RESEARCH_STACK_REPOS[15];
+      for(const where of ['.ors-info',...(width<=850?['.ors-mobile-detail']:[])]){
+        const info=page.locator(where);assert.equal(await info.locator('a').getAttribute('href'),selected.url);
+        assert.equal(await info.locator('.ors-badge').innerText(),selected.status);
+        assert.equal(await info.locator('.ors-license').innerText(),'코드 · '+selected.license);
+        assert.deepEqual(await info.locator('dd').allTextContents(),[selected.mechanism,selected.note,selected.boundary]);
+      }
       assert.equal(await page.locator('.ors-wire.ors-active').count(),1);
       await page.getByRole('button',{name:'3D 궤도'}).click();
       assert.equal(await page.locator('.ors-orbit').innerText(),'quantstats');await cards.nth(16).click();

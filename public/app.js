@@ -56,7 +56,8 @@ function render() {
   get('return').textContent=hasEquity?pct(pnl/capital*100):'—';
   get('drawdown').textContent=hasEquity&&Number.isFinite(account.drawdown)?display(account.drawdown*100)+'%':'—';
   for (const id of ['pnl','return']) get(id).className=hasEquity?(pnl>=0?'up':'down'):'';
-  renderAttribution(state.comparison,account,paper);
+  const attribution=performanceAttribution(paper.canShowValuation&&!paper.valuationGap?state.comparison:null,account);
+  renderAttribution(attribution,paper);
   get('source').textContent=paper.openingUnverified?'검증된 초기 체결 없음 · 모의 성과 미산정':
     paper.at?(paper.historical?'이전 공통 모의 평가 · ':'모의 운용 기록 · ')+recordedTime(paper.at):
     paper.valuationGap?'검증된 공통 모의 평가가 없습니다.':'모의 운용 기록 대기';
@@ -79,7 +80,7 @@ function render() {
     groups.append(group);
   }
   renderDesk(state);
-  renderComparison(state.comparison,paper);
+  renderComparison(state.comparison,paper,attribution);
   renderUsage(state);
   renderPortfolio(snapshot?.publication,account,paper);
   updateFlow(state.mode, snapshot, state.market, {
@@ -87,9 +88,7 @@ function render() {
   });
   draw();
 }
-function renderAttribution(comparison,account,paper) {
-  const {baselineReturn,baselinePnl,aiDelta,aiDeltaPnl,appliedRounds}=performanceAttribution(
-    paper.canShowValuation&&!paper.valuationGap?comparison:null,account);
+function renderAttribution({baselineReturn,baselinePnl,aiDelta,aiDeltaPnl,appliedRounds},paper) {
   get('baseline-pnl').textContent=baselinePnl===null?'—':moneyChange(baselinePnl);
   get('baseline-return').textContent=baselineReturn===null?'—':pct(baselineReturn*100);
   const deltaAmount=get('ai-delta-amount');
@@ -130,7 +129,7 @@ function renderDesk(state) {
   get('desktop-clear').hidden=!imported&&!flowRecords.length;
 }
 
-function renderComparison(comparison,paper) {
+function renderComparison(comparison,paper,attribution) {
   const container=get('comparison-results');
   container.replaceChildren();
   for (const [key,label] of [['ai','AI 토론 전략'],['equal','초기 배분 유지'],['noDebate','토론 생략 전략']]) {
@@ -169,14 +168,14 @@ function renderComparison(comparison,paper) {
   const unfilled=limits.length?' · '+limits.join(' · '):'';
   if (paper.valuationGap) {
     get('comparison-note').textContent='최신 공통 종가가 없어 이전 평가와 이후 모의 체결을 분리합니다'+unfilled+'.';
-  } else if (paper.canShowValuation && comparison?.appliedRounds && Number.isFinite(comparison.strategies.ai.netReturn) && Number.isFinite(comparison.strategies.equal.netReturn)) {
-    const {ai,equal,noDebate}=comparison.strategies;
-    get('comparison-note').textContent='모의 판단 '+comparison.appliedRounds+'회 반영 · 동일비중 보유 대비 순수익률 '+
-      display((ai.netReturn-equal.netReturn)*100)+'%p'+
-      (noDebate?' · 토론 생략 대비 '+display((ai.netReturn-noDebate.netReturn)*100)+'%p':' · 독립 비교 기록 부족')+unfilled;
+  } else if (attribution.appliedRounds>0 && Number.isFinite(attribution.aiDelta)) {
+    const {ai,noDebate}=comparison.strategies;
+    get('comparison-note').textContent='모의 판단 '+attribution.appliedRounds+'회 반영 · 초기 배분 유지 대비 순수익률 '+
+      pctPoint(attribution.aiDelta)+
+      (Number.isFinite(noDebate?.netReturn)&&Number.isFinite(ai.netReturn)?' · 토론 생략 대비 '+display((ai.netReturn-noDebate.netReturn)*100)+'%p':' · 독립 비교 기록 부족')+unfilled;
   } else {
     get('comparison-note').textContent=comparison
-      ? (paper.openingUnverified?'검증된 초기 체결이 없어 수익률과 낙폭은 표시하지 않습니다':'모의 판단을 반영한 체결이 없습니다')+unfilled+'.'
+      ? (paper.openingUnverified?'검증된 초기 체결이 없어 수익률과 낙폭은 표시하지 않습니다':attribution.appliedRounds===0&&attribution.aiDelta===0?'반영된 모의 판단이 없습니다':'공통 평가와 판단 기록을 확인할 수 없어 비교하지 않습니다')+unfilled+'.'
       : 'Claude 결과에 비교용 시세와 독립 판단 기록이 포함되면 계산을 시작합니다.';
   }
 }

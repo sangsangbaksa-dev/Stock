@@ -93,8 +93,8 @@ test('desktop and phone dashboard separate a cash-start buy receipt from as-yet 
       await page.clock.setFixedTime(new Date(stamp('02:30')));
       await page.goto('https://paper.test/?view=portfolio');
       const frames=[decision('00:00','00:30',800,null),frame('00:30',800),frame('01:00',null)];
-      const load=()=>page.locator('#desktop-file').setInputFiles({name:'synthetic.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify({
-        version:1,market:'KRX',state:'complete',checkedAt:stamp('02:00'),rows:[{symbol:s,route:'skip',currentBps:800,quoteAt:stamp('02:00')}],
+      const load=(asOf='02:00')=>page.locator('#desktop-file').setInputFiles({name:'synthetic.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify({
+        version:1,market:'KRX',state:'complete',checkedAt:stamp(asOf),rows:[{symbol:s,route:'skip',currentBps:800,quoteAt:stamp(asOf)}],
         comparison:synthetic(frames)
       }))});
       await load();
@@ -105,6 +105,18 @@ test('desktop and phone dashboard separate a cash-start buy receipt from as-yet 
       await load();
       await page.waitForFunction(()=>document.querySelector('#equity')?.textContent?.includes('100,800'));
       assert.match(await page.locator('#return').textContent(),/^\+?0\.80*%$/);
+      // Four accepted decisions span only three observed closes.
+      const sparse=[...['00:00','00:30','01:00','01:30','02:00','02:30'].map((t,i)=>({
+        ...frame(t,i<2?800:i===5?832:null),...(i<4?{decidedAt:stamp(['00:31','01:01','01:31','02:01'][i]),
+          ai:{[s]:[800,1600,2400,3000][i]}}:{})
+      }))];
+      await page.clock.setFixedTime(new Date(stamp('03:01')));
+      frames.splice(0,frames.length,...sparse);
+      await load('03:00');
+      await page.waitForFunction(()=>document.querySelector('#ai-delta-amount')?.textContent?.includes('1,184'));
+      assert.equal(await page.locator('#ai-applied').textContent(),'4회');
+      assert.equal(await page.locator('#ai-delta').textContent(),'+1.18%p');
+      assert.match(await page.locator('#comparison-note').textContent(),/4회 반영.*\+1\.18%p/);
       await page.close();
     }
   });

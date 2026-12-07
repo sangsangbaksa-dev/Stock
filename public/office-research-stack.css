@@ -22,3 +22,10 @@
   .ors-board:has(.ors-orbit)>.ors-right{grid-area:2/1}
   .ors-board:has(.ors-orbit)>.ors-middle{grid-area:1/2/3/3;grid-template-columns:minmax(0,1fr)}
 }
+
+.ors-info-top,.ors-info-foot{flex-wrap:wrap}
+.ors-badge{justify-self:start;border:1px solid #76644e;border-radius:3px;padding:2px 6px;color:#f4d1aa;font:600 .6875rem/1.4 system-ui,sans-serif}
+.ors-facts{margin:8px 0 0;line-height:1.55;font-size:.8125rem}
+.ors-facts dt{font-size:.6875rem;font-weight:650;color:var(--ors-soft);margin:6px 0 0}
+.ors-facts dd{margin:1px 0 0;color:#e0e4d9}
+.ors-license{color:var(--ors-soft);font-size:.75rem}

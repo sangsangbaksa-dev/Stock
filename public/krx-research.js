@@ -97,6 +97,46 @@ function candidates(sessions,i) {
   return {ranked,breadth,completeness,eligible:eligible.length};
 }
 
+// Average ranks keep tied score groups neutral; ticker ordering must not break ties.
+function centeredRanks(values) {
+  const order=values.map((value,i)=>({value,i})).sort((a,b)=>a.value-b.value);
+  const ranks=new Array(values.length);
+  for(let i=0;i<order.length;){
+    let end=i+1;
+    while(end<order.length&&order[end].value===order[i].value) end++;
+    const centered=(i+end-order.length)/2;
+    for(let j=i;j<end;j++) ranks[order[j].i]=centered;
+    i=end;
+  }
+  return ranks;
+}
+
+// Observational only: no part of this statistic feeds the selection or execution path.
+// Membership and momentum are frozen before the outcome session. Never silently drop
+// unavailable outcomes: doing so would condition the result on surviving names.
+function weeklyRankObservation(data,signalDate,row) {
+  const signals=[],moves=[];
+  for(const {symbol,momentum} of data.ranked){
+    const q=row.quotes[symbol];
+    if(!Object.hasOwn(row.universe,symbol)||!q||!price(q.open)||!price(q.close)||q.halted||q.corporateAction) continue;
+    signals.push(momentum);moves.push(q.close/q.open-1);
+  }
+  const scorable=data.ranked.length, observed=moves.length;
+  const reasons=[];
+  if(scorable<3) reasons.push('small-cohort');
+  if(data.completeness<0.9) reasons.push('signal-coverage');
+  if(observed!==scorable) reasons.push('outcome-coverage');
+  let ic=null;
+  if(!reasons.length){
+    const x=centeredRanks(signals),y=centeredRanks(moves);
+    let xx=0,yy=0,xy=0;
+    for(let i=0;i<x.length;i++){xx+=x[i]*x[i];yy+=y[i]*y[i];xy+=x[i]*y[i];}
+    if(!xx||!yy) reasons.push('constant-ranks');
+    else ic=Math.max(-1,Math.min(1,xy/Math.sqrt(xx*yy)));
+  }
+  return {signalDate,outcomeDate:row.date,eligible:data.eligible,scorable,observed,ic,reasons};
+}
+
 function basket(candidates,filtered,limit=10){
   const weights=new Map(), counts=new Map();
   if(limit===0) return weights;
@@ -187,7 +227,7 @@ export function compareKrxResearch(input,{asOf=Date.now()}={}) {
   const books=Object.fromEntries([1,2].flatMap(n=>modes.map(m=>[m+'-'+n,createBook(initialKrw)])));
   let lastWeek=null, commonFrames=0, skipped=0, weakBreadth=0, weakCoverage=0, totalRounds=0;
   let simDate=null, period=null, previousShared=null;
-  const months=[];
+  const months=[],weeklyRankIC=[];
   const bookEntries=Object.entries(books);
   for(let i=cutoff;i<sessions.length;i++){
     const row=sessions[i], signal=sessions[i-1], week=weekId(row.date);
@@ -203,6 +243,7 @@ export function compareKrxResearch(input,{asOf=Date.now()}={}) {
     if(week!==lastWeek){
       lastWeek=week;
       const data=candidates(sessions,i-1);
+      weeklyRankIC.push(weeklyRankObservation(data,signal.date,row));
       if(data.completeness<0.9||data.ranked.length<10){weakCoverage++;skipped++;}
       else {
         totalRounds++;
@@ -251,7 +292,7 @@ export function compareKrxResearch(input,{asOf=Date.now()}={}) {
   const rounds={evaluated:totalRounds,skipped,weakBreadth,weakCoverage};
   const variants=Object.fromEntries(bookEntries.map(([id,book])=>[id,metrics(book,initialKrw,simDate,commonFrames)]));
   return {kind:'paper-research',status,source:config.source,returnBasis:'net-price-excluding-dividends-and-cash-interest',
-    holdout,rounds,variants,
+    holdout,rounds,variants,weeklyRankIC,
     paired:compareKrxResearchPair(variants,{...holdout,...rounds}),
     monthly:months.map(({anchor,ending,previousSession,...period})=>{
       const complete=period.commonFrames===period.sessions&&ending?.date===period.lastDate&&
