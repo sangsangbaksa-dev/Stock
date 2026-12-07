@@ -240,3 +240,15 @@ test('paper replay leaves failed or unmarked activation out of strategy performa
   assert.equal(r.strategy.fills,0);
   assert.equal(r.strategy.returnPct,0,'explicitly confirmed cash with a mark is a valid zero');
 });
+
+test('absent close cannot become a mark for an admitted pre-epoch synthetic date',()=>{
+  const f=fixture();
+  f.snapshots=[plan('01',[a])];
+  f.frames=[q('01',{[a]:quote(10000,null)})];
+  for(const k of ['observedAt','universeAsOf'])f.snapshots[0][k]=f.snapshots[0][k].replace('2026','1965');
+  for(const k of ['at','closeAt'])f.frames[0][k]=f.frames[0][k].replace('2026','1965');
+  const r=replayKrxBasket(f);
+  assert.equal(r.activation.status,'stock-filled');
+  assert.equal(r.strategy.lastMarkedAt,null);
+  assert.equal(r.strategy.returnPct,null);
+});
