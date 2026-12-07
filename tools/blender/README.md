@@ -1,0 +1,23 @@
+# Market Desk · editable Blender office
+
+Original low-poly architectural artwork; no downloaded meshes, textures, fonts or external asset dependencies. The 3D file belongs in an artist workspace, not the web bundle. Blender **4.3.2** was used to build the checked-in mesh. Runtime does not require Blender, Python, a CDN or an art API.
+
+**1F Operations Exchange** has a limestone concierge counter, green city relief and communication cabinets. **2F Research Studio** has indigo seating, a birch pin-up library and a materials island. **3F Council Gallery** has a walnut feature wall, three relief prints and an oval council table. Inspector monitors are blank surfaces. Live activity must come from the application, not baked art.
+
+From repository root:
+
+```sh
+# Rebuild the browser payload and an editable native file.
+blender -b --factory-startup --python-exit-code 1 --python tools/blender/build_office.py -- \
+  --out public/office-blender-model.json --blend /tmp/market-desk.blend
+python3 tools/blender/validate_office.py
+
+# After editing the saved .blend, export it without regenerating the scene:
+blender -b /tmp/market-desk.blend --python-exit-code 1 --python tools/blender/export_office.py -- \
+  --out /tmp/office-from-edit.json
+python3 tools/blender/validate_office.py /tmp/office-from-edit.json
+```
+
+The native file has separate, named mesh objects and finish swatches. Edit the mesh and the swatch's Principled Base Color. Apply mesh modifiers first. Keep objects within their floor collection. A child collection hides the front shell and ceiling for the native cutaway preview. Its meshes have the boolean custom property `interior`, which includes them in walk view only. Preserve this property when adding walking-only geometry. An unedited saved scene re-exports byte-for-byte identically to the generated file. A native camera and studio-light rig are for review only, not mobile payload.
+
+**Runtime contract:** v1 indexed triangles; one mesh batch per floor, 28 shared sRGB palette entries, signed millimetres in local `[x east, y up, z south]` coordinates. Each group of four values in `triangles` is three vertex indices plus one palette index. Draw the first `interiorTriangleStart` **triangles** for the open cutaway or the entire floor while walking. Adjacent floors are 3.12 m apart in walking mode. Floors 2–3 include a descending flight only in the walking suffix. Lift aperture, hall, collision furniture, desks and monitors are placed against existing navigation anchors. Budgets checked offline: ≤420,000 raw bytes, ≤120,000 gzip bytes, <15,000 triangles. Rendering performance must still be measured in the browser on its actual renderer; an asset budget is not a frame-rate claim.

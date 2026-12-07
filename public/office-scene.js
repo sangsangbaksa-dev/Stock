@@ -771,6 +771,41 @@ export function mountOfficeScene(host,{onSelect,onInspect}={}){
   let state=safeState(),view='all',floor=1,rotation=0,chosen='session',focus=false,monOpen=false,eye=freshEye(),
     disposed=false,visible=true,frameId=null,lastDraw=-Infinity,dirty=true,width=0,height=0,ratio=1,
     stateKey='',prior=new Map(),starts=new Map(),lastHand=null,handAt=-Infinity,picks=[],hover='',drag=null,cancelClick=false,lastCache='',staticCache=[];
+  let blender=null,blenderAbort=null;
+  const figureCache=new Map();
+  function stopBlender(){
+    blender?.dispose();blender=null;figureCache.clear();stage.dataset.renderer='fallback';lastCache='';schedule();
+  }
+  // A fixed, explicit preview path only. Default and no-WebGL devices retain
+  // the original office without loading the model or a second canvas context.
+  function startBlender(){
+    if(!ctx||new URLSearchParams(win.location?.search??'').get('renderer')!=='blender')return;
+    stage.dataset.renderer='loading';blenderAbort=new AbortController();
+    const signal=blenderAbort.signal;
+    import('./office-blender.js').then(m=>signal.aborted?null:m.openBlenderLayer(stage,canvas,signal,stopBlender)).then(layer=>{
+      if(signal.aborted){layer?.dispose();return;}
+      if(!layer){stopBlender();return;}blender=layer;schedule();
+    }).catch(()=>{if(!signal.aborted)stopBlender();});
+  }
+  // Group immutable employee geometry by floor. Moving the camera never
+  // regenerates figures; animated poses update at 12Hz while the lens is free.
+  function figures(id,walk,at,motion,hand,transient,handAge){
+    const workers=[];let anim=false;
+    for(const [i,s] of seats.entries())if(s.floor===id){
+      const status=state.agents.get(s.key)?.status??'idle',age=at-(starts.get(s.key)??at);
+      const event=transient&&hand.from===s.key&&!['stopped','stale','working'].includes(status);
+      const active=motion&&(status==='working'||status==='talking'||(status==='walking'&&age<1300)||event);
+      workers.push({i,s,status,age,event,active});anim=anim||active;
+    }
+    const key=[walk,motion,workers.map(w=>w.status).join('|'),anim?Math.floor(at/84):0].join(':');
+    let data=figureCache.get(id);if(data?.key===key)return data;
+    const faces=walk?[...geometry[id-1].directory]:[],points=[];
+    for(const {i,s,status,age,event} of workers){
+      const travel=event?Math.sin(Math.PI*handAge/1800)*.9:0;
+      points.push({s,status,pos:avatar(faces,s,i,status,Math.max(0,age),motion,travel)});
+    }
+    data={key,faces,points,anim};figureCache.set(id,data);return data;
+  }
   const remembered=new Map([[1,'session']]);
   const down=new Set(),listeners=[],listen=(n,e,fn,op)=>{n.addEventListener(e,fn,op);listeners.push(()=>n.removeEventListener(e,fn,op));};
   const label=k=>labels.get(k)??k;
@@ -945,7 +980,7 @@ export function mountOfficeScene(host,{onSelect,onInspect}={}){
     frameId=null;if(disposed||!visible||!ctx||doc.visibilityState==='hidden')return;
     if(!width||!height){measure();if(!width||!height)return;}
     const at=now(),walk=view==='walk',all=view==='all',moving=walk&&(down.size||eye.jump>0||eye.vy!==0);
-    if(!dirty&&at-lastDraw<1000/24){schedule(false);return;}
+    if(!dirty&&at-lastDraw<(blender&&(moving||trip)?1000/65:1000/24)){schedule(false);return;}
     if(trip&&at-tripAt>=trip.duration){arrive();return;}
     const pose=trip?officeTripPose(trip,at-tripAt):null;
     if(!trip&&moving&&dock&&down.size){dock='';notice='';ui();}
@@ -955,32 +990,49 @@ export function mountOfficeScene(host,{onSelect,onInspect}={}){
     const camera=walk?walkCamera(width,height,pose??eye):ortho(width,height,rotation,all,floor,focus?seatFor.get(chosen):null);
     const base=trip?Math.min(trip.from,trip.to):floor;
     const ids=all?[1,2,3]:trip?Array.from({length:1+Math.abs(trip.to-trip.from)},(_,i)=>base+i):[floor],camKey=walk?['w',floor,pose?.progress,trip?.method,eye.x,eye.z,eye.yaw,eye.pitch,eye.jump,width,height].join('|'):[view,width,height,rotation,floor,focus?chosen:''].join('|');
-    if(lastCache!==camKey){
-      lastCache=camKey;staticCache=ids.map(id=>{
-        const y=all?(id-1)*levelStep:trip?(id-base)*physicalRise:0,g=geometry[id-1];
-        const fixed=g.fixed[all?'all':!walk?'floor':!trip?'walk':trip.method==='lift'&&(id===trip.from||id===trip.to)?'lift':'corridor'];
-        return {id,y,shell:(walk?[g.interior,g.slab,g.tile,g.walls]:[g.slab,g.tile,g.walls]).map(m=>surfaces(m,camera,y,false)),props:surfaces(fixed,camera,y)};
-      });
-    }
     ctx.setTransform(ratio,0,0,ratio,0,0);ctx.clearRect(0,0,width,height);
     const motion=!state.paused&&!media?.matches&&!noMotion.has(state.mode),hand=(noMotion.has(state.mode)?null:state.hand);
     const handAge=at-handAt,transient=motion&&hand&&handAge>=0&&handAge<1800;let anim=!!transient;
     picks=[];
-    for(const level of staticCache){
-      for(const lane of level.shell)for(const face of lane)paint(ctx,face);
-      wallLabel(ctx,camera,level.id,level.y);
-      const people=[];
-      for(const [i,s] of seats.entries()){
-        if(s.floor!==level.id)continue;
-        const status=state.agents.get(s.key)?.status??'idle',elapsed=Math.max(0,at-(starts.get(s.key)??at));
-        if(motion&&(status==='working'||status==='talking'||(status==='walking'&&elapsed<1300)))anim=true;
-        const travel=transient&&hand.from===s.key&&!['stopped','stale','working'].includes(status)?Math.sin(Math.PI*handAge/1800)*.90:0;
-        const pos=avatar(people,s,i,status,elapsed,motion,travel);
-        const h=camera.project([pos.x,pos.y+level.y,pos.z]),m=camera.project([s.x-.22,1.61+level.y,s.z-.18]);
-        if(h||m){const a=h||m,b=m||h;
-          if(a[0]>-40&&a[0]<width+40&&a[1]>-40&&a[1]<height+40)picks.push({key:s.key,x:a[0],y:a[1],mx:b[0],my:b[1],status});}
+    const offset=id=>all?(id-1)*levelStep:trip?(id-base)*physicalRise:0;
+    function addPick(s,pos,status,y){
+      const h=camera.project([pos.x,pos.y+y,pos.z]),m=camera.project([s.x-.22,1.61+y,s.z-.18]);
+      if(!h&&!m)return;const a=h||m,b=m||h;
+      if(a[0]>-40&&a[0]<width+40&&a[1]>-40&&a[1]<height+40)picks.push({key:s.key,x:a[0],y:a[1],mx:b[0],my:b[1],status});
+    }
+    let drawn=false;
+    if(blender){
+      const frames=ids.map(id=>({id,y:offset(id),data:figures(id,walk,at,motion,hand,transient,handAge)}));
+      drawn=blender.draw(camera,frames.map(({id,y,data})=>({level:id,offset:y,dynamicFaces:data.faces})),walk);
+      if(drawn){
+        if(stage.dataset.renderer!=='blender')stage.dataset.renderer='blender';
+        for(const {y,data} of frames){
+          anim=anim||data.anim;for(const {s,pos,status} of data.points)addPick(s,pos,status,y);
+        }
+      }else stopBlender();
+    }
+    if(!drawn){
+      if(lastCache!==camKey){
+        lastCache=camKey;staticCache=ids.map(id=>{
+          const y=all?(id-1)*levelStep:trip?(id-base)*physicalRise:0,g=geometry[id-1];
+          const fixed=g.fixed[all?'all':!walk?'floor':!trip?'walk':trip.method==='lift'&&(id===trip.from||id===trip.to)?'lift':'corridor'];
+          return {id,y,shell:(walk?[g.interior,g.slab,g.tile,g.walls]:[g.slab,g.tile,g.walls]).map(m=>surfaces(m,camera,y,false)),props:surfaces(fixed,camera,y)};
+        });
       }
-      mergePaint(ctx,level.props,surfaces(people,camera,level.y));
+      for(const level of staticCache){
+        for(const lane of level.shell)for(const face of lane)paint(ctx,face);
+        wallLabel(ctx,camera,level.id,level.y);
+        const people=[];
+        for(const [i,s] of seats.entries()){
+          if(s.floor!==level.id)continue;
+          const status=state.agents.get(s.key)?.status??'idle',elapsed=Math.max(0,at-(starts.get(s.key)??at));
+          if(motion&&(status==='working'||status==='talking'||(status==='walking'&&elapsed<1300)))anim=true;
+          const travel=transient&&hand.from===s.key&&!['stopped','stale','working'].includes(status)?Math.sin(Math.PI*handAge/1800)*.90:0;
+          const pos=avatar(people,s,i,status,elapsed,motion,travel);
+          addPick(s,pos,status,level.y);
+        }
+        mergePaint(ctx,level.props,surfaces(people,camera,level.y));
+      }
     }
     if(trip?.method==='lift'&&pose)paintCab(ctx,camera,pose,trip);
     if(trip)picks=[];
@@ -1019,7 +1071,7 @@ export function mountOfficeScene(host,{onSelect,onInspect}={}){
     ui();measure();schedule();
   }
   function dispose(){
-    if(disposed)return;disposed=true;cancelTrip();if(frameId!==null)win.cancelAnimationFrame(frameId);
+    if(disposed)return;disposed=true;blenderAbort?.abort();blender?.dispose();figureCache.clear();cancelTrip();if(frameId!==null)win.cancelAnimationFrame(frameId);
     for(const off of listeners.splice(0))off();media?.removeEventListener?.('change',pref);io?.disconnect();ro?.disconnect();picks=[];staticCache=[];root.remove();
   }
   function focusRole(key){
@@ -1028,5 +1080,5 @@ export function mountOfficeScene(host,{onSelect,onInspect}={}){
     if(ctx){setFloor(seatFor.get(key).floor,false);focus=true;lastCache='';}
     ui();measure();schedule();selector.focus();
   }
-  update({});return {update,dispose,focusRole};
+  update({});startBlender();return {update,dispose,focusRole};
 }
