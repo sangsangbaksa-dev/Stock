@@ -35,7 +35,7 @@ def south_front_spans(level, lo, hi):
     return [(a, b) for a, b in ((lo, min(hi, west)), (max(lo, east), hi)) if a < b]
 
 
-def _wordmark(face, text, x, y, z, width=.104, height=.156):
+def wordmark(face, text, x, y, z, width=.104, height=.156, *, stroke=.009):
     advance = 1.31 * width
     left = x - (width + advance * (len(text) - 1)) / 2
     for i, char in enumerate(text):
@@ -44,7 +44,7 @@ def _wordmark(face, text, x, y, z, width=.104, height=.156):
                 x0, y0 = left + i * advance + ax * width, y + ay * height
                 x1, y1 = left + i * advance + bx * width, y + by * height
                 dx, dy = x1 - x0, y1 - y0
-                half = .009 / hypot(dx, dy)
+                half = stroke / hypot(dx, dy)
                 u, v = -dy * half, dx * half
                 face("Entrance / engraved wordmark", [
                     (x0 + u, y0 + v, z), (x0 - u, y0 - v, z),
@@ -125,4 +125,4 @@ def build_entrance(level, *, slab, wall_rect, floor_rect, face, rod, oval, inter
     slab("Entrance / canopy lacquer soffit", x, 2.62, 5.38, 3.34, .049, 1.30, "ink", .065)
     slab("Entrance / canopy folded fascia", x, 2.44, 6.04, 3.32, .22, .074, "ink", .04)
     floor_rect("Entrance / warm soffit reveal", x, 2.617, 5.40, 2.73, .036, "lamp")
-    _wordmark(face, "MARKET DESK", x, 2.48, 6.079)
+    wordmark(face, "MARKET DESK", x, 2.48, 6.079)

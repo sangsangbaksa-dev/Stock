@@ -2,7 +2,9 @@
 
 Original low-poly architectural artwork; no downloaded meshes, textures, fonts or external asset dependencies. The 3D file belongs in an artist workspace, not the web bundle. Blender **4.3.2** was used to build the checked-in mesh. Runtime does not require Blender, Python, a CDN or an art API.
 
-**1F Operations Exchange** has a limestone concierge counter, green city relief and communication cabinets. **2F Research Studio** has indigo seating, a birch pin-up library and a materials island. **3F Council Gallery** has a walnut feature wall, three relief prints and an oval council table. Inspector monitors are blank surfaces. Live activity must come from the application, not baked art.
+**1F Operations Exchange** has a limestone concierge counter, engraved green brand wall and upholstered visitor bench. **2F Research Studio** has indigo seating, a birch pin-up library and a materials island. **3F Council Gallery** has a walnut feature wall, three relief prints and an oval council table. Inspector monitors are blank surfaces. Live activity must come from the application, not baked art.
+
+A continuous limestone inlay leads from the lift along each floor. The same original lettering used over the entrance identifies the reception and the roof parapet; neither new sign closes a window or doorway. Edit these finishes in `office_identity.py`.
 
 The exterior has an original recessed limestone-and-bronze facade, street entrance and roof terrace. Framed openings on the south and west reveal actual 3D street, districts and canal. No panoramic image or opaque glass planes cover the main window bays. Some sidelights and framing details are opaque geometric highlights. The web exterior uses the same physical elevations as walking; the cutaway intentionally omits front facade, roof and city windowside context.
 

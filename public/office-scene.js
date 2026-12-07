@@ -101,8 +101,9 @@ function monitor(out,x,z,upper,active=false){
   // behind it because a tiny line lies below its centre in perspective.
   for(let i=first;i<out.length;i++){out[i].orderAnchor=[x,upper+.56,z+.051];out[i].orderBias=(i-first)*0.000013;}
 }
+const desktopWidth=i=>i===3?2.55:2.67;
 function workstation(out,s,i){
-  const {x,z}=s;const w=i===3?2.55:2.67;
+  const {x,z}=s;const w=desktopWidth(i);
   const desktop=['#d4b798','#c3af95','#b39378'][s.floor-1];
   for(const dx of [-w/2+.19,w/2-.19]){
     box(out,x+dx,.03,z,.115,.91,.7,palette.steel);
@@ -617,11 +618,22 @@ function wallLabel(ctx,camera,index,offset){
 // Enter council from the chair-free east aisle rather than looking over a
 // chair back. Both poses are inside their existing walkable circulation.
 const freshEye=(floor=1)=>({x:floor===3?3.03:.28,z:3.92,yaw:floor===3?-.55:-.16,pitch:-.06,jump:0,vy:0});
+// Ground footprints, in metres. Keep the union of both renderer designs:
+// a desktop does not extend over the empty space either side of the chair.
+const visitorRadius=.20;
+const workstationFootprints=floors.map((_,i)=>seats.filter(s=>s.floor===i+1).flatMap((s,j)=>[
+  {x:s.x,z:s.z,w:Math.max(2.57,desktopWidth(j)),d:1.16},
+  {x:s.x,z:s.z+.851,w:.74,d:.66},
+]));
+function touchesFootprint(x,z,rect){
+  const dx=Math.max(0,Math.abs(x-rect.x)-rect.w/2),dz=Math.max(0,Math.abs(z-rect.z)-rect.d/2);
+  return dx*dx+dz*dz<visitorRadius*visitorRadius;
+}
 function collides(x,z,floor){
   if(x>7.10)return !(x<11.86&&z>=2.86&&z<4.41);
   if(x< -7.10||Math.abs(z)>4.4)return true;
   const inRect=(cx,cz,w,d)=>Math.abs(x-cx)<w&&Math.abs(z-cz)<d;
-  if(seats.some(s=>s.floor===floor&&inRect(s.x,s.z+.27,1.55,1.02)))return true;
+  if(workstationFootprints[floor-1].some(rect=>touchesFootprint(x,z,rect)))return true;
   if(inRect(5.64,-4.08,1.09,.54)||inRect(6.55,-3.18,.59,.59)||inRect(-6.48,.04,.52,.52))return true;
   if(floor===1&&inRect(-.27,1.63,1.52,.66)||floor===2&&inRect(.46,2.07,.30,1.04)||
     floor===3&&inRect(1.07,1.73,1.58,1.25))return true;
@@ -753,6 +765,11 @@ export function mountOfficeScene(host,{onSelect,onInspect}={}){
   const plan=makeWalkPlan(doc);stage.append(plan.panel);
   const outsideBtn=button('사옥 외관'),doorBtn=button('정문 가까이');
   outsideBtn.hidden=doorBtn.hidden=true;
+  const immersion=node('div','md-at-immersion'),lockBtn=button('마우스 고정'),fullBtn=button('전체 화면'),
+    immersionStatus=node('span','md-at-immersion-status');
+  immersion.setAttribute('role','group');immersion.setAttribute('aria-label','화면 조작');
+  immersionStatus.setAttribute('role','status');immersionStatus.setAttribute('aria-live','polite');
+  immersion.append(immersionStatus,lockBtn,fullBtn);stage.append(immersion);
   const options=new Map();for(const s of seats){const op=node('option',null,labels.get(s.key));op.value=s.key;selector.append(op);options.set(s.key,op);}
   viewTools.append(outsideBtn,doorBtn,allBtn,walkBtn,orbitBtn);
   for(const row of officeFloorDirectory()){
@@ -774,7 +791,7 @@ export function mountOfficeScene(host,{onSelect,onInspect}={}){
   transport.setAttribute('aria-label','건물 내 이동');transitState.setAttribute('role','status');
   transport.append(use,lift,stairs,dn,up,skip,leave,transitState);
   hint.id='office-walk-hint';
-  hint.textContent='WASD 이동 · ← → 회전 · Space 점프 · E 또는 ‘바라보는 대상 열기’로 가까운 모니터 정면이나 승강장을 선택합니다. ‘모니터 열기’는 목록에서 고른 좌석입니다. Esc 나가기. 모바일은 드래그로 둘러보고 이동 버튼을 길게 누르세요.';
+  hint.textContent='WASD 이동 · ← → 회전 · Space 점프 · E 또는 ‘바라보는 대상 열기’로 가까운 모니터 정면이나 승강장을 선택합니다. ‘모니터 열기’는 목록에서 고른 좌석입니다. 마우스 고정 시 버튼을 누르지 않고 둘러봅니다. Esc로 고정을 풀고, 일반 보기에서는 Esc로 나갑니다. 모바일은 드래그로 둘러보고 이동 버튼을 길게 누르세요.';
   hint.hidden=true;
   const monHead=node('header');monHead.append(monTitle,closeMon);monitorPane.append(monHead,monMode,monRole,monList,monFoot);
   bar.append(viewTools,seatTools,info);root.append(stage,floorTools,bar,transport,hint,walkTools,monitorPane);host.append(root);
@@ -887,6 +904,57 @@ export function mountOfficeScene(host,{onSelect,onInspect}={}){
   // Move the actual controls, not a visual copy: touch, keyboard and screen readers
   // encounter one set of controls in the same order. Only change layout at the breakpoint.
   const phoneControls=win.matchMedia?.('(max-width: 650px) and (pointer: coarse), (max-height: 540px) and (orientation: landscape) and (pointer: coarse)');
+  const finePointer=win.matchMedia?.('(any-pointer: fine)');
+  const nativeFull=typeof root.requestFullscreen==='function'&&typeof doc.exitFullscreen==='function';
+  const canLock=typeof canvas.requestPointerLock==='function'&&typeof doc.exitPointerLock==='function';
+  const locked=()=>doc.pointerLockElement===canvas,fs=()=>doc.fullscreenElement===root;
+  let wantsLock=false,large=false;
+  function releaseLook(){
+    wantsLock=false;
+    if(locked())doc.exitPointerLock();
+  }
+  function immersionUI(){
+    lockBtn.hidden=!ctx||!!trip||monOpen||(!locked()&&finePointer?.matches===false);
+    lockBtn.setAttribute('aria-pressed',String(locked()));
+    lockBtn.textContent=locked()?'고정 해제 · Esc':view==='walk'?'마우스 고정':'1인칭 · 마우스 고정';
+    fullBtn.setAttribute('aria-pressed',String(fs()||large));
+    fullBtn.textContent=fs()?'전체 화면 종료':nativeFull?'전체 화면':large?'화면 축소':'화면 확대';
+  }
+  function lockError(){
+    if(disposed||!wantsLock)return;
+    wantsLock=false;immersionStatus.textContent='고정할 수 없습니다. 화면을 드래그해서 둘러보세요.';immersionUI();
+  }
+  listen(lockBtn,'click',()=>{
+    if(locked()){releaseLook();return;}
+    if(!ctx||trip||monOpen||wantsLock)return;
+    if(view!=='walk')walkBtn.click();
+    if(!canLock){immersionStatus.textContent='이 환경에서는 화면을 드래그해서 둘러보세요.';return;}
+    wantsLock=true;immersionStatus.textContent='';canvas.focus({preventScroll:true});
+    try{canvas.requestPointerLock()?.catch(lockError);}catch{lockError();}
+  });
+  listen(doc,'pointerlockchange',()=>{
+    if(locked()&&(!wantsLock||view!=='walk'||trip||monOpen)){releaseLook();return;}
+    wantsLock=locked();drag=null;hover='';down.clear();immersionUI();schedule();
+  });
+  listen(doc,'pointerlockerror',lockError);
+  if(finePointer?.addEventListener)listen(finePointer,'change',immersionUI);
+  listen(fullBtn,'click',async()=>{
+    immersionStatus.textContent='';
+    if(!nativeFull){
+      large=!large;root.classList.toggle('md-at-large',large);immersionUI();measure();
+      if(large)immersionStatus.textContent='전체 화면 미지원 · 페이지 안에서 확대했습니다.';
+      return;
+    }
+    try{if(fs())await doc.exitFullscreen();else await root.requestFullscreen();}
+    catch{if(!disposed)immersionStatus.textContent='브라우저가 전체 화면 전환을 허용하지 않았습니다.';}
+  });
+  listen(doc,'fullscreenchange',()=>{if(!fs())releaseLook();immersionUI();measure();});
+  listen(root,'keydown',e=>{
+    if(e.key==='Escape'&&large&&!locked()){
+      e.preventDefault();e.stopPropagation();large=false;root.classList.remove('md-at-large');
+      immersionStatus.textContent='';immersionUI();measure();fullBtn.focus({preventScroll:true});
+    }
+  },true);
   function placeWalkTools(){
     const next=phoneControls?.matches?floorTools:monitorPane;
     root.classList.toggle("md-at-touch-dock",!!phoneControls?.matches);
@@ -920,7 +988,8 @@ export function mountOfficeScene(host,{onSelect,onInspect}={}){
     aimLabel.textContent=name;use.textContent=name?'바라보는 대상 열기 · '+name:'바라보는 대상 열기';
   }
   function ui(){
-    syncAim();
+    if((wantsLock||locked())&&(view!=='walk'||monOpen||trip))releaseLook();
+    immersionUI();syncAim();
     plan.set(view,trip,floor,chosen,eye);
     const walk=view==='walk',all=view==='all',ext=view==='exterior'||view==='entry';
     outsideBtn.setAttribute('aria-pressed',String(view==='exterior'));doorBtn.hidden=!ext||!blender;doorBtn.textContent=view==='entry'?'로비 입장':'정문 가까이';
@@ -980,7 +1049,7 @@ export function mountOfficeScene(host,{onSelect,onInspect}={}){
   }
   function approach(method,keyboard=false){
     if(trip||view!=='walk')return;
-    dock=method;notice=method==='lift'?'엘리베이터 홀입니다. 위에서 목적층 카드를 선택하세요.':'같은 층에서 계단실로 이동했습니다. 올라가거나 내려갈 수 있습니다.';
+    releaseLook();dock=method;notice=method==='lift'?'엘리베이터 홀입니다. 위에서 목적층 카드를 선택하세요.':'같은 층에서 계단실로 이동했습니다. 올라가거나 내려갈 수 있습니다.';
     eye={...freshEye(),x:method==='lift'?liftX:stairLayout.left,z:3.72,yaw:0,pitch:-.11};
     monOpen=false;down.clear();drag=null;hover='';lastCache='';ui();schedule();
     if(keyboard){
@@ -1081,33 +1150,37 @@ export function mountOfficeScene(host,{onSelect,onInspect}={}){
     if(mapKeys[e.code]){e.preventDefault();pressMove(mapKeys[e.code],e.code);}
     else if(e.code==='Space'){e.preventDefault();if(!e.repeat)jump();}
     else if(e.code==='KeyE'&&!e.repeat){e.preventDefault();useSightline();}
-    else if(e.code==='Escape'){e.preventDefault();if(monOpen)returnFocus();else{allBtn.click();allBtn.focus();}}
+    else if(e.code==='Escape'){if(locked()||wantsLock){releaseLook();return;}if(fs())return;e.preventDefault();if(monOpen)returnFocus();else{allBtn.click();allBtn.focus();}}
   });
   listen(canvas,'keyup',e=>{const a=mapKeys[e.code];if(a){if(view==='walk')e.preventDefault();releaseMove(a,e.code);}});
-  listen(canvas,'blur',()=>down.clear());listen(win,'blur',()=>{down.clear();drag=null;});
+  listen(canvas,'blur',()=>{down.clear();if(wantsLock||locked())releaseLook();});
+  listen(win,'blur',()=>{down.clear();drag=null;releaseLook();});
   const pickAt=e=>{
     const rect=canvas.getBoundingClientRect(),x=e.clientX-rect.left,y=e.clientY-rect.top;
     const ranked=picks.map(p=>({k:p.key,d:Math.min(Math.hypot(x-p.x,(y-p.y)*.78),Math.hypot(x-p.mx,y-p.my))})).sort((a,b)=>a.d-b.d);
     return ranked[0]&&ranked[0].d<(view==='all'?13:view==='walk'?42:25)?ranked[0].k:'';
   };
   // The first canvas contact owns look until release; a movement-pad finger can be primary.
-  listen(canvas,'pointerdown',e=>{if(trip||view!=='walk'||drag||e.button!==0)return;
+  function look(dx,dy){eye.yaw+=dx*.006;eye.pitch=clamp(eye.pitch-dy*.004,-.63,.53);schedule();}
+  listen(doc,'mousemove',e=>{if(locked()&&view==='walk'&&!trip&&!monOpen)look(e.movementX,e.movementY);});
+  listen(canvas,'pointerdown',e=>{if(locked()||trip||view!=='walk'||drag||e.button!==0)return;
     cancelClick=false;canvas.focus({preventScroll:true});canvas.setPointerCapture?.(e.pointerId);drag={id:e.pointerId,x:e.clientX,y:e.clientY,total:0};});
   const endLook=e=>{if(drag?.id===e.pointerId){cancelClick=drag.total>5;drag=null;}};
   listen(canvas,'pointermove',e=>{
+    if(locked())return;
     if(drag&&view==='walk'&&drag.id===e.pointerId){
       // Mouse pointerup waits for the last button, not the end of a primary drag.
       if(e.pointerType==='mouse'&&!(e.buttons&1)){endLook(e);return;}
       const dx=e.clientX-drag.x,dy=e.clientY-drag.y;drag.x=e.clientX;drag.y=e.clientY;drag.total+=Math.abs(dx)+Math.abs(dy);
-      eye.yaw+=dx*.006;eye.pitch=clamp(eye.pitch-dy*.004,-.63,.53);schedule();return;
+      look(dx,dy);return;
     }
     if(e.pointerType!=='touch'){const k=pickAt(e);if(k!==hover){hover=k;schedule();}}
   });
   listen(canvas,'pointerup',endLook);listen(canvas,'lostpointercapture',endLook);
   listen(canvas,'pointercancel',e=>{if(drag?.id===e.pointerId){drag=null;cancelClick=false;}});
   listen(canvas,'pointerleave',()=>{if(hover){hover='';schedule();}});
-  listen(canvas,'click',e=>{if(cancelClick){cancelClick=false;return;}const k=pickAt(e);if(k)inspect(k);});
-  listen(doc,'visibilitychange',()=>{if(doc.visibilityState==='hidden'){down.clear();setAmbientWake(null);}else{measure();schedule();}});
+  listen(canvas,'click',e=>{if(locked()){useSightline();return;}if(cancelClick){cancelClick=false;return;}const k=pickAt(e);if(k)inspect(k);});
+  listen(doc,'visibilitychange',()=>{if(doc.visibilityState==='hidden'){down.clear();drag=null;releaseLook();setAmbientWake(null);}else{measure();schedule();}});
   const pref=()=>{if(media?.matches){ambientEnabled=false;setAmbientWake(null);figureCache.clear();}ui();if(trip&&media?.matches)arrive();else schedule();};media?.addEventListener?.('change',pref);
   const ro=win.ResizeObserver?new win.ResizeObserver(measure):null;ro?.observe(stage);if(!ro)listen(win,'resize',measure);
   const io=win.IntersectionObserver?new win.IntersectionObserver(entries=>{visible=entries.some(e=>e.isIntersecting);if(visible){measure();schedule();}else{down.clear();setAmbientWake(null);}}):null;io?.observe(stage);
@@ -1209,7 +1282,7 @@ export function mountOfficeScene(host,{onSelect,onInspect}={}){
     ui();measure();schedule();
   }
   function dispose(){
-    if(disposed)return;disposed=true;officeMesh=null;people=null;setAmbientWake(null);blenderAbort?.abort();blender?.dispose();figureCache.clear();cancelTrip();if(frameId!==null)win.cancelAnimationFrame(frameId);
+    if(disposed)return;disposed=true;releaseLook();if(fs())doc.exitFullscreen().catch(()=>{});officeMesh=null;people=null;setAmbientWake(null);blenderAbort?.abort();blender?.dispose();figureCache.clear();cancelTrip();if(frameId!==null)win.cancelAnimationFrame(frameId);
     for(const off of listeners.splice(0))off();media?.removeEventListener?.('change',pref);io?.disconnect();ro?.disconnect();picks=[];staticCache=[];root.remove();
   }
   function focusRole(key){

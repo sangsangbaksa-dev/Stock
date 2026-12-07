@@ -20,6 +20,7 @@ facade=load_art("office_facade")
 entrance=load_art("office_entrance")
 city=load_art("office_city")
 lounge=load_art("office_lounge")
+identity=load_art("office_identity")
 
 # Design in the app's right-handed coordinates (X east, Y up, Z south). Each
 # storey is an editable Blender collection; a camera and lights are edit aids,
@@ -122,7 +123,9 @@ def seat(t,x,z,hue):
     slab(t+" / wire tray",x,.55,z-.32,1.95,.12,.16,"ink")
     slab(t+" / desk",x,.92,z,2.57,.135,1.16,["oaklight","paper","walnut2"][lev-1],.085)
     slab(t+" / return edge",x,.933,z+.578,2.37,.031,.012,hue)
-    slab(t+" / monitor base",x-.22,1.06,z-.24,.50,.035,.31,"slate",.035)
+    # At desk scale a straight-edged foot and notebook read as well as a bevel.
+    # Save geometry here for the architectural features visible across the room.
+    slab(t+" / monitor base",x-.22,1.06,z-.24,.50,.035,.31,"slate")
     slab(t+" / monitor arm",x-.22,1.08,z-.27,.09,.30,.09,"ink")
     slab(t+" / LCD bezel",x-.22,1.31,z-.24,1.10,.66,.12,"ink",.02)
     wall_rect(t+" / idle glass",x-.22,1.346,z-.177,1.025,.552,"lcd")
@@ -130,7 +133,7 @@ def seat(t,x,z,hue):
     slab(t+" / keyboard",x-.21,1.061,z+.24,.72,.032,.23,"slate",.025)
     for r in range(3):floor_rect(t+" / key rows",x-.21,1.095,z+.19+r*.047,.58,.013,"silver")
     oval(t+" / mouse",x+.40,1.055,z+.25,.13,.043,.20,"ink",8)
-    slab(t+" / notebook",x+.9,1.061,z+.02,.34,.03,.42,hue,.018)
+    slab(t+" / notebook",x+.9,1.061,z+.02,.34,.03,.42,hue)
     # A light task chair, correctly facing the display, not a fake live agent.
     zz=z+.86
     for j in range(4):
@@ -224,19 +227,8 @@ def operations():
     for i in range(13):
         slab("Concierge / reeding",-1.28+i*.165,.19,2.027,.056,.69,.028,"oak")
     slab("Concierge / folio",.47,1.10,1.65,.40,.025,.36,"green",.018)
-    # Abstract embossed city atlas. Non-financial artwork, never an alleged live quote.
-    for j,(a,b,c,d) in enumerate([(-3.6,.76,-2.72,1.18),(-2.72,1.18,-2.04,1.04),(-2.04,1.04,-.47,1.89),
-                                  (-.47,1.89,.51,1.61),(.51,1.61,1.54,2.17),(1.54,2.17,2.66,2.12)]):
-        rod("Atlas / vein",(a,b,-4.469),(c,d,-4.469),.026,"bronze")
-        if j in (1,3,5): wall_rect("Atlas / node",c,d-.044,-4.428,.092,.092,"lamp")
-    for i,(x,y,w,h) in enumerate([(-3.33,1.66,.64,.41),(-2.69,2.12,1.11,.19),(-1.72,1.59,.69,.33),
-                                  (-.89,.89,.51,.30),(.25,.92,.91,.24),(1.37,1.20,.87,.21),(2.56,1.57,.61,.31)]):
-        wall_rect("Atlas / topography",x,y,-4.496,w,h,"sage")
-    for x in (-3.91,-3.14):
-        slab("Comms rack",x,.04,2.05,.69,1.22,.77,"ink",.04)
-        for j in range(5):
-            slab("Rack / blade",x,.20+j*.181,2.452,.55,.12,.015,"slate")
-            wall_rect("Rack / grip",x-.15,.225+j*.181,2.464,.11,.025,"silver")
+    identity["build_reception"](slab=slab,wall_rect=wall_rect,floor_rect=floor_rect,face=face,
+                                wordmark=entrance["wordmark"])
     for x in (-1.15,.59):rod("Pendant / cable",(x,2.47,1.63),(x,2.89,1.63),.012,"slate")
     slab("Pendant / reception",-.28,2.44,1.63,2.12,.078,.15,"bronze",.05)
     slab("Pendant / warm diffuser",-.28,2.431,1.63,1.96,.012,.10,"lamp")
@@ -301,6 +293,7 @@ def interior(n,accent):
     facade["south"](n,slab=slab,face=face,spans=spans)
     facade["east"](n,slab=slab)
     facade["roof"](n,slab=slab,face=face,rod=rod)
+    identity["build_crown"](n,slab=slab,wall_rect=wall_rect,face=face,wordmark=entrance["wordmark"])
     slab("East / corridor wall",7.42,.0,-1.03,.12,2.90,7.44,"plaster")
     slab("East / doorway header",7.42,2.50,3.71,.12,.40,2.07,accent)
     slab("Ceiling / acoustic field",0,2.915,0,14.92,.14,9.46,"plaster")
@@ -315,6 +308,7 @@ primitives=dict(slab=slab,wall_rect=wall_rect,floor_rect=floor_rect,face=face,ro
 for lev in (1,2,3):
     accent=["green","blue","burgundy"][lev-1]
     shell(lev,accent);(operations,research,council)[lev-1]()
+    identity["fitted_circulation"](lev,floor_rect=floor_rect)
     # Floor number as an architectural brass sign rather than an interface tag.
     slab("Storey / blade",3.52,.72,-4.37,.99,1.62,.11,accent)
     digit("Storey / zero",0,3.13,1.05,-4.308,.67,"bronze")
