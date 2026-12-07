@@ -87,3 +87,23 @@ test('unlabelled, paused, malformed and non-idle states never inherit optional r
   const a=sample(api,{motion:true,cosmetic:restFrame({headYaw:.25})}),b=sample(api,{motion:true,cosmetic:restFrame({headYaw:.247})});
   assert.equal(a.fs[0],b.fs[0]);
 });
+test('working contact reaches the real key and mouse footprints without hand clipping; idle is neutral',()=>{
+  const api=createOfficePeople(model),contact=(status,motion,time)=>{
+    const {fs}=sample(api,{x:0,z:.85,index:3,status,motion,elapsed:time});
+    const v=new Map();for(let i=0;i<fs.length;i++)if(model.slots[model.materials[i]]==='skin')
+      fs[i].vertices.forEach((p,k)=>v.set(model.indices[3*i+k],p));
+    return [7,-7].map((arm,j)=>{
+      const surface=j?1.098:1.095;
+      const area=[...v].filter(([idx,[x,,z]])=>model.arm[idx]===arm&&(j?((x-.40)/.065)**2+((z-.25)/.10)**2<=1:Math.abs(x+.21)<=.36&&Math.abs(z-.24)<=.115)).map(([,p])=>p[1]-surface);
+      return {over:area.length,near:area.filter(y=>y>=-.002&&y<=.016).length,penetrating:area.filter(y=>y<-.002).length,
+        min:area.length?Math.min(...area):Infinity};
+    });
+  };
+  // Tests use the authored desk/keyboard/mouse dimensions from tools/blender/build_office.py.
+  for(const motion of [false,true])for(const t of [0,147,500,1200]){
+    const c=contact('working',motion,t);
+    for(const v of c){assert(v.over>=12);assert(v.near>=5);assert.equal(v.penetrating,0);assert(v.min>=-.002&&v.min<=.006);}
+    if(!motion||t===147)assert(c.every(v=>v.min<.001)); // contact phase within 1 mm of both surfaces
+  }
+  for(const state of ['idle','stale','stopped'])assert.deepEqual(contact(state,true,147).map(v=>v.near),[0,0]);
+});

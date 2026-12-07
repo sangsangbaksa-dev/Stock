@@ -83,9 +83,10 @@ export function createOfficePeople(m){
     const n=walking?'walkA':standing?'stand':'sit',other=walking?'walkB':rise?'stand':n;
     const t=walking?Math.round((.5-.5*Math.cos(ms*.011))*8)/8:rise;
     const distance=Math.round(offset*48)/48,dx=x+distance*.84,dz=z+distance*1.16;
-    const task=motion&&!walking&&rise===0&&status==='working'?'typing':motion&&standing?'gesture':'none';
+    const reach=status==='working'&&!walking&&rise===0;
+    const task=motion&&reach?'typing':motion&&standing?'gesture':'none';
     const phase=task==='none'?0:Math.round(Math.sin(ms*(task==='typing'?.011:.0032)+index)*3)/3;
-    const key=[x,z,n,other,t,distance,pi,task,phase,yaw,tilt,stretch].join('/'),previous=cache.get(index);
+    const key=[x,z,n,other,t,distance,pi,reach,task,phase,yaw,tilt,stretch].join('/'),previous=cache.get(index);
     if(previous?.key===key){for(const f of previous.faces)out.push(f);return previous.head;}
     const primary=frames[n],secondary=frames[other],vs=new Array(coords/3);
     // This building has a 0.645 m task-chair cushion and 1.095 m input surface.
@@ -106,7 +107,23 @@ export function createOfficePeople(m){
       const point=position(a,b,c),w=arm[j]/7;
       // Gait is cosmetic. Keyboard/gesturing accents only accompany already observed
       // working/talking state. Blank, stale, reduced-motion and stopped sessions are still.
-      if(w&&task==='typing'){point[1]+=.011*phase*w;point[2]-=.008*phase*w;}
+      if(w&&reach){
+        // A real work event places the left hand on the authored keyboard and
+        // the right on the mouse. The source posture is shared; taper the offset
+        // from elbow to wrist using the measured forearm influence, then pitch
+        // the palm down toward the key surface (or 3 mm higher mouse surface).
+        // No generic idle/stale/rest limb is lifted; reduced motion is static.
+        const influence=Math.abs(w),mouse=w<0,surface=mouse?1.098:1.095;
+        const relativeZ=point[2]-dz+.85;
+        const placement=surface+.39*(point[1]-.940)+.14*(relativeZ-.302);
+        point[1]+=(placement-point[1])*influence;
+        point[0]+=(mouse?.177:-.012)*influence;
+        point[2]-=(mouse?.061:.041)*influence;
+        if(task==='typing'){
+          if(mouse)point[0]+=.0025*phase*influence;
+          else point[1]+=.005*(.5+.5*phase)*influence;
+        }
+      }
       else if(w>0&&task==='gesture'){point[1]+=(.052+.027*phase)*w;point[2]-=(.058+.018*phase)*w;}
       if(w&&stretch){point[0]-=.57*stretch*w;point[1]+=.93*stretch*Math.abs(w);point[2]+=.20*stretch*Math.abs(w);}
       vs[j]=point;

@@ -30,7 +30,7 @@ Stand, sit and two walking extremes share **653 vertices, 994 triangles at maxim
 
 ## Proof
 
-Eight offline tests pin the asset, check 13 seated actors, model/triangle/color bounds, cache identity, reduced motion, real status animation, and failures when loading data. Optional standalone test with the actual companion office renderer:
+Nine offline tests pin the asset, check 13 seated actors, model/triangle/color bounds, cache identity, reduced motion, real status animation, and failures when loading data. Optional standalone test with the actual companion office renderer:
 
 ```sh
 PW_MODULE=/absolute/path/playwright-core/index.mjs CHROMIUM=/absolute/path/chromium \
@@ -38,3 +38,6 @@ PW_MODULE=/absolute/path/playwright-core/index.mjs CHROMIUM=/absolute/path/chrom
 ```
 
 Chromium/SwiftShader captured 1040×470 desktop and 390×600 touch-emulated viewports, with 0 GL errors, one JSON request, and one dynamic upload across two draws. This is a renderer/geometry proof, not a claim about physical-phone FPS, a deployed build, or live agent workloads.
+
+
+**Working-desk calibration.** The left palm is tapered onto the source keyboard (key surface 1.095 m); the right palm reaches the mouse (1.098 m). Idle and stale poses remain unchanged. Tests compare the actual distal skin vertices with both outlines at multiple motion phases: both surfaces have a contact within 1 mm in the down/static pose and no measured fingertip penetrates the relevant outline by more than 2 mm. `desk-proof.mjs` captures a before/after picture with the full room, synthetic work or neutral metadata, frozen browser camera, and no real endpoint. Neutral PNGs were byte-identical at both desktop and phone viewport sizes.
