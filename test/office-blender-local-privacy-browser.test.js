@@ -9,9 +9,10 @@ import {pathToFileURL} from 'node:url';
 const driver=process.env.MARKET_DESK_PLAYWRIGHT_MODULE;
 const publicOrigin='https://office.test',localOrigin='http://127.0.0.1:4397';
 const url='/office.html?renderer=blender',mesh='/office-blender-model.json',state='/office-state';
+const people='/office-makehuman-people.json';
 const staticNames=['/office.html','/office.css','/office-scene.css','/office-chat.css','/office-terminal.css',
   '/office.js','/office-scene.js','/office-state.js','/office-terminal.js','/office-chat.js','/krx-review-roles.js',
-  '/office-blender.js','/office-blender-gpu.js','/office-ambience.js',mesh];
+  '/office-blender.js','/office-blender-gpu.js','/office-ambience.js','/office-makehuman.js',mesh,people];
 const mime={html:'text/html',js:'text/javascript',css:'text/css',json:'application/json'};
 const dir=process.env.MARKET_DESK_OFFICE_TEST_PUBLIC
   ?pathToFileURL(resolve(process.env.MARKET_DESK_OFFICE_TEST_PUBLIC)+'/'):new URL('../public/',import.meta.url);
@@ -53,11 +54,11 @@ async function fixture(page,origin,{local=false}={}){
   return {requests,errors,unexpected,release,firstAt,secondAt,setPhase:next=>{phase=next;}};
 }
 
-function checkNoPrivateNetwork(f){
+function checkNoPrivateNetwork(f,{hasPeople=false}={}){
   assert.deepEqual(f.unexpected,[]);
   assert.deepEqual(f.errors,[]);
   assert.ok(f.requests.every(row=>row.credentials===null),'requests carry no cookies or authorization');
-  for(const file of [mesh,'/office-blender.js','/office-blender-gpu.js','/office-ambience.js'])
+  for(const file of [mesh,'/office-blender.js','/office-blender-gpu.js','/office-ambience.js',...(hasPeople?['/office-makehuman.js',people]:[])])
     assert.equal(f.requests.filter(row=>row.path===file).length,1,file+' is requested exactly once');
 }
 
@@ -73,9 +74,10 @@ test('Blender public assets do not open a feed; loopback receipts survive render
       const f=await fixture(p,publicOrigin);
       try{
         await p.context().addCookies([{name:'mesh_probe',value:secret,domain:'office.test',path:mesh,secure:true}]);
+        await p.context().addCookies([{name:'people_probe',value:secret,domain:'office.test',path:people,secure:true}]);
         await p.clock.install();
         await p.goto(publicOrigin+url,{waitUntil:'commit'});
-        await p.locator('.md-atelier-stage:is([data-renderer="blender"],[data-renderer="fallback"])').waitFor();
+        await p.locator('.md-atelier-stage[data-renderer="blender"][data-people="makehuman"]').waitFor();
         await waitFor(p,'#office-mode',/^공개 화면 · 데모 대기$/);
         // Two complete cycles of the loopback 2s polling interval pass while
         // the public office remains visible and opted in to Blender.
@@ -85,7 +87,7 @@ test('Blender public assets do not open a feed; loopback receipts survive render
         assert.equal(await p.locator('#office-log-summary').textContent(),'');
         assert.ok(await p.locator('#office-live').isHidden());
         assert.deepEqual(f.requests.filter(row=>[state,'/office-arrival.js','/office-presence'].includes(row.path)),[]);
-        checkNoPrivateNetwork(f);
+        checkNoPrivateNetwork(f,{hasPeople:true});
       }finally{f.release();await p.close();}
     });
     await t.test('127.0.0.1 validated signals survive 503 and corrupt asset, then resume',async()=>{
@@ -93,7 +95,7 @@ test('Blender public assets do not open a feed; loopback receipts survive render
       p.setDefaultTimeout(6000);
       const f=await fixture(p,localOrigin,{local:true});
       try{
-        await p.context().addCookies([mesh,state].map(path=>({name:'local_probe',value:secret,domain:'127.0.0.1',path})));
+        await p.context().addCookies([mesh,people,state].map(path=>({name:'local_probe',value:secret,domain:'127.0.0.1',path})));
         await p.goto(localOrigin+url,{waitUntil:'commit'});
         await p.locator('.md-atelier-stage[data-renderer="loading"]').waitFor();
         await waitFor(p,'#office-mode',/^실시간 · 로컬 Claude Code$/);
@@ -125,6 +127,7 @@ test('Blender public assets do not open a feed; loopback receipts survive render
         assert.ok(!(await p.locator('body').innerText()).includes(secret));
         assert.equal(await p.locator('.md-atelier-stage').getAttribute('data-renderer'),'fallback');
         assert.deepEqual([...new Set(f.requests.filter(row=>row.path===state).map(row=>row.phase))],['first','down','recovered']);
+        assert.ok(f.requests.every(row=>row.path!==people&&row.path!=='/office-makehuman.js'));
         checkNoPrivateNetwork(f);
       }finally{f.release();await p.close();}
     });

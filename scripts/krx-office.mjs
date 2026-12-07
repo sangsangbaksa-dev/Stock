@@ -3,6 +3,7 @@ import {lstat,readFile} from 'node:fs/promises';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 import {join,resolve} from 'node:path';
 import {inspectOfficeBlenderAsset,officeBlenderAssetName,officeBlenderAssetLimit} from '../lib/office-blender-asset.js';
+import {inspectOfficePeopleAsset,officePeopleAsset,officePeopleLimit} from '../lib/office-makehuman-asset.js';
 import {createOfficePresence,officePresenceFolder,readOfficePresenceEvent} from '../lib/office-presence.js';
 import {officeEventFolder,officeHookEvents,readOfficeState} from '../lib/krx-office-events.js';
 
@@ -13,6 +14,8 @@ const assets=new Map([
   ['/office-blender.js',['office-blender.js',js]],['/office-blender-gpu.js',['office-blender-gpu.js',js]],
   ['/'+officeBlenderAssetName,[officeBlenderAssetName,'application/json; charset=utf-8']],
   ['/',['office.html',html]],['/office.html',['office.html',html]],
+  ['/office-makehuman.js',['office-makehuman.js',js]],
+  ['/'+officePeopleAsset,[officePeopleAsset,'application/json; charset=utf-8']],
   ['/office-ambience.js',['office-ambience.js',js]],['/office-arrival.js',['office-arrival.js',js]],
   ['/office-terminal.js',['office-terminal.js',js]],['/office-terminal.css',['office-terminal.css',css]],
   ['/office-chat.js',['office-chat.js',js]],['/office-chat.css',['office-chat.css',css]],
@@ -120,6 +123,12 @@ export function createOfficeServer({folder=officeEventFolder(project,process.env
         if(!info.isFile()||info.nlink!==1||info.size>officeBlenderAssetLimit)throw Error('Unexpected Blender office asset.');
         const raw=await readFile(file);
         inspectOfficeBlenderAsset(raw);
+        return write(200,raw,asset[1]);
+      }
+      if(asset[0]===officePeopleAsset){
+        if(!info.isFile()||info.nlink!==1||info.size>officePeopleLimit)throw Error('Unexpected MakeHuman office asset.');
+        const raw=await readFile(file);
+        inspectOfficePeopleAsset(raw);
         return write(200,raw,asset[1]);
       }
       if(info.isFile()&&info.size<=1048576)return write(200,await readFile(file),asset[1]);

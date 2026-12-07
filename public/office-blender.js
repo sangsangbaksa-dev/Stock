@@ -19,8 +19,7 @@ export async function boundedModel(response){
   const joined=new Uint8Array(bytes);let at=0;for(const chunk of chunks){joined.set(chunk,at);at+=chunk.length;}
   return JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(joined));
 }
-export async function openBlenderLayer(stage,foreground,signal,onLost){
-  const data=await boundedModel(await fetch(new URL('./office-blender-model.json',import.meta.url),{signal,credentials:'omit',redirect:'error'}));
+export function openBlenderLayer(stage,foreground,signal,onLost,data){
   if(signal.aborted)return null;
   const doc=stage.ownerDocument,holder=doc.createElement('div'),surface=doc.createElement('canvas');
   holder.setAttribute('aria-hidden','true');holder.style.cssText='position:absolute;inset:0;pointer-events:none;display:none';

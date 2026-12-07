@@ -23,13 +23,13 @@ test('mirrored Blender office loads its fixed mesh and behaviors under the Pages
     const url=new URL(route.request().url()),name=url.pathname.slice('/Stock/'.length);
     requests.push([route.request().method(),url.origin,url.pathname]);
     if(url.origin!=='https://mirror.test'||!url.pathname.startsWith('/Stock/')||
-        !(/^[a-z0-9-]+\.(?:js|css|html)$/.test(name)||name==='office-blender-model.json'))return route.abort();
+        !(/^[a-z0-9-]+\.(?:js|css|html)$/.test(name)||['office-blender-model.json','office-makehuman-people.json'].includes(name)))return route.abort();
     const mime={js:'text/javascript',css:'text/css',html:'text/html',json:'application/json'}[name.split('.').at(-1)];
     try{return route.fulfill({contentType:mime,body:await readFile(join(out,name))});}
     catch{return route.abort();}
   });
   await page.goto('https://mirror.test/Stock/office.html?renderer=blender');
-  await page.locator('.md-atelier-stage[data-renderer=blender]').waitFor();
+  await page.locator('.md-atelier-stage[data-renderer=blender][data-people=makehuman]').waitFor();
   const button=(name)=>page.getByRole('button',{name,exact:true});
   await page.getByRole('button',{name:/2층/}).first().click();
   await button('모니터 열기').click();
@@ -38,7 +38,7 @@ test('mirrored Blender office loads its fixed mesh and behaviors under the Pages
   await button('사장 1인칭').click();
   assert.equal(await page.locator('.md-atelier canvas[tabindex="0"]').count(),1);
   const paths=requests.map(row=>row[2]);
-  for(const name of ['office-blender.js','office-blender-gpu.js','office-ambience.js','office-blender-model.json'])
+  for(const name of ['office-blender.js','office-blender-gpu.js','office-ambience.js','office-blender-model.json','office-makehuman.js','office-makehuman-people.json'])
     assert.equal(paths.filter(p=>p==='/Stock/'+name).length,1);
   assert.deepEqual(requests.filter(row=>row[0]!=='GET'||row[1]!=='https://mirror.test'||!row[2].startsWith('/Stock/')),[]);
   assert.ok(!paths.some(p=>p.includes('office-state')&&!p.endsWith('.js')));

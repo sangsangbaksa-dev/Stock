@@ -8,9 +8,10 @@ import {pathToFileURL} from 'node:url';
 
 const driver=process.env.MARKET_DESK_PLAYWRIGHT_MODULE;
 const origin='https://office.test',model='/office-blender-model.json';
+const people=['/office-makehuman.js','/office-makehuman-people.json'];
 const staticFiles=new Set(['/office.html','/office.css','/office-scene.css','/office-chat.css','/office-terminal.css',
   '/office.js','/office-scene.js','/office-state.js','/office-terminal.js','/office-chat.js','/krx-review-roles.js',
-  '/office-blender.js','/office-blender-gpu.js','/office-ambience.js',model]);
+  '/office-blender.js','/office-blender-gpu.js','/office-ambience.js',model,...people]);
 const previewFiles=['/office-blender.js','/office-blender-gpu.js','/office-ambience.js',model];
 const mime={html:'text/html',js:'text/javascript',css:'text/css',json:'application/json'};
 const dir=process.env.MARKET_DESK_OFFICE_TEST_PUBLIC
@@ -108,7 +109,9 @@ test('Blender startup honors explicit choices and device preferences with access
         assert.equal(await evidence.textContent(),'공개 화면 · 데모 대기');
         assert.equal(await evidence.getAttribute('data-mode'),'waiting');
         assert.equal(await page.locator('#office-log-summary').textContent(),'');
+        if(want==='blender')await office.locator('.md-atelier-stage[data-people="makehuman"]').waitFor();
         assert.deepEqual(f.requests.filter(path=>previewFiles.includes(path)).sort(),want==='canvas'?[]:[...previewFiles].sort());
+        assert.deepEqual(f.requests.filter(path=>people.includes(path)).sort(),want==='blender'?[...people].sort():[]);
         assert.deepEqual(f.unexpected,[]);
         assert.deepEqual(f.errors,[]);
       }finally{f.release();await page.close();}

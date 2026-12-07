@@ -59,3 +59,11 @@ node scripts/krx-strategy-research.mjs --pack 원본.json > 연구용-축약.jso
 지금 계산은 직전 종가로 종목을 고른 뒤 입력된 시가를 사용해 정수 주식 수를 정하는 모의 가정입니다. 시가가 나오기 전에 그 수량으로 주문했거나 같은 단일가에서 체결할 수 있었다는 증거가 아닙니다. 입력된 0과 미확인 체결량을 실제 거래의 동일한 사건으로 해석하지 마세요. [KRX 주식시장 거래 가이드](https://global.krx.co.kr/contents/GLB/01/0109/0109000000/guide_to_trading_in_the_korean_stock_market.pdf)에서 단일가·연속체결·VI를 구분합니다. 이 실험실은 호가, 거래소 배정 우선순위 또는 현재 단일가 체결 가능성을 추정하지 않습니다.
 
 독립적으로 사전 동결한 가격·수량·시각이 있는 모의 자료만 [미체결 포함 실행 격차 검산](krx-execution-shortfall.md)에 별도로 넣을 수 있습니다. 실험실이 시가를 보고 계산한 수량을 그 도구의 사전 결정값으로 복사하지 않습니다.
+
+### 과거 시점 자료의 확인 기준
+
+종목 목록은 평가 시점의 종목을 써야 합니다. 오늘 상장된 종목만 과거에 소급하면 나중에 상장폐지된 종목이 빠집니다. [KRX 일별 시가총액](https://data.krx.co.kr/contents/MDC/MDI/outerLoader/index.cmd?screenId=MDCSTAT015)·[상장폐지](https://data.krx.co.kr/contents/MDC/STAT/issue/MDCSTAT238.jsp) 자료는 대조에 유용하지만, 이 자료만으로 당시 제공 시각이나 폐지 정산액을 확인할 수는 없습니다. 보유 종목의 폐지 정산액이나 주식 전환을 확인하지 못했다면 최종 수익은 미확정으로 남기세요. 마지막 종가 매도나 0원 정산을 가정하지 않습니다.
+
+[OpenDART 공시검색](https://opendart.fss.or.kr/guide/detail.do?apiGrpCd=DS001&apiId=2019001)의 접수일은 시각을 제공하지 않습니다. 과거 자료를 사후에 재구성할 때 날짜만 있는 공시는 보수적으로 다음 거래일부터 사용하고, 장중에 알 수 있었다는 증거로 쓰지 않습니다. 실제로 받은 시각을 기록한 운용 기록은 별개입니다. [공시 원문](https://opendart.fss.or.kr/guide/detail.do?apiGrpCd=DS001&apiId=2019003)의 접수번호별로 정정 전후를 분리하고, 최신 정정 내용을 과거 판단에 소급하지 않습니다. [Qlib의 시점별 자료 구조](https://github.com/microsoft/qlib/blob/main/docs/advanced/PIT.rst)는 설계 참고이며, 이 프로젝트의 한국 주식 범위나 원본 데이터의 사용 권한을 보장하지 않습니다.
+
+이 절은 입력 자료를 검증할 때의 기준입니다. 실험실이 출처·정산액·과거 공개 시각을 자동 인증하는 기능은 아닙니다. 공개 예제는 합성 자료만 사용하고, 실제 입력의 이용·제공 범위는 [KRX Open API 약관](https://openapi.krx.co.kr/contents/OPP/INFO/OPPINFO002.jsp)과 [OpenDART 약관](https://opendart.fss.or.kr/intro/terms.do)에서 별도로 확인하세요.
