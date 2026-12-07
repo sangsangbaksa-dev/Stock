@@ -67,3 +67,7 @@ node scripts/krx-strategy-research.mjs --pack 원본.json > 연구용-축약.jso
 [OpenDART 공시검색](https://opendart.fss.or.kr/guide/detail.do?apiGrpCd=DS001&apiId=2019001)의 접수일은 시각을 제공하지 않습니다. 과거 자료를 사후에 재구성할 때 날짜만 있는 공시는 보수적으로 다음 거래일부터 사용하고, 장중에 알 수 있었다는 증거로 쓰지 않습니다. 실제로 받은 시각을 기록한 운용 기록은 별개입니다. [공시 원문](https://opendart.fss.or.kr/guide/detail.do?apiGrpCd=DS001&apiId=2019003)의 접수번호별로 정정 전후를 분리하고, 최신 정정 내용을 과거 판단에 소급하지 않습니다. [Qlib의 시점별 자료 구조](https://github.com/microsoft/qlib/blob/main/docs/advanced/PIT.rst)는 설계 참고이며, 이 프로젝트의 한국 주식 범위나 원본 데이터의 사용 권한을 보장하지 않습니다.
 
 이 절은 입력 자료를 검증할 때의 기준입니다. 실험실이 출처·정산액·과거 공개 시각을 자동 인증하는 기능은 아닙니다. 공개 예제는 합성 자료만 사용하고, 실제 입력의 이용·제공 범위는 [KRX Open API 약관](https://openapi.krx.co.kr/contents/OPP/INFO/OPPINFO002.jsp)과 [OpenDART 약관](https://opendart.fss.or.kr/intro/terms.do)에서 별도로 확인하세요.
+
+### 같은 검증 기간을 다시 쓰는 경우
+
+비교 기준, 후보 변형, 비용 가정과 평가 기간을 결과를 보기 전에 기록하세요. 같은 기간의 결과를 보고 나서 조건을 바꿨다면 그 기간의 새 결과는 탐색용입니다. 공식적인 독립 검증으로 표시하지 않습니다. 나중에 따로 공개할 연속 기간에는 수익을 계산하는 데 필요한 기간도 기존 결과와 겹치지 않도록 확인하세요. 이 도구는 이전 실험 기록을 수집하지 않고, 조건이 사전에 고정됐는지 또는 기간을 처음 사용하는지 인증하지 않습니다. [Dwork 외(2015), 검증 자료의 반복 사용](https://www.science.org/doi/10.1126/science.aaa9375)을 참고한 운영 원칙이며, 논문의 통계 기법을 구현했다는 의미는 아닙니다.

@@ -45,6 +45,9 @@ test('research flags synthetic gaps and then clears warnings on a complete run',
       await page.locator('#research-file').setInputFiles({name:'complete.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(complete))});
       await page.locator('#research-output').waitFor({state:'visible'});
       assert.equal(await quality.isVisible(),false);
+      const evidence=page.locator('#research-evidence');
+      assert.equal(await evidence.isVisible(),true);
+      assert.match(await evidence.innerText(),/같은 기간으로 다시 평가하면 탐색용.*독립 검증을 인증하지 않습니다/);
       assert.equal(await page.getByText(/순수익률 차이/).count(),2);
       assert.equal(await page.getByText(/평균 주식 비중 차이/).count(),2);
       assert.equal(await page.locator('#research-results article').count(),8);

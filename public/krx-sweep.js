@@ -69,6 +69,7 @@ export function planKrxPortfolio(packet,now=Date.parse(packet?.draft?.checkedAt)
   const allCash=source==='configured'&&symbols.length===0;
   const hasRoster=base?.version===1&&validRoster&&symbols.length<=maxKrxHoldings
     && (source==='configured'?sameRoster(symbols,configured)&&
+      configured.reduce((sum,symbol)=>sum+rows.get(symbol).currentBps,0)<=10000&&
       (!allCash||[...rows.values()].every(row=>row?.currentBps===0)):
       source==='paper'&&symbols.length>0&&configured.length===0&&sameRoster(symbols,paper));
   const age=+now-checkedAt;
