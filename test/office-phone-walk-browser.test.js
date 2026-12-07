@@ -8,7 +8,7 @@ test('walking dock and aim fit the same phone viewport without covering the scen
   const {chromium}=await import(driver);
   const browser=await chromium.launch({...(process.env.MARKET_DESK_CHROMIUM?{executablePath:process.env.MARKET_DESK_CHROMIUM}:{})});
   t.after(()=>browser.close());
-  for(const [width,height,touch] of [[320,640,true],[390,700,true],[1280,760,false]])await t.test(width+'px',async()=>{
+  for(const [width,height,touch] of [[320,640,true],[390,700,true],[844,390,true],[844,390,false],[1280,760,false]])await t.test(width+'px '+(touch?'touch':'mouse'),async()=>{
     const ctx=await browser.newContext({viewport:{width,height},isMobile:touch,hasTouch:touch,deviceScaleFactor:touch?2:1,reducedMotion:'reduce'});
     try{
       const page=await ctx.newPage(),errors=[];
@@ -35,11 +35,11 @@ test('walking dock and aim fit the same phone viewport without covering the scen
         assert.ok(p.y>frame.y+frame.height+30,'desktop keeps its original tool order');
       }else{
         assert.ok(p.y>=frame.y+frame.height-1&&p.y<=frame.y+frame.height+2,'dock immediately follows rather than overlays the canvas');
-        assert.ok(aim.y>=0&&p.y+p.height<=height+1,`aim y=${aim.y}, pad bottom=${p.y+p.height}, viewport=${height}`);
+        assert.ok(aim.y>=0&&p.y+p.height<=height+1,`frame=${JSON.stringify(frame)}, aim y=${aim.y}, pad bottom=${p.y+p.height}, viewport=${height}`);
         const controls=await pad.locator('button').all();
         for(const control of controls){const b=await control.boundingBox();assert.ok(b.width>=44&&b.height>=44);}
         const map=page.locator('.md-at-plan'),marker=map.locator('.plan-you');
-        await map.locator('summary').tap();
+        if(!await map.evaluate(n=>n.open))await map.locator('summary').tap();
         const opened=await geometry(),m=opened.map;
         assert.ok(m.y+m.height<=opened.p.y);
         assert.ok(m.x+m.width<opened.aim.x);

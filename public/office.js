@@ -1,4 +1,4 @@
-import {mountOfficeTerminal} from './office-terminal.js';
+import {mountOfficeTerminal,officeSignalFocus} from './office-terminal.js';
 import {mountOfficeChat} from './office-chat.js';
 import {mountOfficeScene} from './office-scene.js';
 import {officeRoles,officeRole,eventLabels,statusLabels,readOfficeSnapshot,officeRuns,reduceOffice,officeAllRuns,pinOfficeReplay,
@@ -28,6 +28,7 @@ export function startOffice(doc,win,{fetcher=win.fetch.bind(win),makeScene=mount
     if(focus)el('view-'+next).focus();
     arrival?.sync();
   };
+  const logFocus=officeSignalFocus(el('events'),el('filter'));
   const terminal=mountOfficeTerminal(el('terminal'),{
     onSelect(role){select(role);terminal.focusRole(role);},
     onOffice(role){setView('scene',{save:true,focus:true});select(role);scene.focusRole?.(role);},
@@ -57,10 +58,10 @@ export function startOffice(doc,win,{fetcher=win.fetch.bind(win),makeScene=mount
     if(!officeRole.has(role))return;
     selected=role;render();
   }
-  function inspectEvent(event,source){
+  function inspectEvent(event,resolveSource){
     const next=pinOfficeReplay(rendered.visible,rendered.run,event);
     if(!next)return;
-    replay=next;replaySource=source;selected=event.role;render();
+    replay=next;replaySource=resolveSource;selected=event.role;render();
     el('replay-exit').focus();
   }
   function selectedEvents(){
@@ -145,6 +146,7 @@ export function startOffice(doc,win,{fetcher=win.fetch.bind(win),makeScene=mount
     const logHash=JSON.stringify([mode,visibleRun,filter,replay?.key??'',displayed]);
     if(lastRenderedLog===logHash)return;
     lastRenderedLog=logHash;
+    const restore=logFocus.beforeReplace();
     const log=doc.createDocumentFragment();
     if(!displayed.length){const item=doc.createElement('li');item.textContent=filter?'이 조건에 맞는 이벤트가 없습니다.':'표시할 기록이 없습니다.';log.append(item);}
     for(const event of displayed){
@@ -155,10 +157,11 @@ export function startOffice(doc,win,{fetcher=win.fetch.bind(win),makeScene=mount
       const key=JSON.stringify(event);
       name.setAttribute('aria-pressed',String(replay?.key===key));
       name.setAttribute('aria-label',name.textContent+' '+eventLabels[event.kind]+' '+time(event.at)+' 시점 보기');
-      name.addEventListener('click',()=>inspectEvent(event,name));
+      logFocus.register(name,key);
+      name.addEventListener('click',()=>inspectEvent(event,()=>logFocus.target(name)));
       kind.textContent=eventLabels[event.kind];li.append(when,name,kind);log.append(li);
     }
-    el('events').replaceChildren(log);
+    el('events').replaceChildren(log);restore();
   }
   async function refresh(){
     if(disposed||!loopback||mode!=='live'||requesting||doc.hidden)return;
@@ -213,7 +216,7 @@ export function startOffice(doc,win,{fetcher=win.fetch.bind(win),makeScene=mount
   el('pause').addEventListener('click',()=>{render();demoPaused=!demoPaused;render();});
   el('live').addEventListener('click',()=>{if(!loopback)return;++fileRequest;imported=null;openMsg('');mode='live';runOverride='';replay=null;render();void refresh();});
   el('run').addEventListener('change',()=>{runOverride=el('run').value;replay=null;render();});
-  el('replay-exit').addEventListener('click',()=>{replay=null;render();(replaySource?.isConnected&&replaySource.closest('[hidden]')===null?replaySource:el(view==='terminal'?'view-terminal':'filter')).focus();replaySource=null;});
+  el('replay-exit').addEventListener('click',()=>{replay=null;render();(replaySource?.()??el(view==='terminal'?'view-terminal':'filter')).focus();replaySource=null;});
   el('filter').addEventListener('change',render);
   doc.addEventListener('visibilitychange',refresh);
   const ticker=win.setInterval(()=>{if(!doc.hidden)render();},400);

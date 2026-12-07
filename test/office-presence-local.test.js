@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {once} from 'node:events';
-import {mkdir,mkdtemp,readdir,rm,writeFile} from 'node:fs/promises';
+import {mkdir,mkdtemp,readdir,readFile,rm,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {createOfficePresence,readOfficePresenceReceipt} from '../lib/office-presence.js';
@@ -143,4 +143,24 @@ test('the actual stdio entrypoint negotiates MCP and does not publish a configur
   const messages=text.trim().split('\n').map(x=>JSON.parse(x));
   assert.deepEqual(messages.map(m=>m.id),[1,2,3]);
   assert.equal(JSON.parse(messages[2].result.content[0].text).recorded,false);
+});
+
+test('a restarted local server will not replace an unreadable arrival or dispatch a greeting before recovery',async t=>{
+  const root=await stockFixture(t),folder=join(root,'presence'),file=join(folder,'last-arrival.json');
+  const start=await api(t,root,createOfficePresence({folder,mode:'local',clock:()=>first}));
+  assert.equal((await (await start.send()).json()).state,'local');
+  const saved=await readFile(file);
+  await writeFile(file,'{"schema":1,'); // Incomplete receipt: unknown, not proof of no previous arrival.
+  let now=first+1000,attempts=0;
+  const restart=await api(t,root,createOfficePresence({folder,mode:'haiku',apiKey:'synthetic-fixture',clock:()=>now,
+    requestGreeting:async()=>{attempts++;return {status:'ok',greeting:'테스트 인사'};}}));
+  assert.deepEqual(await (await restart.send()).json(),{state:'disabled'});
+  assert.equal(await readFile(file,'utf8'),'{"schema":1,');
+  assert.deepEqual(await readdir(folder),['last-arrival.json']);
+  assert.equal(attempts,0);
+  await writeFile(file,saved);
+  assert.deepEqual(await (await restart.send()).json(),{state:'cooldown'});
+  now=first+300000;
+  assert.equal((await (await restart.send()).json()).state,'greeted');
+  assert.equal(attempts,1);
 });

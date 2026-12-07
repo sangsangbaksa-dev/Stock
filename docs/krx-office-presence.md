@@ -17,6 +17,8 @@ npm run kr:office
 
 입장을 5분 안에 반복하면 추가 기록과 인사는 생략합니다. 유료 Haiku 시도는 한국시간 기준 하루 한 번으로 제한하고, 응답을 잃거나 PC 프로그램을 다시 시작해도 재호출하지 않습니다. 모델에 전달하는 것은 고정된 짧은 인사 요청뿐입니다. 이름, 입장 시각, 계정, IP, 대화, 잔고, 시세 또는 작업 기록을 프롬프트에 넣지 않습니다. 일반·긴급 검토권, Claude Code 자동 호출, 모의 원장이나 주문은 바뀌지 않습니다.
 
+마지막 입장 기록을 읽을 수 없으면 기존 파일을 덮어쓰거나 인사를 요청하지 않습니다. 파일 상태를 확인하고 마지막 정상 기록을 복원하면, 그 시각부터 계산한 5분 제한이 그대로 적용됩니다.
+
 ## Claude Desktop에서 읽기
 
 ```powershell
@@ -25,6 +27,6 @@ node scripts/krx-office-desktop.mjs --config
 
 출력의 `market-desk-office-arrivals` 항목을 [Claude Desktop의 로컬 커넥터 설정](https://support.claude.com/en/articles/10949351-getting-started-with-local-mcp-servers-on-claude-desktop)에 병합하고 다시 여세요. 다른 연결 설정은 보존하세요. 데이터를 별도 위치에 두는 경우에는 Desktop 커넥터의 환경과 사무실 서버에 동일한 `MARKET_DESK_DIR`을 지정하되, **Desktop 커넥터에는 Haiku API 키가 필요하지 않습니다**.
 
-커넥터의 `office_latest_arrival` 도구는 가장 최근 입장 시각만 읽으며, 인사 문구를 Desktop 프롬프트로 복사하지 않습니다. 새 입장은 [MCP 리소스 변경 알림](https://modelcontextprotocol.io/specification/2025-11-25/server/resources)을 구독한 클라이언트에도 알려줄 수 있습니다. 리소스 알림이 Claude Desktop에서 새 채팅이나 응답을 자동으로 시작한다는 뜻은 아닙니다. 현재 대화에서 도구를 요청하거나 지원되는 리소스 화면에서 상태를 확인하세요. 웹 사무실의 환영 문구는 로컬 응답이며, Desktop이 말한 것으로 표시하지 않습니다.
+커넥터의 `office_latest_arrival` 도구는 가장 최근 입장 시각만 읽으며, 인사 문구를 Desktop 프롬프트로 복사하지 않습니다. 새 입장은 [MCP 리소스 변경 알림](https://modelcontextprotocol.io/specification/2025-11-25/server/resources)을 구독한 클라이언트에도 알려줄 수 있습니다. 리소스 알림이 Claude Desktop에서 새 채팅이나 응답을 자동으로 시작한다는 뜻은 아닙니다. 같은 PC에서 로비 입장이 기록된 뒤 **Claude Desktop에서 열기**를 직접 누르면 [공식 앱 링크](https://support.claude.com/en/articles/14729294-open-claude-desktop-with-a-link)가 입장 확인 문구를 새 채팅 초안에 채웁니다. 링크에는 고정 문구만 들어가며 입장 시각과 인사 문구는 전달하지 않습니다. 앱이 설치되어 있어야 열 수 있고, 위 로컬 커넥터가 연결된 상태에서 **전송은 직접** 해야 합니다. 링크를 누르는 동작 자체는 별도의 모델 API를 호출하지 않습니다. 앱에서 링크가 열리지 않으면 현재 대화에서 도구를 요청하세요. 웹 사무실의 환영 문구는 로컬 응답이며, Desktop이 말한 것으로 표시하지 않습니다.
 
 참고: [Claude Messages API](https://platform.claude.com/docs/en/api/messages/create), [Haiku 모델 ID](https://platform.claude.com/docs/en/models/haiku-5-5/migration-guide). 로컬 모의 테스트는 과금 호출, Windows 앱 설치나 사용자 계정 로그인을 하지 않습니다.

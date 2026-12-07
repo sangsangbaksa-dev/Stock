@@ -13,7 +13,8 @@
 .office-terminal td{border-bottom:1px solid #22383f}
 .office-terminal .office-terminal-team{color:var(--cyan);font-size:.76rem}
 .office-terminal-progress th:first-child{width:24%}.office-terminal-progress th:last-child{width:27%}
-.office-terminal-signals th:nth-child(1){width:19%}.office-terminal-signals th:nth-child(2){width:22%}
+/* Keep the full HH:MM:SS and cell padding distinct from the following event label. */
+.office-terminal-signals th:nth-child(1){width:max(19%,5rem)}.office-terminal-signals th:nth-child(2){width:22%}
 .office-terminal-signals time{color:var(--cyan);white-space:nowrap;font-variant-numeric:tabular-nums}
 .office-terminal [data-state]{color:#b8c8cc}
 .office-terminal [data-state=walking],.office-terminal [data-state=working],.office-terminal [data-state=talking]{color:var(--mint)}

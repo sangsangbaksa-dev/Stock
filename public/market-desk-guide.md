@@ -361,7 +361,7 @@ npm run kr:command -- --clear
 
 ### 같은 PC에서 로비 입장 확인
 
-입장 기록은 기본적으로 꺼져 있습니다. 로컬 모드를 켠 뒤 로비 버튼을 누를 때만 같은 PC에서 입장 시각을 남깁니다. 공개 페이지 방문이나 새로고침은 입장으로 기록하지 않습니다. Claude Desktop은 연결 설정 후 최신 입장을 읽을 수 있지만, 입장이 새 채팅을 자동으로 시작하지는 않습니다. Haiku 인사는 별도 설정과 API 키가 필요한 선택 기능으로, Claude 구독과 별도 요금이 적용될 수 있습니다. [설정과 과금 범위](https://github.com/sangsangbaksa-dev/Stock/blob/main/docs/krx-office-presence.md).
+입장 기록은 기본적으로 꺼져 있습니다. 로컬 모드를 켠 뒤 로비 버튼을 누를 때만 같은 PC에서 입장 시각을 남깁니다. 공개 페이지 방문이나 새로고침은 입장으로 기록하지 않습니다. Claude Desktop은 연결 설정 후 최신 입장을 읽을 수 있습니다. 로비 인사 아래 **Claude Desktop에서 열기**를 누르면 고정 문구를 새 초안에 채웁니다. 보내기는 앱에서 직접 눌러야 하며, 입장만으로 앱이나 채팅이 자동 실행되지는 않습니다. Haiku 인사는 별도 설정과 API 키가 필요한 선택 기능으로, Claude 구독과 별도 요금이 적용될 수 있습니다. [설정과 과금 범위](https://github.com/sangsangbaksa-dev/Stock/blob/main/docs/krx-office-presence.md).
 
 [설정·개인정보·중단 방법](https://github.com/sangsangbaksa-dev/Stock/blob/main/docs/krx-office.md) · [주식 자동화 도구 13개 비교](https://github.com/sangsangbaksa-dev/Stock/blob/main/docs/krx-automation-benchmarks.md)
 

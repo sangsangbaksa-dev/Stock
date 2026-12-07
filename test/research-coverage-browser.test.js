@@ -45,9 +45,27 @@ test('research flags synthetic gaps and then clears warnings on a complete run',
       await page.locator('#research-file').setInputFiles({name:'complete.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(complete))});
       await page.locator('#research-output').waitFor({state:'visible'});
       assert.equal(await quality.isVisible(),false);
-      assert.equal(await page.getByText(/순수익률 차이/).count(),2);
+      const evidence=page.locator('#research-evidence');
+      assert.equal(await evidence.isVisible(),true);
+      assert.match(await evidence.innerText(),/같은 기간으로 다시 평가하면 탐색용.*독립 검증을 인증하지 않습니다/);
+      assert.equal(await page.getByText(/비용 차감 가격 수익률 차이/).count(),2);
       assert.equal(await page.getByText(/평균 주식 비중 차이/).count(),2);
       assert.equal(await page.locator('#research-results article').count(),8);
+      const basis=page.locator('#research-return-basis');
+      assert.equal(await basis.isVisible(),true);
+      assert.match(await basis.innerText(),/배당·예수금 이자를 제외.*총수익률이 아닙니다/);
+      const [download]=await Promise.all([
+        page.waitForEvent('download'),page.locator('#research-download').click()
+      ]);
+      const report=JSON.parse(await readFile(await download.path(),'utf8'));
+      assert.equal(report.returnBasis,'net-price-excluding-dividends-and-cash-interest');
+      assert.equal(Object.hasOwn(report,'source'),false);
+      const unsupported=makeKrxResearchDemo();
+      Object.values(unsupported.sessions.at(-1).quotes)[0].cashDividendPerShareKrw=1000;
+      await page.locator('#research-file').setInputFiles({name:'dividends.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(unsupported))});
+      await page.getByText(/현금배당 금액 입력은 지원하지 않습니다/).waitFor();
+      assert.equal(await page.locator('#research-output').isVisible(),false);
+
       const shift=date=>'2990'+date.slice(4);
       complete.inputKind='historical-unverified';
       complete.calendar=Object.fromEntries(Object.entries(complete.calendar).map(([date,hours])=>[shift(date),hours]));

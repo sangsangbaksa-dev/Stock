@@ -67,10 +67,12 @@ export function makeOfficeDesktopConnector({readLatest,notify=()=>{}}){
     },
     async refresh(){
       if(!watching)return;
-      const latest=await safeRead(readLatest);
-      if(!watching||latest.at===watched)return;
-      watched=latest.at;
-      if(latest.recorded)notify({jsonrpc:'2.0',method:'notifications/resources/updated',params:{uri}});
+      // Only a confirmed absent receipt resets the baseline, never a read failure.
+      let receipt;
+      try{receipt=await readLatest();}catch{return;}
+      if(!watching||receipt?.at===watched)return;
+      watched=receipt?.at;
+      notify({jsonrpc:'2.0',method:'notifications/resources/updated',params:{uri}});
     },
   };
 }
@@ -86,7 +88,7 @@ async function main(){
   }
   const folder=officePresenceFolder(officeEventFolder(project,process.env.MARKET_DESK_DIR));
   const emit=value=>process.stdout.write(JSON.stringify(value)+'\n');
-  const connector=makeOfficeDesktopConnector({readLatest:()=>readOfficePresenceReceipt(folder),notify:emit});
+  const connector=makeOfficeDesktopConnector({readLatest:()=>readOfficePresenceReceipt(folder,{strict:true}),notify:emit});
   let busy=false,buffer='',overflow=false;
   const timer=setInterval(async()=>{
     if(busy)return;busy=true;

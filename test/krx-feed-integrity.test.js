@@ -185,3 +185,26 @@ test('an explicitly halted master row remains local and does not fetch chart or 
   assert.equal(result.issue,'거래정지');assert.deepEqual(result.bars,[]);assert.equal(result.daily,null);
   assert.equal(denied.mock.callCount(),0);
 });
+
+test('missing most recent expected session cannot make an older daily close fresh',async t=>{
+  const pending={...first,localDateTime:'202612020900'};
+  mock(t,{KOSPI:{minute30:[pending,first,near]}});
+  for(const calendar of [{},{'2026-12-03':{open:'10:00',close:'15:30'}}]){
+    const result=await sessionTiming(new Date(slot),calendar);
+    assert.equal(result.slot,slot);
+    assert.equal(result.previousTradingDay,null);
+    assert.equal(verifyStockHistory({daily:{bars:[{date:'20261202'}]}},result.previousTradingDay).historyStale,true);
+  }
+  const closed=await sessionTiming(new Date(slot),{'2026-12-03':null});
+  assert.equal(closed.previousTradingDay,'2026-12-02');
+});
+
+test('an out-of-session benchmark receipt cannot validate the prior daily close on a shifted day',async t=>{
+  const prior={open:'10:00',close:'13:00'},calendar={'2026-12-03':prior};
+  const fetch=mock(t,{});
+  for(const [time,expected] of [['0930',null],['1300',null],['1230','2026-12-03']]){
+    fetch.mock.mockImplementation(async()=>Response.json([first,near,{...near,localDateTime:'20261203'+time}]));
+    const checked=await sessionTiming(new Date(slot),calendar);
+    assert.equal(checked.previousTradingDay,expected);
+  }
+});
