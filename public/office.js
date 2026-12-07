@@ -1,11 +1,10 @@
 import {mountOfficeTerminal} from './office-terminal.js';
 import {mountOfficeChat} from './office-chat.js';
 import {mountOfficeScene} from './office-scene.js';
-import {mountOfficeArrival} from './office-arrival.js';
 import {officeRoles,officeRole,eventLabels,statusLabels,readOfficeSnapshot,officeRuns,reduceOffice,officeAllRuns,pinOfficeReplay,
   officeDemoEvents,officeDemoSeconds,officeIsLoopback,officeReplayByteLimit,makeOfficeReplay,readOfficeReplay} from './office-state.js';
 
-export function startOffice(doc,win,{fetcher=win.fetch.bind(win),makeScene=mountOfficeScene}={}){
+export function startOffice(doc,win,{fetcher=win.fetch.bind(win),makeScene=mountOfficeScene,makeArrival=null}={}){
   const el=id=>doc.getElementById('office-'+id);
   const kst=new Intl.DateTimeFormat('ko-KR',{timeZone:'Asia/Seoul',hourCycle:'h23',hour:'2-digit',minute:'2-digit',second:'2-digit'});
   const time=x=>kst.format(new Date(x));
@@ -38,7 +37,7 @@ export function startOffice(doc,win,{fetcher=win.fetch.bind(win),makeScene=mount
   if(new URL(win.location.href).searchParams.get('view')==='terminal')setView('terminal');
   const chat=el('chat')?mountOfficeChat(el('chat')):null;
   const scene=makeScene(el('scene'),{onSelect:select,onInspect:role=>chat?.openDM(role)});
-  arrival=mountOfficeArrival(el('scene'),{win,fetcher,ready:()=>!disposed&&mode==='live'&&!replay&&view==='scene'});
+  arrival=makeArrival?.(el('scene'),{win,fetcher,ready:()=>!disposed&&mode==='live'&&!replay&&view==='scene'});
   const localLink=el('local-link');
   if(loopback){
     localLink.hidden=true;el('live').hidden=false;
@@ -228,4 +227,12 @@ export function startOffice(doc,win,{fetcher=win.fetch.bind(win),makeScene=mount
   });
   return {select};
 }
-if(typeof document!=='undefined'&&typeof window!=='undefined')startOffice(document,window);
+if(typeof document!=='undefined'&&typeof window!=='undefined'){
+  if(officeIsLoopback(window.location)){
+    // The local entry point is optional; Pages and Vercel do not import it.
+    // Start the scene after it resolves so the first real entry cannot race it.
+    void import('./office-arrival.js').then(
+      ({mountOfficeArrival})=>startOffice(document,window,{makeArrival:mountOfficeArrival}),
+      ()=>startOffice(document,window));
+  }else startOffice(document,window);
+}

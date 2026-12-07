@@ -27,7 +27,7 @@ test('only a committed, trusted local lobby entry can request a greeting', {skip
   t.after(()=>browser.close());
   async function open(origin){
     const context=await browser.newContext();
-    const page=await context.newPage(),calls=[],errors=[];
+    const page=await context.newPage(),calls=[],errors=[],arrivalAssets=[];
     page.setDefaultTimeout(5000);
     let enabled=true,hold=null;
     const reply={state:'greeted',message:'어서 오세요. <b>로비</b>'};
@@ -47,6 +47,7 @@ test('only a committed, trusted local lobby entry can request a greeting', {skip
         throw Error('unexpected presence method');
       }
       const f=u.pathname.slice(1),ext=f.split('.').at(-1);
+      if(f==='office-arrival.js')arrivalAssets.push(f);
       if(f==='office-scene.js')return route.fulfill({contentType:types.js,body:sceneFixture});
       if(!/^[a-z0-9-]+\.(?:js|css|html)$/.test(f))return route.abort();
       return route.fulfill({contentType:types[ext],body:await readFile(new URL('../public/'+f,import.meta.url))});
@@ -54,7 +55,7 @@ test('only a committed, trusted local lobby entry can request a greeting', {skip
     await page.goto(origin+'/office.html');
     const entry=page.getByRole('button',{name:'로비 입장',exact:true});
     await entry.waitFor();
-    return {context,page,entry,calls,errors,hold(value){hold=value;},enabled(value){enabled=value;},
+    return {context,page,entry,calls,errors,arrivalAssets,hold(value){hold=value;},enabled(value){enabled=value;},
       reset(commit=true){return page.evaluate(commit=>window.resetEntry(commit),commit);}};
   }
   await t.test('capability, pending dedupe, inert greeting and no demo/file startup',async()=>{
@@ -62,6 +63,7 @@ test('only a committed, trusted local lobby entry can request a greeting', {skip
     try{
       const {page,entry,calls}=f,status=page.locator('#office-presence-status');
       assert.equal(calls.length,0);
+      assert.equal(f.arrivalAssets.length,1);
       await page.getByRole('button',{name:'장식 이동',exact:true}).click();
       await page.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')));
       await entry.evaluate(button=>button.click());
@@ -109,6 +111,7 @@ test('only a committed, trusted local lobby entry can request a greeting', {skip
     try{
       await f.entry.click();
       assert.deepEqual(f.calls,[]);
+      assert.deepEqual(f.arrivalAssets,[]);
       assert.equal(await f.page.locator('#office-presence-status').count(),0);
       assert.deepEqual(f.errors,[]);
     }finally{await f.context.close();}
