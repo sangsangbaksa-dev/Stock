@@ -18,6 +18,7 @@ def validate(p):
     for f in v["floors"]:
         l=f["level"];p=f["positions"];t=f["triangles"];n=len(p)//3;m=len(t)//4;k=f["interiorTriangleStart"]
         assert len(p)==3*n and len(t)==4*m and 0<k<m and n<8000
+        end=f.get("exteriorTriangleEnd",m);assert type(end) is int and k<=end<=m
         assert all(type(x) is int and abs(x)<=(8000 if i%3==1 else 16000) for i,x in enumerate(p))
         used=set()
         for i in range(0,len(t),4):
@@ -35,7 +36,7 @@ def validate(p):
         if l>1: assert min(ys)<-2800, "missing descending stair flight"
         else: assert min(ys)>-1000, "impossible below-ground flight"
         total+=m
-        print(f"{l}F: {n} vertices, {k}/{m} cutaway/walk triangles")
+        print(f"{l}F: {n} vertices, {k}/{end}/{m} cutaway/exterior/walk triangles")
     assert total<18000, "total triangle budget"
     print(f"All floors: {len(raw)} B raw; {len(gzip.compress(raw,mtime=0))} B gzip; {total} triangles.")
 

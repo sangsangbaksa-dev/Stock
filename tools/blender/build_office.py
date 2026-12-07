@@ -334,7 +334,16 @@ for lev in (1,2,3):
     before=set(groups[lev].objects)
     interior(lev,accent)
     entrance["build_entrance"](lev,**primitives,interior=True)
+    before_city=set(groups[lev].objects)
     city["build_city"](lev,**primitives)
+    south_blocks=tuple("District / "+entry[0] for entry in city["SOUTH"])
+    for ob in groups[lev].objects:
+        if ob in before_city: continue
+        if lev>1 or ob.name.startswith(south_blocks) or " atmosphere" in ob.name:
+            # Interior windows need a street in front; aerial landmark cameras must
+            # never pass through it. Retain the ground-level street and rear blocks
+            # on 1F, rather than drawing three overlapping copies from every floor.
+            ob["exterior_hidden"]=True
     for ob in groups[lev].objects:
         if ob not in before: ob["interior"]=True
 
