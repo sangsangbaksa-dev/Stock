@@ -10,8 +10,8 @@ const driver=process.env.MARKET_DESK_PLAYWRIGHT_MODULE;
 const publicOrigin='https://office.test',localOrigin='http://127.0.0.1:4397';
 const url='/office.html?renderer=blender',mesh='/office-blender-model.json',state='/office-state';
 const people='/office-makehuman-people.json';
-const staticNames=['/office.html','/office.css','/office-scene.css','/office-chat.css','/office-terminal.css',
-  '/office.js','/office-scene.js','/office-state.js','/office-terminal.js','/office-chat.js','/krx-review-roles.js',
+const staticNames=['/office.html','/office.css','/office-scene.css','/office-chat.css','/office-terminal.css','/office-research-stack.css','/office-orbit.css',
+  '/office.js','/office-scene.js','/office-state.js','/office-plan.js','/office-terminal.js','/office-chat.js','/krx-review-roles.js',
   '/office-blender.js','/office-blender-gpu.js','/office-ambience.js','/office-makehuman.js',mesh,people];
 const mime={html:'text/html',js:'text/javascript',css:'text/css',json:'application/json'};
 const dir=process.env.MARKET_DESK_OFFICE_TEST_PUBLIC

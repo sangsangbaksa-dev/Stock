@@ -14,18 +14,49 @@ export function startOffice(doc,win,{fetcher=win.fetch.bind(win),makeScene=mount
   let demoEpoch=0,demoMillis=0,clockAnchor=0,demoPaused=false,requesting=false,healthy=false,controller;
   let lastRenderedLog=null,lastRunList=null;
   const stateText=(node,msg)=>{if(node.textContent!==msg)node.textContent=msg;};
+  const views=['scene','plan','terminal','stack'];
+  let plan=null,planLoading=false,scene=null,stack=null,stackLoading=false,orbit=null;
+  const orbitRoles=visible=>visible?.agents.filter(a=>a.at).sort((a,b)=>Date.parse(b.at)-Date.parse(a.at)).map(a=>({id:a.role,label:officeRole.get(a.role)?.label??a.role,
+    status:a.error?'blocked':a.status==='working'?'active':a.status==='talking'?'review':a.status==='stopped'?'complete':'idle'}))??[];
   let view='scene',replaySource=null,rendered={visible:null,run:null},arrival=null;
   const setView=(next,{save=false,focus=false}={})=>{
     view=next;
     el('scene-view').hidden=next!=='scene';el('terminal').hidden=next!=='terminal';
-    for(const key of ['scene','terminal'])el('view-'+key).setAttribute('aria-pressed',String(key===next));
+    el('plan').hidden=next!=='plan';el('stack').hidden=next!=='stack';
+    for(const key of views)el('view-'+key).setAttribute('aria-pressed',String(key===next));
     if(save){
       const url=new URL(win.location.href);
-      if(next==='terminal')url.searchParams.set('view','terminal');
-      else if(url.searchParams.get('view')==='terminal')url.searchParams.delete('view');
+      if(next!=='scene')url.searchParams.set('view',next);
+      else if(views.slice(1).includes(url.searchParams.get('view')))url.searchParams.delete('view');
       win.history.replaceState(null,'',url);
     }
     if(focus)el('view-'+next).focus();
+    if(next==='plan'&&!plan&&!planLoading){
+      planLoading=true;
+      void import('./office-plan.js').then(({mountOfficePlan})=>{
+        if(disposed)return;
+        el('plan').replaceChildren();
+        plan=mountOfficePlan(el('plan'),{onSelect:select,onOffice(role){
+          setView('scene',{save:true,focus:true});select(role);scene?.focusRole?.(role);
+        }});render();
+      }).catch(()=>{planLoading=false;el('plan').textContent='배치도를 불러오지 못했습니다. 다른 보기에서 돌아와 다시 시도하세요.';});
+    }
+    if(next==='stack'&&!stack&&!stackLoading){
+      stackLoading=true;
+      void import('./office-research-stack.js').then(({mountOfficeResearchStack})=>{
+        if(disposed)return;
+        el('stack').replaceChildren();
+        stack=mountOfficeResearchStack(el('stack'),{async mount3D(host){
+          const {mountOfficeOrbit}=await import('./office-orbit.js');
+          if(disposed||!host.isConnected)return;
+          const instance=mountOfficeOrbit(host,{win});
+          orbit=instance;instance.update({roles:orbitRoles(rendered.visible)});
+          return ()=>{if(orbit===instance)orbit=null;instance.dispose();};
+        }});render();
+      }).catch(()=>{stackLoading=false;el('stack').textContent='리서치 관제 화면을 불러오지 못했습니다.';});
+    }
+    if(next==='scene'&&!scene)scene=makeScene(el('scene'),{onSelect:select,onInspect:role=>chat?.openDM(role)});
+    if(rendered.visible)render();
     arrival?.sync();
   };
   const logFocus=officeSignalFocus(el('events'),el('filter'));
@@ -34,10 +65,10 @@ export function startOffice(doc,win,{fetcher=win.fetch.bind(win),makeScene=mount
     onOffice(role){setView('scene',{save:true,focus:true});select(role);scene.focusRole?.(role);},
     onEvent(event,source){inspectEvent(event,source);},
   });
-  for(const key of ['scene','terminal'])el('view-'+key).addEventListener('click',()=>setView(key,{save:true}));
-  if(new URL(win.location.href).searchParams.get('view')==='terminal')setView('terminal');
+  for(const key of views)el('view-'+key).addEventListener('click',()=>setView(key,{save:true}));
   const chat=el('chat')?mountOfficeChat(el('chat')):null;
-  const scene=makeScene(el('scene'),{onSelect:select,onInspect:role=>chat?.openDM(role)});
+  const initial=new URL(win.location.href).searchParams.get('view');
+  setView(views.includes(initial)?initial:'scene');
   arrival=makeArrival?.(el('scene'),{win,fetcher,ready:()=>!disposed&&mode==='live'&&!replay&&view==='scene'});
   const localLink=el('local-link');
   if(loopback){
@@ -127,7 +158,14 @@ export function startOffice(doc,win,{fetcher=win.fetch.bind(win),makeScene=mount
       mark.dataset.status=a.status;mark.dataset.error=String(a.error);
       stateText(mark,a.error?'오류':statusLabels[a.status]??'대기');
     }
-    scene.update({...visible,selected,paused:mode==='file'||!!replay||(mode==='demo'&&demoPaused)});
+    if(view==='plan')plan?.update(visible,selected,badge.textContent);
+    if(view==='stack'){
+      stack?.update?.({modeLabel:badge.textContent,events:visible.events.slice(-8).reverse().map(event=>({
+        time:time(event.at),kind:event.kind,label:(officeRole.get(event.role)?.label??event.role)+' · '+eventLabels[event.kind],
+      }))});
+      orbit?.update({roles:orbitRoles(visible)});
+    }
+    scene?.update({...visible,selected,paused:mode==='file'||!!replay||(mode==='demo'&&demoPaused)});
     chat?.update({mode:visible.mode,events:visible.events});
     terminal.update(visible,selected,badge.textContent,[mode,visibleRun].join(':'));
     const runList=JSON.stringify([mode,...runs.map(([id])=>id)]);
@@ -235,7 +273,7 @@ export function startOffice(doc,win,{fetcher=win.fetch.bind(win),makeScene=mount
   el('pause').addEventListener('click',()=>{render();demoPaused=!demoPaused;render();});
   el('live').addEventListener('click',()=>{if(!loopback||mode!=='file')return;++fileRequest;imported=null;replaySource=null;openMsg('');mode='live';runOverride='';replay=null;render();void refresh();});
   el('run').addEventListener('change',()=>{runOverride=el('run').value;replay=null;render();});
-  el('replay-exit').addEventListener('click',()=>{replay=null;render();(replaySource?.()??el(view==='terminal'?'view-terminal':'filter')).focus();replaySource=null;});
+  el('replay-exit').addEventListener('click',()=>{replay=null;render();const origin=replaySource?.();(origin?.getClientRects().length?origin:el(view==='scene'?'filter':'view-'+view)).focus();replaySource=null;});
   el('filter').addEventListener('change',render);
   doc.addEventListener('visibilitychange',refresh);
   const ticker=win.setInterval(()=>{if(!doc.hidden)render();},400);
@@ -245,7 +283,7 @@ export function startOffice(doc,win,{fetcher=win.fetch.bind(win),makeScene=mount
   win.addEventListener('pagehide',event=>{
     if(event.persisted)return;
     disposed=true;controller?.abort();win.clearInterval(ticker);
-    if(polling)win.clearInterval(polling);doc.removeEventListener('visibilitychange',refresh);arrival?.dispose();scene.dispose();chat?.destroy();
+    if(polling)win.clearInterval(polling);doc.removeEventListener('visibilitychange',refresh);arrival?.dispose();scene?.dispose();if(typeof stack==='function')stack();else stack?.dispose?.();orbit?.dispose();chat?.destroy();
   });
   return {select};
 }

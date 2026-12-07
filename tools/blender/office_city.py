@@ -84,6 +84,11 @@ def build_city(level, *, slab, face, **_):
     xplot("Canal far promenade", -15.57, -11.68, -11.2, 8.96, -.092, "city_paving")
     xplot("North street", -11, 15.3, -15.46, -4.97, -.102, "city_road")
     xplot("North sidewalk", -10.95, 12.80, -9.25, -5.22, -.069, "city_paving")
+    # Connect the previously floating eastern service wing to the block.
+    # The paved apron runs below (never through) the lift or ground landing.
+    xplot("East service court",7.48,12.32,-5.03,5.04,-.082,"city_paving")
+    xplot("East service walk",12.32,13.71,-5.22,5.04,-.077,"city_concrete")
+    xplot("East planted verge",13.71,14.78,-5.22,5.04,-.080,"city_planting")
     for x in (-7.35, -3.2, 2.35, 6.55, 11.9):
         xplot("Lane marker", x-.41, x+.41, 8.19, 8.25, -.132, "city_paint")
     for x in (-1.35, -1.01, -.67, -.33, .01):
@@ -91,34 +96,59 @@ def build_city(level, *, slab, face, **_):
     for z in (-7.20, -3.21, 3.31):
         xplot("Canal reflections", -10.85, -9.38, z, z+.057, -.170, "city_haze")
 
-    # Small crown pyramids have different silhouettes as one walks past;
-    # they are never represented as billboard trees against the glazing.
-    def tree(name, x, z, size):
-        k=size*.032; h=size*.77
-        quad(name+" · trunk X", [(x-k,-.05,z),(x+k,-.05,z),(x+k,h,z),(x-k,h,z)], "city_terra")
-        quad(name+" · trunk Z", [(x,-.05,z+k),(x,-.05,z-k),(x,h,z-k),(x,h,z+k)], "city_terra")
-        ring=[(x-size*.38,.70*size,z),(x,.70*size,z+size*.35),
-              (x+size*.38,.70*size,z),(x,.70*size,z-size*.35)]
-        top=(x,size*1.42,z);low=(x,size*.43,z)
-        for j,pt in enumerate(ring):
-            other=ring[(j+1)%4]
-            quad(name+" · canopy", [pt,other,top], "city_leaf" if j<2 else "city_tree")
-            quad(name+" · shade", [other,pt,low], "city_tree")
+    # Broad, offset crowns and an open trunk read as street-canopy trees,
+    # not conical shrubs. A dark lower ring models the shaded undersides.
+    # The lean, height and silhouette vary; these are local editable meshes.
+    def tree(name,x,z,size,lean):
+        s=size;h=s*1.13;k=s*.038
+        quad(name+" · trunk east", [(x-k,-.04,z),(x+k,-.04,z),(x+k+lean,h,z),(x-k+lean,h,z)],"city_terra")
+        quad(name+" · trunk north", [(x,-.04,z-k),(x,-.04,z+k),(x+lean,h,z+k),(x+lean,h,z-k)],"city_terra")
+        outline=((-0.48,-.31),(-.58,.13),(-.16,.45),(.34,.39),(.56,-.04),(.27,-.40))
+        # Two asymmetric rings break the old single-tip pyramid silhouette.
+        # A three-point high crown joins six unequal outer boughs (sixteen
+        # crown faces after triangulation, fewer than a single modest bevelled planter box).
+        rim=[(x+lean+s*u,s*(1.06+.075*((i+1)%3)),z+s*v) for i,(u,v) in enumerate(outline)]
+        upper=[(x+lean+s*u,s*h,z+s*v) for u,h,v in
+               ((-.36,1.49,-.08),(.08,1.72,.25),(.35,1.55,-.23))]
+        base=(x+lean,s*.72,z)
+        for i,a in enumerate(rim):
+            quad(name+" · shaded crown",[rim[(i+1)%6],a,base],"city_tree")
+        for j,u in enumerate(upper):
+            a,b,c=rim[2*j],rim[2*j+1],rim[(2*j+2)%6]
+            u1=upper[(j+1)%3]
+            quad(name+" · flared branch",[a,b,u],("city_leaf","sage","city_tree")[j])
+            quad(name+" · open crown",[b,c,u1,u],("city_leaf","city_tree","city_planting")[j])
+        quad(name+" · high crown",upper,"city_leaf")
 
-    for i,(x,z,scale) in enumerate(((-5.55,6.14,1.49),(5.44,6.14,1.48),
-                                   (-8.40,2.71,1.18))):
-        box("Bioswale planter", x, -.068, z, 1.14, .194, .65, "city_concrete")
-        xplot("Bioswale soil", x-.48, x+.48, z-.27, z+.27, .128, "city_planting")
-        tree(f"Linden {i+1}", x, z, scale)
+    for i,(x,z,scale,lean) in enumerate(((-5.55,6.14,1.65,-.06),(5.44,6.14,1.57,.09),
+                                        (-8.40,2.71,1.42,.035))):
+        w=(2.82 if i<2 else 1.14);d=.79;bed=.276
+        box("Rain garden / low stone wall",x,-.071,z,w,bed+.071,d,"city_concrete")
+        xplot("Rain garden / planted strip",x-w/2+.07,x+w/2-.07,z-d/2+.065,z+d/2-.065,bed+.004,"city_planting")
+        if i<2:
+            # Oak-capped ends on the planted side, never in the entry axis.
+            a=x+(.87 if i==0 else -.87)
+            box("Rain garden / timber seat",a,bed+.009,z,.88,.104,d+.06,"walnut2")
+            xplot("Rain garden / seat inlay",a-.412,a+.412,z-.07,z-.057,bed+.115,"walnut")
+        tree(f"Linden {i+1}",x,z,scale,lean)
     box("Canal balustrade", -9.037, -.076, .72, .066, .185, 11.93, "city_shadow")
 
     def elevation(name, x,z,w,d,h,material,crown,side):
         y0 = -.07
         view = "walk-only" if side=="south" else "both"
-        box(name, x, y0, z, w, h, d, material, view=view)
+        # Neighbours sit on solid paving. Their hidden underside adds no
+        # view and repeated three times it needlessly crowds the model budget.
+        def mass(label,cx,base,cz,breadth,height,depth,tint):
+            xa,xb=cx-breadth/2,cx+breadth/2;za,zb=cz-depth/2,cz+depth/2;cap=base+height
+            ring=[(xa,za),(xa,zb),(xb,zb),(xb,za)]
+            for i,(px,pz) in enumerate(ring):
+                qx,qz=ring[(i+1)%4]
+                quad(label+" · masonry",[(px,base,pz),(qx,base,qz),(qx,cap,qz),(px,cap,pz)],tint,view=view)
+            quad(label+" · roof",[(px,cap,pz) for px,pz in ring],tint,view=view)
+        mass(name, x, y0, z, w, h, d, material)
         if crown:
-            box(name+" · inset crown", x+.09, h+y0-.002, z-.06, w*.73,
-                crown*.60, d*.65, "city_haze", view=view)
+            mass(name+" · inset crown", x+.09, h+y0-.002, z-.06, w*.73,
+                 crown*.60, d*.65, "city_haze")
         # Setback relief is picked out with two muted continuous ribbon
         # bands, never thousands of individual decorative quads.
         rit=.011

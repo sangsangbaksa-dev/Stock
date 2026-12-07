@@ -70,7 +70,18 @@ def build_entrance(level, *, slab, wall_rect, floor_rect, face, rod, oval, inter
             px = x + side * 1.245
             slab("Entrance / sidelight stone base", px, .004, FRONT_Z, .61, .34, .15, "lightstone")
             slab("Entrance / sidelight bronze bead", px, .34, FRONT_Z, .61, .034, .067, "bronze")
-            slab("Entrance / sidelight glass", px, .374, FRONT_Z, .576, 1.96, .026, "glass")
+            # The former solid blue panel hid the lobby even in the street
+            # close-up. Oil-rubbed edge fins and recessed glazing bands frame
+            # a genuinely open eye-level light; no transparent depth sorting.
+            for base_y,high in ((.374,.195),(2.135,.199)):
+                wall_rect("Entrance / sidelight frit band",px,base_y,FRONT_Z+.014,.576,high,"glass")
+            gl=px+side*.248
+            wall_rect("Entrance / tinted edge light",gl,.569,FRONT_Z+.014,.054,1.565,"city_glass")
+            for offset in (.160,.207):
+                fin=px+side*offset
+                face("Entrance / folded bronze sidelight reed",[(fin,.568,FRONT_Z+.012),
+                    (fin,2.136,FRONT_Z+.012),(fin+side*.024,2.136,FRONT_Z+.052),
+                    (fin+side*.024,.568,FRONT_Z+.052)],"bronze")
             for offset in (-.298, .298):
                 slab("Entrance / sidelight glazing bar", px + offset, .33, FRONT_Z,
                      .027, 2.01, .075, "ink")
@@ -124,5 +135,11 @@ def build_entrance(level, *, slab, wall_rect, floor_rect, face, rod, oval, inter
     slab("Entrance / deep oxidised bronze canopy", x, 2.66, 5.36, 3.54, .13, 1.42, "bronze", .075)
     slab("Entrance / canopy lacquer soffit", x, 2.62, 5.38, 3.34, .049, 1.30, "ink", .065)
     slab("Entrance / canopy folded fascia", x, 2.44, 6.04, 3.32, .22, .074, "ink", .04)
-    floor_rect("Entrance / warm soffit reveal", x, 2.617, 5.40, 2.73, .036, "lamp")
+    # Recessed linear lights break up a shallow canopy of timber soffit
+    # boards. Geometry remains entirely above the street-to-lobby route.
+    for j in range(7):
+        floor_rect("Entrance / recessed oak soffit",x+(j-3)*.438,2.615,5.40,.408,1.045,
+                   "walnut" if j in (1,5) else "walnut2")
+    for offset in (-.76,.76):
+        floor_rect("Entrance / warm soffit reveal",x+offset,2.611,5.40,.023,.98,"lamp")
     wordmark(face, "MARKET DESK", x, 2.48, 6.079)

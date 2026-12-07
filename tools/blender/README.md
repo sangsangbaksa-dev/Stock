@@ -6,7 +6,7 @@ Original low-poly architectural artwork; no downloaded meshes, textures, fonts o
 
 A continuous limestone inlay leads from the lift along each floor. The same original lettering used over the entrance identifies the reception and the roof parapet; neither new sign closes a window or doorway. Edit these finishes in `office_identity.py`.
 
-The exterior has an original recessed limestone-and-bronze facade, street entrance and roof terrace. Framed openings on the south and west reveal actual 3D street, districts and canal. No panoramic image or opaque glass planes cover the main window bays. Some sidelights and framing details are opaque geometric highlights. The web exterior uses the same physical elevations as walking; the cutaway intentionally omits front facade, roof and city windowside context.
+The exterior has an original recessed limestone-and-bronze facade, street entrance and roof terrace. Framed openings on the south and west reveal actual 3D street, districts and canal. No panoramic image or opaque glass planes cover the main window bays. Above-eye glass bands and narrow edge highlights imply glazing; the street door and its two sidelights remain clear at eye level. The east wall has three physical window openings per storey. The roof has paired raised northlights and stepped planting beds; the planted forecourt seats and paved service yard meet the entrance and east wing at grade. Edit these in `office_facade.py`, `office_entrance.py`, and `office_city.py`. The web exterior uses the same physical elevations as walking; the cutaway intentionally omits front facade, roof and city windowside context.
 
 From repository root:
 

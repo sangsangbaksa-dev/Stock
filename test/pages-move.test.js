@@ -15,6 +15,8 @@ test('old bookmarks keep supported destinations but never forward arbitrary quer
     '/Stock/#performance':'/?view=overview',
     '/stock/landing.html#member-landing':'/#member-landing',
     '/Stock/office.html?view=terminal&file=sensitive#private':'/office.html?view=terminal',
+    '/Stock/office.html?view=plan&token=discard':'/office.html?view=plan',
+    '/Stock/office.html?view=stack&token=discard':'/office.html?view=stack',
     '/Stock/office.html?view=https://evil.test':'/office.html',
     '/Stock/guide.html':'/?view=guide',
     '/Stock/research.html?file=private#hidden':'/research.html',
@@ -67,7 +69,7 @@ test('Pages retains generated guide bookmarks, not unrelated data',()=>{
 
 test('every office stylesheet and its direct/transitive application modules are required for handoff',async()=>{
   const office=['office.css','office-scene.css','office-chat.css','office-terminal.css',
-    'office.js','office-scene.js','office-chat.js','office-terminal.js','office-state.js','krx-review-roles.js'];
+    'office.js','office-scene.js','office-chat.js','office-terminal.js','office-state.js','office-plan.js','office-research-stack.js','office-research-stack.css','office-orbit.js','office-orbit.css','krx-review-roles.js'];
   const byPath=new Map(canonicalFiles);
   const source=new Map(await Promise.all(canonicalFiles.map(async([path,file])=>
     [path,await readFile(new URL('../public/'+file,import.meta.url))])));

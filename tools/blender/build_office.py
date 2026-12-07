@@ -294,7 +294,7 @@ def interior(n,accent):
     facade["east"](n,slab=slab)
     facade["roof"](n,slab=slab,face=face,rod=rod)
     identity["build_crown"](n,slab=slab,wall_rect=wall_rect,face=face,wordmark=entrance["wordmark"])
-    slab("East / corridor wall",7.42,.0,-1.03,.12,2.90,7.44,"plaster")
+    facade["corridor"](n,slab=slab,face=face)
     slab("East / doorway header",7.42,2.50,3.71,.12,.40,2.07,accent)
     slab("Ceiling / acoustic field",0,2.915,0,14.92,.14,9.46,"plaster")
     for x in (-5.2,-1.5,2.5,5.4):

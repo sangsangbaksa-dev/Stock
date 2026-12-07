@@ -20,7 +20,9 @@ const assets=new Map([
   ['/office-terminal.js',['office-terminal.js',js]],['/office-terminal.css',['office-terminal.css',css]],
   ['/office-chat.js',['office-chat.js',js]],['/office-chat.css',['office-chat.css',css]],
   ['/office.css',['office.css',css]],['/office.js',['office.js',js]],
-  ['/office-state.js',['office-state.js',js]],['/office-scene.js',['office-scene.js',js]],
+  ['/office-state.js',['office-state.js',js]],['/office-plan.js',['office-plan.js',js]],['/office-scene.js',['office-scene.js',js]],
+  ['/office-research-stack.js',['office-research-stack.js',js]],['/office-research-stack.css',['office-research-stack.css',css]],
+  ['/office-orbit.js',['office-orbit.js',js]],['/office-orbit.css',['office-orbit.css',css]],
   ['/office-scene.css',['office-scene.css',css]],['/krx-review-roles.js',['krx-review-roles.js',js]],
 ]);
 const csp="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; "+
