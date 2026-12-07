@@ -1,0 +1,25 @@
+# Market Desk · editable Blender office
+
+Original low-poly architectural artwork; no downloaded meshes, textures, fonts or external asset dependencies. The 3D file belongs in an artist workspace, not the web bundle. Blender **4.3.2** was used to build the checked-in mesh. Runtime does not require Blender, Python, a CDN or an art API.
+
+**1F Operations Exchange** has a limestone concierge counter, green city relief and communication cabinets. **2F Research Studio** has indigo seating, a birch pin-up library and a materials island. **3F Council Gallery** has a walnut feature wall, three relief prints and an oval council table. Inspector monitors are blank surfaces. Live activity must come from the application, not baked art.
+
+The exterior has an original recessed limestone-and-bronze facade, street entrance and roof terrace. Framed openings on the south and west reveal actual 3D street, districts and canal. No panoramic image or opaque glass planes cover the main window bays. Some sidelights and framing details are opaque geometric highlights. The web exterior uses the same physical elevations as walking; the cutaway intentionally omits front facade, roof and city windowside context.
+
+From repository root:
+
+```sh
+# Rebuild the browser payload and an editable native file.
+blender -b --factory-startup --python-exit-code 1 --python tools/blender/build_office.py -- \
+  --out public/office-blender-model.json --blend /tmp/market-desk.blend
+python3 tools/blender/validate_office.py
+
+# After editing the saved .blend, export it without regenerating the scene:
+blender -b /tmp/market-desk.blend --python-exit-code 1 --python tools/blender/export_office.py -- \
+  --out /tmp/office-from-edit.json
+python3 tools/blender/validate_office.py /tmp/office-from-edit.json
+```
+
+The native file has separate, named mesh objects and finish swatches. Edit the mesh and the swatch's Principled Base Color. Apply mesh modifiers first. Keep objects within their floor collection. A child collection hides the front shell and ceiling for the native cutaway preview. Its meshes have the boolean custom property `interior`, which includes them in walk view only. Preserve this property when adding walking-suffix geometry. Objects specifically hidden from the exterior camera also use the `exterior_hidden` boolean. An unedited saved scene re-exports byte-for-byte identically to the generated file. A native camera and studio-light rig are for review only, not mobile payload.
+
+**Runtime contract:** v1 indexed triangles; one mesh batch per floor, shared sRGB palette entries, signed millimetres in local `[x east, y up, z south]` coordinates. Each group of four values in `triangles` is three vertex indices plus one palette index. Draw the first `interiorTriangleStart` **triangles** for the open cutaway or the entire floor while walking. Aerial exterior uses the first `exteriorTriangleEnd` triangles (defaults to all triangles when absent); it omits duplicate landscape copies, far atmosphere and street blocks that would obscure the headquarters. Adjacent floors are 3.12 m apart in walking and exterior modes. The exterior city copies have slight geometric offsets to avoid coplanar surfaces. Bounds are ±16 m horizontally and ±8 m locally in height. Floors 2–3 include a descending flight only in the walking suffix. Lift aperture, hall, collision furniture, desks and monitors are placed against existing navigation anchors. Budgets checked offline: ≤512 KiB raw, ≤130,000 bytes gzip, <18,000 triangles. Rendering performance must still be measured in the browser on its actual renderer; an asset budget is not a frame-rate claim.

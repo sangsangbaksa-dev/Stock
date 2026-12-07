@@ -103,3 +103,7 @@
     border-block:1px solid #43584b;background:#1b2b23}
   .md-atelier-walk-tools .md-at-jump{border-inline-start:2px solid #c0b387;color:#f7e7b9}
 }
+
+/* Architectural model backdrop, not market data or a generic panoramic image. */
+.md-atelier-stage.md-at-exterior{background:linear-gradient(180deg,#718d9b 0%,#b3c4c2 44%,#d9c9ae 67%,#b3b19c 100%)}
+.md-at-exterior .md-atelier-ident,.md-at-exterior .md-atelier-compass{background:#203930e6;color:#fff6df;border-color:#6d8175}

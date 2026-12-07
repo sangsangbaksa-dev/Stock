@@ -11,7 +11,7 @@ export const canonicalFiles=Object.freeze([
   ['/', 'landing.html'], ['/?view=overview','index.html'], ['/office.html','office.html'],
   ...['desk-menu.css','desk-menu.js','navigation.js','comparison.js','member.js','commands.css','market-desk-guide.md','guide.html','guide.js','guide.css',
     'krx-health.js','krx-watch-status.js','flow-observation.js','office.js','office-scene.js','office.css','office-scene.css','office-chat.css','office-terminal.css',
-    'office-state.js','office-chat.js','office-terminal.js','krx-review-roles.js','research.html','research.css','research.js',
+    'office-state.js','office-chat.js','office-terminal.js','krx-review-roles.js','office-blender.js','office-blender-gpu.js','office-blender-model.json','research.html','research.css','research.js',
     'krx-research-worker.js','krx-research.js','krx-research-format.js','krx-research-demo.js','krx-paper-execution.js'].map(file=>['/'+file,file]),
 ].map(Object.freeze));
 

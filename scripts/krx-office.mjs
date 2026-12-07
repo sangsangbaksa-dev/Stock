@@ -2,12 +2,15 @@ import {createServer} from 'node:http';
 import {lstat,readFile} from 'node:fs/promises';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 import {join,resolve} from 'node:path';
+import {inspectOfficeBlenderAsset,officeBlenderAssetName,officeBlenderAssetLimit} from '../lib/office-blender-asset.js';
 import {officeEventFolder,officeHookEvents,readOfficeState} from '../lib/krx-office-events.js';
 
 const project=fileURLToPath(new URL('../',import.meta.url));
 export const officePort=4397;
 const css='text/css; charset=utf-8',js='text/javascript; charset=utf-8',html='text/html; charset=utf-8';
 const assets=new Map([
+  ['/office-blender.js',['office-blender.js',js]],['/office-blender-gpu.js',['office-blender-gpu.js',js]],
+  ['/'+officeBlenderAssetName,[officeBlenderAssetName,'application/json; charset=utf-8']],
   ['/',['office.html',html]],['/office.html',['office.html',html]],
   ['/office-terminal.js',['office-terminal.js',js]],['/office-terminal.css',['office-terminal.css',css]],
   ['/office-chat.js',['office-chat.js',js]],['/office-chat.css',['office-chat.css',css]],
@@ -99,6 +102,12 @@ export function createOfficeServer({folder=officeEventFolder(project,process.env
     if(!asset)return write(404,'{"error":"route"}');
     try{
       const file=join(publicDir,asset[0]), info=await lstat(file);
+      if(asset[0]===officeBlenderAssetName){
+        if(!info.isFile()||info.nlink!==1||info.size>officeBlenderAssetLimit)throw Error('Unexpected Blender office asset.');
+        const raw=await readFile(file);
+        inspectOfficeBlenderAsset(raw);
+        return write(200,raw,asset[1]);
+      }
       if(info.isFile()&&info.size<=1048576)return write(200,await readFile(file),asset[1]);
     }catch{}
     return write(404,'{"error":"office-asset-unavailable"}');

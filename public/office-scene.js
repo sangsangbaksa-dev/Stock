@@ -510,11 +510,11 @@ const geometry=[1,2,3].map(id=>{
   };return g;
 });
 const angleViews=[.49,.70,.90];
-function ortho(w,h,rotation,all,floor,focus){
-  const a=Math.sin(angleViews[rotation]),b=Math.cos(angleViews[rotation]),pitch=all?.34:.575,c=Math.cos(pitch),d=Math.sin(pitch);
+function ortho(w,h,rotation,all,floor,focus,exterior=false){
+  const angle=exterior?[.55,.87,.20][rotation]:angleViews[rotation],a=Math.sin(angle),b=Math.cos(angle),pitch=exterior?.31:all?.34:.575,c=Math.cos(pitch),d=Math.sin(pitch);
   const normal=[a*c,d,b*c],local=([x,y,z])=>[x*b-z*a,(x*a+z*b)*d-y*c];
   const points=[];
-  for(const x of [-7.62,12.28])for(const z of [-4.96,4.96])for(const y of [-.36,(all?2*levelStep:0)+2.91])points.push(local([x,y,z]));
+  for(const x of (exterior?[-8.3,12.8]:[-7.62,12.28]))for(const z of (exterior?[-5.4,6.3]:[-4.96,4.96]))for(const y of [-.36,exterior?10.6:(all?2*levelStep:0)+2.91])points.push(local([x,y,z]));
   const xs=points.map(p=>p[0]),ys=points.map(p=>p[1]),minX=Math.min(...xs),maxX=Math.max(...xs),minY=Math.min(...ys),maxY=Math.max(...ys);
   const top=w<480?38:41,bot=18,scale=Math.min((w-24)/(maxX-minX),(h-top-bot)/(maxY-minY))*(focus?1.85:1);
   const center=focus?local([focus.x,.98,focus.z+.45]):[(minX+maxX)/2,(minY+maxY)/2];
@@ -739,8 +739,10 @@ export function mountOfficeScene(host,{onSelect,onInspect}={}){
   selector.setAttribute('aria-label','사무실 역할 선택');monitorPane.setAttribute('aria-label','선택한 자리 모니터');monitorPane.hidden=true;reticle.hidden=badge.hidden=true;
   viewTools.setAttribute('aria-label','보기 방식');floorTools.setAttribute('aria-label','층 선택');
   const plan=makeWalkPlan(doc);stage.append(plan.panel);
+  const outsideBtn=button('사옥 외관'),doorBtn=button('정문 가까이');
+  outsideBtn.hidden=doorBtn.hidden=true;
   const options=new Map();for(const s of seats){const op=node('option',null,labels.get(s.key));op.value=s.key;selector.append(op);options.set(s.key,op);}
-  viewTools.append(allBtn,walkBtn,orbitBtn);
+  viewTools.append(outsideBtn,doorBtn,allBtn,walkBtn,orbitBtn);
   for(const row of officeFloorDirectory()){
     const b=button('', 'md-at-floor'),index=node('span','md-at-floor-index',row.level+'F');
     const name=node('strong','md-at-floor-name',row.name),purpose=node('span','md-at-floor-purpose',row.purpose);
@@ -771,6 +773,58 @@ export function mountOfficeScene(host,{onSelect,onInspect}={}){
   let state=safeState(),view='all',floor=1,rotation=0,chosen='session',focus=false,monOpen=false,eye=freshEye(),
     disposed=false,visible=true,frameId=null,lastDraw=-Infinity,dirty=true,width=0,height=0,ratio=1,
     stateKey='',prior=new Map(),starts=new Map(),lastHand=null,handAt=-Infinity,picks=[],hover='',drag=null,cancelClick=false,lastCache='',staticCache=[];
+  let blender=null,blenderAbort=null,autoExterior=true;
+  const figureCache=new Map(),renderControls=node('div','md-atelier-tools md-at-render-controls'),renderSwitch=button('Blender 3D 보기'),renderStatus=node('small','md-at-render-status');
+  renderStatus.setAttribute('role','status');renderStatus.setAttribute('aria-live','polite');
+  renderControls.append(renderSwitch,renderStatus);bar.append(renderControls);
+  const renderCopy={canvas:'그래픽 · 기본 보기',loading:'그래픽 · 3D 사무실 불러오는 중',blender:'그래픽 · Blender 3D',fallback:'그래픽 · 기본 보기 (3D 불러오기 실패)'};
+  function rendererStatus(mode){
+    if(stage.dataset.renderer===mode)return;
+    stage.dataset.renderer=mode;renderStatus.textContent=renderCopy[mode];
+    renderSwitch.textContent=mode==='blender'||mode==='loading'?'기본 보기로 전환':'Blender 3D 보기';
+  }
+  function stopBlender(mode='fallback'){
+    const returnToBuilding=[outsideBtn,doorBtn].includes(doc.activeElement);
+    blenderAbort?.abort();blender?.dispose();blender=null;figureCache.clear();if(view==='exterior'||view==='entry')view='all';outsideBtn.hidden=doorBtn.hidden=true;rendererStatus(mode);ui();if(returnToBuilding&&root.getClientRects().length)allBtn.focus({preventScroll:true});lastCache='';schedule();
+  }
+  // Never use device-name heuristics or probe another account. Reduced-motion
+  // and data-saving clients keep the lighter view unless explicitly selected.
+  function requestBlender(){
+    if(!ctx){rendererStatus('fallback');return;}
+    blenderAbort?.abort();rendererStatus('loading');blenderAbort=new AbortController();
+    const signal=blenderAbort.signal,onLost=()=>{if(!disposed&&!signal.aborted)stopBlender();};
+    import('./office-blender.js').then(m=>signal.aborted?null:m.openBlenderLayer(stage,canvas,signal,onLost)).then(layer=>{
+      if(signal.aborted){layer?.dispose();return;}
+      if(!layer){onLost();return;}blender=layer;outsideBtn.hidden=false;
+      if(autoExterior&&view==='all'&&!focus&&!monOpen)view='exterior';ui();schedule();
+    }).catch(onLost);
+  }
+  function startBlender(){
+    const mode=new URLSearchParams(win.location?.search??'').get('renderer');
+    if(!ctx){rendererStatus('fallback');renderSwitch.disabled=true;return;}
+    if(mode==='canvas'||(mode!=='blender'&&(media?.matches||win.navigator?.connection?.saveData===true)))rendererStatus('canvas');
+    else requestBlender();
+    listen(renderSwitch,'click',()=>{if(['blender','loading'].includes(stage.dataset.renderer))stopBlender('canvas');else requestBlender();});
+  }
+  // Group immutable employee geometry by floor. Moving the camera never
+  // regenerates figures; animated poses update at 12Hz while the lens is free.
+  function figures(id,walk,at,motion,hand,transient,handAge){
+    const workers=[];let anim=false;
+    for(const [i,s] of seats.entries())if(s.floor===id){
+      const status=state.agents.get(s.key)?.status??'idle',age=at-(starts.get(s.key)??at);
+      const event=transient&&hand.from===s.key&&!['stopped','stale','working'].includes(status);
+      const active=motion&&(status==='working'||status==='talking'||(status==='walking'&&age<1300)||event);
+      workers.push({i,s,status,age,event,active});anim=anim||active;
+    }
+    const key=[walk,motion,workers.map(w=>w.status).join('|'),anim?Math.floor(at/84):0].join(':');
+    let data=figureCache.get(id);if(data?.key===key)return data;
+    const faces=walk?[...geometry[id-1].directory]:[],points=[];
+    for(const {i,s,status,age,event} of workers){
+      const travel=event?Math.sin(Math.PI*handAge/1800)*.9:0;
+      points.push({s,status,pos:avatar(faces,s,i,status,Math.max(0,age),motion,travel)});
+    }
+    data={key,faces,points,anim};figureCache.set(id,data);return data;
+  }
   const remembered=new Map([[1,'session']]);
   const down=new Set(),listeners=[],listen=(n,e,fn,op)=>{n.addEventListener(e,fn,op);listeners.push(()=>n.removeEventListener(e,fn,op));};
   // Move the actual controls, not a visual copy: touch, keyboard and screen readers
@@ -810,17 +864,19 @@ export function mountOfficeScene(host,{onSelect,onInspect}={}){
   function ui(){
     syncAim();
     plan.set(view,trip,floor,chosen,eye);
-    const walk=view==='walk',all=view==='all';
+    const walk=view==='walk',all=view==='all',ext=view==='exterior'||view==='entry';
+    outsideBtn.setAttribute('aria-pressed',String(view==='exterior'));doorBtn.hidden=!ext||!blender;doorBtn.textContent=view==='entry'?'로비 입장':'정문 가까이';
+    stage.classList.toggle('md-at-exterior',ext);stage.dataset.officeView=view;
     allBtn.setAttribute('aria-pressed',String(all));walkBtn.setAttribute('aria-pressed',String(walk));focusBtn.setAttribute('aria-pressed',String(focus));
     for(const [i,row] of floorDirectory(state).entries()){
       const button=floorButtons[i],statusNode=floorStatus[i];
-      button.setAttribute('aria-pressed',String(!all&&row.level===floor));
+      button.setAttribute('aria-pressed',String(!all&&!ext&&row.level===floor));
       const copy=row.seats+'석 · '+(row.active?row.source+' 신호 '+row.active+'건':'작업 신호 없음');
       if(statusNode.textContent!==copy)statusNode.textContent=copy;
     }
-    ident.textContent=all?'MARKET DESK / HQ':('FLOOR 0'+floor+' / '+floors[floor-1].en);
-    compass.textContent=all?'건물 전체':walk?'사장 1인칭':'층별 조감도';
-    info.textContent=all?'전 층을 펼쳐 본 단면도입니다. 층이나 좌석을 고르면 가까이 볼 수 있습니다.':walk?floor+'층 '+floors[floor-1].name+' · 층 카드는 엘리베이터 목적지입니다.':floor+'층 '+floors[floor-1].name+' · 컴퓨터나 역할을 선택한 뒤 모니터를 열어 보세요.';
+    ident.textContent=ext?'MARKET DESK / HEADQUARTERS':all?'MARKET DESK / HQ':('FLOOR 0'+floor+' / '+floors[floor-1].en);
+    compass.textContent=view==='exterior'?'사옥 외관':view==='entry'?'1층 정문':all?'건물 전체':walk?'사장 1인칭':'층별 조감도';
+    info.textContent=view==='exterior'?'3층 사옥입니다. 정문에서 로비로 들어가거나 회사 전체를 눌러 층별 단면을 보세요.':view==='entry'?'정문을 바라보고 있습니다. 로비 입장을 누르면 1층에서 걸을 수 있습니다.':all?'전 층을 펼쳐 본 단면도입니다. 층이나 좌석을 고르면 가까이 볼 수 있습니다.':walk?floor+'층 '+floors[floor-1].name+' · 층 카드는 엘리베이터 목적지입니다.':floor+'층 '+floors[floor-1].name+' · 컴퓨터나 역할을 선택한 뒤 모니터를 열어 보세요.';
     transport.hidden=!walk;walkTools.hidden=hint.hidden=reticle.hidden=!walk||!!trip;
     stairs.hidden=lift.hidden=!!trip||!!dock;up.hidden=dn.hidden=dock!=='stairs'||!!trip;
     up.disabled=floor===3;dn.disabled=floor===1;leave.hidden=!dock||!!trip;skip.hidden=!trip;
@@ -829,7 +885,7 @@ export function mountOfficeScene(host,{onSelect,onInspect}={}){
     if(trip)compass.textContent=(trip.method==='stairs'?'계단':'엘리베이터')+' · '+trip.from+'F → '+trip.to+'F';
     else if(walk&&dock)compass.textContent=dock==='lift'?'엘리베이터 홀':'계단실';
     stage.classList.toggle('md-at-first',walk);
-    orbitBtn.hidden=walk;focusBtn.hidden=walk;selector.value=chosen;focusBtn.textContent=focus?'층 전체 보기':'자리 확대';
+    orbitBtn.hidden=walk||view==='entry';focusBtn.hidden=walk||ext;selector.value=chosen;focusBtn.textContent=focus?'층 전체 보기':'자리 확대';
     monBtn.setAttribute('aria-expanded',String(monOpen));monitorPane.hidden=!monOpen;
     if(monOpen){
       const s=seatFor.get(chosen),a=state.agents.get(chosen);
@@ -860,11 +916,18 @@ export function mountOfficeScene(host,{onSelect,onInspect}={}){
     cancelTrip();dock='';notice='';floor=n;view=asWalk?'walk':'floor';focus=false;eye=freshEye(n);down.clear();hover='';lastCache='';ui();schedule();
     if(changed)onSelect?.(chosen);
   }
-  function approach(method){
+  function approach(method,keyboard=false){
     if(trip||view!=='walk')return;
     dock=method;notice=method==='lift'?'엘리베이터 홀입니다. 위에서 목적층 카드를 선택하세요.':'같은 층에서 계단실로 이동했습니다. 올라가거나 내려갈 수 있습니다.';
     eye={...freshEye(),x:method==='lift'?liftX:stairLayout.left,z:3.72,yaw:0,pitch:-.11};
     monOpen=false;down.clear();drag=null;hover='';lastCache='';ui();schedule();
+    if(keyboard){
+      // A deliberate keyboard activation hides the shortcut. Continue at the
+      // nearest valid destination, never at the document body or a disabled control.
+      const destinations=method==='lift'?[floorButtons[floor],floorButtons[floor-2]]:[up,dn];
+      const next=destinations.find(b=>b&&!b.disabled&&!b.hidden)??canvas;
+      next.focus();
+    }
   }
   function arrive(){
     if(!trip)return;const ended=trip,up=ended.to>ended.from,refocus=doc.activeElement===skip;
@@ -909,10 +972,16 @@ export function mountOfficeScene(host,{onSelect,onInspect}={}){
     restore.focus();monitorReturn=null;
   }
   function jump(){if(!trip&&view==='walk'&&eye.jump<=0&&eye.vy===0){eye.vy=3.75;schedule();}}
-  listen(allBtn,'click',()=>{cancelTrip();dock='';notice='';view='all';focus=false;down.clear();hover='';lastCache='';ui();schedule();});
+  const stopAutomatic=()=>{autoExterior=false;};
+  listen(root,'pointerdown',stopAutomatic,{capture:true,passive:true});listen(root,'keydown',stopAutomatic,true);
+  listen(outsideBtn,'click',()=>{if(!blender)return;cancelTrip();dock='';notice='';view='exterior';focus=false;down.clear();hover='';lastCache='';ui();schedule();});
+  listen(doorBtn,'click',()=>{if(!blender)return;if(view==='entry'){setFloor(1,true);canvas.focus({preventScroll:true});revealPhoneDock();return;}view='entry';ui();schedule();});
+  listen(allBtn,'click',()=>{autoExterior=false;cancelTrip();dock='';notice='';view='all';focus=false;down.clear();hover='';lastCache='';ui();schedule();});
   listen(walkBtn,'click',()=>{if(trip)return;floor=view==='all'?seatFor.get(chosen)?.floor??1:floor;setFloor(floor,true);canvas.focus({preventScroll:true});revealPhoneDock();});
   for(const [i,b] of floorButtons.entries())listen(b,'click',()=>{if(view==='walk')go(i+1,'lift');else setFloor(i+1);});
-  listen(stairs,'click',()=>approach('stairs'));listen(lift,'click',()=>approach('lift'));
+  const keyboardShortcut=(event,button)=>event?.detail===0&&doc.activeElement===button;
+  listen(stairs,'click',event=>approach('stairs',keyboardShortcut(event,stairs)));
+  listen(lift,'click',event=>approach('lift',keyboardShortcut(event,lift)));
   listen(up,'click',()=>go(floor+1,'stairs'));listen(dn,'click',()=>go(floor-1,'stairs'));
   listen(skip,'click',arrive);listen(leave,'click',()=>{setFloor(floor,true);canvas.focus({preventScroll:true});});
   listen(plan.panel,'toggle',()=>{plan.set(view,trip,floor,chosen,eye);});
@@ -966,46 +1035,63 @@ export function mountOfficeScene(host,{onSelect,onInspect}={}){
   function draw(){
     frameId=null;if(disposed||!visible||!ctx||doc.visibilityState==='hidden')return;
     if(!width||!height){measure();if(!width||!height)return;}
-    const at=now(),walk=view==='walk',all=view==='all',moving=walk&&(down.size||eye.jump>0||eye.vy!==0);
-    if(!dirty&&at-lastDraw<1000/24){schedule(false);return;}
+    const at=now(),walk=view==='walk',all=view==='all',ext=view==='exterior',entry=view==='entry',overall=ext||entry,moving=walk&&(down.size||eye.jump>0||eye.vy!==0);
+    if(!dirty&&at-lastDraw<(blender&&(moving||trip)?1000/65:1000/24)){schedule(false);return;}
     if(trip&&at-tripAt>=trip.duration){arrive();return;}
     const pose=trip?officeTripPose(trip,at-tripAt):null;
     if(!trip&&moving&&dock&&down.size){dock='';notice='';ui();}
     if(!trip&&moving)advance(eye,down,clamp((at-lastDraw)/1000,0,1/20),floor);
     if(walk&&!trip){syncAim();plan.set(view,trip,floor,chosen,eye);}
     lastDraw=at;dirty=false;
-    const camera=walk?walkCamera(width,height,pose??eye):ortho(width,height,rotation,all,floor,focus?seatFor.get(chosen):null);
+    const camera=entry?walkCamera(width,height,{x:1.34,z:8.50,jump:.04,yaw:-.20,pitch:.07}):walk?walkCamera(width,height,pose??eye):ortho(width,height,rotation,all,floor,focus?seatFor.get(chosen):null,ext);
     const base=trip?Math.min(trip.from,trip.to):floor;
-    const ids=all?[1,2,3]:trip?Array.from({length:1+Math.abs(trip.to-trip.from)},(_,i)=>base+i):[floor],camKey=walk?['w',floor,pose?.progress,trip?.method,eye.x,eye.z,eye.yaw,eye.pitch,eye.jump,width,height].join('|'):[view,width,height,rotation,floor,focus?chosen:''].join('|');
-    if(lastCache!==camKey){
-      lastCache=camKey;staticCache=ids.map(id=>{
-        const y=all?(id-1)*levelStep:trip?(id-base)*physicalRise:0,g=geometry[id-1];
-        const fixed=g.fixed[all?'all':!walk?'floor':!trip?'walk':trip.method==='lift'&&(id===trip.from||id===trip.to)?'lift':'corridor'];
-        return {id,y,shell:(walk?[g.interior,g.slab,g.tile,g.walls]:[g.slab,g.tile,g.walls]).map(m=>surfaces(m,camera,y,false)),props:surfaces(fixed,camera,y)};
-      });
-    }
+    const ids=(all||overall)?[1,2,3]:trip?Array.from({length:1+Math.abs(trip.to-trip.from)},(_,i)=>base+i):[floor],camKey=walk?['w',floor,pose?.progress,trip?.method,eye.x,eye.z,eye.yaw,eye.pitch,eye.jump,width,height].join('|'):[view,width,height,rotation,floor,focus?chosen:''].join('|');
     ctx.setTransform(ratio,0,0,ratio,0,0);ctx.clearRect(0,0,width,height);
     const motion=!state.paused&&!media?.matches&&!noMotion.has(state.mode),hand=(noMotion.has(state.mode)?null:state.hand);
     const handAge=at-handAt,transient=motion&&hand&&handAge>=0&&handAge<1800;let anim=!!transient;
     picks=[];
-    for(const level of staticCache){
-      for(const lane of level.shell)for(const face of lane)paint(ctx,face);
-      wallLabel(ctx,camera,level.id,level.y);
-      const people=[];
-      for(const [i,s] of seats.entries()){
-        if(s.floor!==level.id)continue;
-        const status=state.agents.get(s.key)?.status??'idle',elapsed=Math.max(0,at-(starts.get(s.key)??at));
-        if(motion&&(status==='working'||status==='talking'||(status==='walking'&&elapsed<1300)))anim=true;
-        const travel=transient&&hand.from===s.key&&!['stopped','stale','working'].includes(status)?Math.sin(Math.PI*handAge/1800)*.90:0;
-        const pos=avatar(people,s,i,status,elapsed,motion,travel);
-        const h=camera.project([pos.x,pos.y+level.y,pos.z]),m=camera.project([s.x-.22,1.61+level.y,s.z-.18]);
-        if(h||m){const a=h||m,b=m||h;
-          if(a[0]>-40&&a[0]<width+40&&a[1]>-40&&a[1]<height+40)picks.push({key:s.key,x:a[0],y:a[1],mx:b[0],my:b[1],status});}
+    const offset=id=>ext||entry?(id-1)*physicalRise:all?(id-1)*levelStep:trip?(id-base)*physicalRise:0;
+    function addPick(s,pos,status,y){
+      const h=camera.project([pos.x,pos.y+y,pos.z]),m=camera.project([s.x-.22,1.61+y,s.z-.18]);
+      if(!h&&!m)return;const a=h||m,b=m||h;
+      if(a[0]>-40&&a[0]<width+40&&a[1]>-40&&a[1]<height+40)picks.push({key:s.key,x:a[0],y:a[1],mx:b[0],my:b[1],status});
+    }
+    let drawn=false;
+    if(blender){
+      const frames=ids.map(id=>({id,y:offset(id),data:figures(id,walk,at,motion,hand,transient,handAge)}));
+      drawn=blender.draw(camera,frames.map(({id,y,data})=>({level:id,offset:y,dynamicFaces:data.faces})),walk||overall,ext);
+      if(drawn){
+        rendererStatus('blender');
+        for(const {y,data} of frames){
+          anim=anim||data.anim;for(const {s,pos,status} of data.points)addPick(s,pos,status,y);
+        }
+      }else stopBlender();
+    }
+    if(!drawn){
+      if(lastCache!==camKey){
+        lastCache=camKey;staticCache=ids.map(id=>{
+          const y=all?(id-1)*levelStep:trip?(id-base)*physicalRise:0,g=geometry[id-1];
+          const fixed=g.fixed[all?'all':!walk?'floor':!trip?'walk':trip.method==='lift'&&(id===trip.from||id===trip.to)?'lift':'corridor'];
+          return {id,y,shell:(walk?[g.interior,g.slab,g.tile,g.walls]:[g.slab,g.tile,g.walls]).map(m=>surfaces(m,camera,y,false)),props:surfaces(fixed,camera,y)};
+        });
       }
-      mergePaint(ctx,level.props,surfaces(people,camera,level.y));
+      for(const level of staticCache){
+        for(const lane of level.shell)for(const face of lane)paint(ctx,face);
+        wallLabel(ctx,camera,level.id,level.y);
+        const people=[];
+        for(const [i,s] of seats.entries()){
+          if(s.floor!==level.id)continue;
+          const status=state.agents.get(s.key)?.status??'idle',elapsed=Math.max(0,at-(starts.get(s.key)??at));
+          if(motion&&(status==='working'||status==='talking'||(status==='walking'&&elapsed<1300)))anim=true;
+          const travel=transient&&hand.from===s.key&&!['stopped','stale','working'].includes(status)?Math.sin(Math.PI*handAge/1800)*.90:0;
+          const pos=avatar(people,s,i,status,elapsed,motion,travel);
+          addPick(s,pos,status,level.y);
+        }
+        mergePaint(ctx,level.props,surfaces(people,camera,level.y));
+      }
     }
     if(trip?.method==='lift'&&pose)paintCab(ctx,camera,pose,trip);
-    if(trip)picks=[];
+    if(trip||overall)picks=[];
     const sel=hover||chosen;
     if(hand){
       const a=picks.find(s=>s.key===hand.from),b=picks.find(s=>s.key===hand.to);
@@ -1041,7 +1127,7 @@ export function mountOfficeScene(host,{onSelect,onInspect}={}){
     ui();measure();schedule();
   }
   function dispose(){
-    if(disposed)return;disposed=true;cancelTrip();if(frameId!==null)win.cancelAnimationFrame(frameId);
+    if(disposed)return;disposed=true;blenderAbort?.abort();blender?.dispose();figureCache.clear();cancelTrip();if(frameId!==null)win.cancelAnimationFrame(frameId);
     for(const off of listeners.splice(0))off();media?.removeEventListener?.('change',pref);io?.disconnect();ro?.disconnect();picks=[];staticCache=[];root.remove();
   }
   function focusRole(key){
@@ -1050,5 +1136,5 @@ export function mountOfficeScene(host,{onSelect,onInspect}={}){
     if(ctx){setFloor(seatFor.get(key).floor,false);focus=true;lastCache='';}
     ui();measure();schedule();selector.focus();
   }
-  update({});return {update,dispose,focusRole};
+  update({});startBlender();return {update,dispose,focusRole};
 }

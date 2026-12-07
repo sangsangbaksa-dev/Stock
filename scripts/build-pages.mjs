@@ -1,9 +1,10 @@
 import {copyFile,lstat,mkdir,readFile,writeFile} from 'node:fs/promises';
 import {join,resolve} from 'node:path';
 import {fileURLToPath,pathToFileURL} from 'node:url';
+import {inspectOfficeBlenderAsset,officeBlenderAssetName} from '../lib/office-blender-asset.js';
 
 // Only these public, source-controlled application assets belong in the mirror.
-// In particular, never publish .env, .market-desk, API handlers, JSON exports,
+// In particular, never publish .env, .market-desk, API handlers, operational JSON exports,
 // credentials, broker files, snapshots, or an automatic directory dump.
 const assets=[
   'account.css','app.js','commands.css','comparison.js','competition.js','desktop-file-import.js','desktop.js',
@@ -13,7 +14,7 @@ const assets=[
   'krx-paper-execution.js','krx-paper-week-evidence.js','krx-result.js','krx-review-roles.js','krx-scheduler-report.js',
   'krx-subinterval-drawdown.js','krx-sweep.js','krx-watch-status.js','landing.css','landing.html',
   'landing.js','desk-menu.css','desk-menu.js','desktop-legacy.js','market-desk-guide.md','market-scope.js','navigation.js','office.html','office.css','office.js',
-  'office-state.js','office-terminal.js','office-terminal.css','office-chat.js','office-chat.css','office-scene.js','office-scene.css','ops-budget-receipt-panel.js',
+  'office-blender.js','office-blender-gpu.js',officeBlenderAssetName,'office-state.js','office-terminal.js','office-terminal.css','office-chat.js','office-chat.css','office-scene.js','office-scene.css','ops-budget-receipt-panel.js',
   'ops-observation-policy.js','performance-attribution.js','style.css','teams.js','trade-case.js',
   'universe.css','universe.js','research.html','research.css','research.js',
   'krx-research.js','krx-research-demo.js','krx-research-worker.js','krx-research-format.js',
@@ -112,7 +113,11 @@ export async function buildPages(output,source=fileURLToPath(new URL('../public/
     const path=join(source,file),info=await lstat(path);
     if(!info.isFile()||info.nlink!==1||info.size<1||info.size>1024*1024)throw Error('Unexpected public asset');
     // Windows Git checkouts may use CRLF; source markers and static output are canonical LF.
-    const contents=transform(file,(await readFile(path,'utf8')).replace(/\r\n/g,'\n'));
+    let contents;
+    if(file===officeBlenderAssetName){
+      contents=await readFile(path);
+      inspectOfficeBlenderAsset(contents);
+    }else contents=transform(file,(await readFile(path,'utf8')).replace(/\r\n/g,'\n'));
     const target=file==='index.html'?'desk.html':file;
     await writeFile(join(output,target),contents,{flag:'wx'});
     if(file==='landing.html')await copyFile(join(output,target),join(output,'index.html'));
