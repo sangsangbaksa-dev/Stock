@@ -32,3 +32,11 @@
 - [FoundationDB 논문, SIGMOD 2021](https://www.foundationdb.org/files/fdb-paper.pdf)과 [Will Wilson의 Strange Loop 발표](https://www.youtube.com/watch?v=4fFDFbi3toc)는 장애 시점과 입력을 고정해 재현하는 방법을 설명한다. 여기서는 원본 저장 후 중단이라는 한 경계만 좁혀 실제 로컬 프로세스 재시작으로 확인했다.
 - [Amazon Builders’ Library: Making retries safe with idempotent APIs](https://aws.amazon.com/builders-library/making-retries-safe-with-idempotent-APIs/)는 요청 식별과 뒤늦은 재시도를 구분하는 사례다. Market Desk의 선택은 빈 응답·불확실한 기록을 재전송 허가로 쓰지 않는 것이다.
 - [Reddit의 다단계 자동화 중복 기록 토론](https://www.reddit.com/r/devops/comments/1r4u7zr/duplicate_writes_in_multistep_automation_where_do/)은 저장 전후 경계를 따로 시험한다는 질문에만 참고했다. X에서도 관련 글을 검색했지만 이번 결함에 직접 대조할 수 있는 원문을 확인하지 못해 근거에서 제외했다. 투자 전략·수익 주장은 채택하지 않았다.
+
+
+## 논문을 연결도와 검증에 반영한 부분
+
+- Bailey 외 [백테스트 과적합 연구](https://doi.org/10.21314/jcf.2016.322), McLean·Pontiff [표본 밖 성과 연구](https://doi.org/10.1111/jofi.12365): 좋아 보이는 구간과 설정을 반복해서 고르면 성과가 부풀 수 있습니다. 모의 실험실에는 원래 사전 지정한 편입 수 대조군을 사용하고 사후 최적 전략을 자동 선택하지 않습니다. 평가 기간을 반복해서 바꿔 본 경우에는 새 검증기간 또는 명시적인 별도 실험 기록이 필요합니다.
+- Frazzini 외 [거래 비용·가격 충격 연구](https://www.aqr.com/insights/research/working-paper/trading-costs-of-asset-pricing-anomalies): 실제 비용은 주문량과 실행 제약에 영향을 받습니다. 여기서는 같은 종가를 공유하는 위험 필터와 편입 수 대조군의 순수익률, 평균 주식 비중, 거래비용 차이를 기본·2배 비용으로 나눠 표시합니다. 비용 2배는 민감도 사례이지 실제 국내 체결비용 추정이 아닙니다. 체결 누락·부분체결, 비교 대상 수익률 누락, 선별 회차 누락이 있으면 차이를 표시하지 않습니다.
+- [TradingAgents 프리프린트](https://arxiv.org/abs/2412.20138)의 역할 분리와 [KTD-Fin 프리프린트](https://arxiv.org/abs/2605.28359)의 모델 기억·시장/스타일 노출 문제를 참고했습니다. 두 연구는 이 프로그램의 수익률을 검증하지 않습니다. 여기서 계산하는 차이도 요인 조정 알파가 아닙니다. 일반 변경 경로의 계획과 실제 검토권은 같은 회차에 동결한 가격과 개별 공식 공시가 있는 후보의 수를 별도로 표시합니다. 둘 다 없으면 추가 변경 검토를 시작하지 않고, ID 일치는 내용 증명의 대체물이 아닙니다. 자동 관찰과 긴급 경로에는 일반 변경의 공시 조건을 섞지 않습니다.
+- 과거 LLM 비교를 추가한다면 동일 종목과 시기를 익명화하고 미래 자료 접근을 막은 실험과 원문 실험을 함께 기록해야 합니다. 현재 전략 실험실에서는 Claude를 실행하지 않으며, 전 모델의 기억 제거를 검증했다는 뜻도 아닙니다.

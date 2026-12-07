@@ -37,6 +37,7 @@ test('research flags synthetic gaps and then clears warnings on a complete run',
       const quality=page.locator('#research-quality');
       await quality.waitFor({state:'visible'});
       assert.match(await quality.innerText(),/공통 종가만 반영.*미체결.*첫 바스켓이 체결되지 않아/);
+      assert.match(await page.locator('#research-pair').innerText(),/비교 보류.*공통 종가 누락/s);
       assert.match(await page.locator('#research-sample').innerText(),/가상 자료 · 실적 아님/);
       const complete=makeKrxResearchDemo();
       complete.feeBps=1;complete.slippageBps=0;
@@ -44,6 +45,8 @@ test('research flags synthetic gaps and then clears warnings on a complete run',
       await page.locator('#research-file').setInputFiles({name:'complete.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(complete))});
       await page.locator('#research-output').waitFor({state:'visible'});
       assert.equal(await quality.isVisible(),false);
+      assert.equal(await page.getByText(/순수익률 차이/).count(),2);
+      assert.equal(await page.getByText(/평균 주식 비중 차이/).count(),2);
       assert.equal(await page.locator('#research-results article').count(),8);
       const shift=date=>'2990'+date.slice(4);
       complete.inputKind='historical-unverified';

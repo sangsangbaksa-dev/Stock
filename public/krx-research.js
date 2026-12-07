@@ -144,6 +144,36 @@ function metrics(book,initialKrw,simDate,commonFrames) {
     reconciled:reconcileKrxPaper(book,initialKrw)};
 }
 
+// Pre-specified pair: same planned entry count and weight, same clock and
+// cost assumptions. This is a diagnostic gap, never factor-adjusted alpha.
+export function compareKrxResearchPair(variants,{sessions,commonFrames,evaluated,skipped}) {
+  const commonIssues=[];
+  if(!sessions||commonFrames!==sessions)commonIssues.push('incomplete-common-closes');
+  if(!evaluated||skipped)commonIssues.push('incomplete-selection');
+  const comparableRows=[1,2].map(multiplier=>{
+    const left=variants['filtered-'+multiplier],right=variants['matched-'+multiplier];
+    const reasons=[...commonIssues];
+    if(!left||!right||[left,right].some(v=>v.paused||v.blockedRounds||v.partialRounds||!v.latestCommon||!v.reconciled))
+      reasons.push('execution-unverified');
+    if(!left?.fills||!right?.fills)reasons.push('no-observed-fills');
+    const finite=[left?.returnPct,right?.returnPct,left?.meanStockWeightPct,right?.meanStockWeightPct,left?.costKrw,right?.costKrw].every(Number.isFinite);
+    if(!finite&&!reasons.length)reasons.push('comparison-value-missing');
+    const values=!reasons.length&&finite?{
+      netGapPp:left.returnPct-right.returnPct,
+      stockExposureGapPp:left.meanStockWeightPct-right.meanStockWeightPct,
+      costGapKrw:left.costKrw-right.costKrw,
+    }:null;
+    return {multiplier,reasons,values};
+  });
+  let costAgreement='insufficient';
+  if(comparableRows.every(row=>row.values)){
+    const sign=value=>Math.abs(value)<0.005?0:Math.sign(value);
+    const [base,stress]=comparableRows.map(row=>sign(row.values.netGapPp));
+    costAgreement=base===0&&stress===0?'both-near-zero':!base||!stress?'one-near-zero':base===stress?'same-direction':'direction-changes';
+  }
+  return {benchmark:'matched',variant:'filtered',costAgreement,rows:comparableRows};
+}
+
 export function packKrxResearch(input,{asOf=Date.now()}={}) {
   const restored=restoreKrxResearch(input);
   validate(restored,asOf);
@@ -215,9 +245,11 @@ export function compareKrxResearch(input,{asOf=Date.now()}={}) {
   const onlySynthetic=config.inputKind==='synthetic';
   const status=onlySynthetic?'synthetic-only':commonFrames<holdoutSessions||weakCoverage||!totalRounds||
     Object.values(books).some(b=>b.paused||b.blocked||b.partial)||books['fixed-1'].fills.length===0||books['fixed-2'].fills.length===0?'incomplete':'historical-unverified';
-  return {kind:'paper-research',status,source:config.source,holdout:{start:sessions[cutoff].date,end:simDate,
-    sessions:holdoutSessions,commonFrames},rounds:{evaluated:totalRounds,skipped,weakBreadth,weakCoverage},
-    variants:Object.fromEntries(bookEntries.map(([id,book])=>[id,metrics(book,initialKrw,simDate,commonFrames)])),
+  const holdout={start:sessions[cutoff].date,end:simDate,sessions:holdoutSessions,commonFrames};
+  const rounds={evaluated:totalRounds,skipped,weakBreadth,weakCoverage};
+  const variants=Object.fromEntries(bookEntries.map(([id,book])=>[id,metrics(book,initialKrw,simDate,commonFrames)]));
+  return {kind:'paper-research',status,source:config.source,holdout,rounds,variants,
+    paired:compareKrxResearchPair(variants,{...holdout,...rounds}),
     monthly:months.map(({anchor,ending,previousSession,...period})=>{
       const complete=period.commonFrames===period.sessions&&ending?.date===period.lastDate&&
         (previousSession===null||anchor?.date===previousSession);

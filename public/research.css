@@ -56,3 +56,9 @@ summary{cursor:pointer;font-weight:700}
 .results-heading button{font-size:.9rem}
 
 #research-quality:not([hidden]){padding:10px 12px;border-inline-start:3px solid #e7ba72;background:#2b251a;color:#f6dfb7;border-radius:4px;line-height:1.55}
+
+.paired{margin-top:15px;padding:14px;border:1px solid var(--edge);border-radius:8px;background:#19221d}
+.paired h3{font-size:1.04rem}
+.paired p,.pair-row span{color:var(--muted);font-size:.88rem}
+.paired p{margin-block:5px}
+.pair-row{display:flex;align-items:baseline;flex-wrap:wrap;gap:3px 12px;border-top:1px solid var(--edge);padding:8px 0;font-variant-numeric:tabular-nums}

@@ -64,6 +64,8 @@ test('actual manual claim CLI shows every verified holding and the low-price +90
   assert.equal(receipt.screening.candidates.at(-1).scope,'paper-increase-review');
   assert.doesNotMatch(JSON.stringify(receipt.screening),/시장경보 지정/);
   assert.equal(receipt.screening.maxDebates,5);
+  assert.equal(receipt.screening.evidenceReadyDebates,0);
+  assert.ok(receipt.screening.candidates.every(c=>c.paperChangeProof==='missing-pinned-pair'));
   assert.equal(receipt.screening.expiresAt,day+'T00:51:00.000Z');
   assert.equal(receipt.screening.candidates.at(-1).symbol,volumeOnly);
   assert.deepEqual(receipt.screening.candidates.at(-1).sameSlotVolume,{changePct:900,samples:10});

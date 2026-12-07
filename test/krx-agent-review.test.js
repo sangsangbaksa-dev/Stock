@@ -3,10 +3,13 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {prepareKrxAgentReview,krxReviewRoles} from '../lib/krx-agent-review.js';
 import {krxEntryPolicy} from '../lib/krx-universe.js';
-import {krxReviewPolicy} from '../public/trade-case.js';
+import {krxReviewPolicy,priceOrigin} from '../public/trade-case.js';
 const now=new Date('2026-12-04T00:34:00.000Z'),at='2026-12-04T00:32:00.000Z',quote='2026-12-04T00:30:00.000Z';
 const day='2026-12-04',ids=['005930','000660'];
 const command={mode:'normal'};
+const disclosure=(symbol,filingId,observedAt)=>({source:'OpenDART',symbol,filingId,
+  id:'krx:opendart:'+filingId,url:'https://dart.fss.or.kr/dsaf001/main.do?rcpNo='+filingId,
+  title:'합성 공식 공시',publishedDate:day,observedAt});
 const base=()=>({
   mode:'full',draft:{market:'KRX',state:'complete',checkedAt:at,
     rows:ids.map(symbol=>({symbol,route:'skip',quoteAt:quote,currentBps:800,listingMarket:'KOSPI'}))},
@@ -16,8 +19,11 @@ const base=()=>({
   universe:{dates:{KOSPI:day}},roundTripCostBps:Object.fromEntries(ids.map(symbol=>[symbol,20])),
 });
 test('coordinator planning is not a claim, model run, or trading decision',()=>{
-  const result=prepareKrxAgentReview(base(),command,now);
-  assert.deepEqual([result.route,result.claimMode,result.maxDebates,result.expectedHoldings,result.checkedHoldings],['ordinary','full',5,2,2]);
+  const packet=base();
+  packet.priceEvidenceIds=Object.fromEntries(ids.map(symbol=>[symbol,priceOrigin(symbol)]));
+  packet.independentEvidence=Object.fromEntries(ids.map((symbol,i)=>[symbol,[disclosure(symbol,'2026120400000'+(i+1),quote)]]));
+  const result=prepareKrxAgentReview(packet,command,now);
+  assert.deepEqual([result.route,result.claimMode,result.maxDebates,result.expectedHoldings,result.checkedHoldings],['ordinary','full',2,2,2]);
   assert.equal(result.modelInvoked,false);
   assert.equal(result.claimReserved,false);
   assert.equal(result.noLiveOrders,true);
@@ -117,4 +123,32 @@ test('headless coordinator cannot submit the interactive scale confirmation',asy
   assert.equal(result.status,1);
   assert.match(result.stderr,/본인이 대화형 터미널에서 확인/);
   assert.equal(result.stdout,'');
+});
+
+test('ordinary change preflight counts only unique disclosures known to the same scan without invoking a model',async()=>{
+  const packet=base(), [one,two]=ids;
+  const none=prepareKrxAgentReview(packet,command,now);
+  assert.equal(none.route,'hold');
+  assert.equal(none.checkedHoldings,2);
+  assert.equal(none.evidenceReadyDebates,0);
+  assert.equal('claimMode' in none,false);
+  assert.deepEqual(none.stages,[]);
+  packet.priceEvidenceIds={[one]:priceOrigin(one),[two]:priceOrigin(two)};
+  const valid=disclosure(one,'20261204000001',quote);
+  packet.independentEvidence={[one]:[valid],[two]:[disclosure(two,'20261204000002','2026-12-04T00:33:00Z')]};
+  const ok=prepareKrxAgentReview(packet,command,now);
+  assert.equal(ok.evidenceReadyDebates,1);
+  assert.equal(ok.route,'ordinary');
+  assert.equal(ok.maxDebates,1);
+  assert.equal(ok.candidates.find(c=>c.symbol===one).paperChangeProof,'pinned-pair');
+  assert.equal(ok.candidates.find(c=>c.symbol===two).paperChangeProof,'missing-pinned-pair');
+  assert.equal(ok.checkedHoldings,2);
+  assert.equal(ok.modelInvoked,false);
+  assert.equal(ok.claimReserved,false);
+  assert.doesNotMatch(JSON.stringify(ok),/합성 공식 공시|20261204000001/);
+  packet.independentEvidence[one]=[valid,{...valid}];
+  assert.equal(prepareKrxAgentReview(packet,command,now).evidenceReadyDebates,0);
+  packet.independentEvidence[one]=[valid];
+  packet.priceEvidenceIds[one]=priceOrigin(two);
+  assert.equal(prepareKrxAgentReview(packet,command,now).evidenceReadyDebates,0);
 });

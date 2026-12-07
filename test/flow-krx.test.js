@@ -250,6 +250,10 @@ test('desktop and portrait share every connection; selecting a role retains an h
   assert.match(paper.children[1].textContent,/에이전트 결과 검산에서 이어지지 않습니다/);
   assert.equal(paper.children[2].href,'/?view=ops');
   assert.equal(paper.children[2].dataset.deskRoute,'ops');
+  const research=byClass(graph,'krx-network-paper krx-network-research');
+  assert.match(research.children[0].textContent,/연구 가설.*모의 비교/);
+  assert.match(research.children[1].textContent,/에이전트 표결·비중 변경·주문으로 전달되지 않습니다/);
+  assert.equal(research.children[2].href,'./research.html');
   const viewport=byClass(graph,'krx-network-viewport');
   const left=wires[0].attributes.d;
   const view=byClass(graph,'krx-network-view');

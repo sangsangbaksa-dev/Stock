@@ -36,6 +36,12 @@
     <p id="research-sample"></p>
     <p id="research-coverage"></p>
     <p id="research-quality" hidden></p>
+    <section class="paired" aria-labelledby="research-pair-heading">
+      <h3 id="research-pair-heading">위험 필터와 편입 수를 맞춘 대조군 비교</h3>
+      <p>같은 평가 거래일의 결과 차이입니다. 실제 주식 비중과 체결량은 달라질 수 있고, 종목 선별 실력이나 시장 대비 초과수익을 증명하지 않습니다.</p>
+      <div id="research-pair"></div>
+      <p id="research-pair-note"></p>
+    </section>
     <div id="research-results"></div>
     <details class="monthly">
       <summary>월별 수익률과 자료 범위</summary>
@@ -53,6 +59,10 @@
       <li>직전 거래일 종가로 선별하고 다음 시가의 관측된 체결량으로 계산합니다. 최대 낙폭과 평균 주식 비중은 공통 일별 종가 기준입니다. 위험 필터의 낙폭이 작은 이유가 단순히 현금이 많아서인지 함께 확인하세요.</li>
       <li>가상 자료는 기능 체험용입니다. 외부 과거 자료의 당시 편입 목록, 상장폐지 반영, 기업행사 조정, 비용은 이 도구가 인증하지 않습니다.</li>
     </ul>
+    <p>검증 설계: <a href="https://doi.org/10.21314/jcf.2016.322">백테스트 과적합</a> ·
+      <a href="https://doi.org/10.1111/jofi.12365">표본 밖 성과</a> ·
+      <a href="https://www.aqr.com/insights/research/working-paper/trading-costs-of-asset-pricing-anomalies">거래 비용과 가격 충격</a> ·
+      <a href="https://arxiv.org/abs/2605.28359">모델 기억과 성과 분해 연구(프리프린트)</a></p>
     <p>전략 가설: <a href="https://www.reddit.com/r/algotrading/comments/1v42762/regime_filters_matter_more_than_your_entry_rule/">시장 상황 필터 제안</a> · <a href="https://www.reddit.com/r/algotrading/comments/1skdizm/most_regime_filters_dont_improve_trading/">반대 사례</a> · <a href="https://www.nber.org/papers/w22208">변동성 관리 연구</a></p>
   </details>
   <p class="caution">실주문 또는 Claude 호출과 연결되지 않습니다. 모의 결과로 수익이나 원금 보전을 보장할 수 없습니다.</p>
