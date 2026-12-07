@@ -88,3 +88,8 @@ body.office-body{margin:0;color:var(--text);background:var(--base);font:16px/1.5
 /* Keep every header destination reachable when mobile readers enlarge text. */
 .office-top,.office-top nav{flex-wrap:wrap}
 .office-top nav{max-width:100%}
+
+/* On phones, keep the demo's three playback actions together below the view picker. */
+@media(max-width:500px){
+  .office-view-bar:has(#office-demo-exit:not([hidden])) .office-controls{grid-column:1/-1;grid-row:2;justify-content:flex-start}
+}
