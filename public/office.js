@@ -10,7 +10,7 @@ export function startOffice(doc,win,{fetcher=win.fetch.bind(win),makeScene=mount
   const time=x=>kst.format(new Date(x));
   const loopback=officeIsLoopback(win.location), btn=new Map();
   let mode=loopback?'live':'waiting',selected='session',current=null,received=0,runOverride='',replay=null,disposed=false;
-  let imported=null,fileRequest=0;
+  let imported=null,fileRequest=0,demoOrigin=null;
   let demoEpoch=0,demoMillis=0,clockAnchor=0,demoPaused=false,requesting=false,healthy=false,controller;
   let lastRenderedLog=null,lastRunList=null;
   const stateText=(node,msg)=>{if(node.textContent!==msg)node.textContent=msg;};
@@ -111,7 +111,10 @@ export function startOffice(doc,win,{fetcher=win.fetch.bind(win),makeScene=mount
     pause.hidden=mode!=='demo';pause.disabled=demoEnded;
     stateText(el('pause'),demoPaused?'다시 재생':'일시정지');
     stateText(el('demo'),mode==='demo'?'데모 처음부터':'데모 재생');
-    el('live').hidden=!loopback||mode==='live';
+    const exitDemo=el('demo-exit');
+    exitDemo.hidden=mode!=='demo';
+    if(demoOrigin)stateText(exitDemo,demoOrigin.mode==='file'?'기록으로 돌아가기':demoOrigin.mode==='live'?'실시간 보기':'데모 종료');
+    el('live').hidden=!loopback||mode!=='file';
     el('file-close').hidden=mode!=='file';
     el('file-save').hidden=!loopback||mode!=='live';
     el('file-save').disabled=!!replay||!current?.events.length;
@@ -128,7 +131,9 @@ export function startOffice(doc,win,{fetcher=win.fetch.bind(win),makeScene=mount
     chat?.update({mode:visible.mode,events:visible.events});
     terminal.update(visible,selected,badge.textContent,[mode,visibleRun].join(':'));
     const runList=JSON.stringify([mode,...runs.map(([id])=>id)]);
-    if(!replay&&lastRunList!==runList){
+    // A restored pin needs its original session picker, not the discarded demo picker.
+    const updateRunPicker=!replay||lastRunList===null;
+    if(updateRunPicker&&lastRunList!==runList){
       lastRunList=runList;
       el('run').replaceChildren();
       const menu=runs.length?runs:[['','']];
@@ -139,7 +144,7 @@ export function startOffice(doc,win,{fetcher=win.fetch.bind(win),makeScene=mount
         el('run').append(o);
       }
     }
-    if(!replay)el('run').value=run??'';
+    if(updateRunPicker)el('run').value=visibleRun??'';
     el('run').disabled=!!replay||runs.length<2;
     const counts=visible.events.reduce((counts,e)=>{counts[e.kind]=(counts[e.kind]??0)+1;return counts;},{});
     stateText(el('log-summary'),visible.events.length?
@@ -190,10 +195,11 @@ export function startOffice(doc,win,{fetcher=win.fetch.bind(win),makeScene=mount
       const parsed=readOfficeReplay(JSON.parse(await file.text()));
       if(disposed||turn!==fileRequest)return;
       if(!parsed){openMsg('사무실 기록 형식을 확인하세요.');return;}
-      imported=parsed;replay=null;runOverride='';mode='file';render();openMsg('기록을 이 탭에서 열었습니다. 서버에는 보내지 않습니다.');
+      demoOrigin=null;imported=parsed;replaySource=null;replay=null;runOverride='';mode='file';render();openMsg('기록을 이 탭에서 열었습니다. 서버에는 보내지 않습니다.');
     }catch{if(turn===fileRequest&&!disposed)openMsg('파일을 읽지 못했습니다.');}
   });
   el('file-close').addEventListener('click',()=>{
+    if(mode!=='file')return;
     // Rendering removes the focused close control from the tab order. Keep the
     // keyboard at its visible counterpart without moving unrelated focus.
     const restore=doc.activeElement===el('file-close');
@@ -214,10 +220,20 @@ export function startOffice(doc,win,{fetcher=win.fetch.bind(win),makeScene=mount
     finally{link?.remove();if(url)win.setTimeout(()=>win.URL.revokeObjectURL(url),1500);}
   });
   el('demo').addEventListener('click',()=>{
-    ++fileRequest;imported=null;openMsg('');mode='demo';runOverride='';replay=null;demoEpoch=Date.now();clockAnchor=demoEpoch;demoMillis=0;demoPaused=false;render();
+    // A demo is temporary: restart its clock, not the original observation context.
+    if(mode!=='demo')demoOrigin={mode,imported,runOverride,selected,replay,replaySource};
+    ++fileRequest;imported=null;openMsg('');mode='demo';runOverride='';replay=null;replaySource=null;demoEpoch=Date.now();clockAnchor=demoEpoch;demoMillis=0;demoPaused=false;render();
+  });
+  el('demo-exit').addEventListener('click',()=>{
+    if(mode!=='demo'||!demoOrigin)return;
+    const restoreFocus=doc.activeElement===el('demo-exit');
+    ++fileRequest;({mode,imported,runOverride,selected,replay,replaySource}=demoOrigin);
+    demoOrigin=null;lastRunList=null;openMsg('');render();
+    if(restoreFocus)el('demo').focus({preventScroll:true});
+    if(mode==='live')void refresh();
   });
   el('pause').addEventListener('click',()=>{render();demoPaused=!demoPaused;render();});
-  el('live').addEventListener('click',()=>{if(!loopback)return;++fileRequest;imported=null;openMsg('');mode='live';runOverride='';replay=null;render();void refresh();});
+  el('live').addEventListener('click',()=>{if(!loopback||mode!=='file')return;++fileRequest;imported=null;replaySource=null;openMsg('');mode='live';runOverride='';replay=null;render();void refresh();});
   el('run').addEventListener('change',()=>{runOverride=el('run').value;replay=null;render();});
   el('replay-exit').addEventListener('click',()=>{replay=null;render();(replaySource?.()??el(view==='terminal'?'view-terminal':'filter')).focus();replaySource=null;});
   el('filter').addEventListener('change',render);

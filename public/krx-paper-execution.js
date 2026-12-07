@@ -63,6 +63,9 @@ export function rebalanceKrxPaper(book,weights,frame,config,{reason='decision',d
   if(!Number.isSafeInteger(equity)||equity<0) throw Error('모의 평가액이 정수 원화 계산 범위를 벗어났습니다.');
   const cashFloor=Math.ceil(equity*.20);
   const targets=new Map(relevant.map(s=>[s,Math.floor(equity*(weights.get(s)||0)/10000/quotes[s].open)]));
+  // Initial equity earmarked for stock is not a confirmed cash allocation.
+  // If every positive weight rounds below one share, keep the intent pending.
+  if(reason==='initial'&&!book.positions.size&&relevant.every(s=>targets.get(s)===0)) return 'unfilled';
   const perFill=(s,n)=>{
     const buy=n>0, ref=quotes[s].open;
     const fillPrice=buy?Math.ceil(ref*(10000+config.slippageBps)/10000):

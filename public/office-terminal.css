@@ -59,3 +59,9 @@
 .office-record-sheet :is(button,select){min-height:44px}
 @media(max-width:650px){.office-view-bar{gap:4px}.office-view-tabs button,.office-controls button,.office-record-tools summary{font-size:.75rem;padding-inline:.42rem}.office-intro>div{flex:1 1 220px}.office-intro .office-badge{margin:0}.office-floor>.office-panel-head{padding:8px 10px 0}.office-panel-head{margin-bottom:7px}}
 @media(max-width:360px){.office-view-bar{column-gap:3px}.office-view-tabs button,.office-controls button,.office-record-tools summary{font-size:.72rem;padding-inline:.32rem}}
+
+@media(max-width:500px){
+  /* Let an enlarged unbroken KST time set its own minimum column width. */
+  .office-terminal-signals table{table-layout:auto}
+  .office-terminal-filters select{min-width:0}
+}

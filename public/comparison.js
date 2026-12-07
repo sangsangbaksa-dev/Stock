@@ -153,13 +153,18 @@ function runKoreanComparison(input,expectedSymbols) {
   const asOf=books.ai.history.at(-1)?.t??null;
   const {drawdowns,...intrabar}=intrabarTracker.result();
   const strategies=Object.fromEntries(names.filter(n=>n!=='noDebate'||completeComparison&&pairedRounds>0).map(name=>{
-    const b=books[name],equity=b.history.at(-1)?.value??null;
+    const b=books[name],last=b.history.at(-1);
+    // Every book starts in cash; its first real buy may be an initial or a
+    // discretionary fill. Cash observations at or before that buy never priced
+    // the shares. Once valued, keep that dated stock mark through later gaps.
+    const firstBuy=b.fills.find(fill=>fill.side==='buy');
+    const equity=last&&(!firstBuy||time(last.t)>time(firstBuy.at))?last.value:null;
     const positions=Object.fromEntries([...b.positions].map(([s,n])=>{
       const current=b.markedPositions.get(s);
       return [s,current?.units===n&&b.fills.every(f=>f.symbol!==s||time(f.at)<=time(asOf))?current:{units:n,mark:null,at:null}];
     }));
     return [name,{equity,cash:b.cash,positions,markedCash:b.markedCash,netReturn:equity===null?null:equity/capital-1,
-      drawdown:equity===null?null:b.drawdown,intrabarDrawdown:drawdowns?.[name]??null,cost:b.cost,history:b.history,fills:b.fills,notional:b.notional,
+      drawdown:equity===null?null:b.drawdown,intrabarDrawdown:equity===null?null:drawdowns?.[name]??null,cost:b.cost,history:b.history,fills:b.fills,notional:b.notional,
       valuationCurrent:asOf===new Date(cutoff).toISOString(),reconciled:reconcileKrxPaper(b,capital)}];
   }));
   return {market:'KRX',initialCapital:capital,startedAt:new Date(records[0].open).toISOString(),asOf,
