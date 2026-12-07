@@ -196,7 +196,7 @@ npm run kr:schedule -- --day
 ```
 
 
-[운영 → 터미널 점검 상태](/?view=ops)의 `scheduler-status.json`은 마지막 예약 기록, `scheduler/day-report.json`은 장중 회차별 누락과 저장 결과다. 자동 점검 전체(`auto-status.json`), 지정 파일 처리(`auto-provided-status.json`), 모의 5거래일 상태는 따로 읽는다. 예정 회차나 성공한 실행기 종료만으로 시세·모델·모의 검증을 확인했다고 보지 않는다. [검토권 기록](https://github.com/sangsangbaksa-dev/Stock/blob/main/docs/krx-budget-receipt.md)은 운영 화면에서 확인용 JSON만 열며 카드나 탭을 닫으면 사라진다. 실제 호출 횟수나 청구량은 아니다. 브라우저는 Windows PC를 실시간 확인하지 않는다. 날짜별 보고서가 갱신되지 않았거나 손상되면 `npm run kr:schedule -- --repair-day YYYY-MM-DD`로 이미 저장된 회차에서 보고서만 다시 만든다. 이 명령으로 새 예약·시세 조회·모델 호출이 생기지 않는다. [자세한 설정](https://github.com/sangsangbaksa-dev/Stock/blob/main/docs/krx-windows-automation.md)
+[운영 → 터미널 점검 상태](/?view=ops)의 `scheduler-status.json`은 마지막 예약 기록, `scheduler/day-report.json`은 장중 회차별 누락과 저장 결과다. 자동 점검 전체(`auto-status.json`), 지정 파일 처리(`auto-provided-status.json`), 모의 5거래일 상태는 따로 읽는다. 예정 회차나 성공한 실행기 종료만으로 시세·모델·모의 검증을 확인했다고 보지 않는다. 전송 여부가 불확실한 회차를 자동으로 다시 요청하지 않는다. 응답을 저장하기 전에 중단되면 제공자의 실제 처리·사용량은 확인 불가다. [검토권 기록](https://github.com/sangsangbaksa-dev/Stock/blob/main/docs/krx-budget-receipt.md)은 운영 화면에서 확인용 JSON만 열며 카드나 탭을 닫으면 사라진다. 실제 호출 횟수나 청구량은 아니다. 브라우저는 Windows PC를 실시간 확인하지 않는다. 날짜별 보고서가 갱신되지 않았거나 손상되면 `npm run kr:schedule -- --repair-day YYYY-MM-DD`로 이미 저장된 회차에서 보고서만 다시 만든다. 이 명령으로 새 예약·시세 조회·모델 호출이 생기지 않는다. [자세한 설정](https://github.com/sangsangbaksa-dev/Stock/blob/main/docs/krx-windows-automation.md)
 
 일반은 npm run kr:claim -- full 점검파일.json, 긴급은 npm run kr:claim -- urgent 점검파일.json을 실행한다. claimed일 때만 반환된 symbols를 모델에 보낸다. 수동 긴급은 모델을 실제로 부르기 직전에 npm run kr:start -- 검토권ID 점검파일.json을 실행해 started인지 확인한다. 시작하지 않은 예약은 제한 시간 뒤 신호를 재배정할 수 있지만, 이미 시작했거나 호출 여부를 모르면 자동으로 다시 부르지 않는다.
 
@@ -327,7 +327,7 @@ npm run kr:command -- --clear
 
 ### 일반 심층 검토의 단계별 종료 조건
 
-1. **보유 확인 → 검토권:** `npm run kr:claim -- full "점검파일.json"`이 `claimed`를 반환해야 한다. `claimId`, `symbols`, `maxDebates`, `screening`의 허용 범위를 다음 단계에 넘긴다. 발급 실패나 만료는 건너뛰는 이유로 기록하고 종료한다.
+1. **보유 확인 → 검토권:** `npm run kr:claim -- full "점검파일.json"`이 `claimed`를 반환해야 한다. `claimId`, `symbols`, `maxDebates`, `screening`의 허용 범위를 다음 단계에 넘긴다. 동결한 가격과 같은 종목의 공식 공시를 함께 확인한 후보가 없으면 모델 실행 없이 유지하고 검토권도 예약하지 않는다. 발급 실패나 만료는 건너뛰는 이유로 기록하고 종료한다.
 2. **선별 → 두 토론 → 세 배심:** 0종목이면 유지하고 종료한다. 논의 대상에는 동일한 동결 시세·비용·공시를 주고, 증거·위험·반론 배심의 의견은 각자 받는다. 같은 방향의 적격 배심 의견 2개와 시세에 더해 해당 종목의 OpenDART 공식 공시가 없으면 일반 비중을 바꾸지 않는다.
 3. **Fable 전 비중 범위 확인:** 위험 배심의 매수 동의만으로 일반 모의 확대나 신규 편입을 확정할 수 없다. 같은 점검·검토권의 확대 범위를 운영자가 대화형 터미널에서 `npm run kr:approve-scale -- "점검파일.json" "승인정보.json"`으로 확인한 기록이 없으면 **확대하지 않고 유지**한다. 에이전트는 이 기록을 대신 만들거나 확인 문구를 입력하지 않는다. 기존에 기록한 확인도 다른 검토권에는 쓸 수 없다.
 4. **Fable → 로컬 검산 → 기록:** 변경에 필요한 조건과 사용량이 남았을 때만 Fable을 호출한다. `npm run kr:validate -- "결과.json" "점검파일.json"` 실패 시 이전 원장을 유지한다. 요약에는 실제로 실행한 역할과 유지·생략·검산 실패 사유만 표시하며 계획에서 실행을 추정하지 않는다.
@@ -348,9 +348,9 @@ npm run kr:command -- --clear
 
 위 메뉴의 [3D 사무실](/office.html)은 **공개 데모**입니다. 예시 재생은 실제 Claude 활동이나 시세를 뜻하지 않습니다. 실시간 화면은 Claude가 켜져 있는 컴퓨터에서만 엽니다.
 
-**회사 전체**에서 세 층을 보고, **사장 1인칭**으로 걸어 다닐 수 있습니다. PC는 WASD·방향키·Space(점프)·Esc(나가기), 모바일은 화면의 이동·점프 버튼을 사용합니다. 모니터에는 역할과 최근 활동 신호가 표시됩니다. 전체 봇·DM·채팅방의 예시 대화는 모의이며, 작성한 메모는 이 탭에만 남고 Claude에게 전송되지 않습니다.
+**회사 전체**에서 세 층과 사옥 바깥을 보고, **사장 1인칭**으로 로비와 내부를 걸어 다닐 수 있습니다. **휴식 연출**을 켜면 자리에서 쉬는 동작을 볼 수 있지만, 이 동작은 Claude 작업 기록이 아닙니다. 불러오기 실패 또는 데이터 절약·동작 줄이기 설정에서는 **기본 보기**로 전환할 수 있습니다. PC는 WASD·방향키·Space(점프)·Esc(나가기), 모바일은 화면의 이동·점프 버튼을 사용합니다. 모니터에는 역할과 최근 활동 신호가 표시됩니다. 전체 봇·DM·채팅방의 예시 대화는 모의이며, 작성한 메모는 이 탭에만 남고 Claude에게 전송되지 않습니다.
 
-1. Stock 폴더에서 본인 구독으로 공식 Claude Code에 로그인합니다. 이 기능은 별도 모델 API나 API 키를 쓰지 않습니다.
+1. Stock 폴더에서 본인 구독으로 공식 Claude Code에 로그인합니다. 이 작업 신호 표시에는 별도 모델 API나 API 키가 필요하지 않습니다.
 2. `node scripts/krx-office.mjs --settings`로 확인한 후크를 프로젝트의 `.claude/settings.local.json`에 병합합니다. 기존 설정을 덮어쓰지 마세요.
 3. 첫 터미널에서 `npm run kr:office`를 실행하고 같은 PC의 브라우저에 `http://127.0.0.1:4397/office.html`을 입력합니다.
 4. 두 번째 터미널에서 `claude --agent krx-review-coordinator`를 실행합니다. 화면에는 수신이 확인된 시작·작업·인계·종료·오류만 보입니다. 프롬프트·답변·계좌 자료는 보내지 않습니다. 연결되지 않았거나 오래된 기록은 현재 활동과 구분됩니다.
@@ -358,6 +358,10 @@ npm run kr:command -- --clear
 기존 예약 관찰의 상태도 보려면 그 실행 환경에 `MARKET_DESK_OFFICE_ENABLED=true`를 선택적으로 추가합니다. 실제 프로세스 시작과 이후 확인된 종결·오류만 표시하며, 예약이나 모델 호출을 새로 켜지는 않습니다.
 
 `node scripts/krx-office.mjs --check`로 로컬 후크 설정과 최근 신호만 확인할 수 있습니다. Claude를 호출하거나 구독 정보를 확인하는 명령이 아닙니다.
+
+### 같은 PC에서 로비 입장 확인
+
+입장 기록은 기본적으로 꺼져 있습니다. 로컬 모드를 켠 뒤 로비 버튼을 누를 때만 같은 PC에서 입장 시각을 남깁니다. 공개 페이지 방문이나 새로고침은 입장으로 기록하지 않습니다. Claude Desktop은 연결 설정 후 최신 입장을 읽을 수 있지만, 입장이 새 채팅을 자동으로 시작하지는 않습니다. Haiku 인사는 별도 설정과 API 키가 필요한 선택 기능으로, Claude 구독과 별도 요금이 적용될 수 있습니다. [설정과 과금 범위](https://github.com/sangsangbaksa-dev/Stock/blob/main/docs/krx-office-presence.md).
 
 [설정·개인정보·중단 방법](https://github.com/sangsangbaksa-dev/Stock/blob/main/docs/krx-office.md) · [주식 자동화 도구 13개 비교](https://github.com/sangsangbaksa-dev/Stock/blob/main/docs/krx-automation-benchmarks.md)
 
