@@ -41,7 +41,7 @@ def build_lounge(level, *, slab, wall_rect, floor_rect, face, rod, oval, details
     # Booth and coffee table occupy the former sofa and table rectangles. The
     # rest of the research studio keeps its sightlines and east/west movement.
     floor_rect("Break lounge / wool inset", -3.29, .018, 1.95, 3.32, 2.25, "sage")
-    slab("Break lounge / oak seat base", -4.09, .11, 2.57, 1.63, .29, .69, "oak")
+    slab("Break lounge / oak seat base", -4.09, .026, 2.57, 1.63, .374, .69, "oak")
     slab("Break lounge / deep indigo bench", -4.09, .39, 2.54, 1.66, .135, .66, "blue", .05)
     slab("Break lounge / upholstered back", -4.09, .51, 2.833, 1.64, .484, .124, "blue")
     for x, material in [(-4.47, "aqua"), (-3.73, "glass")]:
@@ -64,7 +64,11 @@ def build_lounge(level, *, slab, wall_rect, floor_rect, face, rod, oval, details
     oval("Pantry / blue water reservoir", -1.88, .952, 2.62, .303, .35, .303, "aqua", 6)
     floor_rect("Pantry / water reservoir cap", -1.88, 1.303, 2.62, .117, .115, "glass")
 
-    slab("Pantry / wall-mounted day lockers", -2.67, 1.287, 2.937, .916, .449, .26, "blue")
+    # The upper cabinet is a freestanding hutch, visibly supported above the
+    # worktop. Avoid a floating cabinet where there is no actual wall.
+    for x in (-3.10, -2.24):
+        slab("Pantry / locker hutch support", x, .964, 2.891, .044, .336, .050, "ink")
+    slab("Pantry / day locker hutch", -2.67, 1.287, 2.937, .916, .449, .26, "blue")
     for i, x in enumerate((-2.99, -2.78, -2.57, -2.36)):
         for y in (1.303, 1.520):
             panel("Pantry / locker door", x, y, 2.806, .178, .198,
