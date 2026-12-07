@@ -137,3 +137,64 @@ test('WebGL directory ink is readable on both faces, hides behind real walls and
   assert.equal(result.threeSigns.signTextureUploads,1);assert.equal(result.threeSigns.lastSignDraws,1);
   assert.equal(result.glError,0);
 });
+
+// Regeneration (development only, not a production font request):
+// Set MARKET_DESK_PLAYWRIGHT_MODULE and MARKET_DESK_CHROMIUM as for the
+// graphics tests, install upstream Noto Sans CJK KR (SIL OFL 1.1), then run
+// MARKET_DESK_REGENERATE_OFFICE_ATLAS=/tmp/office-art.txt node --test \
+//   --test-name-pattern="rebuild baked directory artwork" test/office-blender-gpu.test.js
+// Replace SIGN_RLE_SIZE and SIGN_ART in the module with the result; run the
+// framebuffer tests. Chromium/FreeType versions can change antialias samples.
+const regenerate=process.env.MARKET_DESK_REGENERATE_OFFICE_ATLAS;
+test('rebuild baked directory artwork',{skip:!driver||!regenerate,timeout:45_000},async t=>{
+  const {page}=await openTestCanvas(t);
+  const runs=await page.evaluate(()=>{
+    const c=document.createElement('canvas');c.width=512;c.height=256;const ctx=c.getContext('2d');
+    const names=[['운영 관제','OPERATIONS'],['리서치 스튜디오','RESEARCH'],['의사결정실','BOARDROOM']];
+    for(const [i,[ko,en]] of names.entries())for(const east of ['→','←']){
+      ctx.setTransform(244/220,0,0,64/39,east==='→'?6:262,6+i*80);
+      ctx.fillStyle='#e8bb73';ctx.fillRect(0,0,3,39);
+      ctx.font='700 18px "Noto Sans CJK KR",sans-serif';ctx.fillText('0'+(i+1),9,25);
+      ctx.fillStyle='#eef0dd';ctx.font='650 12px "Noto Sans CJK KR",sans-serif';ctx.fillText(ko,40,16,91);
+      ctx.fillStyle='#c7d5c7';ctx.font='600 9px "Noto Sans CJK KR",sans-serif';ctx.fillText(en,40,29,91);
+      ctx.fillStyle='#f4dfac';ctx.font='600 12px "Noto Sans CJK KR",sans-serif';ctx.fillText('계단·승강기 '+east,135,24,81);
+    }
+    const palette=[[232,187,115],[238,240,221],[199,213,199],[244,223,172]];
+    const pix=ctx.getImageData(0,0,c.width,c.height).data,pairs=[];let previous=0,run=0;
+    for(let i=0;i<pix.length;i+=4){
+      const a=Math.round(pix[i+3]/17);let n=0,distance=Infinity;
+      if(a)for(const [j,[r,g,b]] of palette.entries()){
+        const d=(pix[i]-r)**2+(pix[i+1]-g)**2+(pix[i+2]-b)**2;
+        if(d<distance){distance=d;n=j;}
+      }
+      const token=n*16+a;
+      if(run===255||token!==previous){if(run)pairs.push(run,previous);run=0;previous=token;}
+      run++;
+    }
+    if(run)pairs.push(run,previous);
+    return pairs;
+  });
+  const lookup=new Map(),out=[],literals=[];let i=0;
+  const key=p=>runs[p]*65536+runs[p+1]*256+runs[p+2];
+  const flush=()=>{if(literals.length)out.push(literals.length,...literals.splice(0));};
+  while(i<runs.length){
+    let match=0,last=0;
+    const known=i+3<runs.length?lookup.get(key(i))??[]:[];
+    for(let k=known.length-1;k>=0;k--){
+      const j=known[k];if(i-j>65535)break;
+      let n=3;while(n<130&&i+n<runs.length&&runs[j+n]===runs[i+n])n++;
+      if(n>match){match=n;last=j;}if(n===130)break;
+    }
+    let advance=1;
+    if(match>=4){flush();out.push(128|(match-3),(i-last)&255,(i-last)>>8);advance=match;}
+    else {literals.push(runs[i]);if(literals.length===127)flush();}
+    for(let j=i;j<i+advance&&j+3<runs.length;j++){
+      const k=key(j),history=lookup.get(k)??[];history.push(j);if(history.length>128)history.shift();lookup.set(k,history);
+    }
+    i+=advance;
+  }
+  flush();
+  const b=Buffer.from(out).toString('base64').match(/.{1,112}/g);
+  const {writeFile}=await import('node:fs/promises');
+  await writeFile(regenerate,[String(runs.length),...b.map(line=>"  '"+line+"',"),''].join('\n'),{flag:'wx'});
+});
