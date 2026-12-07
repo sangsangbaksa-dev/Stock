@@ -113,7 +113,7 @@ const createBook=initial=>({cash:initial,positions:new Map(),marks:new Map(),cos
   current:initial,peak:initial,drawdown:0,blocked:0,partial:0,unmarked:0,paused:false,markedAt:null,
   stockWeightSum:0,zeroStockCloses:0});
 
-function action(book,weights,session,row,config,signalDate,signalUniverse,stress) {
+function action(book,weights,session,row,config,signalDate,stress) {
   if(book.paused) return;
   const relevant=[...new Set([...book.positions.keys(),...weights.keys()])];
   // An unresolved action on a held name can break valuation. An action on
@@ -126,7 +126,9 @@ function action(book,weights,session,row,config,signalDate,signalUniverse,stress
   const result=rebalanceKrxPaper(book,weights,{open:session.open,quotes:row.quotes},{
     ...config,feeBps:config.feeBps*multiplier,slippageBps:config.slippageBps*multiplier,
     sellTaxBps:Object.fromEntries(relevant.map(s=>[s,row.universe[s].sellTaxBps*multiplier])),
-    sectors:new Map(relevant.map(s=>[s,cleanIndustryLabel((signalUniverse[s]??row.universe[s]).sector).toLowerCase()])),
+    // The target basket is already frozen at the previous close. Apply the
+    // opening roster only as an entry constraint, including to surviving holdings.
+    sectors:new Map(relevant.map(s=>[s,cleanIndustryLabel(row.universe[s].sector).toLowerCase()])),
   },{reason:'decision',decisionAt:krxReplaySession(dayStamp(signalDate),config.calendar).close});
   if(result==='missing'||result==='unfilled') book.blocked++;
   if(result==='partial') book.partial++;
@@ -179,10 +181,10 @@ export function compareKrxResearch(input,{asOf=Date.now()}={}) {
         const matched=basket(data.ranked,false,filtered.size);
         for(const n of [1,2]){
           const base=books['fixed-'+n];
-          if(totalRounds===1) action(base,momentum,session,row,config,signal.date,signal.universe,n===2);
-          action(books['momentum-'+n],momentum,session,row,config,signal.date,signal.universe,n===2);
-          action(books['matched-'+n],matched,session,row,config,signal.date,signal.universe,n===2);
-          action(books['filtered-'+n],filtered,session,row,config,signal.date,signal.universe,n===2);
+          if(totalRounds===1) action(base,momentum,session,row,config,signal.date,n===2);
+          action(books['momentum-'+n],momentum,session,row,config,signal.date,n===2);
+          action(books['matched-'+n],matched,session,row,config,signal.date,n===2);
+          action(books['filtered-'+n],filtered,session,row,config,signal.date,n===2);
         }
       }
     }

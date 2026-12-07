@@ -64,3 +64,23 @@ test('Pages retains generated guide bookmarks, not unrelated data',()=>{
   assert.equal(pagesMoveTarget('https://example.github.io/Stock/desk.html?view=guide'+fragment),origin+'?view=guide'+fragment);
   assert.equal(pagesMoveTarget('https://example.github.io/Stock/guide.html#guide-section-%ZZ'),origin+'?view=guide');
 });
+
+test('every office stylesheet and its direct/transitive application modules are required for handoff',async()=>{
+  const office=['office.css','office-scene.css','office-chat.css','office-terminal.css',
+    'office.js','office-scene.js','office-chat.js','office-terminal.js','office-state.js','krx-review-roles.js'];
+  const byPath=new Map(canonicalFiles);
+  const source=new Map(await Promise.all(canonicalFiles.map(async([path,file])=>
+    [path,await readFile(new URL('../public/'+file,import.meta.url))])));
+  const fixture=(href,stale)=>{
+    const path=href.slice(prod.length);
+    return new Response(path===stale?'stale office asset':source.get(path));
+  };
+  assert.equal((await inspectCanonical(fixture)).ready,true);
+  for(const item of office){
+    const path='/'+item;
+    assert.equal(byPath.get(path),item,`missing canonical check for ${item}`);
+    const result=await inspectCanonical(href=>fixture(href,path));
+    assert.equal(result.ready,false,`accepted old ${item}`);
+    assert.deepEqual(result.checks.filter(r=>r.status!=='match'),[{path,status:'mismatch'}]);
+  }
+});

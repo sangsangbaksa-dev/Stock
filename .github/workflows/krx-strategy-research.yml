@@ -6,6 +6,7 @@ on:
       - 'public/krx-paper-execution.js'
       - 'scripts/krx-strategy-research.mjs'
       - 'test/krx-strategy-research.test.js'
+      - 'test/krx-research-execution-sector.test.js'
       - '.github/workflows/krx-strategy-research.yml'
   push:
     branches: [main]
@@ -14,6 +15,7 @@ on:
       - 'public/krx-paper-execution.js'
       - 'scripts/krx-strategy-research.mjs'
       - 'test/krx-strategy-research.test.js'
+      - 'test/krx-research-execution-sector.test.js'
       - '.github/workflows/krx-strategy-research.yml'
 permissions:
   contents: read
@@ -31,4 +33,4 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-      - run: node --test test/krx-strategy-research.test.js
+      - run: node --test test/krx-strategy-research.test.js test/krx-research-execution-sector.test.js
