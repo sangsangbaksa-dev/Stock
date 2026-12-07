@@ -62,6 +62,9 @@ test('only a committed, trusted local lobby entry can request a greeting', {skip
     const f=await open(local);
     try{
       const {page,entry,calls}=f,status=page.locator('#office-presence-status');
+      const desktop=page.getByText('Claude Desktop에서 열기',{exact:true});
+      assert.ok(await desktop.isHidden());
+      assert.equal(await desktop.getAttribute('href'),null);
       assert.equal(calls.length,0);
       assert.equal(f.arrivalAssets.length,1);
       await page.getByRole('button',{name:'장식 이동',exact:true}).click();
@@ -87,6 +90,27 @@ test('only a committed, trusted local lobby entry can request a greeting', {skip
       await status.waitFor({state:'visible'});
       assert.equal(await status.textContent(),'로비 인사 · 어서 오세요. <b>로비</b>');
       assert.equal(await status.locator('b').count(),0);
+      assert.ok(await desktop.isVisible());
+      const url=new URL(await desktop.getAttribute('href'));
+      assert.equal(url.protocol,'claude:');
+      assert.equal(url.host,'claude.ai');
+      assert.equal(url.pathname,'/new');
+      assert.deepEqual([...url.searchParams.keys()],['q']);
+      assert.match(url.searchParams.get('q'),/^office_latest_arrival 연결 도구/);
+      assert.doesNotMatch(url.href,/어서|2026-12|127\.0\.0\.1/);
+      await page.evaluate(()=>{
+        window.handoffClicks=[];
+        document.addEventListener('click',e=>{
+          if(e.target?.getAttribute('href')?.startsWith('claude://')){
+            window.handoffClicks.push([e.isTrusted,e.defaultPrevented]);
+            e.preventDefault();  // Never launch an external app from the fixture.
+          }
+        });
+      });
+      await desktop.evaluate(link=>link.click());
+      await desktop.click();
+      assert.deepEqual(await page.evaluate(()=>window.handoffClicks),[[false,true],[true,false]]);
+      assert.equal(calls.length,3);
       assert.deepEqual(calls.map(c=>[c.method,c.body]),[['GET',null],['GET',null],['POST','{"event":"lobby-enter"}']]);
       assert.equal(calls[2].headers['content-type'],'application/json');
       assert.equal(calls[2].headers.cookie,undefined);
@@ -96,6 +120,8 @@ test('only a committed, trusted local lobby entry can request a greeting', {skip
       await page.getByRole('button',{name:'데모 재생',exact:true}).click();
       await f.reset();await entry.click();
       assert.ok(await status.isHidden());
+      assert.ok(await desktop.isHidden());
+      assert.equal(await desktop.getAttribute('href'),null);
       await page.locator('#office-file').setInputFiles({name:'record.json',mimeType:'application/json',
         buffer:Buffer.from(JSON.stringify({version:1,kind:'market-desk-office-replay',recordedAt:at,
           events:[{at,role:'session',kind:'start',run:'run-1'}]}))});
@@ -113,6 +139,7 @@ test('only a committed, trusted local lobby entry can request a greeting', {skip
       assert.deepEqual(f.calls,[]);
       assert.deepEqual(f.arrivalAssets,[]);
       assert.equal(await f.page.locator('#office-presence-status').count(),0);
+      assert.equal(await f.page.locator('a[href^="claude:"]').count(),0);
       assert.deepEqual(f.errors,[]);
     }finally{await f.context.close();}
   });
