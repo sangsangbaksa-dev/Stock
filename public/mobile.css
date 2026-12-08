@@ -19,16 +19,10 @@ pre{max-width:100%;overflow-x:auto}
   /* 노치·홈 인디케이터 영역 피하기 */
   body{padding-left:env(safe-area-inset-left);padding-right:env(safe-area-inset-right);padding-bottom:env(safe-area-inset-bottom)}
 
-  /* 상단 메뉴: 2줄로 쪼개지던 격자 대신 한 줄 가로 스크롤 */
-  .desk-page .mast.desk-mast{height:auto;flex-wrap:wrap;row-gap:0;padding-top:10px}
-  :is(.desk-nav,.product-nav){display:flex!important;flex-wrap:nowrap;gap:2px;overflow-x:auto;overscroll-behavior-x:contain;scroll-snap-type:x proximity;scrollbar-width:none;
-    -webkit-mask-image:linear-gradient(90deg,#000 88%,transparent);mask-image:linear-gradient(90deg,#000 88%,transparent)}
-  .desk-nav{width:100%}
-  :is(.desk-nav,.product-nav)::-webkit-scrollbar,.desk-section-nav::-webkit-scrollbar{display:none}
-  :is(.desk-nav,.product-nav) a{flex:0 0 auto;scroll-snap-align:start;padding-inline:12px!important;font-size:14px!important}
-  .desk-nav a[aria-current]{box-shadow:inset 0 -2px #c6de9a}
-  .desk-section-nav:not([hidden]){flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}
-  .desk-section-nav a{flex:0 0 auto;font-size:13px}
+  /* 상단·하단 탭 메뉴 배치는 ds.css(디자인 개편)가 맡는다. 여기선 보조 메뉴만 가로 스크롤 */
+  .desk-subnav,.desk-section-nav:not([hidden]){flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}
+  :is(.desk-subnav,.desk-section-nav)::-webkit-scrollbar{display:none}
+  :is(.desk-subnav,.desk-section-nav) a{flex:0 0 auto}
 
   /* 대시보드 첫 화면: 큰 제목을 줄이고 손익 숫자를 첫 화면 안으로 */
   .desk-page .hero{padding:18px 0 14px;gap:10px}
@@ -47,7 +41,8 @@ pre{max-width:100%;overflow-x:auto}
   /* 손가락으로 누르기 쉬운 크기, iOS 입력 확대 방지 */
   :where(button,.button,select,input:not([type=checkbox]):not([type=radio]),summary,label.import-button){min-height:44px}
   :where(input,select,textarea){font-size:16px!important}
-  .switch button{min-width:44px}
+  .desk-page .switch button{min-width:44px;min-height:44px}
+  .research-page details>summary{min-height:44px}
   summary{display:flex;align-items:center}
 
   .mast .brand{min-height:44px}

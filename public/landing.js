@@ -26,3 +26,16 @@ if(typeof document!=='undefined'){
     mountOfficeOrbit(host,{preferences:{speed:'fast'}});
   }).catch(()=>{host.textContent='클로드 코드 리서치 관제';});
 }
+
+// Rendered images are optional: keep the framed backdrop when a file is absent.
+if(typeof document!=='undefined'){
+  const watch=(img,host)=>{
+    if(!img||!host)return;
+    const missing=()=>{host.dataset.state='missing';};
+    if(img.complete&&!img.naturalWidth)missing();
+    else img.addEventListener('error',missing,{once:true});
+  };
+  const figure=document.querySelector('[data-hero-visual]');
+  watch(figure?.querySelector('img'),figure);
+  for(const icon of document.querySelectorAll('.section-icon'))watch(icon.querySelector('img'),icon);
+}

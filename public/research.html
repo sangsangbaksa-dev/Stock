@@ -6,16 +6,36 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; worker-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'">
 <title>전략 실험실 · Market Desk</title>
 <link rel="stylesheet" href="/research.css">
+<link rel="stylesheet" href="/ds.css">
 <link rel="stylesheet" href="/mobile.css">
 <script type="module" src="/research.js"></script>
 </head>
-<body>
+<body class="research-page">
 <a class="skip" href="#research-main">본문으로 건너뛰기</a>
-<header class="mast"><nav aria-label="실험실 메뉴"><a class="brand" href="/?view=overview">MARKET DESK</a><a href="/?view=guide">운영 지침</a></nav></header>
+<header class="site-head">
+  <div class="wrap head-inner">
+    <a class="wordmark" href="/">
+      <svg viewBox="0 0 30 28" width="26" height="24" aria-hidden="true"><path d="m3 23 4-9h4l-4 9zm7 0 6-15h4l-6 15zm7 0 8-21h4l-8 21z" fill="currentColor"/></svg>
+      <span>MARKET DESK</span>
+    </a>
+    <nav class="product-nav" aria-label="데스크 메뉴">
+    <a href="/?view=overview">운용 현황</a>
+    <a href="/?view=universe">종목 검색</a>
+    <a href="/?view=portfolio">투자 기록</a>
+    <a class="is-active" href="/?view=comparison">전략 연구</a>
+    <a href="/?view=flow">에이전트</a>
+    <a href="/office.html">3D 사무실</a>
+    <a href="/?view=guide">운영·지침</a>
+    </nav>
+    <a class="ds-btn head-action" data-variant="primary" href="/?view=overview">데스크 열기 <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M4 12 12 4m-6 0h6v6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></a>
+  </div>
+</header>
 <main id="research-main">
-  <p class="eyebrow">리서치 / 모의 전용</p>
+  <header class="page-intro">
+  <p class="eyebrow"><a href="/?view=comparison">전략 연구</a> <span aria-hidden="true">/</span> 모의 전용</p>
   <h1>전략 실험실</h1>
   <p class="lead">종목을 고르는 네 가지 방법을 같은 기간과 비용으로 비교합니다. 거래비용이 두 배가 되어도 결과가 유지되는지 확인하세요.</p>
+  </header>
   <section class="setup" aria-labelledby="input-heading">
     <h2 id="input-heading">비교에 사용할 자료</h2>
     <p>과거 시세 JSON은 이 탭에서만 계산합니다. 파일은 서버로 전송하거나 저장하지 않습니다. 계좌 정보나 인증키를 넣지 마세요.</p>
