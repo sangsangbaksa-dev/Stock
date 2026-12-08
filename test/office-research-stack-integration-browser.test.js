@@ -28,7 +28,7 @@ test('the real entry point keeps the research visual and evidence separate from 
       await page.goto('https://office.test/office.html?view=stack');
       const region=page.locator('#office-stack');
       await region.getByRole('button',{name:'3D 궤도',exact:true}).first().waitFor();
-      assert.equal(await page.getByRole('button',{name:'리서치 관제',exact:true}).getAttribute('aria-pressed'),'true');
+      assert.equal(await page.locator('#office-facility-room').textContent(),'2F / 리서치 관제');
       assert.equal(wanted.includes('office-blender-model.json'),false,'research-only visit does not mount the architectural model');
       assert.equal(wanted.includes('office-orbit.js'),false,'2D research opens without a 3D scene');
       assert.match(await region.innerText(),/TradingAgents/);
@@ -44,7 +44,9 @@ test('the real entry point keeps the research visual and evidence separate from 
       assert.ok(wanted.includes('office-orbit.js'));
       assert.match(await region.innerText(),/TradingAgents/);
       assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
-      await page.getByRole('button',{name:'2D 배치도',exact:true}).click();
+      await page.locator('#office-facility-close').click();
+      await page.locator('.office-building-directory summary').click();
+      await page.locator('#office-view-plan').click();
       await page.locator('#office-plan svg').waitFor();
       assert.equal(await region.isVisible(),false);
       assert.deepEqual(unwanted,[]);assert.deepEqual(errors,[]);

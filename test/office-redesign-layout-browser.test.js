@@ -29,10 +29,12 @@ test('the headquarters prioritizes the viewport and keeps activity distinct from
       else assert.ok(a.width>b.width*2.3&&b.x>=a.x+a.width,'the viewport is the primary desktop panel');
       assert.ok(a.y<height*.48,'the office must appear on the first screen');
       assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
-      const terminal=page.getByRole('button',{name:'분석 터미널',exact:true});
+      await page.locator('.office-building-directory summary').click();
+      const terminal=page.locator('#office-view-terminal');
       await terminal.focus();
       await page.keyboard.press('Enter');
-      assert.equal(await terminal.getAttribute('aria-pressed'),'true');
+      assert.ok(await page.locator('#office-terminal').isVisible());
+      assert.ok(await page.locator('#office-facility-close').evaluate(n=>n===document.activeElement));
       assert.equal(await stage.isVisible(),false);
     }finally{await page.close();}
   });

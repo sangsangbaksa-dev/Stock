@@ -135,3 +135,5 @@
 .md-at-entry-action:hover{background:#31483c}
 .md-at-entry-action:focus-visible{outline:2px solid #ffe5ad;outline-offset:2px}
 @media(max-width:480px){.md-at-entry-action{top:37px;right:6px}}
+
+.md-at-plan .plan-console{fill:#c48a45;stroke:#ecd3a8;stroke-width:.045}

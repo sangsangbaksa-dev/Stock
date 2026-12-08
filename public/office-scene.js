@@ -743,7 +743,7 @@ function makeWalkPlan(doc){
       const furniture=[[-.27,1.63,2.71,.88],[.46,2.07,.22,1.61],[1.07,1.73,2.57,1.14]][floor-1];
       const [x,z,w,d]=furniture;
       const k=facilityBase;
-      const consoleMark=svg('rect',{x:k.x-k.w/2,y:k.z-k.d/2,width:k.w,height:k.d,class:'plan-target'});
+      const consoleMark=svg('rect',{x:k.x-k.w/2,y:k.z-k.d/2,width:k.w,height:k.d,class:'plan-console'});
       const hoverText=svg('title');hoverText.textContent=officeFacilityAt(floor).label;consoleMark.append(hoverText);
       features.replaceChildren(svg('rect',{x:x-w/2,y:z-d/2,width:w,height:d,class:'plan-furniture'}),consoleMark);
       desks.replaceChildren(...seats.filter(s=>s.floor===floor).map(s=>svg('rect',{

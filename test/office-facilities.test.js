@@ -35,7 +35,7 @@ test('one headquarters: touch or keyboard opens each physical station and return
         return r.fulfill({body:await readFile(new URL('../public/'+f,import.meta.url)),
           contentType:{js:'text/javascript; charset=utf-8',css:'text/css; charset=utf-8',html:'text/html; charset=utf-8',json:'application/json'}[m]});
       });
-      await p.goto('https://hq.test/office.html'+(renderer==='canvas'?'?renderer=canvas':''));
+      await p.goto('https://hq.test/office.html'+('?renderer='+renderer));
       await p.locator('.md-atelier-stage[data-renderer='+renderer+']').waitFor();
       assert.equal(await p.locator('.office-view-tabs button').count(),1,'three old work tabs are gone');
       const button=name=>p.getByRole('button',{name,exact:true}),stage=p.locator('.md-atelier-stage'),canvas=stage.locator('canvas');
