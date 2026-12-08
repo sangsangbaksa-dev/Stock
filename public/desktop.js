@@ -4,6 +4,7 @@ import {krxSymbol,validateKrxTargets} from './krx-result.js';
 import {normaliseKrxCoverage} from './krx-coverage.js';
 import {krxBarMs} from './trade-case.js';
 import {tradeHurdle} from './krx-hurdle.js';
+import {canonicalIndustryCode,cleanIndustryLabel} from './krx-industry.js';
 
 const iso = value => Number.isFinite(time(value)) ? new Date(time(value)).toISOString() : null;
 const str = (value,length=200) => typeof value==='string' ? value.trim().slice(0,length) : '';
@@ -51,6 +52,8 @@ export function desktopState(input) {
       legacyRiskTarget:korean && row.route==='urgent' && verdict!==null && row.riskReview?.targetBps===undefined,
       jury:jurySummary(row.votes),volume:volumeRatio,
       hurdle:verdict?tradeHurdle(row.tradeCase):null,
+      ...(korean?{sector:cleanIndustryLabel(row.sector),sectorCode:canonicalIndustryCode(row.sectorCode),
+        sectorSource:row.sectorSource==='KRX KIND'?'KRX KIND':null}:{}),
       note:waiting?'뉴스 발표 이후 시세 확인 대기':str(row.reason),
       invalidate:str(row.invalidate),
       sources:(Array.isArray(row.sources)?row.sources:[]).slice(0,5)
