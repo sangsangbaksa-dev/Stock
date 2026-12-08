@@ -18,6 +18,11 @@
   <section class="setup" aria-labelledby="input-heading">
     <h2 id="input-heading">비교에 사용할 자료</h2>
     <p>과거 시세 JSON은 이 탭에서만 계산합니다. 파일은 서버로 전송하거나 저장하지 않습니다. 계좌 정보나 인증키를 넣지 마세요.</p>
+    <div class="exposure-setting">
+      <label for="research-size">종목당 목표 비중</label>
+      <select id="research-size"><option value="800">8% · 기본</option><option value="400">4% · 비중 절반</option></select>
+      <small>같은 파일에서 비중만 바꿔 다시 실행하면, 추세 필터와 투자금 규모의 효과를 나눠 볼 수 있습니다.</small>
+    </div>
     <div class="controls">
       <button id="research-demo" type="button">가상 자료로 체험</button>
       <button id="research-template" type="button">가상 예제 JSON 받기</button>
@@ -52,8 +57,14 @@
     </details>
   </section>
   <details class="method">
+    <summary>X에서 가져온 실험 가설</summary>
+    <p>Argona는 SOL에서 추세 필터를 넣고 매매당 증거금을 줄이자 낙폭이 작아졌다고 보고했습니다. 같은 12개월에 조건을 바꾼 결과이며 독립 검증 자료는 공개되지 않았습니다. 이 실험실은 국내 현물의 종목당 비중을 8%와 4%로 나눠 비용·낙폭·단순 보유 대비 차이를 계산합니다.</p>
+    <p><a href="https://x.com/Argona0x/status/2128113962096935411">SOL 사례 원문</a> · <a href="https://x.com/RohOnChain/status/2120523633093386622">검증 절차 원문</a> · <a href="https://github.com/ranaroussi/quantstats">QuantStats 산식</a></p>
+  </details>
+  <details class="method">
     <summary>비교 기준과 한계</summary>
     <ul>
+      <li>연율 샤프는 매 거래일 비용 차감 수익률의 평균을 표본 표준편차로 나눠 √252를 곱합니다. 무위험 수익률은 0%로 가정하고 종가 누락 또는 변동성 0이면 보류합니다.</li>
       <li><strong>첫 바스켓 보유:</strong> 첫 편입 뒤 계속 보유합니다.</li>
       <li><strong>모멘텀:</strong> 최근 63거래일 가격 방향을 기준으로 매주 선별합니다.</li>
       <li><strong>편입 수 맞춘 모멘텀:</strong> 위험 필터가 선택한 수만큼 일반 모멘텀 순으로 편입합니다. 목표 주식 비중만 같고 실제 체결은 다를 수 있습니다.</li>
