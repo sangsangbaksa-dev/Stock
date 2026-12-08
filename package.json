@@ -35,7 +35,9 @@
     "kr:replay": "node scripts/krx-replay.mjs",
     "kr:events": "node --env-file-if-exists=.env scripts/krx-events.mjs",
     "kr:sectors": "node scripts/krx-check.mjs sectors",
-    "kr:research": "node scripts/krx-strategy-research.mjs"
+    "kr:research": "node scripts/krx-strategy-research.mjs",
+    "kr:flow-events": "node scripts/krx-flow-events.mjs",
+    "kr:alpha-decay": "node scripts/krx-alpha-decay.mjs"
   },
   "dependencies": {
     "@simplewebauthn/server": "13.3.0",

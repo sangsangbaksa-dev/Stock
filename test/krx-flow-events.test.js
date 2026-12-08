@@ -1,0 +1,83 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {dominantFlow,runFlowEventStudy} from '../lib/krx-flow-events.js';
+
+const day=i=>new Date(Date.UTC(2023,0,2+i)).toISOString().slice(0,10);
+
+// 결정적 의사난수
+function rng(seed) {let s=seed;return ()=>((s=(s*1103515245+12345)%2147483648)/2147483648);}
+
+// 종목마다 30거래일 간격으로 거래량 급증 사건을 심는다. drift(type,intensity)가 사건 뒤 하루 상승률(bp)이다.
+function build({days=400,names=40,drift=()=>0,seed=7}={}) {
+  const r=rng(seed);
+  const sessions=Array.from({length:days},(_,i)=>({date:day(i),marketClose:1000,symbols:{}}));
+  for (let n=0;n<names;n+=1) {
+    const symbol=String(100000+n);
+    let price=10000,boost=0,left=0;
+    for (let i=0;i<days;i+=1) {
+      const event=i>=25&&(i+n)%30===0;
+      const open=price;
+      if (left>0) {price*=1+boost/10000;left-=1;}
+      const types=['institution','foreign','retail'];
+      const type=types[(i+n)%3];
+      const intensity=0.0005+r()*0.005;
+      const netBuyKrw={institution:-1,foreign:-1,retail:-1};
+      netBuyKrw[type]=intensity*1e12;
+      sessions[i].symbols[symbol]={open,close:price,volume:event?600000:100000,marketCapKrw:1e12,netBuyKrw};
+      if (event) {boost=drift(type,intensity);left=60;}
+    }
+  }
+  return sessions;
+}
+
+test('dominant flow keeps the largest positive buyer per market cap and rejects incomplete rows',()=>{
+  assert.deepEqual(dominantFlow({marketCapKrw:1000,netBuyKrw:{institution:5,foreign:20,retail:-25}}),{type:'foreign',intensity:0.02});
+  assert.equal(dominantFlow({marketCapKrw:1000,netBuyKrw:{institution:-5,foreign:-1,retail:0}}),null);
+  assert.equal(dominantFlow({marketCapKrw:1000,netBuyKrw:{institution:5,foreign:1}}),null);
+  assert.equal(dominantFlow({netBuyKrw:{institution:5,foreign:1,retail:1}}),null);
+});
+
+test('entry uses the next session open so the event-day move is never counted',()=>{
+  const sessions=Array.from({length:30},(_,i)=>({date:day(i),marketClose:1000,symbols:{}}));
+  for (let n=0;n<10;n+=1) for (let i=0;i<30;i+=1) {
+    const after=i>21;
+    sessions[i].symbols[String(200000+n)]={open:after?150:100,close:i>=21?150:100,volume:i===21?1000:100,
+      marketCapKrw:1e6,netBuyKrw:{institution:10+n,foreign:0,retail:-10}};
+  }
+  // 사건일 종가에 50% 급등했지만 다음 날 시가부터 변화가 없으므로 순수익은 비용만큼 음수다.
+  const out=runFlowEventStudy({sessions,holdoutStart:day(29),horizons:[5],costBps:30,minEvents:1});
+  assert.equal(out.events.discovery,10);
+  const cell=out.cells.find(c=>c.period==='discovery'&&c.type==='institution');
+  for (const q of ['Q1','Q2','Q3','Q4']) if (cell[q].n) assert.equal(cell[q].meanBps,-30);
+});
+
+test('quartile cuts come only from discovery and an edge that exceeds cost survives the holdout',()=>{
+  const sessions=build({drift:(type,x)=>type==='institution'&&x>0.004?15:0});
+  const out=runFlowEventStudy({sessions,holdoutStart:day(250),horizons:[5,20],costBps:30,minEvents:10});
+  const inst=out.verdicts.find(v=>v.type==='institution');
+  assert.equal(inst.verdict,'hypothesis-survives');
+  assert.ok(inst.holdoutQ4.meanBps>0);
+  for (const type of ['foreign','retail']) assert.notEqual(out.verdicts.find(v=>v.type===type).verdict,'hypothesis-survives');
+  // 평가 구간 강도를 바꿔도 동결한 경계는 그대로다
+  const changed=structuredClone(sessions);
+  for (const s of changed.slice(250)) for (const row of Object.values(s.symbols)) for (const k in row.netBuyKrw) if (row.netBuyKrw[k]>0) row.netBuyKrw[k]*=3;
+  const again=runFlowEventStudy({sessions:changed,holdoutStart:day(250),horizons:[5,20],costBps:30,minEvents:10});
+  assert.deepEqual(again.quartileCuts,out.quartileCuts);
+});
+
+test('a gross edge smaller than the round-trip cost is not supported',()=>{
+  const sessions=build({drift:(type,x)=>type==='institution'&&x>0.004?0.5:0});
+  const out=runFlowEventStudy({sessions,holdoutStart:day(250),horizons:[20],costBps:60,minEvents:10});
+  assert.equal(out.verdicts.find(v=>v.type==='institution').verdict,'not-supported');
+});
+
+test('overlapping events for the same name inside the longest horizon are dropped',()=>{
+  const sessions=build({days:200,names:3});
+  const out=runFlowEventStudy({sessions,holdoutStart:day(120),horizons:[50]});
+  assert.ok(out.events.nonOverlapping<out.events.detected);
+});
+
+test('the holdout date must be fixed before running',()=>{
+  assert.throws(()=>runFlowEventStudy({sessions:build({days:40,names:1})}),/holdoutStart/);
+  assert.throws(()=>runFlowEventStudy({sessions:build({days:40,names:1}),holdoutStart:day(30),horizons:[0]}),/horizons/);
+});
