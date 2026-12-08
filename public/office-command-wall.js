@@ -36,7 +36,8 @@ export function mountOfficeCommandWall(host,{doc=host.ownerDocument,win=doc.defa
   // 왼쪽: Claude Code 터미널
   const term=el(doc,'section','cw-term');term.setAttribute('aria-label','Claude Code 터미널 데모');
   const welcome=el(doc,'div','cw-welcome');
-  welcome.append(el(doc,'span','cw-star','✻'),el(doc,'strong',null,'Claude Code'),el(doc,'span','cw-dim',' · Market Desk 본사'));
+  const mascot=el(doc,'img','cw-mascot');mascot.src=new URL('./assets/icons/clawd.webp',import.meta.url).href;mascot.alt='';mascot.width=mascot.height=28;
+  welcome.append(mascot,el(doc,'span','cw-star','✻'),el(doc,'strong',null,'Claude Code'),el(doc,'span','cw-dim',' · Market Desk 본사'));
   const log=el(doc,'ol','cw-log');log.setAttribute('aria-live','off');
   const prompt=el(doc,'div','cw-prompt');prompt.append(el(doc,'span','cw-caret','>'),el(doc,'span','cw-cursor'));
   term.append(welcome,log,prompt);

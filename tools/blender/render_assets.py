@@ -551,6 +551,20 @@ def icon_guide(M):
 ORTHO = {"overview": 2.9, "search": 3.0, "records": 2.9, "research": 2.8,
          "agents": 3.0, "office": 3.1, "guide": 2.55}
 
+def icon_clawd(M):
+    # 주황색 상자 몸통, 검은 눈 두 개, 양옆 돌기, 짧은 다리 네 개 (직접 모델링)
+    body = mat_principled("clawd", "#ff6a1f", rough=0.45)
+    eye = mat_principled("clawd_eye", "#111216", rough=0.2)
+    add_box("body", (1.6, 1.05, 1.05), (0, 0, 0.95), body, bevel=0.06)
+    for sx in (-1, 1):
+        add_box(f"nub{sx}", (0.26, 0.42, 0.28), (sx * 0.93, 0, 0.98), body,
+                bevel=0.04)
+        add_box(f"eye{sx}", (0.13, 0.04, 0.3), (sx * 0.34, -0.53, 1.12), eye,
+                bevel=0.01)
+    for i, lx in enumerate((-0.58, -0.2, 0.2, 0.58)):
+        add_box(f"leg{i}", (0.2, 0.2, 0.44), (lx, 0, 0.22), body, bevel=0.03)
+
+
 ICONS = {
     "overview": (icon_overview, 0.85),
     "search": (icon_search, 1.1),
@@ -559,6 +573,7 @@ ICONS = {
     "agents": (icon_agents, 1.1),
     "office": (icon_office, 1.0),
     "guide": (icon_guide, 0.15),
+    "clawd": (icon_clawd, 0.8),
 }
 
 

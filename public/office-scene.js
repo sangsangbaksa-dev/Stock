@@ -209,7 +209,7 @@ function avatar(out,s,index,status,elapsed,animate,handwalk=0,cosmetic=null){
 }
 // 클로드 직원: 주황색 상자 몸통, 검은 눈 두 개, 양옆 돌기, 짧은 다리 네 개.
 // 상태는 자리에서의 자세와 움직임으로만 보여 주며, 성과 지표를 흉내 내지 않는다.
-const clawdBody='#e8825a',clawdLeg='#cf6c45',clawdEye='#17191c';
+const clawdBody='#f27236',clawdLeg='#d45e27',clawdEye='#17191c';
 function turnFaces(out,from,cx,cz,yaw){
   if(!yaw)return;
   const c=Math.cos(yaw),d=Math.sin(yaw);
