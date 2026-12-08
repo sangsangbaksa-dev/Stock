@@ -8,21 +8,19 @@
   <title>Market Desk · 한국 주식 리서치 데스크</title>
   <link rel="stylesheet" href="/office-orbit.css">
   <link rel="stylesheet" href="/landing.css">
-<link rel="stylesheet" href="/desk-menu.css">
+<link rel="stylesheet" href="/ds.css">
   <script type="module" src="/landing.js"></script>
   <script type="module" src="/member.js"></script>
 </head>
-<body>
+<body class="landing-page">
 <a class="skip-link" href="#main">본문으로 건너뛰기</a>
 <header class="site-head">
   <div class="wrap head-inner">
     <a class="wordmark" href="/" aria-current="page">
-      <svg viewBox="0 0 30 28" width="28" height="28" aria-hidden="true"><path d="m3 23 4-9h4l-4 9zm7 0 6-15h4l-6 15zm7 0 8-21h4l-8 21z" fill="currentColor"/></svg>
+      <svg viewBox="0 0 30 28" width="26" height="24" aria-hidden="true"><path d="m3 23 4-9h4l-4 9zm7 0 6-15h4l-6 15zm7 0 8-21h4l-8 21z" fill="currentColor"/></svg>
       <span>MARKET DESK</span>
     </a>
-    <a class="button head-action" href="/?view=overview">데스크 열기 <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M4 12 12 4m-6 0h6v6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></a>
-  </div>
-  <nav class="wrap product-nav" aria-label="데스크 메뉴">
+    <nav class="product-nav" aria-label="데스크 메뉴">
     <a href="/?view=overview">운용 현황</a>
     <a href="/?view=universe">종목 검색</a>
     <a href="/?view=portfolio">투자 기록</a>
@@ -30,28 +28,102 @@
     <a href="/?view=flow">에이전트</a>
     <a href="/office.html">3D 사무실</a>
     <a href="/?view=guide">운영·지침</a>
-  </nav>
+    </nav>
+    <a class="ds-btn head-action" data-variant="primary" href="/?view=overview">데스크 열기 <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M4 12 12 4m-6 0h6v6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></a>
+  </div>
 </header>
 <main id="main" tabindex="-1">
-  <section class="wrap mast" aria-labelledby="hero-title">
+  <section class="wrap hero" aria-labelledby="hero-title">
     <div class="hero-copy">
-      <p class="eyebrow"><span class="accent-dot" aria-hidden="true"></span> 한국 주식 리서치 데스크</p>
-      <h1 id="hero-title">판단의 근거를<br>남기는 투자 데스크<span>.</span></h1>
-      <p class="hero-lede">국내 상장주의 시세와 뉴스를 검토하고, 내 판단이 단순 보유보다 나았는지 같은 비용으로 비교하세요.</p>
+      <p class="ds-chip hero-chip" data-tone="accent"><span class="accent-dot" aria-hidden="true"></span>한국 주식 · 원화 모의 운용</p>
+      <h1 id="hero-title">AI의 판단을<br><em>그냥 보유한 결과</em>와<br>나란히 놓고 봅니다</h1>
+      <p class="hero-lede">에이전트가 국내 상장주의 시세와 공시, 뉴스를 검토하고 판단마다 근거를 남깁니다. 수수료와 세금, 슬리피지를 뺀 뒤에도 가만히 들고 있는 것보다 나았는지는 기록이 말해 줍니다.</p>
       <div class="hero-actions">
-        <a class="button button-primary" href="/?view=overview">데스크 열기 <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><path d="M4 10h11m-4-4 4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg></a>
-        <a class="button button-secondary" href="/office.html">3D 사무실 보기</a>
+        <a class="ds-btn button button-primary" data-variant="primary" href="/?view=overview">데스크 열기 <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><path d="M4 10h11m-4-4 4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg></a>
+        <a class="ds-btn button button-secondary" href="/office.html">3D 사무실 보기</a>
       </div>
-      <a class="lab-shortcut" href="/research.html">전략 실험실에서 검증하기 →</a>
+      <ul class="hero-facts" aria-label="운용 원칙">
+        <li><strong>모의 전용</strong><span>실주문을 내지 않습니다</span></li>
+        <li><strong>비용 차감</strong><span>왕복 비용을 먼저 뺍니다</span></li>
+        <li><strong>사후 검증</strong><span>1~20 거래일 뒤 다시 봅니다</span></li>
+      </ul>
     </div>
-    <section class="engine-panel" aria-label="클로드 코드 리서치 관제">
-      <div id="landing-orbit"></div>
-      <a class="engine-link" href="/office.html?view=stack&amp;visual=3d">리서치 관제 열기 <span aria-hidden="true">↗</span></a>
-    </section>
+    <figure class="hero-visual" data-hero-visual>
+      <img src="assets/hero-desk.webp" srcset="assets/hero-desk-sm.webp 800w, assets/hero-desk.webp 1600w" sizes="(max-width: 900px) 100vw, 46vw" width="1600" height="1200" loading="eager" fetchpriority="high" decoding="async" alt="모니터 여러 대에 시세 차트와 분석 화면이 켜진 어두운 투자 데스크의 3D 렌더 이미지">
+      <div class="hero-fallback" aria-hidden="true">
+        <div class="mock-card">
+          <div class="mock-head"><span class="ds-eyebrow">판단 기록 · 예시</span><span class="ds-chip">유지</span></div>
+          <p class="mock-title">예상 이점이 비용 문턱에 못 미쳐 기존 비중을 유지했습니다.</p>
+          <div class="mock-bars">
+            <div><span>예상 이점</span><i style="--w:38%"></i><b class="ds-num">+18bp</b></div>
+            <div><span>변경 문턱</span><i style="--w:62%" data-tone="cost"></i><b class="ds-num">40bp</b></div>
+          </div>
+          <ol class="mock-votes"><li data-vote="hold">증거 · 유지</li><li data-vote="hold">위험 · 유지</li><li data-vote="change">반론 · 축소</li></ol>
+        </div>
+      </div>
+      <figcaption><span class="ds-eyebrow">Research desk</span><span>시세 확인부터 사후 검증까지 한 화면에서</span></figcaption>
+    </figure>
   </section>
-  <section class="wrap desk-tools" aria-label="계정과 분석 흐름">
-    <div>
-      <section id="member-landing" class="member-landing" aria-labelledby="member-landing-title">
+
+  <section class="wrap band pipeline" aria-labelledby="pipeline-title">
+    <div class="section-head">
+      <p class="ds-eyebrow">Decision pipeline</p>
+      <h2 id="pipeline-title">판단 하나가 기록되기까지</h2>
+      <p>여러 역할의 에이전트가 같은 근거를 두고 의견을 나눈 뒤, 위험 배심을 통과한 판단만 모의 비중에 반영합니다.</p>
+    </div>
+    <figure class="process" aria-labelledby="pipeline-title">
+      <ol class="pipeline-steps">
+        <li class="pipeline-step"><span class="step-no ds-num">01</span><strong>데이터 수집</strong><p>연결된 국내 상장주 목록, 30분봉 시세, 공시와 뉴스 제목을 모읍니다.</p></li>
+        <li class="pipeline-step"><span class="step-no ds-num">02</span><strong>분석가</strong><p>거래량과 가격 변화로 살펴볼 종목을 0~5개만 추립니다.</p></li>
+        <li class="pipeline-step"><span class="step-no ds-num">03</span><strong>찬반 토론</strong><p>찬성과 반대 역할이 같은 근거를 두고 각자 주장을 펼칩니다.</p></li>
+        <li class="pipeline-step"><span class="step-no ds-num">04</span><strong>위험 배심</strong><p>증거·위험·반론을 맡은 배심이 따로 표를 던집니다.</p></li>
+        <li class="pipeline-step"><span class="step-no ds-num">05</span><strong>최종 판정</strong><p>비용을 넘는 이점이 확인될 때만 비중을 바꾸고, 아니면 유지합니다.</p></li>
+        <li class="pipeline-step is-final"><span class="step-no ds-num">06</span><strong>사후 검증</strong><p>정한 기간이 지나면 그대로 보유한 경우와 손익을 비교합니다.</p></li>
+      </ol>
+      <figcaption>분석 구조 안내 · 실제 시세나 운용 실적이 아닙니다.</figcaption>
+    </figure>
+  </section>
+
+  <section class="wrap band proof" aria-labelledby="proof-title">
+    <div class="proof-inner ds-card">
+      <div class="proof-copy">
+        <p class="ds-eyebrow">수익성 검증</p>
+        <h2 id="proof-title">기준은 하나, <em>비용을 뺀 뒤 단순 보유보다 나았는가</em></h2>
+        <p>좋은 판단처럼 보여도 거래비용을 넘지 못하면 손해입니다. Market Desk는 모든 비중 변경을 같은 기간 그대로 보유했을 때와 비교하고, 그 차이를 원화와 bp로 남깁니다. 수익을 약속하지는 않습니다. 결과가 좋든 나쁘든 그대로 보여 드립니다.</p>
+        <div class="proof-actions">
+          <a class="ds-btn" data-variant="primary" href="/?view=portfolio">투자 기록에서 확인</a>
+          <a class="ds-btn" href="/research.html">전략 실험실에서 검증하기</a>
+        </div>
+      </div>
+      <dl class="proof-metrics">
+        <div><dt>비교 기준</dt><dd>단순 보유</dd><small>판단 직전 비중을 그대로 들고 간 경우</small></div>
+        <div><dt>차감하는 비용</dt><dd>수수료 · 세금 · 슬리피지</dd><small>호가 차이까지 왕복 bp로 고정</small></div>
+        <div><dt>변경 문턱</dt><dd class="ds-num">비용 + max(10, 비용÷4) bp</dd><small>이보다 작은 이점은 유지로 끝냅니다</small></div>
+        <div><dt>평가 기간</dt><dd class="ds-num">1–20 거래일</dd><small>판단할 때 미리 정하고 바꾸지 않습니다</small></div>
+      </dl>
+    </div>
+  </section>
+
+  <section class="wrap band sections" aria-labelledby="sections-title">
+    <div class="section-head">
+      <p class="ds-eyebrow">Seven rooms</p>
+      <h2 id="sections-title">데스크의 일곱 공간</h2>
+      <p>필요한 곳으로 바로 들어가세요. 모든 화면이 같은 기록을 바라봅니다.</p>
+    </div>
+    <ul class="section-grid">
+      <li><a class="section-card" href="/?view=overview"><span class="section-icon"><img src="assets/icons/overview.webp" alt="" width="52" height="52" loading="lazy" decoding="async"></span><strong>운용 현황</strong><span>모의 비중과 현금, 최근 판단과 다음 점검 시각을 한눈에 봅니다.</span></a></li>
+      <li><a class="section-card" href="/?view=universe"><span class="section-icon"><img src="assets/icons/search.webp" alt="" width="52" height="52" loading="lazy" decoding="async"></span><strong>종목 검색</strong><span>연결된 국내 상장주 전체에서 종목과 업종을 찾아봅니다.</span></a></li>
+      <li><a class="section-card" href="/?view=portfolio"><span class="section-icon"><img src="assets/icons/records.webp" alt="" width="52" height="52" loading="lazy" decoding="async"></span><strong>투자 기록</strong><span>판단마다 남긴 근거와 비용 차감 후 성과를 다시 확인합니다.</span></a></li>
+      <li><a class="section-card" href="/?view=comparison"><span class="section-icon"><img src="assets/icons/research.webp" alt="" width="52" height="52" loading="lazy" decoding="async"></span><strong>전략 연구</strong><span>선별 방식을 같은 기간과 비용으로 맞대어 비교합니다.</span></a></li>
+      <li><a class="section-card" href="/?view=flow"><span class="section-icon"><img src="assets/icons/agents.webp" alt="" width="52" height="52" loading="lazy" decoding="async"></span><strong>에이전트</strong><span>분석가와 토론, 배심이 어떤 순서로 일하는지 따라갑니다.</span></a></li>
+      <li><a class="section-card" href="/office.html"><span class="section-icon"><img src="assets/icons/office.webp" alt="" width="52" height="52" loading="lazy" decoding="async"></span><strong>3D 사무실</strong><span>에이전트가 일하는 사옥을 직접 걸으며 둘러봅니다.</span></a></li>
+      <li><a class="section-card" href="/?view=guide"><span class="section-icon"><img src="assets/icons/guide.webp" alt="" width="52" height="52" loading="lazy" decoding="async"></span><strong>운영·지침</strong><span>터미널 연결과 운용 명령, 사용량 보호 규칙을 정리했습니다.</span></a></li>
+    </ul>
+  </section>
+
+  <section class="wrap band desk-tools" aria-label="계정과 리서치 관제">
+    <div class="tools-account">
+      <section id="member-landing" class="member-landing ds-card" aria-labelledby="member-landing-title">
         <div class="member-caption"><h2 id="member-landing-title">내 리서치 계정</h2><span>기기 간 지침 공유</span></div>
         <form id="member-form" method="post" autocomplete="on">
           <fieldset id="member-form-controls" disabled>
@@ -66,43 +138,23 @@
         <a id="member-open-guide" href="/?view=human-guide" hidden>Made by human 지침 열기 →</a>
         <noscript><p>가입·로그인에는 JavaScript가 필요합니다.</p></noscript>
       </section>
-      <p class="hero-note"><span aria-hidden="true">◎</span> 모의 운용 전용 <span aria-hidden="true">/</span> 실주문 없음</p>
+      <p class="hero-note"><span aria-hidden="true">●</span> 모의 운용 전용 <span aria-hidden="true">·</span> 실주문 없음</p>
+      <aside class="guide-panel ds-card">
+        <div><h3>처음이라면 운영 지침부터</h3><p>터미널 연결, 모의 기록 불러오기, 운영 명령 설정 방법을 차례로 안내합니다.</p></div>
+        <a class="ds-btn" href="/?view=guide">운영 지침 보기 <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M4 12 12 4m-6 0h6v6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></a>
+      </aside>
     </div>
-    <figure class="process" aria-labelledby="process-title">
-      <div class="process-head">
-        <div><p class="eyebrow">WORKFLOW / KOREA</p><h2 id="process-title">판단이 기록되기까지</h2></div>
-        <span class="process-chip">분석 흐름</span>
+    <section class="engine-panel ds-card" aria-label="클로드 코드 리서치 관제">
+      <div id="landing-orbit"></div>
+      <div class="engine-foot">
+        <a class="engine-link" href="/office.html?view=stack&amp;visual=3d">리서치 관제 열기 <span aria-hidden="true">↗</span></a>
+        <a class="lab-shortcut" href="/research.html">전략 실험실 →</a>
       </div>
-      <ol class="process-list">
-        <li class="process-row">
-          <span class="step-number" aria-hidden="true">01</span>
-          <span class="step-text"><strong>시장 데이터 확인</strong><small>종목 목록 · 시세 · 뉴스</small></span>
-          <svg class="step-icon" viewBox="0 0 32 32" aria-hidden="true"><path d="M6 24h20m-17-5 5-5 4 3 6-8m-4 0h4v4"/></svg>
-        </li>
-        <li class="process-row">
-          <span class="step-number" aria-hidden="true">02</span>
-          <span class="step-text"><strong>검토 경로 선택</strong><small>자동 관찰 · 로컬 규칙 · 에이전트 검토</small></span>
-          <svg class="step-icon" viewBox="0 0 32 32" aria-hidden="true"><circle cx="8" cy="16" r="2"/><circle cx="24" cy="8" r="2"/><circle cx="24" cy="24" r="2"/><path d="M10 16h6m0 0v-8h6m-6 8v8h6"/></svg>
-        </li>
-        <li class="process-row process-last">
-          <span class="step-number" aria-hidden="true">03</span>
-          <span class="step-text"><strong>모의 판단과 근거 기록</strong><small>최근 판단 · 검토 시점 · 투자 기록</small></span>
-          <svg class="step-icon" viewBox="0 0 32 32" aria-hidden="true"><path d="M9 6h10l5 5v15H9zM19 6v6h5m-11 3h7m-7 5h7"/></svg>
-        </li>
-      </ol>
-      <figcaption>분석 구조 안내 · 실제 시세나 운용 실적이 아닙니다.</figcaption>
-    </figure>
-  </section>
-
-  <section class="wrap desk-section" aria-label="운영 안내">
-    <aside class="guide-panel">
-      <div><h3>처음이라면 운영 지침부터</h3><p>터미널 연결, 모의 기록 불러오기, 운영 명령을 설정하는 방법을 확인하세요.</p></div>
-      <a class="button button-secondary" href="/?view=guide">운영 지침 보기 <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M4 12 12 4m-6 0h6v6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></a>
-    </aside>
+    </section>
   </section>
 </main>
 <footer class="site-foot">
-  <div class="wrap foot-inner"><strong>MARKET DESK</strong><p>정보 검토와 모의 운용을 위한 도구입니다. 실주문을 제출하지 않습니다.</p><span>KOREA / KST</span></div>
+  <div class="wrap foot-inner"><strong>MARKET DESK</strong><p>정보 검토와 모의 운용을 위한 도구입니다. 실주문을 제출하지 않으며 수익을 보장하지 않습니다.</p><span>KOREA · KST</span></div>
 </footer>
 </body>
 </html>

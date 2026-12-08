@@ -1,51 +1,63 @@
+/* 운영 지침 본문 — guide.html과 대시보드의 지침 화면이 함께 쓴다. 색은 ds.css 토큰만 사용한다. */
 .guide-shell{width:min(860px,calc(100% - 48px));padding:64px 0 56px}
-.guide-back{color:var(--muted);font-size:13px}
-.guide-back:hover,.guide-back:focus-visible{color:var(--lime)}
-.guide-intro{padding:0 0 32px;border-bottom:1px solid var(--line)}
-.guide-intro h1{font-size:clamp(46px,8vw,82px);line-height:1.08;margin:10px 0 14px}
+.guide-back{color:var(--ds-muted);font-size:13px}
+.guide-back:hover,.guide-back:focus-visible{color:var(--ds-accent)}
+.guide-intro{padding:0 0 32px;border-bottom:1px solid var(--ds-line)}
+.guide-intro h1{font-size:clamp(40px,6vw,64px);line-height:1.1;letter-spacing:-.045em;margin:12px 0 14px}
 .guide-intro .eyebrow{line-height:1.2}
+.guide-intro>p:not(.eyebrow){color:var(--ds-text-2);font-size:16px;line-height:1.75;word-break:keep-all}
 .guide-actions{display:flex;flex-wrap:wrap;gap:10px;margin:24px 0 0}
-.guide-actions a{padding:10px 13px;border:1px solid var(--line);color:var(--text);border-radius:6px;font-size:13px;line-height:1.45}
-.guide-actions a:first-child{background:var(--lime);color:var(--bg);border-color:var(--lime);font-weight:700}
-.guide-actions a:hover{filter:brightness(1.08)}
-.guide-shell a:focus-visible,.guide-back:focus-visible,.guide-text pre:focus-visible{outline:2px solid var(--lime);outline-offset:4px}
-.guide-state:not([hidden]){padding:22px 0}
-.guide-text{font-size:15px;line-height:1.8;overflow-wrap:anywhere}
-.guide-text :where(h2,h3,h4,h5,h6){line-height:1.3;margin:30px 0 8px;letter-spacing:-.025em}
-.guide-text h2{padding:14px 0 0;border-top:1px solid var(--line);font-size:29px}
+.guide-actions a{display:inline-flex;align-items:center;min-height:44px;padding:0 16px;border:1px solid var(--ds-line-strong);border-radius:10px;background:var(--ds-surface-2);color:var(--ds-text);font-size:14px;font-weight:600;line-height:1.45;text-decoration:none;transition:background .15s,border-color .15s}
+.guide-actions a:hover{background:var(--ds-surface-3);border-color:var(--ds-muted)}
+.guide-actions a:first-child{background:var(--ds-accent);color:var(--ds-accent-ink);border-color:var(--ds-accent);font-weight:700}
+.guide-actions a:first-child:hover{filter:brightness(1.08)}
+.guide-shell a:focus-visible,.guide-back:focus-visible,.guide-text pre:focus-visible{outline:2px solid var(--ds-accent);outline-offset:4px}
+.guide-state:not([hidden]){padding:22px 0;color:var(--ds-muted)}
+.guide-text{font-size:15px;line-height:1.8;overflow-wrap:anywhere;word-break:keep-all}
+.guide-text :where(h2,h3,h4,h5,h6){line-height:1.35;margin:32px 0 8px;letter-spacing:-.025em;color:var(--ds-text)}
+.guide-text h2{padding:28px 0 0;border-top:1px solid var(--ds-line);font-size:26px}
 .guide-text h2:first-child{border:0;padding:0}
-.guide-text h3{font-size:20px}
-.guide-text p,.guide-text ul,.guide-text ol,.guide-text pre,.guide-text blockquote,.guide-text .guide-table{margin:13px 0}
-.guide-text p,.guide-text li,.guide-text blockquote{color:var(--muted)}
-.guide-text ol,.guide-text ul{padding-inline-start:26px}
+.guide-text h3{font-size:19px}
+.guide-text p,.guide-text ul,.guide-text ol,.guide-text pre,.guide-text blockquote,.guide-text .guide-table{margin:14px 0}
+.guide-text p,.guide-text li,.guide-text blockquote{color:var(--ds-text-2)}
+.guide-text ol,.guide-text ul{padding-inline-start:24px}
 .guide-text li{padding:2px 0}
-.guide-text :where(strong,code){color:var(--text)}
-.guide-text a{color:var(--lime);text-decoration:underline;text-underline-offset:3px}
-.guide-text :not(pre)>code{border:1px solid var(--line);border-radius:4px;padding:.05em .3em}
-.guide-text :where(code,pre){font:inherit;font-family:var(--mono)}
+.guide-text li::marker{color:var(--ds-muted)}
+.guide-text :where(strong,code){color:var(--ds-text)}
+.guide-text a{color:var(--ds-accent);text-decoration:underline;text-decoration-color:rgba(110,231,200,.4);text-underline-offset:3px}
+.guide-text a:hover{text-decoration-color:var(--ds-accent)}
+.guide-text :not(pre)>code{border:1px solid var(--ds-line);border-radius:6px;background:var(--ds-surface-2);padding:.05em .35em;font-size:.9em}
+.guide-text :where(code,pre){font:inherit;font-family:var(--ds-mono)}
 .guide-text pre,.guide-text .guide-table{max-width:100%;overflow:auto}
-.guide-text pre{padding:16px;border:1px solid var(--line);border-radius:7px;background:var(--panel);font-size:13px;white-space:pre}
-.guide-text table{min-width:100%;border-collapse:collapse}
-.guide-text :where(th,td){border:1px solid var(--line);padding:8px 12px;text-align:left}
-.guide-text th{background:var(--panel)}
-.guide-text blockquote{border-inline-start:2px solid var(--line);padding:0 0 0 16px}
-.guide-text hr{border:0;border-top:1px solid var(--line);margin:24px 0}
-@media(max-width:620px){.guide-shell{width:calc(100% - 28px);padding:39px 0 42px}.guide-intro{padding-bottom:23px}.guide-text h2{font-size:24px}}
+.guide-text pre{padding:16px 18px;border:1px solid var(--ds-line);border-radius:var(--ds-r);background:var(--ds-bg-2);font-size:13px;line-height:1.7;white-space:pre}
+.guide-text .guide-table{border:1px solid var(--ds-line);border-radius:var(--ds-r)}
+.guide-text table{min-width:100%;border-collapse:collapse;font-size:14px}
+.guide-text :where(th,td){border-bottom:1px solid var(--ds-line);padding:10px 14px;text-align:left;vertical-align:top}
+.guide-text :where(th,td)+:where(th,td){border-left:1px solid var(--ds-line)}
+.guide-text tr:last-child td{border-bottom:0}
+.guide-text th{background:var(--ds-surface-2);color:var(--ds-text);font-weight:600}
+.guide-text blockquote{border-inline-start:3px solid var(--ds-accent);padding:4px 0 4px 16px;background:linear-gradient(90deg,var(--ds-accent-soft),transparent 60%);border-radius:0 10px 10px 0}
+.guide-text hr{border:0;border-top:1px solid var(--ds-line);margin:28px 0}
+@media(max-width:620px){.guide-shell{width:calc(100% - 28px);padding:39px 0 42px}.guide-intro{padding-bottom:23px}.guide-text h2{font-size:22px}}
 
-.guide-contents{margin:20px 0 24px;border:1px solid var(--line);border-radius:9px;background:var(--panel);overflow-wrap:anywhere}
-.guide-contents summary{cursor:pointer;padding:14px 16px;color:var(--text);font-size:15px;font-weight:700}
-.guide-contents[open] summary{border-bottom:1px solid var(--line)}
-.guide-contents nav{display:block;padding:14px 16px}
-.guide-contents label{display:block;font-size:13px;color:var(--text);margin-bottom:6px}
-.guide-contents input{box-sizing:border-box;width:min(100%,28rem);min-height:44px;padding:8px 12px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--text);font:inherit;font-size:16px}
-.guide-contents :where(input,summary):focus-visible,.guide-text [id]:focus-visible{outline:2px solid var(--lime);outline-offset:3px}
-.guide-contents p{color:var(--muted);font-size:13px;margin:12px 0 6px}
+.guide-contents{margin:24px 0 28px;border:1px solid var(--ds-line);border-radius:var(--ds-r);background:linear-gradient(180deg,var(--ds-surface-2),var(--ds-surface));overflow-wrap:anywhere}
+.guide-contents summary{cursor:pointer;padding:16px 18px;color:var(--ds-text);font-size:15px;font-weight:700}
+.guide-contents summary:hover{color:var(--ds-accent)}
+.guide-contents[open] summary{border-bottom:1px solid var(--ds-line)}
+.guide-contents nav{display:block;padding:16px 18px}
+.guide-contents label{display:block;font-size:13px;font-weight:600;color:var(--ds-text-2);margin-bottom:8px}
+.guide-contents input{box-sizing:border-box;width:min(100%,28rem);min-height:44px;padding:0 14px;border:1px solid var(--ds-line-strong);border-radius:10px;background:var(--ds-bg-2);color:var(--ds-text);font:inherit;font-size:16px;transition:border-color .15s,box-shadow .15s}
+.guide-contents input::placeholder{color:var(--ds-muted)}
+.guide-contents input:focus{outline:none;border-color:var(--ds-accent);box-shadow:0 0 0 3px var(--ds-accent-soft)}
+.guide-contents :where(summary):focus-visible,.guide-text [id]:focus-visible{outline:2px solid var(--ds-accent);outline-offset:3px}
+.guide-contents p{color:var(--ds-muted);font-size:13px;margin:12px 0 6px}
 .guide-contents ul{list-style:none;padding:0;margin:0}
-.guide-contents li[data-level="2"]:not(:first-child){border-top:1px solid var(--line)}
+.guide-contents li[data-level="2"]:not(:first-child){border-top:1px solid var(--ds-line)}
 .guide-contents li[data-level="2"]{font-weight:700}
-.guide-contents li:not([data-level="2"]){padding-inline-start:14px}
-.guide-contents a{display:block;min-height:44px;padding:10px 3px;color:var(--text);line-height:1.5}
-.guide-contents a:hover{color:var(--lime)}
+.guide-contents li:not([data-level="2"]){padding-inline-start:14px;font-size:14px}
+.guide-contents a{display:block;min-height:44px;padding:10px 4px;color:var(--ds-text);line-height:1.5;text-decoration:none}
+.guide-contents li:not([data-level="2"]) a{color:var(--ds-text-2)}
+.guide-contents a:hover{color:var(--ds-accent)}
 .guide-text [id]{scroll-margin-top:16px}
 .desk-page .guide-text [id]{scroll-margin-top:110px}
 @media(max-width:900px){.desk-page .guide-text [id]{scroll-margin-top:146px}}
@@ -54,3 +66,42 @@
    Keep the dashboard's usual scrolling behavior outside the guide. */
 html:has(body > .guide-shell),
 html:has([data-desk-view="guide"]:not([hidden])){scroll-behavior:auto}
+
+/* 단독 지침 페이지(guide.html) 전용 */
+.guide-page{margin:0;font-size:15px;line-height:1.6}
+.guide-page *,.guide-page *::before,.guide-page *::after{box-sizing:border-box}
+.guide-page a{color:inherit}
+.guide-page p{margin-block:0}
+.guide-page .skip-link{position:fixed;z-index:30;top:10px;left:10px;padding:10px 14px;border-radius:10px;background:var(--ds-accent);color:var(--ds-accent-ink);font-weight:700;text-decoration:none;transform:translateY(-160%)}
+.guide-page .skip-link:focus{transform:none}
+.guide-page .guide-shell{margin-inline:auto}
+.guide-page .eyebrow{font:600 12px/1.2 var(--ds-mono);letter-spacing:.12em;color:var(--ds-accent)}
+.guide-page .guide-text p{margin:14px 0}
+.guide-page .bottom{width:min(var(--ds-max),calc(100% - 64px));margin:24px auto 0;display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px 20px;padding:28px 0 36px;border-top:1px solid var(--ds-line);font:600 12px/1.4 var(--ds-mono);letter-spacing:.06em;color:var(--ds-muted)}
+.guide-page .bottom strong{color:var(--ds-text-2)}
+.guide-page .guide-text [id]{scroll-margin-top:88px}
+@media(max-width:1180px){.guide-page .guide-text [id]{scroll-margin-top:136px}}
+@media(max-width:700px){.guide-page .guide-text [id]{scroll-margin-top:16px}.guide-page .bottom{width:calc(100% - 28px)}}
+/* 공통 머리글 — landing.css · research.css · guide.css가 같은 규칙을 쓴다. */
+.site-head{position:sticky;top:0;z-index:20;border-bottom:1px solid var(--ds-line);background:rgba(10,12,16,.8);backdrop-filter:saturate(1.4) blur(14px);-webkit-backdrop-filter:saturate(1.4) blur(14px)}
+.site-head .wrap{width:min(var(--ds-max),calc(100% - 64px));margin-inline:auto}
+.head-inner{min-height:68px;display:flex;align-items:center;gap:20px}
+.wordmark{display:inline-flex;align-items:center;gap:10px;min-height:44px;color:var(--ds-accent);text-decoration:none;font:700 14px/1 var(--ds-mono);letter-spacing:.08em;white-space:nowrap}
+.wordmark span{color:var(--ds-text)}
+.site-head .product-nav{display:flex;align-items:center;gap:2px;margin-inline:auto;min-width:0;color:var(--ds-text-2);border:0;padding:0}
+.site-head .product-nav a{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:0 12px;border-radius:10px;color:inherit;text-decoration:none;font-size:14px;font-weight:600;white-space:nowrap;transition:background .15s,color .15s}
+.site-head .product-nav a:hover,.site-head .product-nav a.is-active{background:var(--ds-surface-2);color:var(--ds-text)}
+.site-head .head-action{flex:none;min-height:42px;padding:0 16px;text-decoration:none;white-space:nowrap}
+@media (max-width:1180px){
+  .head-inner{flex-wrap:wrap;gap:0 16px;padding-top:8px}
+  .site-head .product-nav{order:3;flex-basis:100%;margin-inline:0;padding-bottom:6px}
+  .site-head .head-action{margin-left:auto}
+}
+@media (max-width:700px){
+  .site-head{position:static}
+  .site-head .wrap{width:calc(100% - 40px)}
+  .site-head .product-nav{display:grid;grid-template-columns:repeat(4,minmax(0,1fr))}
+  .site-head .product-nav a{padding-inline:2px;font-size:clamp(12px,3.4vw,14px)}
+  .site-head .head-action{min-height:40px;padding:0 14px;font-size:13px}
+}
+@media (max-width:380px){.site-head .wrap{width:calc(100% - 28px)}.wordmark{font-size:13px}}

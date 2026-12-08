@@ -18,7 +18,9 @@ const assets=[
   'office-blender.js','office-blender-gpu.js','office-ambience.js','office-arrival.js',officeBlenderAssetName,'office-makehuman.js',officePeopleAsset,'office-state.js','office-plan.js','office-research-stack.js','office-research-stack.css','office-orbit.js','office-orbit.css','office-terminal.js','office-terminal.css','office-chat.js','office-chat.css','office-scene.js','office-scene.css','ops-budget-receipt-panel.js',
   'ops-observation-policy.js','performance-attribution.js','style.css','teams.js','trade-case.js',
   'universe.css','universe.js','research.html','research.css','research.js',
-  'krx-research.js','krx-research-demo.js','krx-research-worker.js','krx-research-format.js',
+  'krx-research.js','krx-research-demo.js','krx-research-worker.js','krx-research-format.js','ds.css',
+  'assets/hero-desk.webp','assets/hero-desk-sm.webp',
+  ...['overview','search','records','research','agents','office','guide'].map(name=>`assets/icons/${name}.webp`),
 ];
 const base='/Stock/',prod='https://stock-market-desk-phi.vercel.app/';
 const status='GitHub Pages 미러 · 정적 읽기 전용';
@@ -116,11 +118,13 @@ export async function buildPages(output,source=fileURLToPath(new URL('../public/
     // Windows Git checkouts may use CRLF; source markers and static output are canonical LF.
     let contents;
     if(file===officePeopleAsset&&info.size>officePeopleLimit)throw Error('Unexpected MakeHuman office asset.');
-    if(file===officeBlenderAssetName||file===officePeopleAsset){
+    if(file.endsWith('.webp'))contents=await readFile(path);
+    else if(file===officeBlenderAssetName||file===officePeopleAsset){
       contents=await readFile(path);
       (file===officeBlenderAssetName?inspectOfficeBlenderAsset:inspectOfficePeopleAsset)(contents);
     }else contents=transform(file,(await readFile(path,'utf8')).replace(/\r\n/g,'\n'));
     const target=file==='index.html'?'desk.html':file;
+    if(target.includes('/'))await mkdir(join(output,target,'..'),{recursive:true});
     await writeFile(join(output,target),contents,{flag:'wx'});
     if(file==='landing.html')await copyFile(join(output,target),join(output,'index.html'));
   }

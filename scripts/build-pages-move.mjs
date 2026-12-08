@@ -9,7 +9,7 @@ const source=fileURLToPath(new URL('../public/',import.meta.url));
 // These public entry points and critical bundles must all match the pinned source.
 export const canonicalFiles=Object.freeze([
   ['/', 'landing.html'], ['/?view=overview','index.html'], ['/office.html','office.html'],
-  ...['desk-menu.css','desk-menu.js','navigation.js','comparison.js','member.js','commands.css','market-desk-guide.md','guide.html','guide.js','guide.css',
+  ...['ds.css','desk-menu.css','desk-menu.js','navigation.js','comparison.js','member.js','commands.css','market-desk-guide.md','guide.html','guide.js','guide.css',
     'krx-health.js','krx-watch-status.js','flow-observation.js','office.js','office-scene.js','office.css','office-scene.css','office-chat.css','office-terminal.css',
     'office-state.js','office-plan.js','office-research-stack.js','office-research-stack.css','office-orbit.js','office-orbit.css','office-chat.js','office-terminal.js','krx-review-roles.js','office-blender.js','office-blender-gpu.js','office-ambience.js','office-arrival.js','office-blender-model.json','office-makehuman.js','office-makehuman-people.json','research.html','research.css','research.js',
     'krx-research-worker.js','krx-research.js','krx-research-format.js','krx-research-demo.js','krx-paper-execution.js'].map(file=>['/'+file,file]),
