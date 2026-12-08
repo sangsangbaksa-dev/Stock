@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {readFile} from 'node:fs/promises';
-import {normalizeOrbitRoles} from '../public/office-orbit.js';
+import {normalizeOrbitRoles,orbitTurnSeconds} from '../public/office-orbit.js';
 
 test('role input is allowlisted, bounded and does not retain other supplied fields',()=>{
   const roles=normalizeOrbitRoles([
@@ -16,6 +16,12 @@ test('role input is allowlisted, bounded and does not retain other supplied fiel
   assert.deepEqual(roles[1],{id:'other',label:'팀',status:'idle'});
   assert.equal(roles[2].label.length,24);
   assert.equal(roles.length,10);
+});
+
+test('angular speed presets leave fast as the safe default',()=>{
+  assert.equal(orbitTurnSeconds('fast'),4);
+  assert.equal(orbitTurnSeconds('slow'),10);
+  for(const mode of ['constructor','',null])assert.equal(orbitTurnSeconds(mode),4);
 });
 
 const driver=process.env.MARKET_DESK_PLAYWRIGHT_MODULE;
@@ -77,6 +83,12 @@ test('gold orbit draws actual changing pixels; pause, hidden, offscreen and redu
           await page.waitForTimeout(135);assert.equal(await evaluateDraws(),before);
         };
         await assertIdle();
+        const speed=page.getByRole('combobox',{name:'회전 속도'});
+        assert.equal(await speed.inputValue(),'fast');
+        const still=await frame();
+        await speed.selectOption('slow');await assertIdle();assert.equal(await frame(),still);
+        await speed.selectOption('fast');await assertIdle();assert.equal(await frame(),still);
+        assert.ok((await speed.boundingBox()).height>=44);
         const start=page.getByRole('button',{name:'회전 시작'});
         await start.click();
         const resume=await evaluateDraws();await page.waitForFunction(n=>window.__orbitDraws>n+3,resume);
@@ -88,6 +100,7 @@ test('gold orbit draws actual changing pixels; pause, hidden, offscreen and redu
         await page.emulateMedia({reducedMotion:'reduce'});
         await page.getByRole('button',{name:/기기 설정/}).waitFor();
         assert.ok(await page.getByRole('button',{name:/기기 설정/}).isDisabled());
+        assert.equal(await speed.isDisabled(),true);
         await assertIdle();
         await page.evaluate(()=>window.__orbit.dispose());
         assert.equal(await page.locator('.md-orbit').count(),0);

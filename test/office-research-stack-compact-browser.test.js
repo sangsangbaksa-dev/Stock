@@ -27,13 +27,21 @@ test('research logs and mode controls scale without losing the engine or horizon
       await event.waitFor();
       const flat=region.getByRole('button',{name:'2D 회로',exact:true});
       const space=region.getByRole('button',{name:'3D 궤도',exact:true});
-      const sizes=()=>region.evaluate(el=>['.ors-event-name','.ors-event-time','.ors-mode','.ors-card-name'].map(
-        s=>parseFloat(getComputedStyle(el.querySelector(s)).fontSize)));
+      const selectors=['.ors-event-name','.ors-event-time','.ors-mode','.ors-card-name'];
+      await page.waitForFunction(()=>[...document.querySelectorAll('link[rel=stylesheet]')].every(link=>link.sheet));
+      const sizes=()=>region.evaluate((el,ss)=>ss.map(s=>parseFloat(getComputedStyle(el.querySelector(s)).fontSize)),selectors);
+      await page.evaluate(async()=> {
+        document.documentElement.style.fontSize='16px';
+        await document.fonts.ready;
+        await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+      });
       const normal=await sizes();
       for(const scale of [1,2]){
         await page.evaluate(scale=>document.documentElement.style.fontSize=16*scale+'px',scale);
-        // Wait for layout after changing the root preference, including crossing frame boundaries.
-        await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+        // Chromium can report the prior frame during a root text-size change.
+        await page.waitForFunction(({selectors,normal,scale})=>selectors.every((s,i)=>
+          parseFloat(getComputedStyle(document.querySelector(s)).fontSize)>=normal[i]*scale-.1),
+        {selectors,normal,scale},{timeout:3000});
         const scaled=await sizes();
         assert.ok(scaled.every((size,i)=>size>=normal[i]*scale-.1), 'text must grow with the reading preference: '+scaled);
         await space.focus(); await page.keyboard.press('Enter');
@@ -48,6 +56,32 @@ test('research logs and mode controls scale without losing the engine or horizon
         assert.equal(await region.locator('canvas').count(),0);
         assert.equal(await event.isVisible(),true);
       }
+      // An explicit pause must outlive switching visualization modes, even when
+      // the platform motion preference changes while the canvas is unmounted.
+      await page.emulateMedia({reducedMotion:'no-preference'});
+      await space.click();
+      const speed=region.getByRole('combobox',{name:'회전 속도'});
+      const motion=region.locator('.md-orbit');
+      const pause=region.getByRole('button',{name:'회전 일시정지',exact:true});
+      const start=region.getByRole('button',{name:'회전 시작',exact:true});
+      await speed.selectOption('slow');
+      await pause.click();
+      await start.waitFor();
+      await flat.click();
+      await page.emulateMedia({reducedMotion:'reduce'});
+      await space.click();
+      await region.getByRole('button',{name:/기기 설정/}).waitFor();
+      assert.equal(await speed.isDisabled(),true);
+      assert.equal(await speed.inputValue(),'slow','switching modes must not reset the chosen speed');
+      await page.emulateMedia({reducedMotion:'no-preference'});
+      await start.waitFor();
+      assert.equal(await motion.getAttribute('data-motion'),'paused');
+      await start.click();
+      await pause.waitFor();
+      await flat.click();
+      await space.click();
+      await pause.waitFor();
+      assert.equal(await speed.inputValue(),'slow');
     }finally{await page.close();}
   });
 });

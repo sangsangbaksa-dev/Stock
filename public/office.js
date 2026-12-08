@@ -16,6 +16,7 @@ export function startOffice(doc,win,{fetcher=win.fetch.bind(win),makeScene=mount
   const stateText=(node,msg)=>{if(node.textContent!==msg)node.textContent=msg;};
   const views=['scene','plan','terminal','stack'];
   let plan=null,planLoading=false,scene=null,stack=null,stackLoading=false,orbit=null;
+  const orbitPreferences={speed:'fast',paused:false};
   const orbitRoles=visible=>visible?.agents.filter(a=>a.at).sort((a,b)=>Date.parse(b.at)-Date.parse(a.at)).map(a=>({id:a.role,label:officeRole.get(a.role)?.label??a.role,
     status:a.error?'blocked':a.status==='working'?'active':a.status==='talking'?'review':a.status==='stopped'?'complete':'idle'}))??[];
   let view='scene',replaySource=null,rendered={visible:null,run:null},arrival=null;
@@ -49,7 +50,7 @@ export function startOffice(doc,win,{fetcher=win.fetch.bind(win),makeScene=mount
         stack=mountOfficeResearchStack(el('stack'),{async mount3D(host){
           const {mountOfficeOrbit}=await import('./office-orbit.js');
           if(disposed||!host.isConnected)return;
-          const instance=mountOfficeOrbit(host,{win});
+          const instance=mountOfficeOrbit(host,{win,preferences:orbitPreferences});
           orbit=instance;instance.update({roles:orbitRoles(rendered.visible)});
           return ()=>{if(orbit===instance)orbit=null;instance.dispose();};
         }});render();

@@ -17,7 +17,9 @@
 }
 .md-orbit-title { color: #f5da9f; font-size: 1rem; margin: 0; }
 .md-orbit-source { color: #c6b397; font-size: .75rem; margin: .23rem 0 0; }
-.md-orbit-motion {
+.md-orbit-controls { display:flex; flex-wrap:wrap; align-items:center; gap:.35rem; max-width:100%; }
+.md-orbit-controls[hidden] { display:none; }
+.md-orbit-motion, .md-orbit-speed {
   min-height: 44px;
   padding: 0 .65rem;
   color: #f0d5a2;
@@ -27,8 +29,9 @@
   font: inherit;
   font-size: .75rem;
 }
-.md-orbit-motion:focus-visible { outline: 2px solid #ffd98e; outline-offset: 2px; }
-.md-orbit-motion:disabled { color: #bfb29c; }
+.md-orbit-speed { padding-inline:.55rem; max-width:100%; }
+.md-orbit-motion:focus-visible, .md-orbit-speed:focus-visible { outline: 2px solid #ffd98e; outline-offset: 2px; }
+.md-orbit-motion:disabled, .md-orbit-speed:disabled { color: #bfb29c; }
 .md-orbit-image {
   position: relative;
   isolation: isolate;

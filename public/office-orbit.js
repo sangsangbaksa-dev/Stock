@@ -1,6 +1,8 @@
 // A local strategy/agent visualization, not a trading feed. All coordinates
 // originate here or from allowlisted role statuses; no I/O or event replay.
 const TAU=2*Math.PI, MAX_ROLES=12, FRAME_MS=1000/30, PIXEL_LIMIT=1050000;
+const TURN_SECONDS=Object.freeze({fast:4,slow:10});
+export const orbitTurnSeconds=mode=>Object.hasOwn(TURN_SECONDS,mode)?TURN_SECONDS[mode]:TURN_SECONDS.fast;
 const states={
   idle:{label:'대기',color:'#b5965c'},
   active:{label:'진행',color:'#ffd98e'},
@@ -142,14 +144,21 @@ function draw({ctx,width:w,height:h,dpr,bg,coreGlow,frame,rolePoints,roles,angle
   }
 }
 
-export function mountOfficeOrbit(host,{win=host?.ownerDocument?.defaultView}={}){
+export function mountOfficeOrbit(host,{win=host?.ownerDocument?.defaultView,preferences={}}={}){
   if(!host?.ownerDocument||!win)return {update(){},dispose(){}};
   const doc=host.ownerDocument,el=(tag,cls,text)=>{const n=doc.createElement(tag);n.className=cls;if(text)n.textContent=text;return n;};
   const root=el('section','md-orbit');root.setAttribute('aria-label','에이전트 상태 3D 시각화');
   const header=el('header','md-orbit-head'),intro=el('div','md-orbit-intro');
   const title=el('h3','md-orbit-title','에이전트 궤도'),qualifier=el('p','md-orbit-source','시각화 예시 · 실제 주문이나 수익률이 아님');
   const toggle=el('button','md-orbit-motion','회전 일시정지');toggle.type='button';
-  intro.append(title,qualifier);header.append(intro,toggle);
+  const controls=el('div','md-orbit-controls'),speedLabel=el('label','md-orbit-speed-label');
+  const speed=el('select','md-orbit-speed');speed.setAttribute('aria-label','회전 속도');
+  for(const [value,text] of [['fast','빠르게 · 4초'],['slow','천천히 · 10초']]){
+    const option=el('option','',text);option.value=value;speed.append(option);
+  }
+  speed.value=preferences.speed==='slow'?'slow':'fast';
+  speedLabel.append(speed);controls.append(speedLabel,toggle);
+  intro.append(title,qualifier);header.append(intro,controls);
   const image=el('div','md-orbit-image'),canvas=el('canvas','md-orbit-view');
   canvas.setAttribute('aria-hidden','true');image.append(canvas);
   const legend=el('ul','md-orbit-roles');legend.setAttribute('aria-label','에이전트 역할 상태');
@@ -158,11 +167,12 @@ export function mountOfficeOrbit(host,{win=host?.ownerDocument?.defaultView}={})
   const frame=buffer();
   const rolePoints=new Float32Array(MAX_ROLES*3);
   const motion=win.matchMedia?.('(prefers-reduced-motion: reduce)');
-  let width=0,height=0,dpr=1,displayDpr=0,densityQuery,bg,coreGlow,request=0,last=0,angle=-.49,stopped=false,manualPause=false,
+  let width=0,height=0,dpr=1,displayDpr=0,densityQuery,bg,coreGlow,request=0,last=0,angle=-.49,stopped=false,manualPause=preferences.paused===true,
     checked=!win.IntersectionObserver,roles=[],identity='',dirty=true,measure=true;
-  if(!ctx){image.hidden=true;toggle.hidden=true;}
+  let rate=TAU/orbitTurnSeconds(speed.value);
+  if(!ctx){image.hidden=true;controls.hidden=true;}
   function labelButton(){
-    toggle.disabled=Boolean(motion?.matches);
+    toggle.disabled=Boolean(motion?.matches);speed.disabled=toggle.disabled;
     toggle.textContent=motion?.matches?'회전 꺼짐 · 기기 설정':manualPause?'회전 시작':'회전 일시정지';
     root.dataset.motion=motion?.matches?'reduced':manualPause?'paused':'playing';
   }
@@ -219,7 +229,7 @@ export function mountOfficeOrbit(host,{win=host?.ownerDocument?.defaultView}={})
     if(!canDraw()||((measure||displayDpr!==currentDpr())&&!dimensions())){last=0;return;}
     measure=false;
     if(dirty||!last||t-last>=FRAME_MS-1){
-      if(rotates()&&last)angle=(angle+Math.min(.075,(t-last)/1000)*.63)%TAU;
+      if(rotates()&&last)angle=(angle+Math.min(.075,(t-last)/1000)*rate)%TAU;
       draw({ctx,width,height,dpr,bg,coreGlow,frame,rolePoints,roles,angle});
       last=t;dirty=false;
     }
@@ -227,7 +237,9 @@ export function mountOfficeOrbit(host,{win=host?.ownerDocument?.defaultView}={})
   }
   const resize=()=>{measure=true;dirty=true;ready();};
   const changeMotion=()=>{labelButton();cancel();dirty=true;ready();};
-  const pause=()=>{manualPause=!manualPause;changeMotion();};
+  const pause=()=>{manualPause=!manualPause;preferences.paused=manualPause;changeMotion();};
+  const changeSpeed=()=>{preferences.speed=speed.value;rate=TAU/orbitTurnSeconds(speed.value);cancel();ready();};
+  speed.addEventListener('change',changeSpeed);
   toggle.addEventListener('click',pause);doc.addEventListener('visibilitychange',resize);
   motion?.addEventListener?.('change',changeMotion);
   const intersection=win.IntersectionObserver?new win.IntersectionObserver(events=>{
@@ -250,7 +262,7 @@ export function mountOfficeOrbit(host,{win=host?.ownerDocument?.defaultView}={})
       if(stopped)return;stopped=true;cancel();intersection?.disconnect();sizing?.disconnect();
       win.removeEventListener('resize',resize);densityQuery?.removeEventListener?.('change',resize);
       motion?.removeEventListener?.('change',changeMotion);doc.removeEventListener('visibilitychange',resize);
-      toggle.removeEventListener('click',pause);root.remove();
+      speed.removeEventListener('change',changeSpeed);toggle.removeEventListener('click',pause);root.remove();
     },
   };
 }
