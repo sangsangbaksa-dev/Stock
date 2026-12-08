@@ -18,6 +18,7 @@ const facilities=Object.freeze([
 ].map(room=>Object.freeze(room)));
 const facilityBase=Object.freeze({x:2.85,z:3.12,w:1.12,d:.36});
 const facilityFace=Object.freeze({z:3.31,half:.50,bottom:1.20,top:1.92,reach:2.7});
+export const researchOrbitAnchor=Object.freeze({x:facilityBase.x,y:2.315,z:facilityBase.z,radius:.36});
 export function officeFacilityAt(floor){return facilities[floor-1]??null;}
 const desk=(key,floor,x,z,ink)=>({key,floor,x,z,ink});
 const seats=[
@@ -83,6 +84,47 @@ function beam(out,a,b,r,color){
   const second=[u[1]*side[2]-u[2]*side[1],u[2]*side[0]-u[0]*side[2],u[0]*side[1]-u[1]*side[0]];
   const ring=p=>[[1,1],[-1,1],[-1,-1],[1,-1]].map(([s,t])=>p.map((q,i)=>q+r*(s*side[i]+t*second[i])));
   const l=ring(a),h=ring(b);for(let i=0;i<4;i++){const j=(i+1)%4,normal=[second,side.map(n=>-n),second.map(n=>-n),side][i];face(out,[l[i],l[j],h[j],h[i]],normal,color);}face(out,h,u,color);
+}
+// The floor-two display is part of the scene's geometry, not a floating
+// screen-space overlay. Both renderers depth-test it against the furniture.
+const orbitRings=[
+  [-.17,.318,0,0], [0,.36,0,0], [.17,.318,0,0],
+  [0,.36,Math.PI/2,0],[0,.36,Math.PI/2,Math.PI/2],
+  [0,.41,.63,.53],
+];
+export function researchOrbitFaces(angle=0){
+  const {x,y,z}=researchOrbitAnchor,out=[],actor=[];
+  const co=Math.cos(angle),si=Math.sin(angle);
+  const rotate=p=>[p[0]*co+p[2]*si,p[1],p[2]*co-p[0]*si];
+  const world=p=>{const q=rotate(p);return [q[0]+x,q[1]+y,q[2]+z];};
+  // Solid, shallow pixel volumes retain the little icon from any angle.
+  box(actor,0,-.108,0,.34,.23,.132,'#f5a66d');
+  for(const a of [-.192,.192])box(actor,a,-.034,0,.056,.061,.13,'#ee9256');
+  for(const a of [-.129,-.041,.041,.129])box(actor,a,-.153,0,.035,.07,.122,'#e9965c');
+  for(const a of [-.083,.083])box(actor,a,.026,.067,.036,.045,.006,'#492924');
+  for(const f of actor){
+    const vertices=f.vertices.map(world);
+    out.push({vertices,normal:rotate(f.normal),color:f.color,center:world(f.center)});
+  }
+  const steps=24;
+  for(const [index,[rise,r,tilt,yaw]] of orbitRings.entries()){
+    const ct=Math.cos(tilt),st=Math.sin(tilt),cy=Math.cos(yaw),sy=Math.sin(yaw);
+    const ring=(i,dr=0)=>{
+      const theta=i*TAU/steps,a=(r+dr)*Math.cos(theta),b=(r+dr)*Math.sin(theta);
+      const c=rise*ct-b*st,d=b*ct+rise*st;
+      return world([a*cy+d*sy,c,d*cy-a*sy]);
+    };
+    // Thin ribbon plus reverse side keeps the ring visible while viewed from
+    // above or below. Color and node rhythm are decorative, not telemetry.
+    const normal=rotate([st*sy,ct,st*cy]);
+    for(let step=0;step<steps;step++){
+      const end=step+1,w=index===5?.009:.006;
+      const q=[ring(step,-w),ring(step,w),ring(end,w),ring(end,-w)];
+      const ink=(step+index*3)%8===0?'#fff2ac':index===5?'#f6ce70':'#dcab55';
+      face(out,q,normal,ink);face(out,[...q].reverse(),normal.map(v=>-v),ink);
+    }
+  }
+  return out;
 }
 function disk(out,x,z,rx,rz,color,y=.018){
   const points=[];for(let i=0;i<12;i++)points.push(P(x+rx*Math.cos(i*TAU/12),y,z+rz*Math.sin(i*TAU/12)));
@@ -702,7 +744,10 @@ export function officeSightTarget(eye,floor){
     hit(stairLayout.foot,stairLayout.left-.62,stairLayout.right+.62,.1,2.35,'stairs');
   }else{
     const f=officeFacilityAt(floor),k=facilityBase,face=facilityFace;
-    if(f&&eye.z>face.z)hit(face.z,k.x-face.half,k.x+face.half,face.bottom,face.top,'facility:'+f.view,face.reach);
+    if(f&&eye.z>face.z){
+      hit(face.z,k.x-face.half,k.x+face.half,face.bottom,face.top,'facility:'+f.view,face.reach);
+      if(floor===2)hit(face.z,k.x-.42,k.x+.42,1.96,2.71,'facility:'+f.view,face.reach);
+    }
     for(const s of seats)if(s.floor===floor)hit(s.z-.18,s.x-.22-.59,s.x-.22+.59,1.26,1.98,s.key);
   }
   return best;
@@ -831,6 +876,16 @@ export function mountOfficeScene(host,{onSelect,onInspect,onFacility}={}){
     if(next===ambientDeadline)return;
     if(ambientWake!==null)win.clearTimeout(ambientWake);ambientWake=null;ambientDeadline=next;
     if(next!==null)ambientWake=win.setTimeout(()=>{ambientWake=null;ambientDeadline=null;schedule();},Math.max(12,next-Date.now()));
+  }
+  let orbitTick=-1,orbitMesh=[],combinedOrbit=null;
+  function orbitFaces(tick){
+    if(orbitTick!==tick){orbitTick=tick;orbitMesh=researchOrbitFaces(tick*TAU/48);combinedOrbit=null;}
+    return orbitMesh;
+  }
+  function includeOrbit(faces,tick){
+    const mesh=orbitFaces(tick);
+    if(combinedOrbit?.base!==faces)combinedOrbit={base:faces,faces:[...faces,...mesh]};
+    return combinedOrbit.faces;
   }
   const figureCache=new Map(),renderControls=node('div','md-atelier-tools md-at-render-controls'),renderSwitch=button('Blender 3D 보기'),renderStatus=node('small','md-at-render-status');
   renderStatus.setAttribute('role','status');renderStatus.setAttribute('aria-live','polite');
@@ -1046,7 +1101,10 @@ export function mountOfficeScene(host,{onSelect,onInspect,onFacility}={}){
     ident.textContent=ext?'MARKET DESK / HEADQUARTERS':all?'MARKET DESK / HQ':('FLOOR 0'+floor+' / '+floors[floor-1].en);
     compass.textContent=view==='exterior'?'사옥 외관':view==='entry'?'1층 정문':all?'건물 전체':walk?'사장 1인칭':'층별 조감도';
     info.textContent=view==='exterior'?'3층 사옥입니다. 정문에서 로비로 들어가거나 회사 전체를 눌러 층별 단면을 보세요.':view==='entry'?'정문을 바라보고 있습니다. 로비 입장을 누르면 1층에서 걸을 수 있습니다.':all?'전 층을 펼쳐 본 단면도입니다. 층이나 좌석을 고르면 가까이 볼 수 있습니다.':walk?floor+'층 '+floors[floor-1].name+' · 층 카드는 엘리베이터 목적지입니다.':floor+'층 '+floors[floor-1].name+' · 컴퓨터나 역할을 선택한 뒤 모니터를 열어 보세요.';
-    if(blender&&floor===2&&(view==='floor'||walk))info.textContent+=' 앞쪽 통로 옆, 초록 러그와 벤치가 있는 곳이 휴게실입니다.';
+    if(floor===2&&(view==='floor'||walk)){
+      info.textContent+=' 황동 단말 위의 금색 구체는 클로드 코드 3D 관제입니다.';
+      if(blender)info.textContent+=' 초록 러그와 벤치가 있는 곳은 휴게실입니다.';
+    }
     transport.hidden=!walk;walkTools.hidden=hint.hidden=reticle.hidden=!walk||!!trip;
     stairs.hidden=lift.hidden=!!trip||!!dock;up.hidden=dn.hidden=dock!=='stairs'||!!trip;
     up.disabled=floor===3;dn.disabled=floor===1;leave.hidden=!dock||!!trip;skip.hidden=!trip;
@@ -1265,10 +1323,18 @@ export function mountOfficeScene(host,{onSelect,onInspect,onFacility}={}){
       if(!h&&!m)return;const a=h||m,b=m||h;
       if(a[0]>-40&&a[0]<width+40&&a[1]>-40&&a[1]<height+40)picks.push({key:s.key,x:a[0],y:a[1],mx:b[0],my:b[1],status});
     }
+    const orbitVisible=!overall&&!trip&&ids.includes(2);
+    const orbitPoint=orbitVisible&&walk?camera.project([researchOrbitAnchor.x,researchOrbitAnchor.y,researchOrbitAnchor.z]):null;
+    const orbitMoves=orbitVisible&&view!=='all'&&!monOpen&&!state.paused&&!media?.matches&&(!walk||
+      orbitPoint&&orbitPoint[0]>-width*.1&&orbitPoint[0]<width*1.1&&orbitPoint[1]>-height*.15&&orbitPoint[1]<height*1.15&&
+      Math.hypot(eye.x-researchOrbitAnchor.x,eye.z-researchOrbitAnchor.z)<5);
+    // 12 distinct poses/sec, 48 poses per revolution. Reuse the geometry on
+    // camera-only redraws and keep other floors/loss of visibility idle.
+    const roomOrbitTick=orbitMoves?Math.floor(at*12/1000)%48:0;
     let drawn=false;ambientNext=null;
     if(blender){
       const frames=ids.map(id=>({id,y:offset(id),data:figures(id,walk,at,motion,hand,transient,handAge)}));
-      drawn=blender.draw(camera,frames.map(({id,y,data})=>({level:id,offset:y,dynamicFaces:data.faces})),walk||overall,ext);
+      drawn=blender.draw(camera,frames.map(({id,y,data})=>({level:id,offset:y,dynamicFaces:orbitVisible&&id===2?includeOrbit(data.faces,roomOrbitTick):data.faces})),walk||overall,ext);
       if(drawn){
         rendererStatus('blender');loadPeople(blenderAbort.signal);
         for(const {y,data} of frames){
@@ -1297,7 +1363,7 @@ export function mountOfficeScene(host,{onSelect,onInspect,onFacility}={}){
           const pos=avatar(people,s,i,status,elapsed,motion,travel);
           addPick(s,pos,status,level.y);
         }
-        mergePaint(ctx,level.props,surfaces(people,camera,level.y));
+        mergePaint(ctx,level.props,surfaces(orbitVisible&&level.id===2?includeOrbit(people,roomOrbitTick):people,camera,level.y));
       }
     }
     if(trip?.method==='lift'&&pose)paintCab(ctx,camera,pose,trip);
@@ -1321,7 +1387,7 @@ export function mountOfficeScene(host,{onSelect,onInspect,onFacility}={}){
       badge.hidden=false;const half=Math.min(width/2,Math.max(38,badge.offsetWidth/2+2));
       badge.style.left=clamp(pick.x,half,width-half)+'px';badge.style.top=clamp(pick.y-10,45,height-2)+'px';
     }else badge.hidden=true;
-    setAmbientWake(ambientEnabled?ambientNext:null);if(anim||cameraStepping||trip)schedule(false);
+    setAmbientWake(ambientEnabled?ambientNext:null);if(anim||cameraStepping||trip||orbitMoves)schedule(false);
   }
   function update(input={}){
     if(disposed)return;const next=safeState(input),key=JSON.stringify([next.mode,next.paused,next.selected,next.hand?.id,[...next.agents],next.signals]);
@@ -1350,5 +1416,12 @@ export function mountOfficeScene(host,{onSelect,onInspect,onFacility}={}){
     if(disposed||!ctx||trip)return false;
     canvas.focus({preventScroll:true});measure();schedule();return doc.activeElement===canvas;
   }
-  update({});startBlender();return {update,dispose,focusRole,returnToBuilding};
+  function revealDemo(){
+    // The facade hides the actors. Present the occupied cutaway on a demo
+    // request, even when a pending asset load would otherwise open outdoors.
+    // Leave an already selected floor or first-person route alone.
+    if(disposed||!ctx||!['all','exterior','entry'].includes(view))return;
+    allBtn.click();
+  }
+  update({});startBlender();return {update,dispose,focusRole,returnToBuilding,revealDemo};
 }

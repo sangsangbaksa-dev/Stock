@@ -117,3 +117,31 @@ test('Blender startup honors explicit choices and device preferences with access
       }finally{f.release();await page.close();}
     });
   });
+
+
+test('Claude demo reveals the occupied cutaway rather than leaving the exterior on screen', {skip:!driver,timeout:30_000},async t=>{
+  const {chromium}=await import(driver);
+  const browser=await chromium.launch({executablePath:process.env.MARKET_DESK_CHROMIUM,
+    args:['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
+  t.after(()=>browser.close());
+  for(const early of [false,true])await t.test(early?'asset loading':'already outside',async()=>{
+    const page=await browser.newPage({viewport:{width:1280,height:860},reducedMotion:'no-preference'});
+    const f=await installStaticRoutes(page,false);
+    try{
+      await page.goto(origin+'/office.html',{waitUntil:'commit'});
+      const stage=page.locator('.md-atelier-stage'),demo=page.locator('#office-demo');
+      await page.locator('[data-renderer="loading"]').waitFor();
+      if(!early){f.release();await page.locator('[data-office-view="exterior"]').waitFor();}
+      await demo.click();
+      assert.equal(await stage.getAttribute('data-office-view'),'all');
+      assert.equal(await page.locator('#office-mode').textContent(),'모의 데모 · 실제 데이터 아님');
+      f.release();
+      await page.locator('.md-atelier-stage[data-renderer="blender"]').waitFor();
+      assert.equal(await stage.getAttribute('data-office-view'),'all');
+      await page.getByRole('button',{name:'사장 1인칭',exact:true}).click();
+      await demo.click();
+      assert.equal(await stage.getAttribute('data-office-view'),'walk');
+      assert.deepEqual(f.errors,[]);
+    }finally{f.release();await page.close();}
+  });
+});

@@ -194,7 +194,7 @@ export function mountOfficeResearchStack(host, {mount3D,initialView} = {}){
   setSelected(RESEARCH_STACK_REPOS[0],false);lineLog('자료 지도 열림');
   if(initialView==='3d')void setMode('3d');
   const dispose=()=>{if(disposed)return;disposed=true;gen++;reset3D();root.remove();};
-  dispose.dispose=dispose;
+  dispose.dispose=dispose;dispose.setMode=setMode;
   dispose.update=({modeLabel='',events=[]}={})=>{
     if(disposed)return;
     const recent=Array.isArray(events)?events.filter(e=>typeof e?.label==='string'&&e.label.trim()).slice(0,4):[];

@@ -21,7 +21,7 @@ export function startOffice(doc,win,{fetcher=win.fetch.bind(win),makeScene=mount
     status:a.error?'blocked':a.status==='working'?'active':a.status==='talking'?'review':a.status==='stopped'?'complete':'idle'}))??[];
   let facility=null;
   let view='scene',replaySource=null,rendered={visible:null,run:null},arrival=null;
-  const setView=(next,{save=false,focus=false}={})=>{
+  const setView=(next,{save=false,focus=false,showOrbit=false}={})=>{
     view=next;
     const breadcrumb=el('facility-return'),facilityLabel=el('facility-room');
     if(breadcrumb)breadcrumb.hidden=next==='scene';
@@ -36,6 +36,8 @@ export function startOffice(doc,win,{fetcher=win.fetch.bind(win),makeScene=mount
       const url=new URL(win.location.href);
       if(next!=='scene')url.searchParams.set('view',next);
       else if(views.slice(1).includes(url.searchParams.get('view')))url.searchParams.delete('view');
+      if(next==='stack'&&showOrbit)url.searchParams.set('visual','3d');
+      else if(next!=='stack'&&url.searchParams.get('visual')==='3d')url.searchParams.delete('visual');
       win.history.replaceState(null,'',url);
     }
     if(focus&&next==='scene')el('view-'+next).focus();
@@ -50,6 +52,7 @@ export function startOffice(doc,win,{fetcher=win.fetch.bind(win),makeScene=mount
         }});render();
       }).catch(()=>{planLoading=false;el('plan').textContent='배치도를 불러오지 못했습니다. 다른 보기에서 돌아와 다시 시도하세요.';});
     }
+    if(next==='stack'&&showOrbit&&stack)void stack.setMode('3d');
     if(next==='stack'&&!stack&&!stackLoading){
       stackLoading=true;
       void import('./office-research-stack.js').then(({mountOfficeResearchStack})=>{
@@ -65,7 +68,7 @@ export function startOffice(doc,win,{fetcher=win.fetch.bind(win),makeScene=mount
       }).catch(()=>{stackLoading=false;el('stack').textContent='리서치 관제 화면을 불러오지 못했습니다.';});
     }
     if(next==='scene'&&!scene)scene=makeScene(el('scene'),{onSelect:select,onInspect:role=>chat?.openDM(role),
-      onFacility(room){facility=room;setView(room.view,{save:true,focus:true});}
+      onFacility(room){facility=room;setView(room.view,{save:true,focus:true,showOrbit:room.view==='stack'});}
     });
     if(rendered.visible)render();
     arrival?.sync();
@@ -83,7 +86,7 @@ export function startOffice(doc,win,{fetcher=win.fetch.bind(win),makeScene=mount
   el('facility-close')?.addEventListener('click',returnToBuilding);
   for(const key of views)el('view-'+key).addEventListener('click',()=>{
     if(key==='scene'&&view!=='scene')returnToBuilding();
-    else if(key!==view){facility=null;setView(key,{save:true,focus:true});}
+    else if(key!==view){facility=null;setView(key,{save:true,focus:true,showOrbit:key==='stack'});}
   });
   const chat=el('chat')?mountOfficeChat(el('chat')):null;
   const initial=new URL(win.location.href).searchParams.get('view');
@@ -279,6 +282,7 @@ export function startOffice(doc,win,{fetcher=win.fetch.bind(win),makeScene=mount
   el('demo').addEventListener('click',()=>{
     // A demo is temporary: restart its clock, not the original observation context.
     if(mode!=='demo')demoOrigin={mode,imported,runOverride,selected,replay,replaySource};
+    if(view==='scene')scene?.revealDemo?.();
     ++fileRequest;imported=null;openMsg('');mode='demo';runOverride='';replay=null;replaySource=null;demoEpoch=Date.now();clockAnchor=demoEpoch;demoMillis=0;demoPaused=false;render();
   });
   el('demo-exit').addEventListener('click',()=>{

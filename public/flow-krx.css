@@ -139,7 +139,7 @@
   height: var(--world-height,664px);
   transform: scale(var(--map-scale,1));
   transform-origin: 0 0;
-  background: radial-gradient(#3e4d3d 1px,transparent 1px) 0 0 / 22px 22px;
+  background: radial-gradient(#40504799 .85px,transparent 1px) 0 0 / 24px 24px;
 }
 .krx-network-wires { position: absolute; inset: 0; display: block; width: 100%; height: 100%; pointer-events: none; }
 .krx-network-wire { fill: none; stroke-width: 2; opacity: .67; stroke-linejoin: round; }
