@@ -31,7 +31,7 @@ test('landing and dashboard offer the same seven destinations without an overflo
   assert.equal((html.match(/<h1\b/g)||[]).length,1);
   assert.match(html,/href="#main"/);
   assert.match(html,/실제 시세나 운용 실적이 아닙니다/);
-  assert.match(html,/name="theme-color" content="#090a09"/);
+  assert.match(html,/name="theme-color" content="#0a0c10"/);
 });
 
 test('landing and desk styles do not initiate off-origin font requests',async()=>{

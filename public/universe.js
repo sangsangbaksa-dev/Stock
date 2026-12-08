@@ -91,6 +91,9 @@ export function startUniverse(doc,get=globalThis.fetch) {
     }));
   }
   search.addEventListener('input',()=>{limit=pageSize;show();});
+  for(const chip of doc.querySelectorAll?.('[data-quick-search]')??[]) chip.addEventListener('click',()=>{
+    search.value=chip.dataset.quickSearch;limit=pageSize;show();search.focus();
+  });
   more.onclick=()=>{limit+=pageSize;show();};
 
   async function load() {
