@@ -46,6 +46,8 @@ pre{max-width:100%;overflow-x:auto}
   summary{display:flex;align-items:center}
 
   .mast .brand{min-height:44px}
+  .product-nav a{min-height:44px}
+  .ag-page :is(.ag-mode,.ag-brand,.ag-nav a){min-height:44px;display:inline-flex;align-items:center}
 
   /* 표는 화면 밖으로 밀지 말고 자체 스크롤 */
   table{display:block;max-width:100%;overflow-x:auto}
