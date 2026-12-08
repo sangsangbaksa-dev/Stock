@@ -216,8 +216,8 @@ function turnFaces(out,from,cx,cz,yaw){
   const spin=(v,n)=>{const dx=v[0]-(n?0:cx),dz=v[2]-(n?0:cz);return [dx*c-dz*d+(n?0:cx),v[1],dx*d+dz*c+(n?0:cz)];};
   for(let j=from;j<out.length;j++){const f=out[j];f.vertices=f.vertices.map(v=>spin(v,false));f.center=spin(f.center,false);f.normal=spin(f.normal,true);}
 }
-function clawdFigure(out,x,z,{seated=false,yaw=0,gait=0,bob=0,lean=0,blink=false}={}){
-  const S=1.3,start=out.length,legH=(seated?.2:.2)*S,base=seated?.67:0,yb=base+legH+bob;
+function clawdFigure(out,x,z,{seated=false,yaw=0,gait=0,bob=0,lean=0,blink=false,lift=null}={}){
+  const S=1.3,start=out.length,legH=.2*S,base=lift??(seated?.67:0),yb=base+legH+bob;
   const W=.62*S,H=.42*S,D=.40*S;
   for(const [i,lx] of [-.22,-.075,.075,.22].entries()){
     const lift=gait?Math.max(0,(i%2?1:-1)*gait)*.06:0,step=gait?(i%2?1:-1)*gait*.05:0;
@@ -981,6 +981,8 @@ export function mountOfficeScene(host,{onSelect,onInspect,onFacility}={}){
     }
     // 통로를 오가는 장식용 클로드는 사장 1인칭에서만 움직인다. 다른 보기는 정지 화면을 유지한다.
     wallScreen(faces);
+    // 1층 안내 데스크의 접수 담당 클로드: 방문객 쪽(+Z)을 본다.
+    if(id===1)clawdFigure(faces,-.27,.98,{yaw:Math.PI,lift:.74,blink:motion&&walk&&(at%3800)<140});
     roamingClawds(faces,id,at,motion&&walk);if(motion&&walk)anim=true;
     data={key,faces,points,anim};figureCache.set(id,data);return data;
   }
@@ -1339,6 +1341,7 @@ export function mountOfficeScene(host,{onSelect,onInspect,onFacility}={}){
           addPick(s,pos,status,level.y);
         }
         wallScreen(people);
+        if(level.id===1)clawdFigure(people,-.27,.98,{yaw:Math.PI,lift:.74});
         roamingClawds(people,level.id,at,motion&&walk);if(motion&&walk)anim=true;
         mergePaint(ctx,level.props,surfaces(people,camera,level.y));
       }
