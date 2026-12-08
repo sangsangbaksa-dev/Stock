@@ -29,6 +29,11 @@ test('research logs and mode controls scale without losing the engine or horizon
       const space=region.getByRole('button',{name:'3D 궤도',exact:true});
       const sizes=()=>region.evaluate(el=>['.ors-event-name','.ors-event-time','.ors-mode','.ors-card-name'].map(
         s=>parseFloat(getComputedStyle(el.querySelector(s)).fontSize)));
+      await page.evaluate(async()=> {
+        document.documentElement.style.fontSize='16px';
+        await document.fonts.ready;
+        await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+      });
       const normal=await sizes();
       for(const scale of [1,2]){
         await page.evaluate(scale=>document.documentElement.style.fontSize=16*scale+'px',scale);
