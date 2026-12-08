@@ -13,6 +13,7 @@
     "kr:office": "node scripts/krx-office.mjs",
     "kr:agent-review": "node scripts/krx-agent-review.mjs",
     "kr:claim": "node scripts/desktop-check.mjs --claim-daily",
+    "kr:claim-fable": "node scripts/desktop-check.mjs --claim-fable",
     "kr:start": "node scripts/desktop-check.mjs --start-urgent",
     "kr:approve-scale": "node scripts/desktop-check.mjs --approve-scale",
     "kr:usage": "node scripts/krx-check.mjs usage",

@@ -15,7 +15,7 @@ test('role budget and model assignments',()=>{
   assert.equal(stages.find(stage=>stage.id==='judge').name,'Fable');
   const triageAgent = readFileSync(new URL('../.claude/agents/debate-triage.md', import.meta.url),'utf8');
   assert.match(triageAgent,/검토권의 maxDebates와 5종목 중 작은 값/);
-  assert.match(triageAgent,/^model: opus$/m);
+  assert.match(triageAgent,/^model: claude-fable-5-2$/m);
   assert.match(triageAgent,/^effort: high$/m);
   assert.equal(stages.find(stage=>stage.id==='audit').name,'Opus');
   assert.throws(()=>parseReview('[{"id":1,"status":"buy","note":"bad"}]',stages.at(-1)));

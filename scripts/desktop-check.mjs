@@ -156,11 +156,12 @@ async function validate(file,packetFile,symbolCap) {
   return {mode:'valid',file,...(ledger?{ledger}:{})};
 }
 
-async function claimDailyRole(role,packetFile) {
+async function claimDailyRole(role,packetFile,requireFable=false) {
   const packetRaw=await readFile(packetFile,'utf8');
   const packet=JSON.parse(packetRaw);
   const korean=packet.draft?.market==='KRX';
-  if (korean) return claimKrxBudget(join(root,'kr'),packetRaw,role);
+  if (korean) return claimKrxBudget(join(root,'kr'),packetRaw,role,new Date(),{requireFable});
+  if(requireFable) throw Error('한국장 심층 검토에만 사용할 수 있습니다.');
   const localDay=date=>calendarWindow(date).start;
   const day=localDay(new Date());
   if (!['strategy','sentiment'].includes(role) || !['full','urgent'].includes(packet.mode)
@@ -203,9 +204,10 @@ try {
   else if (args.length===3 && args[0]==='--validate') output(await validate(args[1],args[2]));
   else if (args.length===3 && args[0]==='--validate-execution') output(await validate(args[1],args[2],3000));
   else if (args.length===3 && args[0]==='--claim-daily') output(await claimDailyRole(args[1],args[2]));
+  else if (args.length===3 && args[0]==='--claim-fable') output(await claimDailyRole(args[1],args[2],true));
   else if (args.length===3 && args[0]==='--start-urgent') output(await startKrxManualUrgent(join(root,'kr'),await readFile(args[2],'utf8'),args[1]));
   else if (args.length===3 && args[0]==='--approve-scale') output(await confirmScale(args[1],args[2]));
-  else throw Error('사용법: node scripts/desktop-check.mjs [--validate 결과.json 점검.json | --claim-daily 역할 점검.json | --start-urgent 검토권ID 점검.json | --approve-scale 점검.json 승인정보.json]');
+  else throw Error('사용법: node scripts/desktop-check.mjs [--validate 결과.json 점검.json | --claim-daily 역할 점검.json | --claim-fable 역할 점검.json | --start-urgent 검토권ID 점검.json | --approve-scale 점검.json 승인정보.json]');
 } catch(error) {
   console.error(error.message);
   process.exitCode=1;

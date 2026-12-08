@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {makeKrxResearchDemo} from '../public/krx-research-demo.js';
-import {compareKrxResearch,packKrxResearch} from '../public/krx-research.js';
+import {compareKrxResearch,packKrxResearch,summarizeWeeklyRankIC} from '../public/krx-research.js';
 
 function fixture(scores=[1,2,3],outcomes=[1,2,3]){
   const input=makeKrxResearchDemo(), cutoff=input.sessions.findIndex(r=>r.date===input.holdoutStart);
@@ -67,4 +67,12 @@ test('all scorable names included beyond ten; compact round-trip and synthetic l
   assert.deepEqual(native,packed);assert.equal(native.status,'synthetic-only');
   assert.ok(native.weeklyRankIC.length>1);assert.ok(native.weeklyRankIC.every(r=>r.eligible===15&&r.scorable===15&&r.observed===15));
   assert.equal(new Set(native.weeklyRankIC.map(r=>r.signalDate)).size,native.weeklyRankIC.length);
+});
+
+test('weekly rank summary does not mask missing weeks or turn a zero into a positive',()=>{
+  const sample=[null,.6,-.2,0,.4,null].map(ic=>({ic}));
+  assert.deepEqual(summarizeWeeklyRankIC(sample),{scheduled:6,observed:4,omitted:2,positive:2,negative:1,neutral:1,median:.2});
+  assert.deepEqual(summarizeWeeklyRankIC([{ic:null}]),{scheduled:1,observed:0,omitted:1,positive:0,negative:0,neutral:0,median:null});
+  const r=result(makeKrxResearchDemo());
+  assert.deepEqual(r.weeklyRankSummary,summarizeWeeklyRankIC(r.weeklyRankIC));
 });

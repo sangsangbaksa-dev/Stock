@@ -235,3 +235,33 @@ test('scheduled quote acquisition is closed at midnight; explicit-file review ca
   assert.equal((await automatic()).health.state,'watched');
   assert.equal(probes,1);assert.equal(asks,1);
 });
+
+test('Fable-only deep claims stop before reserving while simple model routing is unchanged',()=>{
+  for(const fableWeeklyPct of [null,80]){
+    const usage={...observed,fableWeeklyPct};
+    const denied=budgetPlan(packet(),usage,now,'full',{requireFable:true});
+    assert.deepEqual(denied.symbols,[]);
+    assert.match(denied.reason,/Fable/);
+    const standard=budgetPlan(packet(),usage,now,'full',{automatic:true});
+    assert.ok(standard.symbols.length>0);
+  }
+  const deep=budgetPlan(packet(),observed,now,'full',{requireFable:true});
+  assert.ok(deep.symbols.length>0);
+});
+
+test('Fable-only CLI path leaves no claim record when its allowance is unknown',async t=>{
+  const folder=await mkdtemp(join(tmpdir(),'krx-fable-claim-'));
+  t.after(()=>rm(folder,{recursive:true,force:true}));
+  await install(folder);
+  const usage=join(folder,'2026-12-03-usage.json');
+  await writeFile(usage,JSON.stringify({...observed,fableWeeklyPct:null}));
+  const payload=JSON.stringify(packet());
+  const denied=await claimKrxBudget(folder,payload,'urgent',now,{requireFable:true});
+  assert.notEqual(denied.mode,'claimed');
+  assert.match(denied.reason,/Fable/);
+  assert.deepEqual(await readdir(join(folder,'2026-12-03','claims')),[]);
+  await writeFile(usage,JSON.stringify(observed));
+  const allowed=await claimKrxBudget(folder,payload,'urgent',now,{requireFable:true});
+  assert.equal(allowed.mode,'claimed');
+  assert.equal(allowed.fableStage.allowed,true);
+});

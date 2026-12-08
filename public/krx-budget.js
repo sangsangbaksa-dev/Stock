@@ -58,6 +58,9 @@ export function budgetPlan(packet,usage,now,role,options={}) {
   if (!['full','urgent'].includes(role) || status.tier==='observe' ||
       role==='full' && (packet.mode!=='full' || !['normal','reduced'].includes(status.tier)) ||
       role==='urgent' && !['full','urgent'].includes(packet.mode)) return none;
+  if (options.requireFable&&!status.fableStage.allowed) {
+    return {...none,reason:'Fable 사용량 여유를 확인할 수 없어 심층 검토권을 발급하지 않습니다.'};
+  }
   const guard=role==='full'?(options.protectedUrgentBps??dailyUsage.urgent):0;
   const future=packet?.remainingOrdinaryWindows;
   const futureCompactBps=role==='full'&&options.automatic&&Number.isInteger(future)&&future>=0&&future<=3
