@@ -137,6 +137,16 @@ function weeklyRankObservation(data,signalDate,row) {
   return {signalDate,outcomeDate:row.date,eligible:data.eligible,scorable,observed,ic,reasons};
 }
 
+// Give each weekly snapshot equal weight. Missing weeks remain
+// visible rather than counting as zero IC or disappearing from the denominator.
+export function summarizeWeeklyRankIC(rows){
+  const values=rows.map(row=>row.ic).filter(x=>Number.isFinite(x)).sort((a,b)=>a-b);
+  const n=values.length,positive=values.filter(x=>x>1e-12).length,negative=values.filter(x=>x< -1e-12).length;
+  const mid=Math.floor(n/2);
+  return {scheduled:rows.length,observed:n,omitted:rows.length-n,positive,negative,
+    neutral:n-positive-negative,median:n?(n%2?values[mid]:(values[mid-1]+values[mid])/2):null};
+}
+
 function basket(candidates,filtered,limit=10){
   const weights=new Map(), counts=new Map();
   if(limit===0) return weights;
@@ -292,7 +302,7 @@ export function compareKrxResearch(input,{asOf=Date.now()}={}) {
   const rounds={evaluated:totalRounds,skipped,weakBreadth,weakCoverage};
   const variants=Object.fromEntries(bookEntries.map(([id,book])=>[id,metrics(book,initialKrw,simDate,commonFrames)]));
   return {kind:'paper-research',status,source:config.source,returnBasis:'net-price-excluding-dividends-and-cash-interest',
-    holdout,rounds,variants,weeklyRankIC,
+    holdout,rounds,variants,weeklyRankIC,weeklyRankSummary:summarizeWeeklyRankIC(weeklyRankIC),
     paired:compareKrxResearchPair(variants,{...holdout,...rounds}),
     monthly:months.map(({anchor,ending,previousSession,...period})=>{
       const complete=period.commonFrames===period.sessions&&ending?.date===period.lastDate&&

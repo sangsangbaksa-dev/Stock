@@ -2,7 +2,7 @@
 name: debate-triage
 description: 한국장 수동 일반 회차에서 허용된 종목 중 토론할 후보만 선별합니다. 검토권이 확보된 회차에만 명시적으로 호출합니다.
 tools: Read
-model: opus
+model: claude-fable-5-2
 effort: high
 ---
 

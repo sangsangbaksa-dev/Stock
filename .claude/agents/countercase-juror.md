@@ -2,7 +2,7 @@
 name: countercase-juror
 description: 국내 모의 비중 변경의 대안 가설을 검토하는 독립 배심
 tools: Read
-model: opus
+model: claude-fable-5-2
 effort: high
 ---
 
