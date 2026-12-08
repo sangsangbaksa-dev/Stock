@@ -144,7 +144,7 @@ function draw({ctx,width:w,height:h,dpr,bg,coreGlow,frame,rolePoints,roles,angle
   }
 }
 
-export function mountOfficeOrbit(host,{win=host?.ownerDocument?.defaultView}={}){
+export function mountOfficeOrbit(host,{win=host?.ownerDocument?.defaultView,preferences={}}={}){
   if(!host?.ownerDocument||!win)return {update(){},dispose(){}};
   const doc=host.ownerDocument,el=(tag,cls,text)=>{const n=doc.createElement(tag);n.className=cls;if(text)n.textContent=text;return n;};
   const root=el('section','md-orbit');root.setAttribute('aria-label','에이전트 상태 3D 시각화');
@@ -156,6 +156,7 @@ export function mountOfficeOrbit(host,{win=host?.ownerDocument?.defaultView}={})
   for(const [value,text] of [['fast','빠르게 · 4초'],['slow','천천히 · 10초']]){
     const option=el('option','',text);option.value=value;speed.append(option);
   }
+  speed.value=preferences.speed==='slow'?'slow':'fast';
   speedLabel.append(speed);controls.append(speedLabel,toggle);
   intro.append(title,qualifier);header.append(intro,controls);
   const image=el('div','md-orbit-image'),canvas=el('canvas','md-orbit-view');
@@ -166,7 +167,7 @@ export function mountOfficeOrbit(host,{win=host?.ownerDocument?.defaultView}={})
   const frame=buffer();
   const rolePoints=new Float32Array(MAX_ROLES*3);
   const motion=win.matchMedia?.('(prefers-reduced-motion: reduce)');
-  let width=0,height=0,dpr=1,displayDpr=0,densityQuery,bg,coreGlow,request=0,last=0,angle=-.49,stopped=false,manualPause=false,
+  let width=0,height=0,dpr=1,displayDpr=0,densityQuery,bg,coreGlow,request=0,last=0,angle=-.49,stopped=false,manualPause=preferences.paused===true,
     checked=!win.IntersectionObserver,roles=[],identity='',dirty=true,measure=true;
   let rate=TAU/orbitTurnSeconds(speed.value);
   if(!ctx){image.hidden=true;controls.hidden=true;}
@@ -236,8 +237,8 @@ export function mountOfficeOrbit(host,{win=host?.ownerDocument?.defaultView}={})
   }
   const resize=()=>{measure=true;dirty=true;ready();};
   const changeMotion=()=>{labelButton();cancel();dirty=true;ready();};
-  const pause=()=>{manualPause=!manualPause;changeMotion();};
-  const changeSpeed=()=>{rate=TAU/orbitTurnSeconds(speed.value);cancel();ready();};
+  const pause=()=>{manualPause=!manualPause;preferences.paused=manualPause;changeMotion();};
+  const changeSpeed=()=>{preferences.speed=speed.value;rate=TAU/orbitTurnSeconds(speed.value);cancel();ready();};
   speed.addEventListener('change',changeSpeed);
   toggle.addEventListener('click',pause);doc.addEventListener('visibilitychange',resize);
   motion?.addEventListener?.('change',changeMotion);
