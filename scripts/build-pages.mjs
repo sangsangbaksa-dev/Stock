@@ -19,6 +19,7 @@ const assets=[
   'ops-observation-policy.js','performance-attribution.js','style.css','teams.js','trade-case.js',
   'universe.css','universe.js','research.html','research.css','research.js',
   'krx-research.js','krx-research-demo.js','krx-research-worker.js','krx-research-format.js',
+  'krx-quant-stats.js','krx-factor-check.js','research-quant.js','research-quant.css','agents.html','agents.css','agents.js','agents-state.js','agents-scene.js','agents-map.js',
 ];
 const base='/Stock/',prod='https://stock-market-desk-phi.vercel.app/';
 const status='GitHub Pages 미러 · 정적 읽기 전용';

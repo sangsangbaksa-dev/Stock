@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<title>에이전트 관제 · Market Desk</title>
+<link rel="stylesheet" href="/agents.css">
+<script type="module" src="/agents.js"></script>
+</head>
+<body class="ag-page">
+<a class="ag-skip" href="#ag-main">본문으로 건너뛰기</a>
+<header class="ag-head">
+  <a class="ag-brand" href="/">
+    <svg viewBox="0 0 30 28" width="24" height="22" aria-hidden="true"><path d="m3 23 4-9h4l-4 9zm7 0 6-15h4l-6 15zm7 0 8-21h4l-8 21z" fill="currentColor"/></svg>
+    <span>MARKET DESK</span>
+  </a>
+  <nav class="ag-nav" aria-label="데스크 메뉴">
+    <a href="/?view=overview">운용 현황</a>
+    <a href="/research.html">전략 실험실</a>
+    <a href="/office.html">3D 사무실</a>
+    <a class="is-active" href="/agents.html" aria-current="page">에이전트 관제</a>
+    <a href="/?view=guide">운영·지침</a>
+  </nav>
+</header>
+
+<main id="ag-main">
+  <section class="ag-hero" aria-labelledby="ag-title">
+    <div>
+      <p class="ag-eyebrow">AGENT OPS · 모의 검토 관제</p>
+      <h1 id="ag-title">한 회차의 검토가 <em>어디서 어디로</em> 흐르는지</h1>
+      <p class="ag-lead">총괄에서 선별, 찬반 토론, 독립 배심, 최종 판단, 로컬 검산까지. 같은 기록을 3D 궤도와 2D 관제도로 동시에 봅니다. 긴급 경로는 따로 돕니다.</p>
+    </div>
+    <div class="ag-modes" role="group" aria-label="자료 선택">
+      <button type="button" class="ag-mode" data-mode="demo" aria-pressed="true">데모 재생</button>
+      <button type="button" class="ag-mode" data-mode="live" aria-pressed="false">내 PC 실시간</button>
+      <button type="button" class="ag-mode" data-mode="file" aria-pressed="false">기록 파일 열기</button>
+      <input id="ag-file" type="file" accept=".json,application/json" hidden>
+    </div>
+  </section>
+
+  <p id="ag-status" class="ag-status" role="status" aria-live="polite">가상 회차를 재생합니다. 실제 시세·주문·모델 응답이 아닙니다.</p>
+
+  <section class="ag-kpis" aria-label="회차 요약">
+    <div class="ag-kpi"><span>진행 중 역할</span><strong id="kpi-active" class="ag-num">0</strong></div>
+    <div class="ag-kpi"><span>인계</span><strong id="kpi-handoffs" class="ag-num">0</strong></div>
+    <div class="ag-kpi"><span>작업 신호</span><strong id="kpi-work" class="ag-num">0</strong></div>
+    <div class="ag-kpi"><span>경과</span><strong id="kpi-clock" class="ag-num">00:00</strong></div>
+  </section>
+
+  <section class="ag-stage" aria-labelledby="ag-3d-title">
+    <div class="ag-viewport">
+      <h2 id="ag-3d-title" class="ag-visually-hidden">3D 궤도</h2>
+      <canvas id="ag-canvas" aria-label="에이전트 3D 궤도. 드래그로 회전, 휠로 확대, 역할을 눌러 선택" tabindex="0"></canvas>
+      <div id="ag-labels" class="ag-labels"></div>
+      <div class="ag-vignette" aria-hidden="true"></div>
+      <div class="ag-corner ag-corner-tl"><span class="ag-live-dot"></span><span id="ag-mode-text">DEMO</span></div>
+      <div class="ag-corner ag-corner-tr">
+        <button id="ag-rotate" type="button" class="ag-icon-btn" aria-pressed="true" title="자동 회전">⟳</button>
+        <button id="ag-reset" type="button" class="ag-icon-btn" title="시점 초기화">⌖</button>
+      </div>
+      <p id="ag-nogl" class="ag-nogl" hidden>이 브라우저에서 WebGL2를 사용할 수 없어 3D 궤도를 끄고 아래 2D 관제도로 보여 줍니다.</p>
+      <div class="ag-transport">
+        <button id="ag-play" type="button" class="ag-play" aria-label="일시정지">❚❚</button>
+        <button id="ag-restart" type="button" class="ag-icon-btn" aria-label="처음부터">↺</button>
+        <input id="ag-scrub" type="range" min="0" max="1000" value="0" aria-label="재생 위치">
+        <span id="ag-time" class="ag-num">00:00 / 00:48</span>
+        <select id="ag-speed" aria-label="재생 속도"><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option><option value="4">4×</option></select>
+      </div>
+    </div>
+    <aside class="ag-side">
+      <article id="ag-detail" class="ag-detail" aria-live="polite">
+        <p class="ag-eyebrow">선택한 역할</p>
+        <h3>역할을 눌러 보세요</h3>
+        <p class="ag-muted">3D의 보석이나 2D의 카드를 누르면 맡은 일과 지금 상태가 여기 나옵니다.</p>
+      </article>
+      <div class="ag-feed-wrap">
+        <p class="ag-eyebrow">활동 기록</p>
+        <ol id="ag-feed" class="ag-feed"></ol>
+      </div>
+    </aside>
+  </section>
+
+  <section class="ag-panel" aria-labelledby="ag-2d-title">
+    <header class="ag-panel-head">
+      <div><p class="ag-eyebrow">2D 관제도</p><h2 id="ag-2d-title">단계별 흐름</h2></div>
+      <ul class="ag-legend" aria-label="팀 색">
+        <li data-team="lead">총괄</li><li data-team="triage">선별</li><li data-team="debate">토론</li><li data-team="jury">배심</li>
+        <li data-team="judge">판정</li><li data-team="check">검산</li><li data-team="urgent">긴급</li><li data-team="input">입력</li>
+      </ul>
+    </header>
+    <div id="ag-map" class="ag-map-wrap"></div>
+  </section>
+
+  <section class="ag-panel" aria-labelledby="ag-tl-title">
+    <header class="ag-panel-head"><div><p class="ag-eyebrow">타임라인</p><h2 id="ag-tl-title">역할별 시간 흐름</h2></div>
+      <p class="ag-muted">막대는 시작부터 종료까지, 흰 눈금은 작업 신호, 곡선은 인계입니다. 눌러서 그 시점으로 이동합니다.</p></header>
+    <div id="ag-timeline" class="ag-timeline-wrap"></div>
+  </section>
+
+  <section class="ag-panel ag-notes" aria-labelledby="ag-notes-title">
+    <h2 id="ag-notes-title">이 화면이 보여 주는 것과 아닌 것</h2>
+    <ul>
+      <li><strong>데모</strong>는 가상 회차입니다. 역할 이름과 순서는 실제 검토 구조(<code>CLAUDE.md</code>)를 따르지만 시세·종목·판단 내용은 없습니다.</li>
+      <li><strong>내 PC 실시간</strong>은 <code>npm run kr:office</code>를 켠 PC에서 <code>http://127.0.0.1:4397/agents.html</code>로 열 때만 동작합니다. 허용된 역할·신호 종류·시각만 읽고 대화 내용은 받지 않습니다.</li>
+      <li><strong>기록 파일</strong>은 3D 사무실에서 저장한 관측 기록 JSON입니다. 이 탭에서만 읽습니다.</li>
+      <li>작업 신호 수는 모델 호출·토큰·주문 수가 아닙니다. 이 화면은 주문을 내지 않으며 수익을 보장하지 않습니다.</li>
+      <li>단계 구성은 <a href="https://github.com/TauricResearch/TradingAgents">TradingAgents</a>의 분석→토론→위험→판단 흐름을 참고해 이 데스크의 역할로 다시 그렸습니다. 코드는 가져오지 않았습니다.</li>
+    </ul>
+  </section>
+</main>
+<noscript><p class="ag-status">이 화면은 JavaScript가 필요합니다.</p></noscript>
+</body>
+</html>
