@@ -1,5 +1,5 @@
 import {readFile,stat} from 'node:fs/promises';
-import {runFlowEventStudy} from '../lib/krx-flow-events.js';
+import {runFlowEventStudy} from '../public/krx-flow-events.js';
 
 try {
   const [file,...extra]=process.argv.slice(2);

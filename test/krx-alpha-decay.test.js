@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {alphaDecay,auditSamples} from '../lib/krx-alpha-decay.js';
+import {alphaDecay,auditSamples} from '../public/krx-alpha-decay.js';
 
 const sample=(entryDay,netBps)=>({entryDay,netBps});
 const series=(prefix,n,base)=>Array.from({length:n},(_,i)=>sample(`${prefix}-${String(1+i%28).padStart(2,'0')}`,base+(i%5-2)*10));

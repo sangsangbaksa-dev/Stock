@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {dominantFlow,runFlowEventStudy} from '../lib/krx-flow-events.js';
+import {dominantFlow,runFlowEventStudy} from '../public/krx-flow-events.js';
 
 const day=i=>new Date(Date.UTC(2023,0,2+i)).toISOString().slice(0,10);
 
@@ -19,7 +19,7 @@ function build({days=400,names=40,drift=()=>0,seed=7}={}) {
       const open=price;
       if (left>0) {price*=1+boost/10000;left-=1;}
       const types=['institution','foreign','retail'];
-      const type=types[(i+n)%3];
+      const type=types[Math.floor((i+n)/30)%3];
       const intensity=0.0005+r()*0.005;
       const netBuyKrw={institution:-1,foreign:-1,retail:-1};
       netBuyKrw[type]=intensity*1e12;
@@ -57,7 +57,7 @@ test('quartile cuts come only from discovery and an edge that exceeds cost survi
   const inst=out.verdicts.find(v=>v.type==='institution');
   assert.equal(inst.verdict,'hypothesis-survives');
   assert.ok(inst.holdoutQ4.meanBps>0);
-  for (const type of ['foreign','retail']) assert.notEqual(out.verdicts.find(v=>v.type===type).verdict,'hypothesis-survives');
+  for (const type of ['foreign','retail']) assert.equal(out.verdicts.find(v=>v.type===type).verdict,'not-supported');
   // 평가 구간 강도를 바꿔도 동결한 경계는 그대로다
   const changed=structuredClone(sessions);
   for (const s of changed.slice(250)) for (const row of Object.values(s.symbols)) for (const k in row.netBuyKrw) if (row.netBuyKrw[k]>0) row.netBuyKrw[k]*=3;

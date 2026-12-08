@@ -1,5 +1,5 @@
 import {readFile} from 'node:fs/promises';
-import {alphaDecay,auditSamples} from '../lib/krx-alpha-decay.js';
+import {alphaDecay,auditSamples} from '../public/krx-alpha-decay.js';
 
 try {
   const [file,cutoff,basis,...extra]=process.argv.slice(2);

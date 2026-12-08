@@ -180,3 +180,32 @@ export function runFlowEventStudy(input) {
     ],
   };
 }
+
+// 여러 라운드 판정용: 한 변형(거래량 배수·기간)의 사건별 비용 차감 결과를 그대로 돌려준다.
+export function collectFlowEvents(input,{volumeRatio=5,horizon=20,costMultiplier=1}={}) {
+  validate({...input,horizons:[horizon]});
+  const sessions=input.sessions;
+  const lastUsed=new Map();
+  const events=detectEvents(sessions,volumeRatio).filter(e=>{
+    const prev=lastUsed.get(e.symbol);
+    if (prev!==undefined&&e.index<=prev+horizon) return false;
+    lastUsed.set(e.symbol,e.index);
+    return true;
+  });
+  const cuts={};
+  for (const type of TYPES) {
+    const values=events.filter(e=>e.date<input.holdoutStart&&e.type===type).map(e=>e.intensity);
+    cuts[type]=values.length>=8?quartileCuts(values):null;
+  }
+  const scored=[];
+  let pending=0,missing=0;
+  for (const e of events) {
+    if (!cuts[e.type]) continue;
+    const r=outcome(sessions,e,horizon,costFor(input.costBps??input.costs,e.symbol)*costMultiplier);
+    if (r.state==='pending') {pending+=1;continue;}
+    if (r.state==='missing') {missing+=1;continue;}
+    scored.push({...e,period:e.date<input.holdoutStart?'discovery':'holdout',quartile:quartileOf(e.intensity,cuts[e.type]),
+      netBps:r.netBps,exitIndex:e.index+horizon});
+  }
+  return {cuts,events:scored,pending,missing};
+}
