@@ -87,3 +87,16 @@ test('factor check ignores data after each horizon (no look-ahead)',()=>{
     });
   }
 });
+
+test('decision edge skips overlapping windows on one symbol and needs a real sample',async()=>{
+  const {decisionEdge}=await import('../public/krx-quant-stats.js');
+  const row=(symbol,decision,entryDay,exitDay,netBps)=>({symbol,decision,nextSessionOpen:{state:'scored',entryDay,exitDay,netBps}});
+  const rounds=[{rows:[row('005930','change','2026-11-02','2026-11-06',40),row('005930','change','2026-11-04','2026-11-10',90),
+    row('000660','hold','2026-11-02','2026-11-03',-10),{symbol:'035420',decision:'change',nextSessionOpen:{state:'pending'}}]}];
+  const e=decisionEdge(rounds);
+  assert.equal(e.overlappingSkipped,1);
+  assert.equal(e.all.n,2);
+  assert.equal(e.verdict,'insufficient-sample');
+  const many=[{rows:Array.from({length:30},(_,i)=>row('S'+i,'change','2026-10-01','2026-10-05',25+(i%5)))}];
+  assert.equal(decisionEdge(many).verdict,'edge-observed');
+});

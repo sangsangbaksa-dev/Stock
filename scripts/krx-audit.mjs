@@ -1,6 +1,7 @@
 import {readFile,readdir} from 'node:fs/promises';
 import {join,resolve} from 'node:path';
 import {auditDecisionRecords,prepareKrxAuditEvidence} from '../lib/krx-audit-evidence.js';
+import {decisionEdge} from '../public/krx-quant-stats.js';
 
 const [file,...rest]=process.argv.slice(2);
 if(rest.length) throw Error('사용법: npm run kr:audit -- [검증한-감사-근거.json]');
@@ -11,4 +12,7 @@ for(const name of names) records.push(JSON.parse(await readFile(join(folder,name
 const raw=file?JSON.parse(await readFile(resolve(file),'utf8')):null;
 if(file&&!raw) throw Error('감사 근거 JSON을 확인하세요.');
 const evidence=prepareKrxAuditEvidence(raw);
-console.log(JSON.stringify(auditDecisionRecords(records,evidence),null,2));
+const audit=auditDecisionRecords(records,evidence);
+// Summary only: a significance check of scored decisions vs their alternatives.
+audit.decisionEdge={nextSessionOpen:decisionEdge(audit.rounds),afterDecision:decisionEdge(audit.rounds,{basis:'afterDecision'})};
+console.log(JSON.stringify(audit,null,2));

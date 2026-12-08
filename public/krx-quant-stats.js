@@ -256,3 +256,32 @@ export function researchTearSheets(dailyMarks,initialKrw,keys,benchmark='fixed')
     return [key,tearSheet(get(key),key===base?null:get(base))];
   }));
 }
+
+// Did scored paper decisions beat the documented alternative (keep the old
+// weight for changes, the recorded alternative for holds)? Overlapping windows
+// on the same symbol count once, so one long move cannot be scored twice.
+export function decisionEdge(rounds,{basis='nextSessionOpen',minSample=20}={}){
+  const rows=[];
+  for(const round of Array.isArray(rounds)?rounds:[])for(const row of round.rows??[]){
+    const s=row?.[basis];
+    if(s?.state==='scored'&&finite(s.netBps)&&typeof s.entryDay==='string'&&typeof s.exitDay==='string')
+      rows.push({symbol:row.symbol,decision:row.decision,entry:s.entryDay,exit:s.exitDay,netBps:s.netBps});
+  }
+  rows.sort((a,b)=>a.entry<b.entry?-1:a.entry>b.entry?1:0);
+  const lastExit=new Map(),kept=[];let overlapping=0;
+  for(const r of rows){
+    if((lastExit.get(r.symbol)??'')>=r.entry){overlapping++;continue;}
+    lastExit.set(r.symbol,r.exit);kept.push(r);
+  }
+  const summarize=list=>{
+    const x=list.map(r=>r.netBps),n=x.length;
+    if(!n)return {n:0};
+    const m=mean(x),s=sd(x),sorted=[...x].sort((a,b)=>a-b);
+    return {n,meanBps:m,medianBps:quantile(sorted,0.5),hitRate:x.filter(v=>v>0).length/n,
+      tStat:s>0&&n>=3?m/s*Math.sqrt(n):null,pValue:signFlipPValue(x,{block:1})};
+  };
+  const all=summarize(kept),change=summarize(kept.filter(r=>r.decision==='change')),hold=summarize(kept.filter(r=>r.decision!=='change'));
+  const verdict=all.n<minSample?'insufficient-sample':all.meanBps>0&&finite(all.pValue)&&all.pValue<0.05?'edge-observed':'edge-not-shown';
+  return {basis,verdict,minSample,overlappingSkipped:overlapping,all,change,hold,
+    note:'비용 차감 후 대안 대비 bp. 표본이 작거나 p≥0.05면 판단이 유지보다 낫다고 볼 근거가 없습니다. 앞으로의 수익을 뜻하지 않습니다.'};
+}
