@@ -1,5 +1,6 @@
 import {importedFreshness,noFlowRecords,recordedTime} from './flow-observation.js';
 import {krxReadinessLabel} from './krx-auto-readiness.js';
+import {sourceUrl} from './desktop.js';
 
 const routes={debate:'일반 토론 배정',urgent:'긴급 경로 배정',skip:'토론 생략'};
 const triggerLabels={price:'가격',news:'뉴스'};
@@ -133,9 +134,11 @@ export function createFlowRecordsPanel(doc,highlight,{clock=Date.now}={}) {
         for(const source of row.sources) {
           const li=el('li');
           const label=(source.source||'기록 출처')+(source.at?' · '+recordedTime(source.at):'');
-          if(source.url) {
+          // Imported files are untrusted: only plain https links become clickable.
+          const url=sourceUrl(source.url);
+          if(url) {
             const link=el('a',label);
-            link.href=source.url;
+            link.href=url;
             link.target='_blank';
             link.rel='noopener noreferrer';
             li.append(link);

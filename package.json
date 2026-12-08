@@ -38,7 +38,10 @@
     "kr:research": "node scripts/krx-strategy-research.mjs"
   },
   "dependencies": {
-    "@simplewebauthn/server": "13.3.0",
+    "@simplewebauthn/server": "13.3.3",
     "@vercel/blob": "^2.9.0"
+  },
+  "overrides": {
+    "zod": "4.6.7"
   }
 }
