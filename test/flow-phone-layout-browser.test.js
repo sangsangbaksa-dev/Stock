@@ -4,7 +4,7 @@ import {readFile} from 'node:fs/promises';
 
 const driver=process.env.MARKET_DESK_PLAYWRIGHT_MODULE;
 
-test('phone navigation balances seven links and keeps the first flow nodes clear', {skip:!driver,timeout:40_000},async t=>{
+test('phone bottom navigation keeps seven links visible without covering the flow', {skip:!driver,timeout:40_000},async t=>{
   const {chromium}=await import(driver);
   const browser=await chromium.launch({executablePath:process.env.MARKET_DESK_CHROMIUM});
   t.after(()=>browser.close());
@@ -33,10 +33,11 @@ test('phone navigation balances seven links and keeps the first flow nodes clear
         const first=document.querySelector('[data-flow-node="data"]').getBoundingClientRect();
         return {rows:Object.values(counts),position:getComputedStyle(node).position,
           flowTop:first.top,flowBottom:first.bottom,w:document.documentElement.scrollWidth,
+          navTop:node.querySelector('.desk-nav').getBoundingClientRect().top, navBottom:node.querySelector('.desk-nav').getBoundingClientRect().bottom,
           extrasBelow:document.querySelector('.krx-network-paper').getBoundingClientRect().top>first.bottom};
       });
-      assert.deepEqual(before.rows,[4,3]);assert.equal(before.position,'relative');
-      assert.equal(before.w,width);assert.ok(before.flowTop>=0&&before.flowBottom<=760,JSON.stringify(before));
+      assert.deepEqual(before.rows,[7]);assert.equal(before.position,'relative');
+      assert.equal(before.w,width);assert.ok(before.flowTop>=0&&before.flowBottom<=before.navTop && before.navBottom<=760,JSON.stringify(before));
       assert.equal(before.extrasBelow,true);
       await page.evaluate(()=>window.scrollTo({top:document.querySelector('.krx-network-viewport').getBoundingClientRect().top+scrollY-1,behavior:'instant'}));
       await data.focus();
@@ -44,9 +45,9 @@ test('phone navigation balances seven links and keeps the first flow nodes clear
         const node=document.querySelector('[data-flow-node="data"]'),r=node.getBoundingClientRect(),
           hit=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);
         return {mast:document.querySelector('.desk-mast').getBoundingClientRect().bottom,
-          top:r.top,hit:node.contains(hit)};
+          top:r.top,bottom:r.bottom,navTop:document.querySelector('.desk-nav').getBoundingClientRect().top,hit:node.contains(hit)};
       });
-      assert.ok(after.mast<0&&after.top>0&&after.hit,JSON.stringify(after));
+      assert.ok(after.mast<0&&after.top>0&&after.bottom<after.navTop&&after.hit,JSON.stringify(after));
     }finally{await page.close();}
   });
 });

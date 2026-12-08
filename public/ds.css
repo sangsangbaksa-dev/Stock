@@ -1,0 +1,74 @@
+/* Market Desk 디자인 시스템 — 모든 페이지에서 마지막에 불러온다.
+   페이지별 CSS가 쓰던 옛 변수 이름도 여기서 같은 값으로 맞춘다. */
+:root{
+  color-scheme:dark;
+  /* 표면 */
+  --ds-bg:#0a0c10;
+  --ds-bg-2:#0e1117;
+  --ds-surface:#12161e;
+  --ds-surface-2:#181d27;
+  --ds-surface-3:#1f2531;
+  --ds-line:#232a37;
+  --ds-line-strong:#323b4c;
+  /* 글자 */
+  --ds-text:#eef1f6;
+  --ds-text-2:#b7bfce;
+  --ds-muted:#808a9e;
+  /* 강조: 한국 시장 관례대로 상승은 빨강, 하락은 파랑 */
+  --ds-accent:#6ee7c8;
+  --ds-accent-ink:#04221b;
+  --ds-accent-soft:rgba(110,231,200,.12);
+  --ds-up:#ff5f6d;
+  --ds-down:#4d8dff;
+  --ds-warn:#ffb547;
+  --ds-violet:#a48bff;
+  /* 형태 */
+  --ds-r-sm:8px;
+  --ds-r:14px;
+  --ds-r-lg:22px;
+  --ds-shadow:0 1px 0 rgba(255,255,255,.04) inset,0 18px 40px -24px rgba(0,0,0,.7);
+  --ds-font:'Pretendard Variable',Pretendard,'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',Inter,system-ui,sans-serif;
+  --ds-mono:'JetBrains Mono','IBM Plex Mono',ui-monospace,SFMono-Regular,Consolas,monospace;
+  --ds-max:1280px;
+
+  /* 기존 변수 이름 호환 */
+  --bg:var(--ds-bg);--base:var(--ds-bg);--ink:var(--ds-bg);--deep:var(--ds-bg-2);--paper:var(--ds-text);
+  --panel:var(--ds-surface);--panel-hover:var(--ds-surface-2);
+  --line:var(--ds-line);--border:var(--ds-line);--edge:var(--ds-line);
+  --text:var(--ds-text);--muted:var(--ds-muted);
+  --lime:var(--ds-accent);--green:var(--ds-accent);--accent:var(--ds-accent);
+  --orange:var(--ds-down);--error:var(--ds-up);--demo:var(--ds-warn);
+  --mono:var(--ds-mono);--font:var(--ds-font);
+}
+html{background:var(--ds-bg)}
+body{
+  background:
+    radial-gradient(1200px 520px at 85% -10%,rgba(110,231,200,.07),transparent 60%),
+    radial-gradient(900px 480px at -10% 10%,rgba(164,139,255,.06),transparent 60%),
+    var(--ds-bg);
+  background-attachment:fixed;
+  color:var(--ds-text);
+  font-family:var(--ds-font);
+  -webkit-font-smoothing:antialiased;
+  font-feature-settings:'tnum' 1,'ss01' 1;
+  letter-spacing:-.01em;
+}
+::selection{background:var(--ds-accent);color:var(--ds-accent-ink)}
+a:focus-visible,button:focus-visible,summary:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--ds-accent);outline-offset:2px;border-radius:6px}
+.ds-up,.up{color:var(--ds-up)}
+.ds-down,.down{color:var(--ds-down)}
+
+/* 공통 컴포넌트 */
+.ds-card{background:linear-gradient(180deg,var(--ds-surface-2),var(--ds-surface));border:1px solid var(--ds-line);border-radius:var(--ds-r);box-shadow:var(--ds-shadow)}
+.ds-chip{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:999px;border:1px solid var(--ds-line-strong);background:var(--ds-surface-2);color:var(--ds-text-2);font-size:12px;white-space:nowrap}
+.ds-chip[data-tone=accent]{border-color:rgba(110,231,200,.35);background:var(--ds-accent-soft);color:var(--ds-accent)}
+.ds-chip[data-tone=up]{border-color:rgba(255,95,109,.35);background:rgba(255,95,109,.1);color:var(--ds-up)}
+.ds-chip[data-tone=down]{border-color:rgba(77,141,255,.35);background:rgba(77,141,255,.1);color:var(--ds-down)}
+.ds-btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:40px;padding:0 16px;border-radius:10px;border:1px solid var(--ds-line-strong);background:var(--ds-surface-2);color:var(--ds-text);font-weight:600;font-size:14px;transition:background .15s,border-color .15s,transform .15s}
+.ds-btn:hover{background:var(--ds-surface-3);border-color:var(--ds-muted)}
+.ds-btn[data-variant=primary]{background:var(--ds-accent);border-color:var(--ds-accent);color:var(--ds-accent-ink)}
+.ds-btn[data-variant=primary]:hover{filter:brightness(1.08);transform:translateY(-1px)}
+.ds-eyebrow{font:600 11px/1 var(--ds-mono);letter-spacing:.14em;text-transform:uppercase;color:var(--ds-accent)}
+.ds-num{font-family:var(--ds-mono);font-variant-numeric:tabular-nums;letter-spacing:-.03em}
+.ds-empty{display:grid;place-items:center;gap:6px;padding:28px 16px;border:1px dashed var(--ds-line-strong);border-radius:var(--ds-r);color:var(--ds-muted);font-size:13px;text-align:center}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}

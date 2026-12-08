@@ -19,6 +19,7 @@ const assets=new Map([
   ['/office-ambience.js',['office-ambience.js',js]],['/office-arrival.js',['office-arrival.js',js]],
   ['/office-terminal.js',['office-terminal.js',js]],['/office-terminal.css',['office-terminal.css',css]],
   ['/office-chat.js',['office-chat.js',js]],['/office-chat.css',['office-chat.css',css]],
+  ['/ds.css',['ds.css',css]],['/mobile.css',['mobile.css',css]],
   ['/office.css',['office.css',css]],['/office.js',['office.js',js]],
   ['/office-state.js',['office-state.js',js]],['/office-plan.js',['office-plan.js',js]],['/office-scene.js',['office-scene.js',js]],
   ['/office-research-stack.js',['office-research-stack.js',js]],['/office-research-stack.css',['office-research-stack.css',css]],

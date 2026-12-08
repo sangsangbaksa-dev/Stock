@@ -9,7 +9,7 @@ import {pathToFileURL} from 'node:url';
 
 const driver=process.env.MARKET_DESK_PLAYWRIGHT_MODULE;
 const origin='https://office.test',mesh='/office-blender-model.json';
-const files=new Set(['office.html','office.css','office-scene.css','office-chat.css','office-terminal.css','office-research-stack.css','office-orbit.css',
+const files=new Set(['office.html','office.css','office-scene.css','office-chat.css','office-terminal.css','office-research-stack.css','office-orbit.css','ds.css','mobile.css',
   'office.js','office-scene.js','office-state.js','office-plan.js','office-terminal.js','office-chat.js','krx-review-roles.js',
   'office-blender.js','office-blender-gpu.js','office-ambience.js','office-makehuman.js','office-makehuman-people.json',mesh.slice(1)]);
 const mime={js:'text/javascript',css:'text/css',html:'text/html',json:'application/json'};

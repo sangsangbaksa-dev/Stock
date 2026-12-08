@@ -1,0 +1,64 @@
+/* 작은 화면·접근성 보정. 각 페이지 스타일시트 뒤에 마지막으로 읽는다.
+   페이지별 CSS 본문은 건드리지 않고, 여기서만 덮어쓴다. */
+
+/* 한글이 음절 중간에서 끊기지 않게. 긴 코드·URL만 강제로 줄바꿈 */
+html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
+:where(h1,h2,h3,h4,p,li,dt,dd,small,label,summary,span,strong){word-break:keep-all;overflow-wrap:break-word}
+:where(code,pre,kbd,a[href^="http"]){overflow-wrap:anywhere;word-break:normal}
+pre{max-width:100%;overflow-x:auto}
+
+/* 키보드 포커스가 어느 페이지에서나 보이게 */
+:where(a,button,input,select,textarea,summary,[tabindex]):focus-visible{outline:2px solid #d8ee9f;outline-offset:2px}
+:where(input,select,textarea):focus-visible{outline-offset:0}
+
+@media (prefers-reduced-motion: reduce){
+  *,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important;scroll-behavior:auto!important}
+}
+
+@media (max-width: 650px){
+  /* 노치·홈 인디케이터 영역 피하기 */
+  body{padding-left:env(safe-area-inset-left);padding-right:env(safe-area-inset-right);padding-bottom:env(safe-area-inset-bottom)}
+
+  /* 상단·하단 탭 메뉴 배치는 ds.css(디자인 개편)가 맡는다. 여기선 보조 메뉴만 가로 스크롤 */
+  .desk-subnav,.desk-section-nav:not([hidden]){flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}
+  :is(.desk-subnav,.desk-section-nav)::-webkit-scrollbar{display:none}
+  :is(.desk-subnav,.desk-section-nav) a{flex:0 0 auto}
+
+  /* 대시보드 첫 화면: 큰 제목을 줄이고 손익 숫자를 첫 화면 안으로 */
+  .desk-page .hero{padding:18px 0 14px;gap:10px}
+  .desk-page .hero h1{font-size:clamp(34px,10vw,44px);margin:4px 0 6px;letter-spacing:-.06em}
+  .desk-page .hero p{font-size:13px;line-height:1.55;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+  .desk-page .clock{gap:4px}
+  .desk-page .clock strong{font-size:20px}
+  .desk-page .metric{gap:6px;padding:14px 12px}
+  .desk-page .metric strong{font-size:clamp(20px,6.2vw,26px)}
+  .desk-page .metric small{font-size:12px}
+  /* 손익·수익률 칸을 살짝 강조 */
+  .desk-page .metric:has(#pnl),.desk-page .metric:has(#return){background:rgba(198,222,154,.04)}
+  .desk-page .chart-head{flex-wrap:wrap;gap:10px}
+  .desk-page .chart-head h2{font-size:22px}
+
+  /* 손가락으로 누르기 쉬운 크기, iOS 입력 확대 방지 */
+  :where(button,.button,select,input:not([type=checkbox]):not([type=radio]),summary,label.import-button){min-height:44px}
+  :where(input,select,textarea){font-size:16px!important}
+  .desk-page .switch button{min-width:44px;min-height:44px}
+  .research-page details>summary{min-height:44px}
+  summary{display:flex;align-items:center}
+
+  .mast .brand{min-height:44px}
+
+  /* 표는 화면 밖으로 밀지 말고 자체 스크롤 */
+  table{display:block;max-width:100%;overflow-x:auto}
+
+  /* 실험실·지침 상단 */
+  .mast nav[aria-label="실험실 메뉴"] a,.guide-back{min-height:44px;display:inline-flex;align-items:center}
+  .guide-text pre{font-size:12px;white-space:pre-wrap!important}
+
+  /* 3D 사무실: 버튼 줄이 넘치면 줄바꿈 */
+  .office-body :where(.toolbar,.controls,.actions){flex-wrap:wrap}
+}
+
+@media (max-width: 380px){
+  .desk-page .hero h1{font-size:34px}
+  .desk-page .metric strong{font-size:19px}
+}

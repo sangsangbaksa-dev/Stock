@@ -71,7 +71,7 @@ const world={width:1160,height:664};
 const portrait={width:350,height:580};
 const previousAnchors={gate:'common',sonnet:'auto',rules:'rules',reserve:'manual'};
 const paint={
-  common:'#d8e9ac', ordinary:'#8fcaec', urgent:'#ffb690', rules:'#a3d4ad', manual:'#c6b7ed',
+  common:'#6ee7c8', ordinary:'#7cc4ff', urgent:'#ffb547', rules:'#9fb0c8', manual:'#a48bff',
 };
 export const krxFlowLayout={
   data:[536,74,'common'], gate:[536,258,'common'],

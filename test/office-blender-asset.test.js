@@ -51,6 +51,15 @@ test('loopback serves a validated mesh, not a private substituted export or othe
   const model=mesh(),raw=encode(model);
   await writeFile(join(folder,asset),raw);
   await writeFile(join(folder,'unrelated.json'),'PRIVATE_FILE');
+  for(const css of ['ds.css','mobile.css']) {
+    const content='/* office style smoke test */';
+    await writeFile(join(folder,css),content);
+    const stylesheet=await fetch(root+'/'+css);
+    assert.equal(stylesheet.status,200);
+    assert.match(stylesheet.headers.get('content-type'),/^text\/css/);
+    assert.equal(await stylesheet.text(),content);
+    assert.equal((await fetch(root+'/'+css,{headers:{origin:'https://untrusted.test'}})).status,403);
+  }
   const response=await fetch(root+'/'+asset);
   assert.equal(response.status,200);
   assert.match(response.headers.get('content-type'),/^application\/json/);
