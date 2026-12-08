@@ -148,7 +148,7 @@ X의 단축 링크 20개를 각각 따라가서 목적지와 고정 리비전의
 - [검토한 원문](https://github.com/stefan-jansen/alphalens-reloaded/blob/60755d1cc7d9d36a4c70c8344cbdb168fe99df24/src/alphalens/performance.py) · 60755d1cc7d9 · Apache-2.0.
 - **원문 세부 검토** 날짜별 팩터 값과 선행 수익률 사이 Spearman 상관을 계산한다. 기존 KRX 진단은 직전 종가 순위와 다음 시가→종가의 순위를 대조하며 누락·동률만 있는 구간을 보류한다. [확인 위치](https://github.com/stefan-jansen/alphalens-reloaded/blob/60755d1cc7d9d36a4c70c8344cbdb168fe99df24/src/alphalens/performance.py#L38)
 - **확인한 방식:** 신호 순위와 이후 수익률의 날짜별 상관을 계좌 손익과 분리.
-- **별도 진단:** 선행 신호와 다음 장 원시 시가→종가 순위를 사전에 맞추는 진단; 누락 시 보류.
+- **별도 진단:** 선행 신호와 다음 장 원시 시가→종가 순위를 사전에 맞추는 진단; 누락 시 보류. 날짜별 상관을 펼쳐보는 방법을 참고해 주간 중앙값, 양·음·0 회차와 보류 횟수도 따로 표시한다. 통계적 유의성이나 수익성을 뜻하지 않는다.
 - **확인 위치:** [public/krx-research.js](../public/krx-research.js) · [검산 테스트](../test/krx-research-rank-ic.test.js)
 - **가져오지 않은 것:** 미래 수익률 기반 이상치 제거·신호 자동 변경 제외.
 

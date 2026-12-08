@@ -37,9 +37,9 @@ function announce(text,failed=false){
   status.toggleAttribute('data-error',failed);
 }
 function render(result){
-  const {status:state,returnBasis,holdout,variants,rounds,paired,monthly,weeklyRankIC,limitations,initialKrw,targetBps,dailyMarks}=result;
-  // Export only aggregate metrics. Do not include the operator-provided source or file metadata.
-  currentReport={format:'market-desk-research-summary-v1',status:state,returnBasis,holdout,variants,rounds,paired,monthly,weeklyRankIC,limitations,initialKrw,targetBps,dailyMarks};
+  const {status:state,returnBasis,holdout,variants,rounds,paired,monthly,weeklyRankIC,weeklyRankSummary,limitations,initialKrw,targetBps,dailyMarks}=result;
+  // Export evaluation metrics and daily marks. Do not include the operator-provided source or file metadata.
+  currentReport={format:'market-desk-research-summary-v1',status:state,returnBasis,holdout,variants,rounds,paired,monthly,weeklyRankIC,weeklyRankSummary,limitations,initialKrw,targetBps,dailyMarks};
   const label=state==='synthetic-only'?'가상 자료 · 실적 아님':state==='incomplete'?'비교 자료 불완전 · 실제 성과 판단 불가':'과거 입력 · 원본/성과 독립 미검증';
   e('research-sample').textContent=label+' | '+holdout.start+' ~ '+holdout.end+' · 종목당 목표 '+(targetBps/100)+'%';
   e('research-coverage').textContent='공통 종가 '+holdout.commonFrames+' / '+holdout.sessions+
@@ -101,8 +101,9 @@ function render(result){
     for(const key of Object.keys(labels)) append(tr,'td',pct(period.returnPct[key+'-1']));
   }
   const detail=append(tableParent,'details');
-  const observedWeeks=weeklyRankIC.filter(r=>r.ic!==null).length;
-  append(detail,'summary','주간 신호 순위 검산 · '+observedWeeks+' / '+weeklyRankIC.length+'회 계산');
+  const {scheduled,observed,omitted,positive,negative,neutral,median}=weeklyRankSummary;
+  append(detail,'summary','주간 신호 순위 검산 · '+observed+' / '+scheduled+'회 계산');
+  append(detail,'p','중앙값 '+(median===null?'없음':median.toFixed(3))+' · 양 '+positive+'회 · 음 '+negative+'회 · 0 '+neutral+'회 · 보류 '+omitted+'회. 같은 비중으로 회차를 비교하며 통계적 유의성 검정은 아닙니다.');
   append(detail,'p','매주 첫 평가일의 직전 거래일에 정한 모멘텀 순위와 평가일 시가에서 종가까지의 가격 변화 순위를 비교합니다. +1은 같은 순서, −1은 반대 순서입니다. 계좌 수익률이나 매수 신호가 아닙니다.');
   append(detail,'p','적격 → 신호 계산 → 가격 확인은 종목 수입니다. 신호가 적격 종목의 90% 미만이거나 3종목 미만이면 보류합니다. 신호 종목 중 하나라도 다음 장의 가격·종목 기록이 빠지거나 거래정지·기업행사가 있으면 그 회차를 계산하지 않습니다. 비용·배당·체결 가능 수량은 이 가격 지표에 포함하지 않습니다.');
   const why={'small-cohort':'3종목 미만','signal-coverage':'신호 자료 부족','outcome-coverage':'평가일 자료 불완전','constant-ranks':'순위 차이 없음'};
