@@ -11,9 +11,9 @@ test('late or damaged native people do not reset the room, focus, monitor or bui
     const gate=new Promise(r=>{release=r;});
     p.on('pageerror',e=>errors.push(e.message));await p.route('**/*',async r=>{
       const u=new URL(r.request().url()),n=u.pathname.slice(1);
-      if(u.origin!=='https://office.test'||(!/^[a-z0-9-]+\.(css|html|js)$/.test(n)&&!['office-makehuman-people.json','office-blender-model.json'].includes(n))){errors.push('unexpected '+n);return r.abort();}
+      if(u.origin!=='https://office.test'||(!/^[a-z0-9-]+\.(css|html|js)$/.test(n)&&!['office-makehuman-people.json','office-blender-model.json','assets/icons/clawd.webp','favicon.svg'].includes(n))){errors.push('unexpected '+n);return r.abort();}
       reqs.push(n);if(n==='office-makehuman-people.json'){await gate;return r.fulfill({contentType:'application/json',body:healthy?body:'{"format":"wrong format"}'});}
-      return r.fulfill({contentType:({css:'text/css',html:'text/html',js:'text/javascript',json:'application/json'})[n.split('.').at(-1)],body:await readFile(new URL('../public/'+n,import.meta.url))});
+      return r.fulfill({contentType:({css:'text/css',html:'text/html',webp:'image/webp',svg:'image/svg+xml',js:'text/javascript',json:'application/json'})[n.split('.').at(-1)],body:await readFile(new URL('../public/'+n,import.meta.url))});
     });
     const b=n=>p.getByRole('button',{name:n,exact:true}),stage=p.locator('.md-atelier-stage');
     await p.goto('https://office.test/office.html?renderer=canvas');await p.locator('[data-renderer=canvas]').waitFor();

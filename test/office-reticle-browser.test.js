@@ -12,8 +12,8 @@ test('E and touch use the first-person sightline, never a desk behind the visito
     try{
       const page=await ctx.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));
       await page.route('**/*',async r=>{
-        const u=new URL(r.request().url()),file=u.pathname.slice(1),mime={js:'text/javascript',css:'text/css',html:'text/html'}[file.split('.').pop()];
-        if(u.origin!=='https://office.test'||!/^[\w-]+\.(js|css|html)$/.test(file)){errors.push('unexpected network request');await r.abort();return;}
+        const u=new URL(r.request().url()),file=u.pathname.slice(1),mime={js:'text/javascript',css:'text/css',html:'text/html',webp:'image/webp',svg:'image/svg+xml'}[file.split('.').pop()];
+        if(u.origin!=='https://office.test'||(!/^[\w-]+\.(js|css|html)$/.test(file)&&!['assets/icons/clawd.webp','favicon.svg'].includes(file))){errors.push('unexpected network request');await r.abort();return;}
         await r.fulfill({contentType:mime,body:await readFile(new URL('../public/'+file,import.meta.url))});
       });
       await page.goto('https://office.test/office.html');

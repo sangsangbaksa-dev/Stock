@@ -13,8 +13,8 @@ test('opt-in rest is clearly labeled and never sends events; only the explicit e
     window.mutableUploads=0;WebGLRenderingContext.prototype.bufferData=function(...args){if(args[2]===this.DYNAMIC_DRAW)window.mutableUploads++;return real.apply(this,args);};
   });
   await page.route('**/*',async r=>{const u=new URL(r.request().url()),n=u.pathname.slice(1);requests.push(n);
-    if(u.origin!=='https://office.test'||(!/^[a-z0-9-]+\.(css|html|js)$/.test(n)&&!['office-blender-model.json','office-makehuman-people.json'].includes(n))){errors.push('unexpected request '+n);return r.abort();}
-    return r.fulfill({contentType:({css:'text/css',html:'text/html',js:'text/javascript',json:'application/json'})[n.split('.').at(-1)],body:await readFile(new URL('../public/'+n,import.meta.url))});
+    if(u.origin!=='https://office.test'||(!/^[a-z0-9-]+\.(css|html|js)$/.test(n)&&!['office-blender-model.json','office-makehuman-people.json','assets/icons/clawd.webp','favicon.svg'].includes(n))){errors.push('unexpected request '+n);return r.abort();}
+    return r.fulfill({contentType:({css:'text/css',html:'text/html',webp:'image/webp',svg:'image/svg+xml',js:'text/javascript',json:'application/json'})[n.split('.').at(-1)],body:await readFile(new URL('../public/'+n,import.meta.url))});
   });
   await page.goto('https://office.test/office.html');
   const b=n=>page.getByRole('button',{name:n,exact:true}),stage=page.locator('.md-atelier-stage'),mode=m=>page.locator('.md-atelier-stage[data-renderer=blender][data-office-view='+m+']').waitFor();

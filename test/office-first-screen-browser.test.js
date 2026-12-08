@@ -15,8 +15,8 @@ test('the office is visible without scrolling at common desktop and phone sizes'
       const unexpected=[];
       await page.route('**/*',async route=>{
         const url=new URL(route.request().url()),file=url.pathname.slice(1);
-        const type={js:'text/javascript',css:'text/css',html:'text/html'}[file.split('.').pop()];
-        if(url.origin!=='https://office.test'||!/^[\w-]+\.(js|css|html)$/.test(file)){
+        const type={js:'text/javascript',css:'text/css',html:'text/html',webp:'image/webp',svg:'image/svg+xml'}[file.split('.').pop()];
+        if(url.origin!=='https://office.test'||(!/^[\w-]+\.(js|css|html)$/.test(file)&&!['assets/icons/clawd.webp','favicon.svg'].includes(file))){
           unexpected.push(url.pathname);return route.abort();
         }
         await route.fulfill({contentType:type,body:await readFile(new URL('../public/'+file,import.meta.url))});

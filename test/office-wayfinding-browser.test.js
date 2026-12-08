@@ -14,8 +14,8 @@ test('floor selection, workstation monitor, director plan and shared role state 
       page.on('pageerror',e=>errors.push(e.message));
       await page.route('**/*',async r=>{
         const url=new URL(r.request().url()),file=url.pathname.slice(1);
-        if(url.origin!=='https://office.test'||!/^[\w-]+\.(js|css|html)$/.test(file)){errors.push('unexpected network request');await r.abort();return;}
-        await r.fulfill({contentType:({js:'text/javascript',css:'text/css',html:'text/html'})[file.split('.').pop()],body:await readFile(new URL('../public/'+file,import.meta.url))});
+        if(url.origin!=='https://office.test'||(!/^[\w-]+\.(js|css|html)$/.test(file)&&!['assets/icons/clawd.webp','favicon.svg'].includes(file))){errors.push('unexpected network request');await r.abort();return;}
+        await r.fulfill({contentType:({js:'text/javascript',css:'text/css',html:'text/html',webp:'image/webp',svg:'image/svg+xml'})[file.split('.').pop()],body:await readFile(new URL('../public/'+file,import.meta.url))});
       });
       // Capture the physical guideboard's ink bounds, not just a DOM label.
       await page.addInitScript(()=>{
