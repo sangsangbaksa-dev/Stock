@@ -365,3 +365,38 @@ details.portfolio-meta summary{cursor:pointer;color:var(--ds-text-2)}
 }
 @media(max-width:390px){.chart-head h2{font-size:18px}.switch button{padding:0 10px}}
 .ds-empty code{white-space:nowrap}
+
+/* 비용 문턱 원장 — 종이 장부처럼 얇은 줄과 숫자 위주로 */
+.hurdle{margin:0 var(--sp-4) var(--sp-4);padding:16px 0 4px;border-top:1px dashed var(--ds-line-strong)}
+.hurdle-head{display:flex;gap:14px;align-items:center}
+.hurdle-head img{flex:none;width:96px;height:60px;object-fit:contain}
+.hurdle-head h3{margin:0;font-size:15px;letter-spacing:-.01em}
+.hurdle-head p{margin:4px 0 0;font-size:12px;color:var(--ds-muted);max-width:56ch;line-height:1.5}
+.hurdle-list{list-style:none;margin:12px 0 0;padding:0;counter-reset:h}
+.hurdle-row{padding:12px 0;border-bottom:1px solid var(--ds-line);counter-increment:h}
+.hurdle-row:last-child{border-bottom:0}
+.hurdle-name{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px}
+.hurdle-name::before{content:counter(h,decimal-leading-zero);font:500 11px var(--ds-mono);color:var(--ds-muted)}
+.hurdle-name b{font:650 14px var(--ds-mono)}
+.hurdle-name span{font-size:13px;color:var(--ds-text-2)}
+.hurdle-name em{margin-left:auto;font-style:normal;font:500 12px var(--ds-mono);color:var(--ds-muted)}
+.hurdle-bar{position:relative;display:flex;height:6px;margin:10px 0 8px;background:var(--ds-surface-2);border-radius:2px}
+.hurdle-bar i{display:block;height:100%}
+.hurdle-cost{background:var(--ds-text-2);opacity:.45}
+.hurdle-buffer{background:repeating-linear-gradient(135deg,var(--ds-warn) 0 3px,transparent 3px 6px)}
+.hurdle-gross{position:absolute;left:0;top:-4px;height:2px!important;background:var(--ds-accent)}
+.hurdle-gross::after{content:"";position:absolute;right:-1px;top:-3px;width:2px;height:8px;background:var(--ds-accent)}
+.hurdle-nums{display:flex;flex-wrap:wrap;gap:4px 14px;margin:0;font:500 12px var(--ds-mono);color:var(--ds-muted)}
+.hurdle-nums strong{margin-left:auto;color:var(--ds-accent);font-weight:650}
+.hurdle-row[data-clears="false"] .hurdle-nums strong{color:var(--ds-warn)}
+.hurdle-basis{margin:6px 0 0;font-size:12px;color:var(--ds-text-2);line-height:1.5}
+.hurdle-key{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center;margin:8px 0 0;font-size:11px;color:var(--ds-muted)}
+.hurdle-key i{display:inline-block;width:14px;height:6px;margin-right:-6px;border-radius:1px}
+.hurdle-key i[data-k=cost]{background:var(--ds-text-2);opacity:.45}
+.hurdle-key i[data-k=buffer]{background:repeating-linear-gradient(135deg,var(--ds-warn) 0 3px,transparent 3px 6px)}
+.hurdle-key i[data-k=gross]{height:2px;background:var(--ds-accent)}
+@media (max-width:640px){
+  .hurdle{margin:0 var(--sp-3) var(--sp-3)}
+  .hurdle-head img{width:64px;height:40px}
+  .hurdle-name em{margin-left:0;flex-basis:100%}
+}

@@ -3,6 +3,7 @@ import {jurySummary,runComparison,time} from './comparison.js';
 import {krxSymbol,validateKrxTargets} from './krx-result.js';
 import {normaliseKrxCoverage} from './krx-coverage.js';
 import {krxBarMs} from './trade-case.js';
+import {tradeHurdle} from './krx-hurdle.js';
 
 const iso = value => Number.isFinite(time(value)) ? new Date(time(value)).toISOString() : null;
 const str = (value,length=200) => typeof value==='string' ? value.trim().slice(0,length) : '';
@@ -49,6 +50,7 @@ export function desktopState(input) {
     return {symbol,name:str(row.name,60),route:row.route,currentBps,targetBps,quoteAt,newsAt,waiting,verdict,
       legacyRiskTarget:korean && row.route==='urgent' && verdict!==null && row.riskReview?.targetBps===undefined,
       jury:jurySummary(row.votes),volume:volumeRatio,
+      hurdle:verdict?tradeHurdle(row.tradeCase):null,
       note:waiting?'뉴스 발표 이후 시세 확인 대기':str(row.reason),
       invalidate:str(row.invalidate),
       sources:(Array.isArray(row.sources)?row.sources:[]).slice(0,5)

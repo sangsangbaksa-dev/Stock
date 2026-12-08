@@ -207,6 +207,72 @@ function avatar(out,s,index,status,elapsed,animate,handwalk=0,cosmetic=null){
   if(working)workingMonitor(out,s,actionTime,animate);
   return {x,y:y+1.95,z};
 }
+// 클로드 직원: 주황색 상자 몸통, 검은 눈 두 개, 양옆 돌기, 짧은 다리 네 개.
+// 상태는 자리에서의 자세와 움직임으로만 보여 주며, 성과 지표를 흉내 내지 않는다.
+const clawdBody='#f27236',clawdLeg='#d45e27',clawdEye='#17191c';
+function turnFaces(out,from,cx,cz,yaw){
+  if(!yaw)return;
+  const c=Math.cos(yaw),d=Math.sin(yaw);
+  const spin=(v,n)=>{const dx=v[0]-(n?0:cx),dz=v[2]-(n?0:cz);return [dx*c-dz*d+(n?0:cx),v[1],dx*d+dz*c+(n?0:cz)];};
+  for(let j=from;j<out.length;j++){const f=out[j];f.vertices=f.vertices.map(v=>spin(v,false));f.center=spin(f.center,false);f.normal=spin(f.normal,true);}
+}
+function clawdFigure(out,x,z,{seated=false,yaw=0,gait=0,bob=0,lean=0,blink=false,lift=null}={}){
+  const S=1.3,start=out.length,legH=.2*S,base=lift??(seated?.67:0),yb=base+legH+bob;
+  const W=.62*S,H=.42*S,D=.40*S;
+  for(const [i,lx] of [-.22,-.075,.075,.22].entries()){
+    const lift=gait?Math.max(0,(i%2?1:-1)*gait)*.06:0,step=gait?(i%2?1:-1)*gait*.05:0;
+    box(out,x+lx*S,base+lift,z+step,.075*S,legH+bob-lift+.01,.075*S,clawdLeg);
+  }
+  box(out,x,yb,z+lean,W,H,D,clawdBody);
+  for(const sx of [-1,1])box(out,x+sx*(W/2+.05*S),yb+.1*S,z+lean,.10*S,.10*S,.16*S,clawdBody);
+  const eyeH=(blink?.018:.11)*S;
+  for(const sx of [-1,1])box(out,x+sx*.13*S,yb+(.2+(blink?.045:0))*S,z+lean-D/2-.006,.05*S,eyeH,.012,clawdEye);
+  turnFaces(out,start,x,z,yaw);
+  return {x,y:yb+H+.18,z};
+}
+function clawd(out,s,index,status,elapsed,animate,handwalk=0,cosmetic=null){
+  const working=status==='working',talking=status==='talking',walking=status==='walking';
+  const t=animate?Math.max(0,elapsed):0;
+  const travel=walking?(animate?1-clamp(elapsed/1250,0,1):0):handwalk;
+  const x=s.x+travel*.84,z=s.z+.85+travel*1.16,moving=animate&&travel>.02;
+  const gait=moving?Math.sin(t*.02):0;
+  const bob=working&&animate?Math.abs(Math.sin(t*.012+index))*.02:talking&&animate?Math.abs(Math.sin(t*.008))*.06:moving?Math.abs(gait)*.03:(cosmetic?.liftY??0)*.5;
+  const lean=working?-.05:0,blink=animate&&((t+index*900)%4200)<140;
+  const pos=clawdFigure(out,x,z,{seated:!moving&&!talking,yaw:(cosmetic?.headYaw??0)*.6,gait,bob,lean,blink});
+  if(working)workingMonitor(out,s,t,animate);
+  return pos;
+}
+// 층마다 뒤쪽 벽의 관제 스크린: 보라색 네트워크 구체와 Claude Code 터미널 줄. 정지 화면이다.
+function wallScreen(out){
+  const x=5.18,y=1.0,z=-4.47,w=3.5,h=1.2,f=z+.012;
+  box(out,x,y-.05,z-.02,w+.12,h+.1,.05,'#1b1830');
+  box(out,x,y,z,w,h,.012,'#120f24');
+  // 왼쪽: 터미널 줄
+  const tx=x-w/2+.12;
+  box(out,tx+.42,y+h-.16,f,.84,.07,.006,'#d97757');
+  for(let i=0;i<7;i++){
+    const len=[.78,.62,.7,.5,.74,.44,.66][i],tone=i===3?'#6ee7c8':i===5?'#ff5f6d':'#b9a8f0';
+    box(out,tx+len/2,y+h-.32-i*.115,f,len,.03,.006,tone);
+  }
+  // 가운데: 구체 고리와 노드
+  const gx=x+.18,gy=y+h/2,R=.46;
+  for(let i=0;i<36;i++){const t=i/36*TAU;box(out,gx+Math.cos(t)*R,gy-.012+Math.sin(t)*R,f,.026,.026,.006,'#7d66d9');}
+  for(let i=0;i<28;i++){const t=i/28*TAU;box(out,gx+Math.cos(t)*R*.98,gy-.01+Math.sin(t)*R*.32,f,.02,.02,.006,'#5f4cb3');}
+  for(let i=0;i<18;i++){const a=(i*2.399963)%TAU,r=R*Math.sqrt((i+.5)/18);box(out,gx+Math.cos(a)*r,gy-.01+Math.sin(a)*r,f,.018,.018,.006,'#cdbfff');}
+  for(let i=0;i<7;i++){const t=i/7*TAU+.4;box(out,gx+Math.cos(t)*R*.72,gy-.04+Math.sin(t)*R*.72,f+.002,.08,.08,.006,i===2?'#6ee7c8':'#a48bff');}
+  // 오른쪽: 지표 막대
+  const rx=x+w/2-.5;
+  for(let i=0;i<5;i++){box(out,rx+.17,y+h-.22-i*.2,f,.62,.12,.006,'#221c3d');box(out,rx-.1+(.18+i*.05)/2,y+h-.22-i*.2+.035,f+.002,.18+i*.05,.05,.006,i%2?'#6ee7c8':'#a48bff');}
+}
+// 층마다 통로를 오가는 클로드 두 명. 장식용이며 에이전트 상태와 무관하다.
+const roamers=[{z:-.25,from:-6.1,to:3.5,speed:.00042,phase:0},{z:-.55,from:-5.6,to:3.2,speed:.00031,phase:.55}];
+function roamingClawds(out,floor,at,animate){
+  for(const [i,r] of roamers.entries()){
+    const u=animate?((at*r.speed+r.phase+floor*.29)%2+2)%2:.4+i*.7,back=u>1,k=back?2-u:u;
+    const ease=k*k*(3-2*k),x=r.from+(r.to-r.from)*ease,gait=animate?Math.sin(at*.02+i*1.7):0;
+    clawdFigure(out,x,r.z,{yaw:back?-Math.PI/2:Math.PI/2,gait,bob:Math.abs(gait)*.03});
+  }
+}
 // Three cutaway storeys. The overview uses an exploded section; first person is
 // perspective clipped on the near plane, not an enlarged orthographic image.
 const levelStep=5.0;
@@ -553,7 +619,7 @@ const nearPlane=.16;
 // Walk camera's view coordinates: positive Z is in front; positive Y is up.
 function walkCamera(w,h,eye){
   const sy=Math.sin(eye.yaw),cy=Math.cos(eye.yaw),pitch=eye.pitch,cp=Math.cos(pitch),sp=Math.sin(pitch);
-  const focal=Math.min(w*1.04,h*.97),cyScreen=h*.49,point=[eye.x,1.56+eye.jump+(eye.elevation??0),eye.z];
+  const focal=Math.min(w*.86,h*.8),cyScreen=h*.5,point=[eye.x,1.56+eye.jump+(eye.elevation??0),eye.z];
   const view=p=>{const dx=p[0]-point[0],dy=p[1]-point[1],dz=p[2]-point[2],f=dx*sy-dz*cy;
     return [dx*cy+dz*sy,dy*cp-f*sp,f*cp+dy*sp];};
   const projectView=p=>[w/2+p[0]*focal/p[2],cyScreen-p[1]*focal/p[2]];
@@ -632,7 +698,7 @@ function wallLabel(ctx,camera,index,offset){
 }
 // Enter council from the chair-free east aisle rather than looking over a
 // chair back. Both poses are inside their existing walkable circulation.
-const freshEye=(floor=1)=>({x:floor===3?3.03:.28,z:3.92,yaw:floor===3?-.55:-.16,pitch:-.06,jump:0,vy:0});
+const freshEye=(floor=1)=>({x:floor===3?3.03:.28,z:3.92,yaw:floor===3?-.55:-.16,pitch:-.02,jump:0,vy:0});
 // Ground footprints, in metres. Keep the union of both renderer designs:
 // a desktop does not extend over the empty space either side of the chair.
 const visitorRadius=.20;
@@ -909,16 +975,15 @@ export function mountOfficeScene(host,{onSelect,onInspect,onFacility}={}){
     for(const {i,s,status,age,event,pose} of workers){
       const travel=event?Math.sin(Math.PI*handAge/1800)*.9:0;
       let pos=null;
-      if(people){
-        const count=faces.length;
-        try{
-          pos=people.poseActor(faces,{x:s.x,z:s.z+.85,index:i,status,elapsed:Math.max(0,age),motion:motion||!!pose,travel,cosmetic:pose});
-          if(!pos||![pos.x,pos.y,pos.z].every(Number.isFinite))throw Error('invalid role anchor');
-          if(status==='working')workingMonitor(faces,s,Math.max(0,age),motion);
-        }catch{faces.length=count;people=null;figureCache.clear();stage.dataset.people='basic';pos=null;schedule();}
-      }
-      points.push({s,status,pos:pos??avatar(faces,s,i,status,Math.max(0,age),motion,travel,pose)});
+      // 사람 모형 대신 클로드 직원을 그린다. 사람 모형 자산은 로딩 상태 표시에만 남는다.
+      pos=clawd(faces,s,i,status,Math.max(0,age),motion||!!pose,travel,pose);
+      points.push({s,status,pos});
     }
+    // 통로를 오가는 장식용 클로드는 사장 1인칭에서만 움직인다. 다른 보기는 정지 화면을 유지한다.
+    wallScreen(faces);
+    // 1층 안내 데스크의 접수 담당 클로드: 방문객 쪽(+Z)을 본다.
+    if(id===1)clawdFigure(faces,-.27,.98,{yaw:Math.PI,lift:.74,blink:motion&&walk&&(at%3800)<140});
+    roamingClawds(faces,id,at,motion&&walk);if(motion&&walk)anim=true;
     data={key,faces,points,anim};figureCache.set(id,data);return data;
   }
   const remembered=new Map([[1,'session']]);
@@ -1272,9 +1337,12 @@ export function mountOfficeScene(host,{onSelect,onInspect,onFacility}={}){
           if(motion&&(status==='working'||status==='talking'||(status==='walking'&&elapsed<1300)))anim=true;
           const travel=transient&&hand.from===s.key&&!['stopped','stale','working'].includes(status)?Math.sin(Math.PI*handAge/1800)*.90:0;
           if(transient&&hand.from===s.key&&!['stopped','stale','working'].includes(status))anim=true;
-          const pos=avatar(people,s,i,status,elapsed,motion,travel);
+          const pos=clawd(people,s,i,status,elapsed,motion,travel);
           addPick(s,pos,status,level.y);
         }
+        wallScreen(people);
+        if(level.id===1)clawdFigure(people,-.27,.98,{yaw:Math.PI,lift:.74});
+        roamingClawds(people,level.id,at,motion&&walk);if(motion&&walk)anim=true;
         mergePaint(ctx,level.props,surfaces(people,camera,level.y));
       }
     }

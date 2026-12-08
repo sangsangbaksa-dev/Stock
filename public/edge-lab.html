@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; worker-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<title>엣지 랩 · Market Desk</title>
+<link rel="stylesheet" href="/research.css">
+<link rel="stylesheet" href="/ds.css">
+<link rel="stylesheet" href="/mobile.css">
+<link rel="stylesheet" href="/edge-lab.css">
+<script type="module" src="/edge-lab.js"></script>
+</head>
+<body class="research-page edge-lab-page">
+<a class="skip" href="#research-main">본문으로 건너뛰기</a>
+<header class="site-head">
+  <div class="wrap head-inner">
+    <a class="wordmark" href="/">
+      <svg viewBox="0 0 30 28" width="26" height="24" aria-hidden="true"><path d="m3 23 4-9h4l-4 9zm7 0 6-15h4l-6 15zm7 0 8-21h4l-8 21z" fill="currentColor"/></svg>
+      <span>MARKET DESK</span>
+    </a>
+    <nav class="product-nav" aria-label="데스크 메뉴">
+    <a href="/?view=overview">운용 현황</a>
+    <a href="/?view=universe">종목 검색</a>
+    <a href="/?view=portfolio">투자 기록</a>
+    <a class="is-active" href="/?view=comparison">전략 연구</a>
+    <a href="/?view=flow">에이전트</a>
+    <a href="/office.html">3D 사무실</a>
+    <a href="/?view=guide">운영·지침</a>
+    </nav>
+    <a class="ds-btn head-action" data-variant="primary" href="/?view=overview">데스크 열기 <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M4 12 12 4m-6 0h6v6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></a>
+  </div>
+</header>
+<main id="research-main">
+  <header class="page-intro">
+  <p class="eyebrow"><a href="/?view=comparison">전략 연구</a> <span aria-hidden="true">/</span> <a href="/research.html">전략 실험실</a> <span aria-hidden="true">/</span> 모의 전용</p>
+  <h1>엣지 랩</h1>
+  <p class="lead">미리 정한 가설 변형을 일곱 관문에 차례로 넣고, 하나라도 못 넘으면 폐기합니다. 아침에 볼 것은 살아남은 소수와 폐기 이유입니다.</p>
+  </header>
+  <ol class="gates" aria-label="판정 관문">
+    <li><b>0</b><span>표본</span><small>탐색·평가 각 30건 이상</small></li>
+    <li><b>1</b><span>탐색 비용</span><small>비용 차감 후 양수</small></li>
+    <li><b>2</b><span>처음 보는 구간</span><small>변형 수만큼 높인 t 문턱</small></li>
+    <li><b>3</b><span>비용 2배</span><small>수수료·세금·슬리피지 2배</small></li>
+    <li><b>4</b><span>대박 의존</span><small>상위 10% 빼도 양수</small></li>
+    <li><b>5</b><span>폭락 주간</span><small>지수 5일 −5% 구간</small></li>
+    <li><b>6</b><span>회전율</span><small>월 120건 이하</small></li>
+  </ol>
+  <section class="setup" aria-labelledby="lab-input-heading">
+    <h2 id="lab-input-heading">판정할 자료</h2>
+    <p>거래량 급증일의 투자자별 순매수 JSON을 이 탭에서만 계산합니다. 서버로 보내거나 저장하지 않습니다. 형식은 <a href="https://github.com/sangsangbaksa-dev/Stock/blob/main/docs/krx-flow-events.md">입력 설명</a>을 따르세요.</p>
+    <div class="controls">
+      <button id="lab-demo" type="button">가상 자료로 체험</button>
+    </div>
+    <label for="lab-file">내 JSON 불러오기</label>
+    <input id="lab-file" type="file" accept=".json,application/json" aria-describedby="lab-file-help">
+    <small id="lab-file-help">최대 48 MB. 변형 목록(variants)을 넣지 않으면 거래량 3·5·8배 × 5·20·50일 × 기관·외국인·개인 27개를 판정합니다.</small>
+  </section>
+  <p id="lab-status" role="status" aria-live="polite">가상 자료나 JSON 파일을 선택하세요.</p>
+  <section id="lab-output" aria-labelledby="lab-result-heading" hidden>
+    <div class="results-heading">
+      <h2 id="lab-result-heading" tabindex="-1">아침 폐기 보고서</h2>
+      <div class="lab-actions">
+        <button id="lab-report" type="button">보고서 받기 (.md)</button>
+        <button id="lab-json" type="button">결과 JSON 받기</button>
+      </div>
+    </div>
+    <p id="lab-summary"></p>
+    <p id="lab-source"></p>
+    <div id="lab-funnel" class="funnel" role="img"></div>
+    <h3 class="lab-sub">살아남은 변형</h3>
+    <div id="lab-survivors" class="survivors"></div>
+    <details class="killed" open>
+      <summary>폐기된 변형</summary>
+      <div id="lab-killed" role="region" aria-label="폐기 목록" tabindex="0"></div>
+    </details>
+  </section>
+  <details class="method">
+    <summary>어디서 가져온 아이디어인가</summary>
+    <p>X에 공유된 "엣지 랩" 예시는 아이디어를 찾는 봇, 수수료·처음 보는 폭락 주간·거래 횟수로 걸러내는 판정 봇, 손실 한도만 지키는 위험 봇을 나누고 아침에 폐기 보고서를 받는 구조였습니다. 코인 거래소와 실거래 부분은 빼고, 판정 관문과 폐기 보고서만 국내 모의 연구에 옮겼습니다. 위험 한도는 이미 원장 규칙(현금 20% 이상, 종목·업종 30% 이하)과 비용 파일이 맡고 있고, 판정실은 그 파일을 읽지도 고치지도 않습니다.</p>
+    <p>판정할 가설은 <a href="https://arxiv.org/abs/2512.14134">Kang(2025)</a>의 국내 거래량 급증일 투자자별 순매수 연구에서 가져왔습니다. 수급 확정치는 장 마감 뒤 나오므로 진입은 다음 거래일 시가입니다. 사분위 경계는 탐색 구간에서만 정해 평가 구간에 고정합니다.</p>
+    <p>여러 변형을 동시에 보면 우연히 하나가 통과합니다. 그래서 2번 관문의 t 문턱은 변형 수에 맞춰 본페로니 방식으로 올립니다(27개면 약 3.1). 결과를 보고 변형이나 기준을 바꿔 다시 돌린 회차는 탐색용입니다.</p>
+  </details>
+  <p class="caution">실주문 또는 Claude 호출과 연결되지 않습니다. 살아남은 변형도 매매 승인이 아니며, 기존 검토권·비용 기준·배심 규칙을 그대로 거칩니다.</p>
+  <noscript>파일을 이 기기에서 계산하려면 JavaScript가 필요합니다.</noscript>
+</main>
+</body>
+</html>
