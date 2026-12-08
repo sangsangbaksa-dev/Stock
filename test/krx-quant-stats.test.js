@@ -55,7 +55,7 @@ test('Benjamini-Hochberg keeps order and nulls',()=>{
 });
 
 test('normal helpers are consistent',()=>{
-  for(const p of [0.01,0.2,0.5,0.9,0.999])near(normalCdf(normalInv(p)),p,1e-5);
+  for(const p of [0.01,0.2,0.5,0.9,0.999])near(normalCdf(normalInv(p)),p,1e-6);
   assert.equal(walkForward([1,2,3]),null);
 });
 
