@@ -1,0 +1,40 @@
+// Optional browser check: the edge lab runs the synthetic demo locally, makes no outside requests and fits a phone.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createServer} from 'node:http';
+import {once} from 'node:events';
+import {readFile} from 'node:fs/promises';
+const driver=process.env.MARKET_DESK_PLAYWRIGHT_MODULE;
+
+test('edge lab renders the kill report from synthetic data without leaving the page',{skip:!driver,timeout:60_000},async t=>{
+  const calls=[],mime={js:'text/javascript',html:'text/html',css:'text/css'};
+  const server=createServer(async(req,res)=>{
+    calls.push(req.url);
+    const file=req.url?.slice(1);
+    if(req.method!=='GET'||!/^[a-z0-9-]+\.(js|html|css)$/.test(file))return res.writeHead(404).end();
+    const bytes=await readFile(new URL('../public/'+file,import.meta.url)).catch(()=>null);
+    if(!bytes)return res.writeHead(404).end();
+    res.writeHead(200,{'Content-Type':mime[file.split('.').at(-1)]}).end(bytes);
+  });
+  server.listen(0,'127.0.0.1');await once(server,'listening');
+  t.after(()=>new Promise(resolve=>server.close(resolve)));
+  const {chromium}=await import(driver);
+  const browser=await chromium.launch({headless:true,...(process.env.MARKET_DESK_CHROMIUM?{executablePath:process.env.MARKET_DESK_CHROMIUM}:{})});
+  t.after(()=>browser.close());
+  for(const width of [320,1440]){
+    const context=await browser.newContext({viewport:{width,height:800}});
+    const page=await context.newPage(),errors=[];
+    page.on('pageerror',e=>errors.push(e.message));
+    await page.goto('http://127.0.0.1:'+server.address().port+'/edge-lab.html');
+    await page.locator('#lab-demo').click();
+    await page.locator('#lab-output').waitFor({state:'visible',timeout:30_000});
+    assert.match(await page.locator('#lab-summary').innerText(),/변형 27개 중 \d+개/);
+    assert.match(await page.locator('#lab-source').innerText(),/가상 자료/);
+    assert.equal(await page.locator('#lab-funnel .funnel-row').count(),7);
+    const overflow=await page.evaluate(()=>document.documentElement.scrollWidth-document.documentElement.clientWidth);
+    assert.ok(overflow<=1,`horizontal overflow ${overflow}px at ${width}`);
+    assert.deepEqual(errors,[]);
+    await context.close();
+  }
+  assert.ok(calls.every(url=>/^\/[a-z0-9-]+\.(js|html|css)$/.test(url)),calls.join(','));
+});

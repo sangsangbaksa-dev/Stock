@@ -1,0 +1,79 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {edgeLabReport,runEdgeLab} from '../public/krx-edge-lab.js';
+
+const day=i=>new Date(Date.UTC(2023,0,2+i)).toISOString().slice(0,10);
+function rng(seed) {let s=seed;return ()=>((s=(s*1103515245+12345)%2147483648)/2147483648);}
+
+// 종목마다 30거래일 간격으로 거래량 6배 사건을 심고, drift(type,intensity)를 이후 하루 상승률(bp)로 준다.
+function build({days=420,names=60,drift=()=>0,noise=40,seed=11,crashAt=null}={}) {
+  const r=rng(seed);
+  const sessions=Array.from({length:days},(_,i)=>({date:day(i),marketClose:crashAt!==null&&i>=crashAt?Math.max(900,1000-(i-crashAt+1)*20):1000,symbols:{}}));
+  for (let n=0;n<names;n+=1) {
+    const symbol=String(300000+n);
+    let price=10000,boost=0,left=0;
+    for (let i=0;i<days;i+=1) {
+      const event=i>=25&&(i+n)%30===0;
+      const open=price;
+      price*=1+((r()-0.5)*noise+(left>0?boost:0))/10000;
+      if (crashAt!==null&&i>=crashAt&&i<crashAt+5) price*=0.94;
+      if (left>0) left-=1;
+      const type=['institution','foreign','retail'][Math.floor((i+n)/30)%3];
+      const intensity=0.0005+r()*0.005;
+      const netBuyKrw={institution:-1,foreign:-1,retail:-1};
+      netBuyKrw[type]=intensity*1e12;
+      sessions[i].symbols[symbol]={open,close:price,volume:event?600000:100000,marketCapKrw:1e12,netBuyKrw};
+      if (event) {boost=drift(type,intensity);left=25;}
+    }
+  }
+  return sessions;
+}
+const variants=[{volumeRatio:5,horizon:20,type:'institution'},{volumeRatio:5,horizon:20,type:'retail'}];
+
+test('a planted edge survives every round and the others are killed with a named round',()=>{
+  const sessions=build({drift:(t,x)=>t==='institution'&&x>0.004?20:0});
+  const lab=runEdgeLab({sessions,holdoutStart:day(220),costBps:30,minEvents:10,variants},{now:new Date('2026-12-09T00:00:00Z')});
+  const inst=lab.results.find(r=>r.type==='institution');
+  assert.equal(inst.state,'survived',inst.reason);
+  const retail=lab.results.find(r=>r.type==='retail');
+  assert.equal(retail.state,'killed');
+  assert.ok(retail.round>=1,retail.reason);
+  const report=edgeLabReport(lab);
+  assert.match(report,/아침 폐기 보고서 \(2026-12-09\)/);
+  assert.match(report,/institution·5배·20일/);
+  assert.match(report,/매매 승인이 아닙니다/);
+});
+
+test('an edge that only clears the base cost is killed by the doubled-cost round',()=>{
+  // 20일 동안 하루 2.5bp ≈ 50bp, 비용 30bp는 넘고 60bp는 못 넘는다.
+  const sessions=build({drift:(t,x)=>t==='institution'&&x>0.004?2.5:0,noise:4});
+  const lab=runEdgeLab({sessions,holdoutStart:day(220),costBps:30,minEvents:10,variants:[variants[0]]});
+  assert.equal(lab.results[0].state,'killed');
+  assert.equal(lab.results[0].round,3,lab.results[0].reason);
+});
+
+test('too many events per month are killed by the turnover cap',()=>{
+  const sessions=build({drift:(t,x)=>t==='institution'&&x>0.004?20:0});
+  const lab=runEdgeLab({sessions,holdoutStart:day(220),costBps:30,minEvents:10,variants:[variants[0]],maxEventsPerMonth:1});
+  assert.equal(lab.results[0].round,6);
+});
+
+test('the multiple-testing hurdle rises with the number of variants',()=>{
+  const sessions=build({days:120,names:5});
+  const one=runEdgeLab({sessions,holdoutStart:day(80),costBps:30,variants:[variants[0]]});
+  const many=runEdgeLab({sessions,holdoutStart:day(80),costBps:30});
+  assert.ok(many.tHurdle>one.tHurdle);
+  assert.equal(many.variantsTested,27);
+  assert.throws(()=>runEdgeLab({sessions,holdoutStart:day(80),variants:[{volumeRatio:5,horizon:20,type:'pension'}]}),/type/);
+});
+
+test('names that fall far harder than the market in an unseen crash week are killed',()=>{
+  const sessions=build({drift:(t,x)=>t==='institution'&&x>0.004?40:0,crashAt:330});
+  const lab=runEdgeLab({sessions,holdoutStart:day(220),costBps:30,minEvents:10,variants:[variants[0]],crashFloorBps:-300});
+  assert.ok(lab.crashSessionsInHoldout>=5);
+  assert.equal(lab.results[0].state,'killed');
+  assert.equal(lab.results[0].round,5,lab.results[0].reason);
+  const calm=runEdgeLab({sessions:build({drift:(t,x)=>t==='institution'&&x>0.004?40:0}),holdoutStart:day(220),costBps:30,
+    minEvents:10,variants:[variants[0]],crashFloorBps:-300});
+  assert.equal(calm.results[0].state,'survived',calm.results[0].reason);
+});

@@ -1,0 +1,211 @@
+// 거래량 급증일의 투자자별 순매수 사건연구.
+// 출발점: Kang(2025) arXiv:2512.14134. 거래량이 직전 20거래일 평균의 5배 이상인 날을 사건으로 보고,
+// 순매수를 시가총액으로 나눈 강도가 가장 큰 투자자 유형으로 분류한다. 논문이 보고한 수치를
+// 옮기지 않고, 사용자가 가진 국내 자료에서 같은 가설이 비용 차감 후에도 남는지만 다시 확인한다.
+// 투자자별 수급은 장 마감 뒤 확정되므로 진입은 항상 사건 다음 거래일 시가다.
+
+const TYPES=['institution','foreign','retail'];
+const DEFAULT_HORIZONS=[5,20,50];
+const LOOKBACK=20;
+
+const finite=value=>typeof value==='number'&&Number.isFinite(value);
+const isDate=value=>typeof value==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(value);
+
+function costFor(costs,symbol) {
+  if (finite(costs)) return costs;
+  const value=costs?.symbols?.[symbol]??costs?.default;
+  if (!finite(value)||value<0||value>2000) throw Error(`${symbol}의 왕복 비용(bp)을 확인하세요.`);
+  return value;
+}
+
+function validate(input) {
+  if (!input||typeof input!=='object') throw Error('사건연구 입력 JSON이 필요합니다.');
+  const {sessions,holdoutStart}=input;
+  if (!Array.isArray(sessions)||sessions.length<LOOKBACK+2) throw Error(`거래일은 최소 ${LOOKBACK+2}개가 필요합니다.`);
+  if (!isDate(holdoutStart)) throw Error('holdoutStart(YYYY-MM-DD)를 결과를 보기 전에 정해 입력하세요.');
+  for (let i=0;i<sessions.length;i+=1) {
+    const s=sessions[i];
+    if (!isDate(s?.date)) throw Error(`${i+1}번째 거래일 날짜가 없습니다.`);
+    if (i&&s.date<=sessions[i-1].date) throw Error('거래일은 중복 없이 오름차순이어야 합니다.');
+    if (!finite(s.marketClose)||s.marketClose<=0) throw Error(`${s.date}의 시장 지수 종가(marketClose)가 필요합니다.`);
+    if (!s.symbols||typeof s.symbols!=='object') throw Error(`${s.date}의 종목 자료가 없습니다.`);
+  }
+  const horizons=input.horizons??DEFAULT_HORIZONS;
+  if (!Array.isArray(horizons)||!horizons.length||horizons.some(h=>!Number.isInteger(h)||h<1||h>120))
+    throw Error('horizons는 1~120 거래일 정수 목록이어야 합니다.');
+  return [...new Set(horizons)].sort((a,b)=>a-b);
+}
+
+// 사건일 t의 지배 투자자: 순매수/시가총액이 양수인 유형 중 가장 큰 쪽. 모두 0 이하이면 분류하지 않는다.
+export function dominantFlow(row) {
+  const cap=row?.marketCapKrw;
+  if (!finite(cap)||cap<=0||!row.netBuyKrw) return null;
+  let best=null;
+  for (const type of TYPES) {
+    const value=row.netBuyKrw[type];
+    if (!finite(value)) return null;
+    const intensity=value/cap;
+    if (intensity>0&&(!best||intensity>best.intensity)) best={type,intensity};
+  }
+  return best;
+}
+
+function detectEvents(sessions,ratio) {
+  const events=[];
+  const symbols=new Set(sessions.flatMap(s=>Object.keys(s.symbols)));
+  for (const symbol of symbols) {
+    for (let t=LOOKBACK;t<sessions.length-1;t+=1) {
+      const row=sessions[t].symbols[symbol];
+      if (!row||row.halted||!finite(row.volume)) continue;
+      const prior=[];
+      for (let k=t-LOOKBACK;k<t;k+=1) {
+        const v=sessions[k].symbols[symbol]?.volume;
+        if (!finite(v)||sessions[k].symbols[symbol]?.halted) break;
+        prior.push(v);
+      }
+      if (prior.length<LOOKBACK) continue;
+      const average=prior.reduce((a,b)=>a+b,0)/LOOKBACK;
+      if (average<=0||row.volume<average*ratio) continue;
+      const flow=dominantFlow(row);
+      if (!flow) continue;
+      events.push({symbol,index:t,date:sessions[t].date,...flow,volumeRatio:row.volume/average});
+    }
+  }
+  return events.sort((a,b)=>a.index-b.index||a.symbol.localeCompare(b.symbol));
+}
+
+// 진입: t+1 시가. 청산: 진입일을 1일째로 센 h번째 거래일 종가.
+// 시장 조정: 같은 구간의 지수 수익률(t 종가→청산일 종가)을 뺀다. 지수 시가가 없어 하루 밤사이 차이가 남는다.
+function outcome(sessions,event,h,cost) {
+  const entry=sessions[event.index+1];
+  const exit=sessions[event.index+h];
+  if (!entry||!exit) return {state:'pending'};
+  const open=entry.symbols[event.symbol]?.open;
+  if (!finite(open)||open<=0||entry.symbols[event.symbol]?.halted) return {state:'missing',reason:'진입 시가 없음'};
+  for (let k=event.index+1;k<=event.index+h;k+=1) {
+    const row=sessions[k].symbols[event.symbol];
+    if (!row||row.corporateAction) return {state:'missing',reason:row?'기업행사':'시세 누락'};
+  }
+  const close=exit.symbols[event.symbol]?.close;
+  if (!finite(close)||close<=0) return {state:'missing',reason:'청산 종가 없음'};
+  const stockBps=(close/open-1)*10000;
+  const marketBps=(exit.marketClose/sessions[event.index].marketClose-1)*10000;
+  return {state:'scored',grossBps:stockBps-marketBps,netBps:stockBps-marketBps-cost};
+}
+
+function summarize(values) {
+  const n=values.length;
+  if (!n) return {n:0,meanBps:null,tStat:null,hitRate:null};
+  const mean=values.reduce((a,b)=>a+b,0)/n;
+  const variance=n>1?values.reduce((a,b)=>a+(b-mean)**2,0)/(n-1):0;
+  const tStat=n>1&&variance>0?mean/Math.sqrt(variance/n):null;
+  const round=x=>Math.round(x*100)/100;
+  return {n,meanBps:round(mean),tStat:tStat===null?null:round(tStat),hitRate:round(values.filter(v=>v>0).length/n)};
+}
+
+// 탐색 구간에서만 사분위 경계를 정해 동결하고 평가 구간에 그대로 적용한다.
+function quartileCuts(values) {
+  const sorted=[...values].sort((a,b)=>a-b);
+  const at=p=>sorted[Math.min(sorted.length-1,Math.floor(p*sorted.length))];
+  return [at(0.25),at(0.5),at(0.75)];
+}
+const quartileOf=(value,cuts)=>1+cuts.filter(c=>value>=c).length;
+
+export function runFlowEventStudy(input) {
+  const horizons=validate(input);
+  const ratio=input.volumeRatio??5;
+  if (!finite(ratio)||ratio<1.5) throw Error('volumeRatio는 1.5 이상이어야 합니다.');
+  const minEvents=input.minEvents??30;
+  const sessions=input.sessions;
+  const all=detectEvents(sessions,ratio);
+  const main=horizons.at(-1);
+  // 같은 종목의 평가 기간이 겹치면 첫 사건만 쓴다(표본 독립성).
+  const lastUsed=new Map();
+  const events=all.filter(e=>{
+    const prev=lastUsed.get(e.symbol);
+    if (prev!==undefined&&e.index<=prev+main) return false;
+    lastUsed.set(e.symbol,e.index);
+    return true;
+  });
+  const discovery=events.filter(e=>e.date<input.holdoutStart);
+  const cuts={};
+  for (const type of TYPES) {
+    const values=discovery.filter(e=>e.type===type).map(e=>e.intensity);
+    cuts[type]=values.length>=8?quartileCuts(values):null;
+  }
+  const missing={};
+  const cells=[];
+  for (const period of ['discovery','holdout']) {
+    const pool=events.filter(e=>(e.date<input.holdoutStart)===(period==='discovery'));
+    for (const type of TYPES) {
+      for (const h of horizons) {
+        const byQ={1:[],2:[],3:[],4:[]};
+        let pending=0;
+        for (const e of pool.filter(x=>x.type===type)) {
+          if (!cuts[type]) continue;
+          const r=outcome(sessions,e,h,costFor(input.costBps??input.costs,e.symbol));
+          if (r.state==='pending') {pending+=1;continue;}
+          if (r.state==='missing') {missing[r.reason]=(missing[r.reason]||0)+1;continue;}
+          byQ[quartileOf(e.intensity,cuts[type])].push(r.netBps);
+        }
+        const q={};
+        for (const k of [1,2,3,4]) q[`Q${k}`]=summarize(byQ[k]);
+        const spread=q.Q4.n&&q.Q1.n?Math.round((q.Q4.meanBps-q.Q1.meanBps)*100)/100:null;
+        cells.push({period,type,horizon:h,pending,...q,q4MinusQ1Bps:spread});
+      }
+    }
+  }
+  const verdicts=TYPES.map(type=>{
+    const cell=(period)=>cells.find(c=>c.period===period&&c.type===type&&c.horizon===main);
+    const d=cell('discovery'),o=cell('holdout');
+    if (!cuts[type]) return {type,verdict:'insufficient',reason:'탐색 구간 사건이 8건 미만이라 사분위를 정하지 않음'};
+    if (o.Q4.n<minEvents||d.Q4.n<minEvents) return {type,verdict:'insufficient',reason:`상위 사분위 표본이 ${minEvents}건 미만`};
+    const holds=d.Q4.meanBps>0&&o.Q4.meanBps>0&&o.Q4.tStat!==null&&o.Q4.tStat>=2&&o.q4MinusQ1Bps>0;
+    return {type,verdict:holds?'hypothesis-survives':'not-supported',
+      reason:holds?'비용 차감 후 평가 구간 상위 사분위가 양수이고 t≥2, Q4>Q1. 매매 승인 아님':'평가 구간에서 비용 차감 후 조건을 충족하지 못함',
+      holdoutQ4:o.Q4,discoveryQ4:d.Q4};
+  });
+  return {
+    method:'abnormal-volume investor-flow event study',
+    source:'Kang (2025) arXiv:2512.14134 가설을 국내 입력으로 재검증',
+    volumeRatio:ratio,lookback:LOOKBACK,horizons,holdoutStart:input.holdoutStart,
+    entry:'사건 다음 거래일 시가',adjustment:'지수 종가 기준 시장 조정, 고정 왕복 비용 차감',
+    events:{detected:all.length,nonOverlapping:events.length,discovery:discovery.length,holdout:events.length-discovery.length},
+    quartileCuts:cuts,missing,cells,verdicts,
+    caveats:[
+      '사분위 경계는 탐색 구간에서만 계산해 평가 구간에 동결했습니다.',
+      '투자자별 수급 자료의 확정·공개 시각을 입력자가 확인해야 합니다. 장중 잠정치는 쓰지 마세요.',
+      '세 유형·여러 기간을 함께 보므로 우연히 하나가 통과할 수 있습니다. 통과해도 실전 신호가 아니라 다음 모의 회차에서 따로 검증할 가설입니다.',
+      '같은 날 여러 종목 사건은 시장 충격을 공유해 t값이 과대할 수 있습니다.',
+    ],
+  };
+}
+
+// 여러 라운드 판정용: 한 변형(거래량 배수·기간)의 사건별 비용 차감 결과를 그대로 돌려준다.
+export function collectFlowEvents(input,{volumeRatio=5,horizon=20,costMultiplier=1}={}) {
+  validate({...input,horizons:[horizon]});
+  const sessions=input.sessions;
+  const lastUsed=new Map();
+  const events=detectEvents(sessions,volumeRatio).filter(e=>{
+    const prev=lastUsed.get(e.symbol);
+    if (prev!==undefined&&e.index<=prev+horizon) return false;
+    lastUsed.set(e.symbol,e.index);
+    return true;
+  });
+  const cuts={};
+  for (const type of TYPES) {
+    const values=events.filter(e=>e.date<input.holdoutStart&&e.type===type).map(e=>e.intensity);
+    cuts[type]=values.length>=8?quartileCuts(values):null;
+  }
+  const scored=[];
+  let pending=0,missing=0;
+  for (const e of events) {
+    if (!cuts[e.type]) continue;
+    const r=outcome(sessions,e,horizon,costFor(input.costBps??input.costs,e.symbol)*costMultiplier);
+    if (r.state==='pending') {pending+=1;continue;}
+    if (r.state==='missing') {missing+=1;continue;}
+    scored.push({...e,period:e.date<input.holdoutStart?'discovery':'holdout',quartile:quartileOf(e.intensity,cuts[e.type]),
+      netBps:r.netBps,exitIndex:e.index+horizon});
+  }
+  return {cuts,events:scored,pending,missing};
+}
