@@ -9,11 +9,12 @@ import {pathToFileURL} from 'node:url';
 const driver=process.env.MARKET_DESK_PLAYWRIGHT_MODULE;
 const origin='https://office.test',model='/office-blender-model.json';
 const people=['/office-makehuman.js','/office-makehuman-people.json'];
-const staticFiles=new Set(['/office.html','/office.css','/office-scene.css','/office-chat.css','/office-terminal.css','/office-research-stack.css','/office-orbit.css',
+const staticFiles=new Set(['/office.html','/office.css','/office-scene.css','/office-chat.css','/office-terminal.css','/office-research-stack.css','/office-orbit.css','/ds.css','/mobile.css',
+  '/office-command-wall.css','/office-command-wall.js','/assets/icons/clawd.webp','/favicon.svg',
   '/office.js','/office-scene.js','/office-state.js','/office-plan.js','/office-terminal.js','/office-chat.js','/krx-review-roles.js',
   '/office-blender.js','/office-blender-gpu.js','/office-ambience.js',model,...people]);
 const previewFiles=['/office-blender.js','/office-blender-gpu.js','/office-ambience.js',model];
-const mime={html:'text/html',js:'text/javascript',css:'text/css',json:'application/json'};
+const mime={html:'text/html',js:'text/javascript',css:'text/css',json:'application/json',webp:'image/webp',svg:'image/svg+xml'};
 const dir=process.env.MARKET_DESK_OFFICE_TEST_PUBLIC
   ?pathToFileURL(resolve(process.env.MARKET_DESK_OFFICE_TEST_PUBLIC)+'/'):new URL('../public/',import.meta.url);
 const labels={
@@ -117,3 +118,31 @@ test('Blender startup honors explicit choices and device preferences with access
       }finally{f.release();await page.close();}
     });
   });
+
+
+test('Claude demo reveals the occupied cutaway rather than leaving the exterior on screen', {skip:!driver,timeout:30_000},async t=>{
+  const {chromium}=await import(driver);
+  const browser=await chromium.launch({executablePath:process.env.MARKET_DESK_CHROMIUM,
+    args:['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
+  t.after(()=>browser.close());
+  for(const early of [false,true])await t.test(early?'asset loading':'already outside',async()=>{
+    const page=await browser.newPage({viewport:{width:1280,height:860},reducedMotion:'no-preference'});
+    const f=await installStaticRoutes(page,false);
+    try{
+      await page.goto(origin+'/office.html',{waitUntil:'commit'});
+      const stage=page.locator('.md-atelier-stage'),demo=page.locator('#office-demo');
+      await page.locator('[data-renderer="loading"]').waitFor();
+      if(!early){f.release();await page.locator('[data-office-view="exterior"]').waitFor();}
+      await demo.click();
+      assert.equal(await stage.getAttribute('data-office-view'),'all');
+      assert.equal(await page.locator('#office-mode').textContent(),'모의 데모 · 실제 데이터 아님');
+      f.release();
+      await page.locator('.md-atelier-stage[data-renderer="blender"]').waitFor();
+      assert.equal(await stage.getAttribute('data-office-view'),'all');
+      await page.getByRole('button',{name:'사장 1인칭',exact:true}).click();
+      await demo.click();
+      assert.equal(await stage.getAttribute('data-office-view'),'walk');
+      assert.deepEqual(f.errors,[]);
+    }finally{f.release();await page.close();}
+  });
+});

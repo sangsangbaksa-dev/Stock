@@ -18,6 +18,7 @@ const facilities=Object.freeze([
 ].map(room=>Object.freeze(room)));
 const facilityBase=Object.freeze({x:2.85,z:3.12,w:1.12,d:.36});
 const facilityFace=Object.freeze({z:3.31,half:.50,bottom:1.20,top:1.92,reach:2.7});
+export const researchOrbitAnchor=Object.freeze({x:facilityBase.x,y:2.315,z:facilityBase.z,radius:.36});
 export function officeFacilityAt(floor){return facilities[floor-1]??null;}
 const desk=(key,floor,x,z,ink)=>({key,floor,x,z,ink});
 const seats=[
@@ -83,6 +84,47 @@ function beam(out,a,b,r,color){
   const second=[u[1]*side[2]-u[2]*side[1],u[2]*side[0]-u[0]*side[2],u[0]*side[1]-u[1]*side[0]];
   const ring=p=>[[1,1],[-1,1],[-1,-1],[1,-1]].map(([s,t])=>p.map((q,i)=>q+r*(s*side[i]+t*second[i])));
   const l=ring(a),h=ring(b);for(let i=0;i<4;i++){const j=(i+1)%4,normal=[second,side.map(n=>-n),second.map(n=>-n),side][i];face(out,[l[i],l[j],h[j],h[i]],normal,color);}face(out,h,u,color);
+}
+// The floor-two display is part of the scene's geometry, not a floating
+// screen-space overlay. Both renderers depth-test it against the furniture.
+const orbitRings=[
+  [-.17,.318,0,0], [0,.36,0,0], [.17,.318,0,0],
+  [0,.36,Math.PI/2,0],[0,.36,Math.PI/2,Math.PI/2],
+  [0,.41,.63,.53],
+];
+export function researchOrbitFaces(angle=0){
+  const {x,y,z}=researchOrbitAnchor,out=[],actor=[];
+  const co=Math.cos(angle),si=Math.sin(angle);
+  const rotate=p=>[p[0]*co+p[2]*si,p[1],p[2]*co-p[0]*si];
+  const world=p=>{const q=rotate(p);return [q[0]+x,q[1]+y,q[2]+z];};
+  // Solid, shallow pixel volumes retain the little icon from any angle.
+  box(actor,0,-.108,0,.34,.23,.132,'#f5a66d');
+  for(const a of [-.192,.192])box(actor,a,-.034,0,.056,.061,.13,'#ee9256');
+  for(const a of [-.129,-.041,.041,.129])box(actor,a,-.153,0,.035,.07,.122,'#e9965c');
+  for(const a of [-.083,.083])box(actor,a,.026,.067,.036,.045,.006,'#492924');
+  for(const f of actor){
+    const vertices=f.vertices.map(world);
+    out.push({vertices,normal:rotate(f.normal),color:f.color,center:world(f.center)});
+  }
+  const steps=24;
+  for(const [index,[rise,r,tilt,yaw]] of orbitRings.entries()){
+    const ct=Math.cos(tilt),st=Math.sin(tilt),cy=Math.cos(yaw),sy=Math.sin(yaw);
+    const ring=(i,dr=0)=>{
+      const theta=i*TAU/steps,a=(r+dr)*Math.cos(theta),b=(r+dr)*Math.sin(theta);
+      const c=rise*ct-b*st,d=b*ct+rise*st;
+      return world([a*cy+d*sy,c,d*cy-a*sy]);
+    };
+    // Thin ribbon plus reverse side keeps the ring visible while viewed from
+    // above or below. Color and node rhythm are decorative, not telemetry.
+    const normal=rotate([st*sy,ct,st*cy]);
+    for(let step=0;step<steps;step++){
+      const end=step+1,w=index===5?.009:.006;
+      const q=[ring(step,-w),ring(step,w),ring(end,w),ring(end,-w)];
+      const ink=(step+index*3)%8===0?'#fff2ac':index===5?'#f6ce70':'#dcab55';
+      face(out,q,normal,ink);face(out,[...q].reverse(),normal.map(v=>-v),ink);
+    }
+  }
+  return out;
 }
 function disk(out,x,z,rx,rz,color,y=.018){
   const points=[];for(let i=0;i<12;i++)points.push(P(x+rx*Math.cos(i*TAU/12),y,z+rz*Math.sin(i*TAU/12)));
@@ -768,7 +810,10 @@ export function officeSightTarget(eye,floor){
     hit(stairLayout.foot,stairLayout.left-.62,stairLayout.right+.62,.1,2.35,'stairs');
   }else{
     const f=officeFacilityAt(floor),k=facilityBase,face=facilityFace;
-    if(f&&eye.z>face.z)hit(face.z,k.x-face.half,k.x+face.half,face.bottom,face.top,'facility:'+f.view,face.reach);
+    if(f&&eye.z>face.z){
+      hit(face.z,k.x-face.half,k.x+face.half,face.bottom,face.top,'facility:'+f.view,face.reach);
+      if(floor===2)hit(face.z,k.x-.42,k.x+.42,1.96,2.71,'facility:'+f.view,face.reach);
+    }
     for(const s of seats)if(s.floor===floor)hit(s.z-.18,s.x-.22-.59,s.x-.22+.59,1.26,1.98,s.key);
   }
   return best;
@@ -898,6 +943,16 @@ export function mountOfficeScene(host,{onSelect,onInspect,onFacility}={}){
     if(ambientWake!==null)win.clearTimeout(ambientWake);ambientWake=null;ambientDeadline=next;
     if(next!==null)ambientWake=win.setTimeout(()=>{ambientWake=null;ambientDeadline=null;schedule();},Math.max(12,next-Date.now()));
   }
+  let orbitTick=-1,orbitMesh=[],combinedOrbit=null;
+  function orbitFaces(tick){
+    if(orbitTick!==tick){orbitTick=tick;orbitMesh=researchOrbitFaces(tick*TAU/48);combinedOrbit=null;}
+    return orbitMesh;
+  }
+  function includeOrbit(faces,tick){
+    const mesh=orbitFaces(tick);
+    if(combinedOrbit?.base!==faces)combinedOrbit={base:faces,faces:[...faces,...mesh]};
+    return combinedOrbit.faces;
+  }
   const figureCache=new Map(),renderControls=node('div','md-atelier-tools md-at-render-controls'),renderSwitch=button('Blender 3D 보기'),renderStatus=node('small','md-at-render-status');
   renderStatus.setAttribute('role','status');renderStatus.setAttribute('aria-live','polite');
   renderControls.append(renderSwitch,renderStatus,rest,restLabel);bar.append(renderControls);
@@ -995,7 +1050,7 @@ export function mountOfficeScene(host,{onSelect,onInspect,onFacility}={}){
   const nativeFull=typeof root.requestFullscreen==='function'&&typeof doc.exitFullscreen==='function';
   const canLock=typeof canvas.requestPointerLock==='function'&&typeof doc.exitPointerLock==='function';
   const locked=()=>doc.pointerLockElement===canvas,fs=()=>doc.fullscreenElement===root;
-  let wantsLock=false,large=false;
+  let wantsLock=false,large=false,changingFullscreen=false;
   function releaseLook(){
     wantsLock=false;
     if(locked())doc.exitPointerLock();
@@ -1005,7 +1060,7 @@ export function mountOfficeScene(host,{onSelect,onInspect,onFacility}={}){
     lockBtn.setAttribute('aria-pressed',String(locked()));
     lockBtn.textContent=locked()?'고정 해제 · Esc':view==='walk'?'마우스 고정':'1인칭 · 마우스 고정';
     fullBtn.setAttribute('aria-pressed',String(fs()||large));
-    fullBtn.textContent=fs()?'전체 화면 종료':nativeFull?'전체 화면':large?'화면 축소':'화면 확대';
+    fullBtn.textContent=fs()?'전체 화면 종료':large?'화면 축소':nativeFull?'전체 화면':'화면 확대';
   }
   function lockError(){
     if(disposed||!wantsLock)return;
@@ -1025,30 +1080,43 @@ export function mountOfficeScene(host,{onSelect,onInspect,onFacility}={}){
   });
   listen(doc,'pointerlockerror',lockError);
   if(finePointer?.addEventListener)listen(finePointer,'change',immersionUI);
+  function setLarge(next,message=''){
+    large=next;root.classList.toggle('md-at-large',next);
+    immersionStatus.textContent=message;immersionUI();measure();
+    if(next&&view==='walk')revealPhoneDock();
+  }
   listen(fullBtn,'click',async()=>{
+    if(changingFullscreen)return;
     immersionStatus.textContent='';
-    if(!nativeFull){
-      large=!large;root.classList.toggle('md-at-large',large);immersionUI();measure();
-      if(large)immersionStatus.textContent='전체 화면 미지원 · 페이지 안에서 확대했습니다.';
-      return;
-    }
-    try{if(fs())await doc.exitFullscreen();else await root.requestFullscreen();}
-    catch{if(!disposed)immersionStatus.textContent='브라우저가 전체 화면 전환을 허용하지 않았습니다.';}
+    if(large){setLarge(false);return;}
+    if(!nativeFull){setLarge(true,'전체 화면 미지원 · 페이지 안에서 확대했습니다.');return;}
+    changingFullscreen=true;
+    const exiting=fs();
+    try{if(exiting)await doc.exitFullscreen();else await root.requestFullscreen();}
+    catch{
+      if(!disposed){
+        if(exiting)immersionStatus.textContent='브라우저가 전체 화면 종료를 허용하지 않았습니다. Esc를 눌러 보세요.';
+        else setLarge(true,'브라우저가 전체 화면 전환을 허용하지 않았습니다. 페이지 안에서 확대했습니다.');
+      }
+    }finally{changingFullscreen=false;}
   });
   listen(doc,'fullscreenchange',()=>{if(!fs())releaseLook();immersionUI();measure();});
   listen(root,'keydown',e=>{
     if(e.key==='Escape'&&large&&!locked()){
-      e.preventDefault();e.stopPropagation();large=false;root.classList.remove('md-at-large');
-      immersionStatus.textContent='';immersionUI();measure();fullBtn.focus({preventScroll:true});
+      e.preventDefault();e.stopPropagation();setLarge(false);fullBtn.focus({preventScroll:true});
     }
   },true);
   function placeWalkTools(){
-    const next=phoneControls?.matches?floorTools:monitorPane;
-    root.classList.toggle("md-at-touch-dock",!!phoneControls?.matches);
-    if(walkTools.nextElementSibling===next)return;
-    const active=doc.activeElement,restore=walkTools.contains(active);
-    root.insertBefore(walkTools,next);
-    if(restore)active.focus({preventScroll:true});
+    const touch=!!phoneControls?.matches,next=touch?floorTools:monitorPane;
+    root.classList.toggle('md-at-touch-dock',touch);
+    const active=doc.activeElement,restore=walkTools.contains(active)||active===use;
+    if(walkTools.nextElementSibling!==next)root.insertBefore(walkTools,next);
+    // Reuse the same action in the mobile dock, close to the reticle and pad.
+    // In desktop mode it stays with the matching transport controls.
+    if(touch&&use.parentElement!==walkTools)walkTools.append(use);
+    else if(!touch&&use.parentElement!==transport)transport.prepend(use);
+    use.textContent=touch?'열기':use.getAttribute('aria-label')??'바라보는 대상 열기';
+    if(restore&&doc.activeElement!==active)active.focus({preventScroll:true});
   }
   placeWalkTools();
   if(phoneControls?.addEventListener)listen(phoneControls,'change',placeWalkTools);
@@ -1073,7 +1141,10 @@ export function mountOfficeScene(host,{onSelect,onInspect,onFacility}={}){
     reticle.classList.toggle('md-at-acquired',!!target);
     const facility=facilities.find(f=>target==='facility:'+f.view);
     const name=facility?.label??(target==='lift'?'엘리베이터':target==='stairs'?'계단실':target?label(target)+' 모니터':'');
-    aimLabel.textContent=name;use.textContent=name?'바라보는 대상 열기 · '+name:'바라보는 대상 열기';
+    aimLabel.textContent=name;
+    const description=name?'바라보는 대상 열기 · '+name:'바라보는 대상 열기';
+    use.setAttribute('aria-label',description);
+    use.textContent=phoneControls?.matches?'열기':description;
   }
   function ui(){
     if((wantsLock||locked())&&(view!=='walk'||monOpen||trip))releaseLook();
@@ -1095,7 +1166,10 @@ export function mountOfficeScene(host,{onSelect,onInspect,onFacility}={}){
     ident.textContent=ext?'MARKET DESK / HEADQUARTERS':all?'MARKET DESK / HQ':('FLOOR 0'+floor+' / '+floors[floor-1].en);
     compass.textContent=view==='exterior'?'사옥 외관':view==='entry'?'1층 정문':all?'건물 전체':walk?'사장 1인칭':'층별 조감도';
     info.textContent=view==='exterior'?'3층 사옥입니다. 정문에서 로비로 들어가거나 회사 전체를 눌러 층별 단면을 보세요.':view==='entry'?'정문을 바라보고 있습니다. 로비 입장을 누르면 1층에서 걸을 수 있습니다.':all?'전 층을 펼쳐 본 단면도입니다. 층이나 좌석을 고르면 가까이 볼 수 있습니다.':walk?floor+'층 '+floors[floor-1].name+' · 층 카드는 엘리베이터 목적지입니다.':floor+'층 '+floors[floor-1].name+' · 컴퓨터나 역할을 선택한 뒤 모니터를 열어 보세요.';
-    if(blender&&floor===2&&(view==='floor'||walk))info.textContent+=' 앞쪽 통로 옆, 초록 러그와 벤치가 있는 곳이 휴게실입니다.';
+    if(floor===2&&(view==='floor'||walk)){
+      info.textContent+=' 황동 단말 위의 금색 구체는 클로드 코드 3D 관제입니다.';
+      if(blender)info.textContent+=' 초록 러그와 벤치가 있는 곳은 휴게실입니다.';
+    }
     transport.hidden=!walk;walkTools.hidden=hint.hidden=reticle.hidden=!walk||!!trip;
     stairs.hidden=lift.hidden=!!trip||!!dock;up.hidden=dn.hidden=dock!=='stairs'||!!trip;
     up.disabled=floor===3;dn.disabled=floor===1;leave.hidden=!dock||!!trip;skip.hidden=!trip;
@@ -1177,13 +1251,19 @@ export function mountOfficeScene(host,{onSelect,onInspect,onFacility}={}){
     if(target==='lift'||target==='stairs')approach(target);
     else if(target?.startsWith('facility:')){
       const f=officeFacilityAt(floor);
-      if(!f||target!=='facility:'+f.view||!onFacility)return;
+      if(!f||target!=='facility:'+f.view||!onFacility||changingFullscreen)return;
       releaseLook();down.clear();drag=null;hover='';
-      if(large){large=false;root.classList.remove('md-at-large');immersionUI();}
+      if(large)setLarge(false);
       if(fs()){
-        Promise.resolve(doc.exitFullscreen()).then(()=>{if(!disposed)onFacility(f);}).catch(()=>{
-          if(!disposed)immersionStatus.textContent='전체 화면을 종료한 뒤 단말을 다시 열어 주세요.';
-        });
+        changingFullscreen=true;
+        const from=floor;
+        // Repeated activation must not schedule two transitions while exiting.
+        void (async()=>{
+          try{await doc.exitFullscreen();}
+          catch{if(!disposed)immersionStatus.textContent='전체 화면을 종료한 뒤 단말을 다시 열어 주세요.';return;}
+          finally{changingFullscreen=false;}
+          if(!disposed&&view==='walk'&&floor===from&&!trip)onFacility(f);
+        })();
       } else onFacility(f);
     } else if(target)inspect(target);
   }
@@ -1308,10 +1388,18 @@ export function mountOfficeScene(host,{onSelect,onInspect,onFacility}={}){
       if(!h&&!m)return;const a=h||m,b=m||h;
       if(a[0]>-40&&a[0]<width+40&&a[1]>-40&&a[1]<height+40)picks.push({key:s.key,x:a[0],y:a[1],mx:b[0],my:b[1],status});
     }
+    const orbitVisible=!overall&&!trip&&ids.includes(2);
+    const orbitPoint=orbitVisible&&walk?camera.project([researchOrbitAnchor.x,researchOrbitAnchor.y,researchOrbitAnchor.z]):null;
+    const orbitMoves=orbitVisible&&view!=='all'&&!monOpen&&!state.paused&&!media?.matches&&(!walk||
+      orbitPoint&&orbitPoint[0]>-width*.1&&orbitPoint[0]<width*1.1&&orbitPoint[1]>-height*.15&&orbitPoint[1]<height*1.15&&
+      Math.hypot(eye.x-researchOrbitAnchor.x,eye.z-researchOrbitAnchor.z)<5);
+    // 12 distinct poses/sec, 48 poses per revolution. Reuse the geometry on
+    // camera-only redraws and keep other floors/loss of visibility idle.
+    const roomOrbitTick=orbitMoves?Math.floor(at*12/1000)%48:0;
     let drawn=false;ambientNext=null;
     if(blender){
       const frames=ids.map(id=>({id,y:offset(id),data:figures(id,walk,at,motion,hand,transient,handAge)}));
-      drawn=blender.draw(camera,frames.map(({id,y,data})=>({level:id,offset:y,dynamicFaces:data.faces})),walk||overall,ext);
+      drawn=blender.draw(camera,frames.map(({id,y,data})=>({level:id,offset:y,dynamicFaces:orbitVisible&&id===2?includeOrbit(data.faces,roomOrbitTick):data.faces})),walk||overall,ext);
       if(drawn){
         rendererStatus('blender');loadPeople(blenderAbort.signal);
         for(const {y,data} of frames){
@@ -1343,7 +1431,7 @@ export function mountOfficeScene(host,{onSelect,onInspect,onFacility}={}){
         wallScreen(people);
         if(level.id===1)clawdFigure(people,-.27,.98,{yaw:Math.PI,lift:.74});
         roamingClawds(people,level.id,at,motion&&walk);if(motion&&walk)anim=true;
-        mergePaint(ctx,level.props,surfaces(people,camera,level.y));
+        mergePaint(ctx,level.props,surfaces(orbitVisible&&level.id===2?includeOrbit(people,roomOrbitTick):people,camera,level.y));
       }
     }
     if(trip?.method==='lift'&&pose)paintCab(ctx,camera,pose,trip);
@@ -1367,7 +1455,7 @@ export function mountOfficeScene(host,{onSelect,onInspect,onFacility}={}){
       badge.hidden=false;const half=Math.min(width/2,Math.max(38,badge.offsetWidth/2+2));
       badge.style.left=clamp(pick.x,half,width-half)+'px';badge.style.top=clamp(pick.y-10,45,height-2)+'px';
     }else badge.hidden=true;
-    setAmbientWake(ambientEnabled?ambientNext:null);if(anim||cameraStepping||trip)schedule(false);
+    setAmbientWake(ambientEnabled?ambientNext:null);if(anim||cameraStepping||trip||orbitMoves)schedule(false);
   }
   function update(input={}){
     if(disposed)return;const next=safeState(input),key=JSON.stringify([next.mode,next.paused,next.selected,next.hand?.id,[...next.agents],next.signals]);
@@ -1396,5 +1484,12 @@ export function mountOfficeScene(host,{onSelect,onInspect,onFacility}={}){
     if(disposed||!ctx||trip)return false;
     canvas.focus({preventScroll:true});measure();schedule();return doc.activeElement===canvas;
   }
-  update({});startBlender();return {update,dispose,focusRole,returnToBuilding};
+  function revealDemo(){
+    // The facade hides the actors. Present the occupied cutaway on a demo
+    // request, even when a pending asset load would otherwise open outdoors.
+    // Leave an already selected floor or first-person route alone.
+    if(disposed||!ctx||!['all','exterior','entry'].includes(view))return;
+    allBtn.click();
+  }
+  update({});startBlender();return {update,dispose,focusRole,returnToBuilding,revealDemo};
 }

@@ -18,10 +18,10 @@ test('the real entry point keeps the research visual and evidence separate from 
       page.on('pageerror',e=>errors.push(e.message));
       await page.route('**/*',async route=>{
         const req=route.request(),u=new URL(req.url()),f=u.pathname.slice(1);
-        if(u.origin!=='https://office.test'||req.method()!=='GET'||!/^[-\w]+\.(html|js|css|json)$/.test(f)){
+        if(u.origin!=='https://office.test'||req.method()!=='GET'||(!/^[-\w]+\.(html|js|css|json)$/.test(f)&&!['assets/icons/clawd.webp','favicon.svg'].includes(f))){
           unwanted.push(req.method()+' '+u.pathname);return route.abort();
         }
-        wanted.push(f);const type={html:'text/html',js:'text/javascript',css:'text/css',json:'application/json'}[f.split('.').at(-1)];
+        wanted.push(f);const type={html:'text/html',webp:'image/webp',svg:'image/svg+xml',js:'text/javascript',css:'text/css',json:'application/json'}[f.split('.').at(-1)];
         const body=await readFile(new URL('../public/'+f,import.meta.url)).catch(()=>null);
         return body?route.fulfill({contentType:type,body}):route.fulfill({status:404,body:''});
       });

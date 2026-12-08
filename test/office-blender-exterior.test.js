@@ -32,9 +32,9 @@ test('exterior, entrance, lobby and cutaway keep one input canvas and distinguis
   const {chromium}=await import(driver),browser=await chromium.launch({...(process.env.MARKET_DESK_CHROMIUM?{executablePath:process.env.MARKET_DESK_CHROMIUM}:{}),args:['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});t.after(()=>browser.close());
   for(const width of [1280,375]){
     const p=await browser.newPage({viewport:{width,height:720},hasTouch:width<500,reducedMotion:'no-preference'}),errors=[];
-    p.on('pageerror',e=>errors.push(e.message));const types={css:'text/css',html:'text/html',js:'text/javascript',json:'application/json'};
+    p.on('pageerror',e=>errors.push(e.message));const types={css:'text/css',html:'text/html',webp:'image/webp',svg:'image/svg+xml',js:'text/javascript',json:'application/json'};
     await p.route('**/*',async r=>{const u=new URL(r.request().url()),n=u.pathname.slice(1);
-      if(u.origin!=='https://office.test'||(!/^[a-z0-9-]+\.(css|html|js)$/.test(n)&&!['office-blender-model.json','office-makehuman-people.json'].includes(n))){errors.push('unknown request');return r.abort();}
+      if(u.origin!=='https://office.test'||(!/^[a-z0-9-]+\.(css|html|js)$/.test(n)&&!['office-blender-model.json','office-makehuman-people.json','assets/icons/clawd.webp','favicon.svg'].includes(n))){errors.push('unknown request');return r.abort();}
       return r.fulfill({contentType:types[n.split('.').at(-1)],body:await readFile(new URL('../public/'+n,import.meta.url))});
     });
     await p.goto('https://office.test/office.html');const b=name=>p.getByRole('button',{name,exact:true}),check=mode=>p.locator('.md-atelier-stage[data-renderer=blender][data-office-view='+mode+']').waitFor();

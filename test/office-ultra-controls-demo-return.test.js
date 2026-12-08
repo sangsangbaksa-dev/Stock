@@ -29,8 +29,8 @@ test('leaving a demo restores its observation source without reloading, reimport
           stateReads.push(name);
           return route.fulfill({json:{version:1,mode:'live',source:'claude-code-hooks',serverAt:later,events:source.events}});
         }
-        if(/^[-\w]+\.(html|css|js|json)$/.test(name)){
-          const type=({html:'text/html',css:'text/css',js:'text/javascript',json:'application/json'})[name.split('.').at(-1)];
+        if(/^[-\w]+\.(html|css|js|json)$/.test(name)||['assets/icons/clawd.webp','favicon.svg'].includes(name)){
+          const type=({html:'text/html',webp:'image/webp',svg:'image/svg+xml',css:'text/css',js:'text/javascript',json:'application/json'})[name.split('.').at(-1)];
           return route.fulfill({contentType:type,body:await readFile(new URL('../public/'+name,import.meta.url))});
         }
       }

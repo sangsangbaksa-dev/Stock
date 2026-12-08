@@ -245,10 +245,7 @@ function mountKrxFlow(graph, details, legend, badge) {
   graph.setAttribute('aria-label','한국장 자동 관찰·규칙 대체·에이전트 심층 검토');
   const header=el('div',null,'krx-network-tools');
   const intro=el('div',null,'krx-network-intro');
-  intro.append(el('strong','한국 주식 분석 맵'),el('span','보유 전 종목을 점검한 뒤 목적에 맞는 경로로 나뉩니다.'),
-    el('span','30분 예약은 관찰 파일에서 끝납니다. 별도로 시작한 심층 검토는 에이전트가 진행하고, 모의 결과를 로컬 규칙이 검산합니다.'),
-    el('span','원본 점검 파일이 없으면 모델 호출이나 규칙 관찰을 하지 않고 점검 상태만 남깁니다.'),
-    el('span','이 화면에서 기록을 불러와도 점검·모델·주문을 실행하지 않습니다.'));
+  intro.append(el('strong','한국 주식 분석 맵'),el('span','보유 전 종목을 점검한 뒤 일반·긴급 관찰 또는 심층 검토로 나뉩니다.'));
   const view=el('div',null,'krx-network-view');
   view.setAttribute('role','group');
   view.setAttribute('aria-label','마인드맵 크기');
@@ -293,6 +290,7 @@ function mountKrxFlow(graph, details, legend, badge) {
 
   const routeReview=el('details',null,'krx-network-steps');
   routeReview.append(el('summary','심층 검토 순서 따라가기'),
+    el('p','30분 예약은 관찰 파일에서 끝납니다. 별도로 시작한 심층 검토는 에이전트가 진행합니다. 원본 점검 파일이 없으면 점검 상태만 남깁니다. 이 화면에서 기록을 불러와도 점검·모델·주문을 실행하지 않습니다.'),
     el('p','조건을 충족했을 때의 진행 순서입니다. 실제 실행 또는 모의 변경을 보장하지 않습니다.'));
   for(const lane of deepReviewLanes){
     const heading=el('h4',lane.name);
@@ -414,7 +412,8 @@ function mountKrxFlow(graph, details, legend, badge) {
   }
   function size() {
     if(mast) {
-      const clearance=Math.ceil(mast.getBoundingClientRect().height)+12;
+      const pinned=(globalThis.getComputedStyle?.(mast).position??'sticky')==='sticky';
+      const clearance=(pinned?Math.ceil(mast.getBoundingClientRect().height):0)+12;
       graph.parentElement.style.setProperty('--network-scroll-clearance',clearance+'px');
     }
     // Use outer width so zoom and its own scrollbars don't change the layout.
@@ -502,7 +501,7 @@ function mountKrxFlow(graph, details, legend, badge) {
       paintNodeName(id,button);
     }
   });
-  graph.append(header,routes,routeReview,paper,research,selection,recorded.panel,hint,viewport,broker);
+  graph.append(header,hint,viewport,selection,routes,broker,recorded.panel,routeReview,paper,research);
   const key=el('ul',null,'krx-network-key');
   for (const [role,label] of Object.entries({common:'공통',ordinary:'일반',urgent:'긴급',rules:'규칙 대체',manual:'에이전트·판정'})) {
     const entry=el('li',label);

@@ -17,10 +17,10 @@ test('closing a local office replay keeps keyboard focus inside the file tools',
       const unexpected=[];
       await page.route('**/*',async route=>{
         const url=new URL(route.request().url()),file=url.pathname.slice(1);
-        if(url.origin!=='https://office.test'||!/^[\w-]+\.(js|css|html)$/.test(file)||route.request().method()!=='GET'){
+        if(url.origin!=='https://office.test'||(!/^[\w-]+\.(js|css|html)$/.test(file)&&!['assets/icons/clawd.webp','favicon.svg'].includes(file))||route.request().method()!=='GET'){
           unexpected.push(url.pathname);return route.abort();
         }
-        await route.fulfill({contentType:({js:'text/javascript',css:'text/css',html:'text/html'})[file.split('.').pop()],
+        await route.fulfill({contentType:({js:'text/javascript',css:'text/css',html:'text/html',webp:'image/webp',svg:'image/svg+xml'})[file.split('.').pop()],
           body:await readFile(new URL('../public/'+file,import.meta.url))});
       });
       await page.goto('https://office.test/office.html');

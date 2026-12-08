@@ -40,3 +40,8 @@
   .desk-subnav{padding-top:14px}
   .desk-section-nav a{min-height:40px;padding:0 12px}
 }
+
+@media(max-width:650px){
+  html:has(.desk-page){scroll-padding-block-end:calc(64px + env(safe-area-inset-bottom))}
+  .desk-page .desk-mast{position:relative}
+}

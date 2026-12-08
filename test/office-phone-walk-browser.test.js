@@ -14,8 +14,8 @@ test('walking dock and aim fit the same phone viewport without covering the scen
       const page=await ctx.newPage(),errors=[];
       page.on('pageerror',e=>errors.push(e.message));
       await page.route('**/*',async r=>{
-        const u=new URL(r.request().url()),file=u.pathname.slice(1),types={js:'text/javascript',css:'text/css',html:'text/html'};
-        if(u.origin!=='https://office.test'||!/^[\w-]+\.(js|css|html)$/.test(file)){errors.push('unexpected request');await r.abort();return;}
+        const u=new URL(r.request().url()),file=u.pathname.slice(1),types={js:'text/javascript',css:'text/css',html:'text/html',webp:'image/webp',svg:'image/svg+xml'};
+        if(u.origin!=='https://office.test'||(!/^[\w-]+\.(js|css|html)$/.test(file)&&!['assets/icons/clawd.webp','favicon.svg'].includes(file))){errors.push('unexpected request');await r.abort();return;}
         await r.fulfill({contentType:types[file.split('.').pop()],body:await readFile(new URL('../public/'+file,import.meta.url))});
       });
       const button=name=>page.getByRole('button',{name,exact:true});

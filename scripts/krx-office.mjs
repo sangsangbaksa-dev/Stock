@@ -19,12 +19,15 @@ const assets=new Map([
   ['/office-ambience.js',['office-ambience.js',js]],['/office-arrival.js',['office-arrival.js',js]],
   ['/office-terminal.js',['office-terminal.js',js]],['/office-terminal.css',['office-terminal.css',css]],
   ['/office-chat.js',['office-chat.js',js]],['/office-chat.css',['office-chat.css',css]],
+  ['/ds.css',['ds.css',css]],['/mobile.css',['mobile.css',css]],
   ['/office.css',['office.css',css]],['/office.js',['office.js',js]],
   ['/office-state.js',['office-state.js',js]],['/office-plan.js',['office-plan.js',js]],['/office-scene.js',['office-scene.js',js]],
   ['/office-research-stack.js',['office-research-stack.js',js]],['/office-research-stack.css',['office-research-stack.css',css]],
   ['/office-orbit.js',['office-orbit.js',js]],['/office-orbit.css',['office-orbit.css',css]],
   ['/office-scene.css',['office-scene.css',css]],['/krx-review-roles.js',['krx-review-roles.js',js]],
-  ['/ds.css',['ds.css',css]],['/agents.html',['agents.html',html]],['/agents.css',['agents.css',css]],['/agents.js',['agents.js',js]],
+  ['/office-command-wall.css',['office-command-wall.css',css]],['/office-command-wall.js',['office-command-wall.js',js]],
+  ['/assets/icons/clawd.webp',['assets/icons/clawd.webp','image/webp']],['/favicon.svg',['favicon.svg','image/svg+xml']],
+  ['/mobile.js',['mobile.js',js]],['/agents.html',['agents.html',html]],['/agents.css',['agents.css',css]],['/agents.js',['agents.js',js]],
   ['/agents-state.js',['agents-state.js',js]],['/agents-scene.js',['agents-scene.js',js]],['/agents-map.js',['agents-map.js',js]],
 ]);
 const csp="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; "+

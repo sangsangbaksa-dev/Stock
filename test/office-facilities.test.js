@@ -1,14 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
-import {officeFacilityAt,officeWalkable,officeSightTarget} from '../public/office-scene.js';
+import {officeFacilityAt,officeWalkable,officeSightTarget,researchOrbitFaces,researchOrbitAnchor} from '../public/office-scene.js';
 
 test('facility sightlines and collision envelopes agree on every floor',()=>{
   for(const [i,view] of ['plan','stack','terminal'].entries()){
     const level=i+1,face={x:2.85,z:4.02,yaw:0,pitch:0,jump:0};
     assert.equal(officeFacilityAt(level).view,view);
     assert.equal(officeSightTarget(face,level),'facility:'+view);
-    for(const altered of [{z:3.01},{x:1.99},{yaw:Math.PI},{pitch:.9},{z:7}])assert.notEqual(officeSightTarget({...face,...altered},level),'facility:'+view);
+    for(const altered of [{z:3.01},{x:1.99},{yaw:Math.PI},{pitch:1.1},{z:7}])assert.notEqual(officeSightTarget({...face,...altered},level),'facility:'+view);
     const zone=[2.32,2.70,2.85,3.38];
     for(const x of zone){
       assert.ok(!officeWalkable(x,3.12,level),'cannot enter plinth');
@@ -17,6 +17,19 @@ test('facility sightlines and collision envelopes agree on every floor',()=>{
     }
     for(let x=2.5;x<=5;x+=.1)assert.ok(officeWalkable(x,3.87,level),'visitor can cross the corridor');
   }
+});
+
+test('Claude orbit is a bounded 3D installation above the floor-two console',()=>{
+  const origin=researchOrbitAnchor,first=researchOrbitFaces(0),side=researchOrbitFaces(Math.PI/2);
+  assert.ok(first.length>200&&first.length<380);assert.equal(first.length,side.length);
+  assert.notDeepEqual(first,side);
+  assert.ok(first.some(f=>f.vertices.every(p=>p[2]>origin.z+.065&&p[2]<origin.z+.08)));
+  const coords=first.flatMap(f=>f.vertices);
+  assert.ok(coords.every(p=>p.every(Number.isFinite)&&Math.abs(p[0]-origin.x)<.44&&
+    Math.abs(p[2]-origin.z)<.44&&p[1]>1.89&&p[1]<2.75));
+  const aimed={x:origin.x,z:4.65,yaw:0,pitch:.48,jump:0};
+  assert.equal(officeSightTarget(aimed,2),'facility:stack');
+  for(const f of [1,3])assert.ok(!officeSightTarget(aimed,f)?.startsWith('facility:'));
 });
 
 const driver=process.env.MARKET_DESK_PLAYWRIGHT_MODULE;
@@ -52,9 +65,15 @@ test('one headquarters: touch or keyboard opens each physical station and return
         await canvas.scrollIntoViewIfNeeded();
         const use=button('바라보는 대상 열기 · '+r.name);
         await use.waitFor();
+        assert.equal(await use.evaluate(b=>!!b.closest('.md-atelier-walk-tools')),width<500);
         if(width<500)await use.tap();else{await canvas.focus();await p.keyboard.press('KeyE');}
         await p.locator('#office-'+r.view).waitFor();
         assert.equal(new URL(p.url()).searchParams.get('view'),r.view);
+        if(r.view==='stack'){
+          assert.equal(new URL(p.url()).searchParams.get('visual'),'3d');
+          await p.locator('#office-stack .md-orbit canvas').waitFor();
+          assert.equal(await button('3D 궤도').getAttribute('aria-pressed'),'true');
+        }
         const back=button('3D 사옥으로 돌아가기');assert.equal(await back.evaluate(n=>n===document.activeElement),true);
         await back.click();await canvas.waitFor();
         assert.equal(await stage.getAttribute('data-office-floor'),String(i+1));

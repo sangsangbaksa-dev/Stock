@@ -240,12 +240,12 @@ test('desktop and portrait share every connection; selecting a role retains an h
     ['reserve:risk','risk:fable','risk:hold']);
 
   assert.equal(svg.attributes.viewBox,'0 0 1160 664');
-  const intro=byClass(graph,'krx-network-intro').children.map(node=>node.textContent).join(' ');
+  const intro=byClass(graph,'krx-network-steps').children.map(node=>node.textContent).join(' ');
   assert.match(intro,/30분 예약은 관찰 파일에서 끝납니다.*심층 검토는 에이전트가 진행/);
   assert.match(intro,/원본 점검 파일이 없으면.*점검 상태만/);
   assert.match(intro,/기록을 불러와도 점검·모델·주문을 실행하지 않습니다/);
   const paper=byClass(graph,'krx-network-paper');
-  assert.ok(graph.children.indexOf(paper)<graph.children.indexOf(byClass(graph,'krx-network-viewport')));
+  assert.ok(graph.children.indexOf(paper)>graph.children.indexOf(byClass(graph,'krx-network-viewport')));
   assert.match(paper.children[0].textContent,/별도.*모의 5거래일 검증/);
   assert.match(paper.children[1].textContent,/에이전트 결과 검산에서 이어지지 않습니다/);
   assert.equal(paper.children[2].href,'/?view=ops');

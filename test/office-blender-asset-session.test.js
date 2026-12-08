@@ -10,9 +10,9 @@ test('a single valid mesh survives graphics switches and genuine context loss, n
   p.on('pageerror',e=>errors.push(e.message));await p.addInitScript(()=>{
     const real=HTMLCanvasElement.prototype.getContext;HTMLCanvasElement.prototype.getContext=function(type,...rest){const c=real.call(this,type,...rest);if(type==='webgl'&&c)window.latestOfficeGL=c;return c;};
   });
-  await p.route('**/*',async r=>{const u=new URL(r.request().url()),n=u.pathname.slice(1);if(u.origin!=='https://office.test'||(!/^[a-z0-9-]+\.(css|html|js)$/.test(n)&&!['office-blender-model.json','office-makehuman-people.json'].includes(n))){errors.push(n);return r.abort();}
+  await p.route('**/*',async r=>{const u=new URL(r.request().url()),n=u.pathname.slice(1);if(u.origin!=='https://office.test'||(!/^[a-z0-9-]+\.(css|html|js)$/.test(n)&&!['office-blender-model.json','office-makehuman-people.json','assets/icons/clawd.webp','favicon.svg'].includes(n))){errors.push(n);return r.abort();}
     if(n==='office-blender-model.json'&&++reads===1)return r.fulfill({contentType:'application/json',body:'{"schema":92}'});
-    return r.fulfill({contentType:({css:'text/css',html:'text/html',js:'text/javascript',json:'application/json'})[n.split('.').at(-1)],body:await readFile(new URL('../public/'+n,import.meta.url))});
+    return r.fulfill({contentType:({css:'text/css',html:'text/html',webp:'image/webp',svg:'image/svg+xml',js:'text/javascript',json:'application/json'})[n.split('.').at(-1)],body:await readFile(new URL('../public/'+n,import.meta.url))});
   });
   const mode=m=>p.locator('.md-atelier-stage[data-renderer='+m+']').waitFor(),btn=n=>p.getByRole('button',{name:n,exact:true});
   await p.goto('https://office.test/office.html?renderer=blender');await mode('fallback');assert.equal(reads,1);
