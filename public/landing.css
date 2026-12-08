@@ -106,3 +106,19 @@ h1 span { color: var(--green); }
 @media(max-width:450px){.member-fields{grid-template-columns:1fr}.member-landing{max-width:none}}
 
 #member-form-controls{border:0;padding:0;margin:0;min-inline-size:0}
+
+.mast {padding-block:clamp(35px,5.2vw,78px);gap:clamp(24px,4vw,68px)}
+.engine-panel {min-width:0;overflow:hidden;border:1px solid #5c4b30;border-radius:10px;background:#11100e}
+.engine-panel .md-orbit {border:0;border-radius:0}
+.engine-panel .md-orbit-head {padding:14px 16px;gap:8px}
+.engine-panel .md-orbit-image {height:clamp(230px,24vw,360px)}
+.engine-panel .md-orbit-roles {display:none}
+.engine-link,.lab-shortcut {display:inline-flex;align-items:center;min-height:44px;font-weight:700;text-underline-offset:4px}
+.engine-link {display:flex;justify-content:space-between;padding:0 18px;color:#ffda96;text-decoration:none;font-size:.85rem}
+.engine-link:hover,.lab-shortcut:hover {text-decoration:underline}
+.lab-shortcut {margin-top:8px;color:var(--green);font-size:.84rem}
+.desk-tools {display:grid;grid-template-columns:minmax(0,1fr) minmax(0,.92fr);gap:clamp(20px,4vw,68px);padding-block:32px;border-top:1px solid var(--line)}
+.desk-tools .member-landing {max-width:none;margin:0}
+.desk-tools .process {padding:18px;box-shadow:none}
+.desk-tools .process-row {min-height:46px}
+@media(max-width:700px){.desk-tools{grid-template-columns:minmax(0,1fr)}.engine-panel .md-orbit-image{height:240px}}

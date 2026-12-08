@@ -93,3 +93,12 @@ test('a forged, duplicate, future, stale or unreconciled KRX application is not 
     assert.equal(effect(r).aiDeltaPnl,null);assert.equal(effect(r).appliedRounds,null);
   }
 });
+
+test('a dated contribution survives a trailing gap without including its later executions',()=>{
+  const report=replay([...evidenceFrames(),row('03:00',null)]);
+  const ai=report.strategies.ai;
+  assert.equal(performanceAttribution(report,ai).aiDeltaPnl,null);
+  assert.equal(performanceAttribution(report,ai,{throughLastMark:true}).aiDeltaPnl,1184);
+  const beforeFirstStockMark=replay(evidenceFrames().slice(0,5));
+  assert.equal(performanceAttribution(beforeFirstStockMark,beforeFirstStockMark.strategies.ai,{throughLastMark:true}).aiDeltaPnl,null);
+});

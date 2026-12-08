@@ -147,7 +147,7 @@ export function summarizeWeeklyRankIC(rows){
     neutral:n-positive-negative,median:n?(n%2?values[mid]:(values[mid-1]+values[mid])/2):null};
 }
 
-function basket(candidates,filtered,limit=10){
+function basket(candidates,filtered,targetBps,limit=10){
   const weights=new Map(), counts=new Map();
   if(limit===0) return weights;
   for(const x of candidates){
@@ -155,7 +155,7 @@ function basket(candidates,filtered,limit=10){
     const used=counts.get(x.sector)||0;
     if(used>=3) continue;
     counts.set(x.sector,used+1);
-    weights.set(x.symbol,800);
+    weights.set(x.symbol,targetBps);
     if(weights.size===limit) break;
   }
   return weights;
@@ -232,12 +232,27 @@ export function packKrxResearch(input,{asOf=Date.now()}={}) {
   return compactValidatedKrxResearch(restored);
 }
 
-export function compareKrxResearch(input,{asOf=Date.now()}={}) {
+function annualSharpe(initial,marks,key){
+  let previous=initial;
+  const returns=[];
+  for(const day of marks){
+    const current=day.equities?.[key];
+    if(!Number.isFinite(current)||previous<=0)return null;
+    returns.push(current/previous-1);
+    previous=current;
+  }
+  const average=mean(returns);
+  const variance=returns.reduce((sum,value)=>sum+(value-average)**2,0)/(returns.length-1);
+  return variance>0?average/Math.sqrt(variance)*Math.sqrt(252):null;
+}
+
+export function compareKrxResearch(input,{asOf=Date.now(),targetBps=800}={}) {
+  if(![400,800].includes(targetBps))throw Error('종목당 목표 비중은 4% 또는 8%를 선택하세요.');
   const config=validate(restoreKrxResearch(input),asOf),{sessions,cutoff,calendar,initialKrw}=config;
   const books=Object.fromEntries([1,2].flatMap(n=>modes.map(m=>[m+'-'+n,createBook(initialKrw)])));
   let lastWeek=null, commonFrames=0, skipped=0, weakBreadth=0, weakCoverage=0, totalRounds=0;
   let simDate=null, period=null, previousShared=null;
-  const months=[],weeklyRankIC=[];
+  const months=[],weeklyRankIC=[],dailyMarks=[];
   const bookEntries=Object.entries(books);
   for(let i=cutoff;i<sessions.length;i++){
     const row=sessions[i], signal=sessions[i-1], week=weekId(row.date);
@@ -257,11 +272,11 @@ export function compareKrxResearch(input,{asOf=Date.now()}={}) {
       if(data.completeness<0.9||data.ranked.length<10){weakCoverage++;skipped++;}
       else {
         totalRounds++;
-        const momentum=basket(data.ranked,false);
+        const momentum=basket(data.ranked,false,targetBps);
         if(data.breadth<0.55) weakBreadth++;
-        const filtered=data.breadth>=0.55?basket(data.ranked,true):new Map();
+        const filtered=data.breadth>=0.55?basket(data.ranked,true,targetBps):new Map();
         // Match the ex-ante count and 8% target weights, not future fills/exposure.
-        const matched=basket(data.ranked,false,filtered.size);
+        const matched=basket(data.ranked,false,targetBps,filtered.size);
         for(const n of [1,2]){
           const base=books['fixed-'+n];
           if(totalRounds===1) action(base,momentum,session,row,config,signal.date,n===2);
@@ -277,7 +292,10 @@ export function compareKrxResearch(input,{asOf=Date.now()}={}) {
       if(book.paused||!krxPaperCanMark(book,row.quotes)) {book.unmarked++;return false;}
       return true;
     });
-    if(!valid.every(Boolean)) continue;
+    if(!valid.every(Boolean)){
+      dailyMarks.push({date:row.date,equities:null});
+      continue;
+    }
     commonFrames++;
     const equities={};
     for(const [id,book] of bookEntries){
@@ -290,6 +308,7 @@ export function compareKrxResearch(input,{asOf=Date.now()}={}) {
       if(book.positions.size===0) book.zeroStockCloses++;
       equities[id]=equity;
     }
+    dailyMarks.push({date:row.date,equities});
     period.commonFrames++;
     previousShared={date:row.date,equities};
     period.ending=previousShared;
@@ -300,9 +319,10 @@ export function compareKrxResearch(input,{asOf=Date.now()}={}) {
     Object.values(books).some(b=>b.paused||b.blocked||b.partial)||books['fixed-1'].fills.length===0||books['fixed-2'].fills.length===0?'incomplete':'historical-unverified';
   const holdout={start:sessions[cutoff].date,end:simDate,sessions:holdoutSessions,commonFrames};
   const rounds={evaluated:totalRounds,skipped,weakBreadth,weakCoverage};
-  const variants=Object.fromEntries(bookEntries.map(([id,book])=>[id,metrics(book,initialKrw,simDate,commonFrames)]));
+  const variants=Object.fromEntries(bookEntries.map(([id,book])=>[id,{...metrics(book,initialKrw,simDate,commonFrames),
+    annualSharpe:annualSharpe(initialKrw,dailyMarks,id)}]));
   return {kind:'paper-research',status,source:config.source,returnBasis:'net-price-excluding-dividends-and-cash-interest',
-    holdout,rounds,variants,weeklyRankIC,weeklyRankSummary:summarizeWeeklyRankIC(weeklyRankIC),
+    holdout,rounds,variants,weeklyRankIC,weeklyRankSummary:summarizeWeeklyRankIC(weeklyRankIC),initialKrw,targetBps,dailyMarks,
     paired:compareKrxResearchPair(variants,{...holdout,...rounds}),
     monthly:months.map(({anchor,ending,previousSession,...period})=>{
       const complete=period.commonFrames===period.sessions&&ending?.date===period.lastDate&&

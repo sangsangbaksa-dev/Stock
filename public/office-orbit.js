@@ -1,7 +1,7 @@
 // A local strategy/agent visualization, not a trading feed. All coordinates
 // originate here or from allowlisted role statuses; no I/O or event replay.
 const TAU=2*Math.PI, MAX_ROLES=12, FRAME_MS=1000/30, PIXEL_LIMIT=1050000;
-const TURN_SECONDS=Object.freeze({fast:4,slow:10});
+const TURN_SECONDS=Object.freeze({turbo:2,fast:4,slow:10});
 export const orbitTurnSeconds=mode=>Object.hasOwn(TURN_SECONDS,mode)?TURN_SECONDS[mode]:TURN_SECONDS.fast;
 const states={
   idle:{label:'대기',color:'#b5965c'},
@@ -58,6 +58,22 @@ const motes=(()=>{
   }
   return out;
 })();
+// Connect neighbouring nodes on the existing 3D shell. Build topology once.
+const shellEdges=[];
+for(let i=0;i<motes.length;i+=3){
+  for(let j=i+3;j<motes.length;j+=3){
+    const distance=(motes[i]-motes[j])**2+(motes[i+1]-motes[j+1])**2+(motes[i+2]-motes[j+2])**2;
+    if(distance<.185)shellEdges.push([i,j]);
+  }
+}
+function drawShell(ctx,points,front){
+  ctx.beginPath();
+  for(const [i,j] of shellEdges){
+    if((points[i+2]+points[j+2]>0)!==front)continue;
+    ctx.moveTo(points[i],points[i+1]);ctx.lineTo(points[j],points[j+1]);
+  }
+  ctx.strokeStyle=front?'#f4cf694f':'#e0b84822';ctx.lineWidth=.8;ctx.stroke();
+}
 const orbits=[...wires,...inner,...outer],outerStart=wires.length+inner.length;
 const buffer=()=>({
   tracks:orbits.map(path=>new Float32Array(path.length)),
@@ -93,6 +109,49 @@ function dots(ctx,xyz,size,visible){
   }
   ctx.fill();
 }
+// Extrude a pixel silhouette. The same outline supplies both caps and the side walls.
+const outline = [
+  [-6,4],[6,4],[6,1],[8,1],[8,-1],[6,-1],[6,-3],
+  [5,-3],[5,-5],[4,-5],[4,-3],[2,-3],[2,-5],[1,-5],[1,-3],
+  [-1,-3],[-1,-5],[-2,-5],[-2,-3],[-4,-3],[-4,-5],[-5,-5],[-5,-3],[-6,-3],
+  [-6,-1],[-8,-1],[-8,1],[-6,1],
+];
+const layer = depth => outline.map(([u,v])=>[u*.092,(v+.6)*.092,depth]);
+const front=layer(.235),back=layer(-.235);
+const mask = (u,v,width,height) => [[u,v],[u+width,v],[u+width,v-height],[u,v-height]]
+  .map(([x,y])=>[x*.092,(y+.6)*.092,.235]);
+const eyes=[mask(-4.5,2.6,1.15,1.65),mask(3.35,2.6,1.15,1.65)];
+const facets=outline.map(([u,v],i)=>{
+  const j=(i+1)%outline.length,[nextU,nextV]=outline[j];
+  const nx=v-nextV,ny=nextU-u,length=Math.hypot(nx,ny);
+  return {points:[front[i],front[j],back[j],back[i]],nx:nx/length,ny:ny/length,
+    x:(front[i][0]+front[j][0])/2,y:(front[i][1]+front[j][1])/2};
+});
+
+function drawMascot(ctx,x,y,r,angle){
+  const yaw=angle+.23, ca=Math.cos(yaw),sa=Math.sin(yaw),cb=.96,sb=.28;
+  function face(points,fill){
+    ctx.beginPath();
+    for(let i=0;i<points.length;i++){
+      const [u,v,d]=points[i],side=u*ca+d*sa,depth=d*ca-u*sa;
+      const scale=r*3.7/(3.7-v*sb-depth*cb);
+      const px=x+side*scale,py=y-(v*cb-depth*sb)*scale;
+      if(i===0)ctx.moveTo(px,py);else ctx.lineTo(px,py);
+    }
+    ctx.closePath();ctx.fillStyle=fill;ctx.fill();
+  }
+  const cap=ca>=0?front:back;
+  face(ca>=0?back:front,'#ba682b');
+  const walls=facets.filter(f=>-f.nx*sa*cb+f.ny*sb>0)
+    .sort((a,b)=>(a.y-b.y)*sb-(a.x-b.x)*sa*cb);
+  for(const f of walls){
+    const sideLight=f.nx*ca;
+    face(f.points,f.ny>0?'#ffe2a3':f.ny<0?'#8f431f':sideLight<0?'#d99146':'#ad5a31');
+  }
+  face(cap,ca>=0?'#f2a366':'#d99252');
+  if(ca>0){for(const eye of eyes)face(eye,'#291d16');}
+}
+
 function draw({ctx,width:w,height:h,dpr,bg,coreGlow,frame,rolePoints,roles,angle}){
   const x=w*.5,y=h*.50,r=Math.min(w,h)*.319,a=angle,b=.37;
   ctx.setTransform(dpr,0,0,dpr,0,0);ctx.fillStyle=bg;ctx.fillRect(0,0,w,h);
@@ -103,14 +162,19 @@ function draw({ctx,width:w,height:h,dpr,bg,coreGlow,frame,rolePoints,roles,angle
   ctx.lineWidth=.75;
   ctx.strokeStyle='#72502378';strokes(ctx,tracks,0,outerStart,false);
   ctx.strokeStyle='#80683b76';strokes(ctx,tracks,outerStart,tracks.length,false);
-  ctx.fillStyle='#a073349a';dots(ctx,star,1.0,false);
+  drawShell(ctx,star,false);
+  ctx.fillStyle='#b498579a';dots(ctx,star,1.0,false);
 
   ctx.fillStyle=coreGlow;
   ctx.fillRect(x-r*.8,y-r*.8,r*1.6,r*1.6);
-  ctx.fillStyle='#e4a74f';dots(ctx,star,1.12,true);
-  ctx.strokeStyle='#c18c47ae';strokes(ctx,tracks,0,wires.length,true);
+  // Rear tracks sit behind the solid icon. Foreground arcs pass in front of it.
+  drawMascot(ctx,x,y,r,a);
+  drawShell(ctx,star,true);
+  ctx.fillStyle='#efba5938';dots(ctx,star,3.2,true);
+  ctx.fillStyle='#ffe399';dots(ctx,star,1.22,true);
+  ctx.strokeStyle='#d3a94d72';strokes(ctx,tracks,0,wires.length,true);
   ctx.strokeStyle='#f1bd619a';strokes(ctx,tracks,wires.length,outerStart,true);
-  ctx.strokeStyle='#d1ac69d4';strokes(ctx,tracks,outerStart,tracks.length,true);
+  ctx.strokeStyle='#e9c762d4';strokes(ctx,tracks,outerStart,tracks.length,true);
   // Brighter hand-drawn segments pick out the rings' leading edges. They are
   // decorative geometry, not orders, signals, or synthesized role messages.
   ctx.lineWidth=1.25;ctx.strokeStyle='#ffca76e3';ctx.lineCap='round';ctx.beginPath();
@@ -123,8 +187,6 @@ function draw({ctx,width:w,height:h,dpr,bg,coreGlow,frame,rolePoints,roles,angle
     }
   }
   ctx.stroke();ctx.lineCap='butt';
-  // A quiet high-contrast point carries the visual centre without text.
-  ctx.beginPath();ctx.arc(x,y,2.4,0,TAU);ctx.fillStyle='#fff0bc';ctx.fill();
   // Small bounded halos and leader lines. No blur buffers or extra layers.
   // Numbers refer only to the semantic, accessible role list below.
   const compact=w<430;
@@ -149,14 +211,14 @@ export function mountOfficeOrbit(host,{win=host?.ownerDocument?.defaultView,pref
   const doc=host.ownerDocument,el=(tag,cls,text)=>{const n=doc.createElement(tag);n.className=cls;if(text)n.textContent=text;return n;};
   const root=el('section','md-orbit');root.setAttribute('aria-label','에이전트 상태 3D 시각화');
   const header=el('header','md-orbit-head'),intro=el('div','md-orbit-intro');
-  const title=el('h3','md-orbit-title','에이전트 궤도'),qualifier=el('p','md-orbit-source','시각화 예시 · 실제 주문이나 수익률이 아님');
+  const title=el('h3','md-orbit-title','클로드 코드 · 3D 궤도'),qualifier=el('p','md-orbit-source','시각화 예시 · 실제 주문이나 수익률이 아님');
   const toggle=el('button','md-orbit-motion','회전 일시정지');toggle.type='button';
   const controls=el('div','md-orbit-controls'),speedLabel=el('label','md-orbit-speed-label');
   const speed=el('select','md-orbit-speed');speed.setAttribute('aria-label','회전 속도');
-  for(const [value,text] of [['fast','빠르게 · 4초'],['slow','천천히 · 10초']]){
+  for(const [value,text] of [['fast','빠르게 · 4초'],['turbo','고속 · 2초'],['slow','천천히 · 10초']]){
     const option=el('option','',text);option.value=value;speed.append(option);
   }
-  speed.value=preferences.speed==='slow'?'slow':'fast';
+  speed.value=Object.hasOwn(TURN_SECONDS,preferences.speed)?preferences.speed:'fast';
   speedLabel.append(speed);controls.append(speedLabel,toggle);
   intro.append(title,qualifier);header.append(intro,controls);
   const image=el('div','md-orbit-image'),canvas=el('canvas','md-orbit-view');
@@ -167,7 +229,7 @@ export function mountOfficeOrbit(host,{win=host?.ownerDocument?.defaultView,pref
   const frame=buffer();
   const rolePoints=new Float32Array(MAX_ROLES*3);
   const motion=win.matchMedia?.('(prefers-reduced-motion: reduce)');
-  let width=0,height=0,dpr=1,displayDpr=0,densityQuery,bg,coreGlow,request=0,last=0,angle=-.49,stopped=false,manualPause=preferences.paused===true,
+  let width=0,height=0,dpr=1,displayDpr=0,densityQuery,bg,coreGlow,request=0,last=0,angle=-.84,stopped=false,manualPause=preferences.paused===true,
     checked=!win.IntersectionObserver,roles=[],identity='',dirty=true,measure=true;
   let rate=TAU/orbitTurnSeconds(speed.value);
   if(!ctx){image.hidden=true;controls.hidden=true;}
@@ -212,7 +274,7 @@ export function mountOfficeOrbit(host,{win=host?.ownerDocument?.defaultView,pref
       bg.addColorStop(0,'#2b1c0f');bg.addColorStop(.42,'#14110d');bg.addColorStop(1,'#090b0d');
       const r=Math.min(w,h)*.319;
       coreGlow=ctx.createRadialGradient(w*.5,h*.5,0,w*.5,h*.5,r*.74);
-      coreGlow.addColorStop(0,'#e2a73a62');coreGlow.addColorStop(.17,'#cc872239');coreGlow.addColorStop(1,'#b9751d00');
+      coreGlow.addColorStop(0,'#ffdc7688');coreGlow.addColorStop(.62,'#daa83142');coreGlow.addColorStop(1,'#aa841900');
       dirty=true;
     }
     return true;

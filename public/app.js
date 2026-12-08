@@ -56,7 +56,7 @@ function render() {
   get('return').textContent=hasEquity?pct(pnl/capital*100):'—';
   get('drawdown').textContent=hasEquity&&Number.isFinite(account.drawdown)?display(account.drawdown*100)+'%':'—';
   for (const id of ['pnl','return']) get(id).className=hasEquity?(pnl>=0?'up':'down'):'';
-  const attribution=performanceAttribution(paper.canShowValuation&&!paper.valuationGap?state.comparison:null,account);
+  const attribution=performanceAttribution(paper.canShowValuation?state.comparison:null,account,{throughLastMark:paper.valuationGap});
   renderAttribution(attribution,paper);
   get('source').textContent=paper.openingUnverified?'검증된 초기 체결 없음 · 모의 성과 미산정':
     paper.at?(paper.historical?'이전 공통 모의 평가 · ':'모의 운용 기록 · ')+recordedTime(paper.at):
@@ -97,6 +97,7 @@ function renderAttribution({baselineReturn,baselinePnl,aiDelta,aiDeltaPnl,applie
   deltaAmount.className=aiDeltaPnl>0?'up':aiDeltaPnl<0?'down':'';
   get('ai-applied').textContent=appliedRounds===null?'—':appliedRounds.toLocaleString('ko-KR')+'회';
   get('attribution-note').textContent=paper.openingUnverified?'검증된 초기 체결이 없어 손익과 낙폭을 집계하지 않습니다.':
+    paper.valuationGap&&aiDeltaPnl!==null?recordedTime(paper.at)+' 마지막 공통 종가 기준입니다. 이후 체결의 기여액은 다음 공통 평가까지 보류합니다.':
     paper.valuationGap?'최신 공통 종가 평가가 없습니다. 이전 평가와 이후 모의 체결은 분리합니다.':
     paper.explicitCash&&appliedRounds===0?'명시적으로 전액 현금에서 시작했고 모의 판단은 아직 반영되지 않았습니다.':aiDelta===null
     ? '같은 종목·시세·비용의 비교 기록이 있어야 기여도를 계산할 수 있습니다.'

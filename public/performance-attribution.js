@@ -23,10 +23,11 @@ function checkedDecisions(report,ai) {
 }
 // Pair the displayed AI-side paper book only with the buy-and-hold book from
 // the same comparison. Independent/older account snapshots have no attribution.
-export function performanceAttribution(comparison,account) {
+export function performanceAttribution(comparison,account,{throughLastMark=false}={}) {
   const empty={baselineReturn:null,baselinePnl:null,aiDelta:null,aiDeltaPnl:null,appliedRounds:null};
   const ai=comparison?.strategies?.ai, baseline=comparison?.strategies?.equal;
-  const {initialCapital,asOf,observations,appliedRounds}=comparison||{};
+  const {initialCapital,asOf,observations}=comparison||{};
+  let appliedRounds=comparison?.appliedRounds;
   if (!ai||account!==ai||!Number.isFinite(initialCapital)||initialCapital<=0||
       !Number.isSafeInteger(observations)||observations<=0||
       !Number.isSafeInteger(appliedRounds)||appliedRounds<0) return empty;
@@ -41,7 +42,11 @@ export function performanceAttribution(comparison,account) {
       if(comparison.initialStatus==='cash'&&Date.parse(asOf)<Date.parse(comparison.replayThrough)&&cashOnly(ai)&&cashOnly(baseline))
         return {baselineReturn:0,baselinePnl:0,aiDelta:0,aiDeltaPnl:0,
           appliedRounds:comparison.appliedDecisions.filter(d=>Date.parse(d.appliedAt)<Date.parse(asOf)).length};
-      return empty;
+      // For dated presentation only, count applications that preceded the last
+      // shared close. Later receipts have been checked but cannot affect this mark.
+      if(!throughLastMark||ai.valuationCurrent!==false||baseline?.valuationCurrent!==false||
+        !(Date.parse(asOf)<Date.parse(comparison.replayThrough)))return empty;
+      appliedRounds=comparison.appliedDecisions.filter(d=>Date.parse(d.appliedAt)<Date.parse(asOf)).length;
     }
   }else if(appliedRounds>observations)return empty;
   const sameLastMark=book=>{

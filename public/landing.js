@@ -19,3 +19,10 @@ if(typeof window!=='undefined'){
   const target=legacyLandingTarget(window.location.href);
   if(target) window.location.replace(target);
 }
+
+if(typeof document!=='undefined'){
+  const host=document.getElementById('landing-orbit');
+  if(host) import('./office-orbit.js').then(({mountOfficeOrbit})=>{
+    mountOfficeOrbit(host,{preferences:{speed:'fast'}});
+  }).catch(()=>{host.textContent='클로드 코드 리서치 관제';});
+}

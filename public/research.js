@@ -37,11 +37,11 @@ function announce(text,failed=false){
   status.toggleAttribute('data-error',failed);
 }
 function render(result){
-  const {status:state,returnBasis,holdout,variants,rounds,paired,monthly,weeklyRankIC,weeklyRankSummary,limitations}=result;
-  // Export only aggregate metrics. Do not include the operator-provided source or file metadata.
-  currentReport={format:'market-desk-research-summary-v1',status:state,returnBasis,holdout,variants,rounds,paired,monthly,weeklyRankIC,weeklyRankSummary,limitations};
+  const {status:state,returnBasis,holdout,variants,rounds,paired,monthly,weeklyRankIC,weeklyRankSummary,limitations,initialKrw,targetBps,dailyMarks}=result;
+  // Export evaluation metrics and daily marks. Do not include the operator-provided source or file metadata.
+  currentReport={format:'market-desk-research-summary-v1',status:state,returnBasis,holdout,variants,rounds,paired,monthly,weeklyRankIC,weeklyRankSummary,limitations,initialKrw,targetBps,dailyMarks};
   const label=state==='synthetic-only'?'가상 자료 · 실적 아님':state==='incomplete'?'비교 자료 불완전 · 실제 성과 판단 불가':'과거 입력 · 원본/성과 독립 미검증';
-  e('research-sample').textContent=label+' | '+holdout.start+' ~ '+holdout.end;
+  e('research-sample').textContent=label+' | '+holdout.start+' ~ '+holdout.end+' · 종목당 목표 '+(targetBps/100)+'%';
   e('research-coverage').textContent='공통 종가 '+holdout.commonFrames+' / '+holdout.sessions+
     '거래일 · 선별 '+rounds.evaluated+'회 · 자료 부족으로 건너뜀 '+rounds.skipped+'회';
   const quality=e('research-quality'), flags=[];
@@ -75,6 +75,7 @@ function render(result){
       const list=append(card,'dl');
       for(const [name,value] of [
         ['비용 차감 가격 수익률',pct(variant.returnPct)],['최대 낙폭',pct(variant.maxDrawdownPct)],
+        ['연율 샤프 (무위험 0%)',variant.annualSharpe===null?'평가 불가':variant.annualSharpe.toFixed(2)],
         ['누적 거래비용',money.format(variant.costKrw)+'원'],['거래대금 / 원금',pct(variant.turnoverPct)],
         ['평균 주식 비중',pct(variant.meanStockWeightPct)],['전액 현금인 공통 종가',variant.zeroStockCloses+'일'],
         ['체결 기록',number.format(variant.fills)+'건'],['미체결 / 부분체결',variant.blockedRounds+' / '+variant.partialRounds+'회'],
@@ -133,7 +134,7 @@ function begin(data){
     if(active!==worker) return;
     stop();announce('계산을 마치지 못했습니다. 파일 형식과 크기를 확인하고 다시 시도하세요.',true);
   };
-  worker.postMessage(data);
+  worker.postMessage({...data,targetBps:Number(e('research-size').value)});
 }
 demo.addEventListener('click',()=>begin({demo:true}));
 file.addEventListener('change',()=>{
