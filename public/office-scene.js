@@ -242,6 +242,28 @@ function clawd(out,s,index,status,elapsed,animate,handwalk=0,cosmetic=null){
   if(working)workingMonitor(out,s,t,animate);
   return pos;
 }
+// 층마다 뒤쪽 벽의 관제 스크린: 보라색 네트워크 구체와 Claude Code 터미널 줄. 정지 화면이다.
+function wallScreen(out){
+  const x=5.18,y=1.0,z=-4.47,w=3.5,h=1.2,f=z+.012;
+  box(out,x,y-.05,z-.02,w+.12,h+.1,.05,'#1b1830');
+  box(out,x,y,z,w,h,.012,'#120f24');
+  // 왼쪽: 터미널 줄
+  const tx=x-w/2+.12;
+  box(out,tx+.42,y+h-.16,f,.84,.07,.006,'#d97757');
+  for(let i=0;i<7;i++){
+    const len=[.78,.62,.7,.5,.74,.44,.66][i],tone=i===3?'#6ee7c8':i===5?'#ff5f6d':'#b9a8f0';
+    box(out,tx+len/2,y+h-.32-i*.115,f,len,.03,.006,tone);
+  }
+  // 가운데: 구체 고리와 노드
+  const gx=x+.18,gy=y+h/2,R=.46;
+  for(let i=0;i<36;i++){const t=i/36*TAU;box(out,gx+Math.cos(t)*R,gy-.012+Math.sin(t)*R,f,.026,.026,.006,'#7d66d9');}
+  for(let i=0;i<28;i++){const t=i/28*TAU;box(out,gx+Math.cos(t)*R*.98,gy-.01+Math.sin(t)*R*.32,f,.02,.02,.006,'#5f4cb3');}
+  for(let i=0;i<18;i++){const a=(i*2.399963)%TAU,r=R*Math.sqrt((i+.5)/18);box(out,gx+Math.cos(a)*r,gy-.01+Math.sin(a)*r,f,.018,.018,.006,'#cdbfff');}
+  for(let i=0;i<7;i++){const t=i/7*TAU+.4;box(out,gx+Math.cos(t)*R*.72,gy-.04+Math.sin(t)*R*.72,f+.002,.08,.08,.006,i===2?'#6ee7c8':'#a48bff');}
+  // 오른쪽: 지표 막대
+  const rx=x+w/2-.5;
+  for(let i=0;i<5;i++){box(out,rx+.17,y+h-.22-i*.2,f,.62,.12,.006,'#221c3d');box(out,rx-.1+(.18+i*.05)/2,y+h-.22-i*.2+.035,f+.002,.18+i*.05,.05,.006,i%2?'#6ee7c8':'#a48bff');}
+}
 // 층마다 통로를 오가는 클로드 두 명. 장식용이며 에이전트 상태와 무관하다.
 const roamers=[{z:-.25,from:-6.1,to:3.5,speed:.00042,phase:0},{z:-.55,from:-5.6,to:3.2,speed:.00031,phase:.55}];
 function roamingClawds(out,floor,at,animate){
@@ -958,6 +980,7 @@ export function mountOfficeScene(host,{onSelect,onInspect,onFacility}={}){
       points.push({s,status,pos});
     }
     // 통로를 오가는 장식용 클로드는 사장 1인칭에서만 움직인다. 다른 보기는 정지 화면을 유지한다.
+    wallScreen(faces);
     roamingClawds(faces,id,at,motion&&walk);if(motion&&walk)anim=true;
     data={key,faces,points,anim};figureCache.set(id,data);return data;
   }
@@ -1315,6 +1338,7 @@ export function mountOfficeScene(host,{onSelect,onInspect,onFacility}={}){
           const pos=clawd(people,s,i,status,elapsed,motion,travel);
           addPick(s,pos,status,level.y);
         }
+        wallScreen(people);
         roamingClawds(people,level.id,at,motion&&walk);if(motion&&walk)anim=true;
         mergePaint(ctx,level.props,surfaces(people,camera,level.y));
       }

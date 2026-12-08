@@ -60,10 +60,10 @@ export function mountOfficeCommandWall(host,{doc=host.ownerDocument,win=doc.defa
   host.replaceChildren(head,grid);
 
   // 구체 기하: 피보나치 점 + 가까운 점 연결 + 역할 노드
-  const N=220,pts=[];
+  const N=320,pts=[];
   for(let i=0;i<N;i++){const y=1-2*(i+.5)/N,r=Math.sqrt(1-y*y),t=i*2.399963;pts.push([Math.cos(t)*r,y,Math.sin(t)*r]);}
   const links=[];
-  for(let i=0;i<N;i++)for(let j=i+1;j<N;j++){const d=Math.hypot(pts[i][0]-pts[j][0],pts[i][1]-pts[j][1],pts[i][2]-pts[j][2]);if(d<.2)links.push([i,j]);}
+  for(let i=0;i<N;i++)for(let j=i+1;j<N;j++){const d=Math.hypot(pts[i][0]-pts[j][0],pts[i][1]-pts[j][1],pts[i][2]-pts[j][2]);if(d<.21)links.push([i,j]);}
   const nodes=roles.map((r,i)=>{const y=.78-1.56*i/(roles.length-1),rr=Math.sqrt(1-y*y),t=i*2.1+.6;return {r,p:[Math.cos(t)*rr*1.06,y*1.06,Math.sin(t)*rr*1.06]};});
   const ctx=canvas.getContext?.('2d');
 
@@ -92,14 +92,14 @@ export function mountOfficeCommandWall(host,{doc=host.ownerDocument,win=doc.defa
     const dpr=Math.min(win.devicePixelRatio||1,2),w=canvas.clientWidth||320,h=canvas.clientHeight||320;
     if(canvas.width!==Math.round(w*dpr)||canvas.height!==Math.round(h*dpr)){canvas.width=Math.round(w*dpr);canvas.height=Math.round(h*dpr);}
     ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,w,h);
-    const R=Math.min(w,h)*.38,cx=w/2,cy=h/2,ca=Math.cos(angle),sa=Math.sin(angle),tilt=.35,ct=Math.cos(tilt),st=Math.sin(tilt);
+    const R=Math.min(w,h-60)*.4,cx=w/2,cy=(h-48)/2,ca=Math.cos(angle),sa=Math.sin(angle),tilt=.35,ct=Math.cos(tilt),st=Math.sin(tilt);
     const proj=p=>{const x=p[0]*ca+p[2]*sa,z0=-p[0]*sa+p[2]*ca,y=p[1]*ct-z0*st,z=p[1]*st+z0*ct;return [cx+x*R,cy-y*R,z];};
     const glow=ctx.createRadialGradient(cx,cy,R*.1,cx,cy,R*1.35);glow.addColorStop(0,'rgba(164,139,255,.22)');glow.addColorStop(1,'rgba(164,139,255,0)');
     ctx.fillStyle=glow;ctx.fillRect(0,0,w,h);
     for(const k of [1,1.18]){ctx.strokeStyle='rgba(164,139,255,'+(k===1?.28:.12)+')';ctx.lineWidth=1;ctx.beginPath();ctx.ellipse(cx,cy,R*k,R*k*.32,-.3,0,Math.PI*2);ctx.stroke();}
     const P=pts.map(proj);
-    ctx.lineWidth=.7;
-    for(const [i,j] of links){const a=P[i],b=P[j],d=(a[2]+b[2])/2;ctx.strokeStyle='rgba(164,139,255,'+(.08+.32*(d+1)/2).toFixed(3)+')';ctx.beginPath();ctx.moveTo(a[0],a[1]);ctx.lineTo(b[0],b[1]);ctx.stroke();}
+    ctx.lineWidth=.8;
+    for(const [i,j] of links){const a=P[i],b=P[j],d=(a[2]+b[2])/2;ctx.strokeStyle='rgba(150,120,255,'+(.1+.55*(d+1)/2).toFixed(3)+')';ctx.beginPath();ctx.moveTo(a[0],a[1]);ctx.lineTo(b[0],b[1]);ctx.stroke();}
     for(const p of P){const s=.6+1.2*(p[2]+1)/2;ctx.fillStyle='rgba(205,190,255,'+(.3+.6*(p[2]+1)/2).toFixed(3)+')';ctx.fillRect(p[0]-s/2,p[1]-s/2,s,s);}
     const pulse=(Math.sin(t/260)+1)/2;
     const sorted=nodes.map(n=>({n,q:proj(n.p)})).sort((a,b)=>a.q[2]-b.q[2]);
@@ -133,3 +133,6 @@ export function mountOfficeCommandWall(host,{doc=host.ownerDocument,win=doc.defa
   start();if(reduce)win.requestAnimationFrame(()=>draw(0));
   return ()=>{win.clearInterval(timer);if(raf)win.cancelAnimationFrame(raf);io?.disconnect();win.removeEventListener('resize',onResize);};
 }
+
+const wallHost=globalThis.document?.getElementById('office-command-wall');
+if(wallHost)mountOfficeCommandWall(wallHost);
