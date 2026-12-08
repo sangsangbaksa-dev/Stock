@@ -12,7 +12,7 @@ export const canonicalFiles=Object.freeze([
   ...['ds.css','office-command-wall.js','office-command-wall.css','desk-menu.css','desk-menu.js','navigation.js','comparison.js','member.js','commands.css','market-desk-guide.md','guide.html','guide.js','guide.css',
     'krx-health.js','krx-watch-status.js','flow-observation.js','office.js','office-scene.js','office.css','office-scene.css','office-chat.css','office-terminal.css',
     'office-state.js','office-plan.js','office-research-stack.js','office-research-stack.css','office-orbit.js','office-orbit.css','office-chat.js','office-terminal.js','krx-review-roles.js','office-blender.js','office-blender-gpu.js','office-ambience.js','office-arrival.js','office-blender-model.json','office-makehuman.js','office-makehuman-people.json','research.html','research.css','research.js',
-    'krx-research-worker.js','krx-research.js','krx-research-format.js','krx-research-demo.js','krx-paper-execution.js'].map(file=>['/'+file,file]),
+    'krx-research-worker.js','krx-research.js','krx-research-format.js','krx-research-demo.js','krx-paper-execution.js','krx-quant-stats.js','krx-factor-check.js','research-quant.js','research-quant.css','agents.html','agents.css','agents.js','agents-state.js','agents-scene.js','agents-map.js'].map(file=>['/'+file,file]),
 ].map(Object.freeze));
 
 export async function inspectCanonical(fetcher=globalThis.fetch,publicDir=source){

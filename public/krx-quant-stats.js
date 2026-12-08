@@ -1,0 +1,288 @@
+// Tear-sheet and overfitting checks for the paper research lab.
+// Formulas follow the public definitions used by QuantStats (Apache-2.0,
+// ranaroussi/quantstats) and the Probabilistic/Deflated Sharpe Ratio of
+// Bailey & Lopez de Prado. The code is an independent JavaScript port of the
+// formulas, not a copy of either project. Nothing here predicts returns.
+// Missing closes are never filled with 0%: a gap ends the return series
+// segment and is counted, so a strategy cannot look calmer than it was.
+
+export const QUANT_PERIODS=252;
+const EULER=0.5772156649015329;
+
+const finite=x=>typeof x==='number'&&Number.isFinite(x);
+const mean=a=>a.length?a.reduce((s,x)=>s+x,0)/a.length:null;
+function sd(a){
+  if(a.length<2)return null;
+  const m=mean(a);return Math.sqrt(a.reduce((s,x)=>s+(x-m)**2,0)/(a.length-1));
+}
+function moments(a){
+  const n=a.length;if(n<3)return {skew:null,kurtosis:null};
+  const m=mean(a);let m2=0,m3=0,m4=0;
+  for(const x of a){const d=x-m;m2+=d*d;m3+=d**3;m4+=d**4;}
+  m2/=n;m3/=n;m4/=n;
+  if(!(m2>0))return {skew:null,kurtosis:null};
+  // Population moments; kurtosis is the raw (non-excess) value used by PSR.
+  return {skew:m3/m2**1.5,kurtosis:m4/m2**2};
+}
+function quantile(sorted,q){
+  if(!sorted.length)return null;
+  const pos=(sorted.length-1)*q,lo=Math.floor(pos),hi=Math.ceil(pos);
+  return sorted[lo]+(sorted[hi]-sorted[lo])*(pos-lo);
+}
+
+// Abramowitz & Stegun 7.1.26; |error| < 1.5e-7, enough for reported probabilities.
+export function normalCdf(x){
+  if(!finite(x))return x===Infinity?1:x===-Infinity?0:NaN;
+  const t=1/(1+0.3275911*Math.abs(x)/Math.SQRT2);
+  const y=1-((((1.061405429*t-1.453152027)*t+1.421413741)*t-0.284496736)*t+0.254829592)*t*Math.exp(-x*x/2);
+  return x>=0?(1+y)/2:(1-y)/2;
+}
+// Acklam's rational approximation of the inverse normal CDF.
+export function normalInv(p){
+  if(!(p>0&&p<1))return p===0?-Infinity:p===1?Infinity:NaN;
+  const a=[-39.6968302866538,220.946098424521,-275.928510446969,138.357751867269,-30.6647980661472,2.50662827745924];
+  const b=[-54.4760987982241,161.585836858041,-155.698979859887,66.8013118877197,-13.2806815528857];
+  const c=[-0.00778489400243029,-0.322396458041136,-2.40075827716184,-2.54973253934373,4.37466414146497,2.93816398269878];
+  const d=[0.00778469570904146,0.32246712907004,2.445134137143,3.75440866190742];
+  const lo=0.02425;
+  if(p<lo){const q=Math.sqrt(-2*Math.log(p));return (((((c[0]*q+c[1])*q+c[2])*q+c[3])*q+c[4])*q+c[5])/((((d[0]*q+d[1])*q+d[2])*q+d[3])*q+1);}
+  if(p>1-lo){const q=Math.sqrt(-2*Math.log(1-p));return -(((((c[0]*q+c[1])*q+c[2])*q+c[3])*q+c[4])*q+c[5])/((((d[0]*q+d[1])*q+d[2])*q+d[3])*q+1);}
+  const q=p-0.5,r=q*q;
+  return (((((a[0]*r+a[1])*r+a[2])*r+a[3])*r+a[4])*r+a[5])*q/(((((b[0]*r+b[1])*r+b[2])*r+b[3])*r+b[4])*r+1);
+}
+
+// Daily simple returns between consecutive common closes. The first close is
+// compared with the initial capital. A null mark breaks the chain.
+export function returnsFromMarks(marks,key,initial){
+  const out=[];let previous=finite(initial)&&initial>0?initial:null,gaps=0;
+  for(const day of Array.isArray(marks)?marks:[]){
+    const value=day?.equities?.[key];
+    if(!finite(value)||value<=0){if(previous!==null)gaps++;previous=null;continue;}
+    if(previous!==null)out.push({date:day.date,r:value/previous-1});
+    previous=value;
+  }
+  return {returns:out,gaps,sessions:Array.isArray(marks)?marks.length:0};
+}
+
+function drawdowns(rs){
+  let equity=1,peak=1,max=0,run=0,longest=0;
+  for(const r of rs){
+    equity*=1+r;
+    if(equity>=peak){peak=equity;run=0;}else{run++;longest=Math.max(longest,run);}
+    max=Math.max(max,1-equity/peak);
+  }
+  return {maxDrawdown:max,longestDrawdownSessions:longest,total:equity-1};
+}
+
+// QuantStats-style tear sheet. Values are fractions (0.05 = 5%) except ratios.
+export function tearSheet(series,benchmark=null){
+  const rs=series.returns.map(x=>x.r),n=rs.length;
+  const base={observations:n,gaps:series.gaps,complete:series.gaps===0&&n>0&&n===series.sessions};
+  if(n<2)return {...base,insufficient:true};
+  const m=mean(rs),s=sd(rs),{skew,kurtosis}=moments(rs);
+  const dd=drawdowns(rs);
+  const growth=1+dd.total;
+  const cagr=growth>0?growth**(QUANT_PERIODS/n)-1:-1;
+  const downside=Math.sqrt(rs.reduce((t,r)=>t+Math.min(r,0)**2,0)/n);
+  const sorted=[...rs].sort((a,b)=>a-b),var95=quantile(sorted,0.05);
+  const tail=sorted.filter(r=>r<=var95);
+  const wins=rs.filter(r=>r>0),losses=rs.filter(r=>r<0);
+  const gainSum=wins.reduce((t,r)=>t+r,0),lossSum=-losses.reduce((t,r)=>t+r,0);
+  const sheet={...base,insufficient:false,
+    totalReturn:dd.total,cagr,volatility:s*Math.sqrt(QUANT_PERIODS),
+    sharpe:s>0?m/s*Math.sqrt(QUANT_PERIODS):null,
+    sortino:downside>0?m/downside*Math.sqrt(QUANT_PERIODS):null,
+    maxDrawdown:dd.maxDrawdown,longestDrawdownSessions:dd.longestDrawdownSessions,
+    calmar:dd.maxDrawdown>0?cagr/dd.maxDrawdown:null,
+    var95,cvar95:mean(tail),skew,excessKurtosis:kurtosis===null?null:kurtosis-3,
+    winRate:wins.length+losses.length?wins.length/(wins.length+losses.length):null,
+    profitFactor:lossSum>0?gainSum/lossSum:null,
+    bestDay:sorted.at(-1),worstDay:sorted[0]};
+  if(benchmark)sheet.versus=relative(series,benchmark);
+  return sheet;
+}
+
+// Only dates where both books produced a return count; nothing is imputed.
+function paired(series,benchmark){
+  const b=new Map(benchmark.returns.map(x=>[x.date,x.r]));
+  const out=[];
+  for(const {date,r} of series.returns)if(b.has(date))out.push([r,b.get(date)]);
+  return out;
+}
+function relative(series,benchmark){
+  const pairs=paired(series,benchmark);
+  if(pairs.length<2)return {observations:pairs.length,insufficient:true};
+  const s=pairs.map(p=>p[0]),b=pairs.map(p=>p[1]),ex=pairs.map(([x,y])=>x-y);
+  const ms=mean(s),mb=mean(b);
+  let cov=0,vb=0;for(const [x,y] of pairs){cov+=(x-ms)*(y-mb);vb+=(y-mb)**2;}
+  const beta=vb>0?cov/vb:null,te=sd(ex);
+  const up=pairs.filter(p=>p[1]>0),down=pairs.filter(p=>p[1]<0);
+  const capture=rows=>{const bm=mean(rows.map(p=>p[1]));return rows.length&&bm?mean(rows.map(p=>p[0]))/bm:null;};
+  return {observations:pairs.length,insufficient:false,
+    excessTotal:drawdowns(s).total-drawdowns(b).total,
+    beta,alphaAnnual:beta===null?null:(ms-beta*mb)*QUANT_PERIODS,
+    trackingError:te===null?null:te*Math.sqrt(QUANT_PERIODS),
+    informationRatio:te>0?mean(ex)/te*Math.sqrt(QUANT_PERIODS):null,
+    upCapture:capture(up),downCapture:capture(down)};
+}
+
+// Probabilistic Sharpe Ratio: probability that the true (per-period) Sharpe
+// exceeds `benchmarkSharpe`, given sample length, skew and raw kurtosis.
+export function probabilisticSharpe(rs,benchmarkSharpe=0){
+  const n=rs.length,s=sd(rs);
+  if(n<3||!(s>0))return null;
+  const sr=mean(rs)/s,{skew,kurtosis}=moments(rs);
+  if(skew===null)return null;
+  const denom=1-skew*sr+(kurtosis-1)/4*sr*sr;
+  if(!(denom>0))return null;
+  return normalCdf((sr-benchmarkSharpe)*Math.sqrt(n-1)/Math.sqrt(denom));
+}
+// Expected maximum per-period Sharpe among `trials` unskilled strategies.
+export function expectedMaxSharpe(trials,sharpeVariance){
+  if(!(trials>1)||!(sharpeVariance>0))return 0;
+  return Math.sqrt(sharpeVariance)*((1-EULER)*normalInv(1-1/trials)+EULER*normalInv(1-1/(trials*Math.E)));
+}
+// Deflated Sharpe Ratio. `trialSharpes` are per-period Sharpes of every
+// variant tried on the same data, including the one being judged. When fewer
+// than two are known the estimator variance (1+SR^2/2)/(n-1) is used instead.
+export function deflatedSharpe(rs,{trials=1,trialSharpes=[]}={}){
+  const n=rs.length,s=sd(rs);
+  if(n<3||!(s>0))return null;
+  const sr=mean(rs)/s;
+  const known=trialSharpes.filter(finite);
+  const count=Math.max(trials,known.length,1);
+  const variance=known.length>=2?sd(known)**2:(1+sr*sr/2)/(n-1);
+  const threshold=expectedMaxSharpe(count,variance);
+  return {trials:count,thresholdAnnual:threshold*Math.sqrt(QUANT_PERIODS),probability:probabilisticSharpe(rs,threshold)};
+}
+
+// Small deterministic PRNG so the same file always gives the same p-value.
+function rng(seed){
+  let x=seed>>>0||0x9e3779b9;
+  return ()=>{x^=x<<13;x>>>=0;x^=x>>>17;x^=x<<5;x>>>=0;return x/4294967296;};
+}
+// One-sided block sign-flip test of mean excess return > 0. Blocks keep
+// short-range autocorrelation together; whole blocks flip sign under H0.
+export function signFlipPValue(excess,{block=5,draws=2000,seed=20261209}={}){
+  const n=excess.length;
+  if(n<10)return null;
+  const blocks=[];
+  for(let i=0;i<n;i+=block)blocks.push(excess.slice(i,i+block).reduce((t,x)=>t+x,0));
+  const observed=blocks.reduce((t,x)=>t+x,0),next=rng(seed);
+  let hits=0;
+  for(let k=0;k<draws;k++){
+    let total=0;for(const v of blocks)total+=next()<0.5?-v:v;
+    if(total>=observed-1e-15)hits++;
+  }
+  return (hits+1)/(draws+1);
+}
+// Fraction of contiguous windows with positive mean excess return.
+export function walkForward(excess,windows=4){
+  const size=Math.floor(excess.length/windows);
+  if(size<5)return null;
+  const rows=[];
+  for(let w=0;w<windows;w++){
+    const part=excess.slice(w*size,w===windows-1?excess.length:(w+1)*size);
+    rows.push(mean(part));
+  }
+  return {windows:rows.length,positive:rows.filter(x=>x>0).length,means:rows};
+}
+// Benjamini-Hochberg adjusted q-values, same order as input. Nulls stay null.
+export function benjaminiHochberg(pvalues){
+  const idx=pvalues.map((p,i)=>[p,i]).filter(([p])=>finite(p)).sort((a,b)=>a[0]-b[0]);
+  const m=idx.length,out=pvalues.map(()=>null);
+  let min=1;
+  for(let k=m-1;k>=0;k--){
+    const [p,i]=idx[k];min=Math.min(min,p*m/(k+1));out[i]=Math.min(1,min);
+  }
+  return out;
+}
+
+export const ROBUSTNESS_RULES=Object.freeze({
+  minObservations:40,maxPValue:0.05,maxQValue:0.10,minDeflated:0.95,minWalkForward:0.75,
+});
+const ruleText={
+  'net-excess':'기본 비용 차감 후 첫 바스켓 보유보다 높음',
+  'cost-stress':'비용 2배에서도 첫 바스켓 보유보다 높음',
+  'sign-flip':'블록 부호 순열검정 p < 0.05',
+  'fdr':'여러 전략을 함께 본 BH 보정 q < 0.10',
+  'deflated-sharpe':'초과수익의 시도 수 보정 샤프(DSR) ≥ 95%',
+  'walk-forward':'4개 연속 구간 중 3개 이상 초과수익',
+};
+export const robustnessRuleText=ruleText;
+
+// Gate each active strategy against the fixed first-basket book. A strategy
+// that survives every rule is a candidate for further paper observation only.
+export function robustnessGate(dailyMarks,initialKrw,{strategies=['momentum','matched','filtered'],benchmark='fixed',extraTrials=0}={}){
+  const get=key=>returnsFromMarks(dailyMarks,key,initialKrw);
+  const base1=get(benchmark+'-1'),base2=get(benchmark+'-2');
+  const rows=strategies.map(id=>{
+    const s1=get(id+'-1'),s2=get(id+'-2');
+    const p1=paired(s1,base1),p2=paired(s2,base2);
+    const excess=p1.map(([a,b])=>a-b);
+    const growth=a=>a.reduce((g,r)=>g*(1+r),1)-1;
+    const net1=p1.length?growth(p1.map(p=>p[0]))-growth(p1.map(p=>p[1])):null;
+    const net2=p2.length?growth(p2.map(p=>p[0]))-growth(p2.map(p=>p[1])):null;
+    // DSR is judged on the excess series: beating buy-and-hold is the claim under test.
+    const rs=excess;
+    return {id,observations:excess.length,gaps:s1.gaps+base1.gaps,net1,net2,excess,rs,
+      pValue:signFlipPValue(excess),walk:walkForward(excess)};
+  });
+  const trialSharpes=rows.map(r=>{const s=sd(r.rs);return s>0?mean(r.rs)/s:null;});
+  const q=benjaminiHochberg(rows.map(r=>r.pValue));
+  return rows.map((row,i)=>{
+    const dsr=deflatedSharpe(row.rs,{trials:rows.length+extraTrials,trialSharpes});
+    const checks=[
+      ['net-excess',finite(row.net1)?row.net1>0:null,row.net1],
+      ['cost-stress',finite(row.net2)?row.net2>0:null,row.net2],
+      ['sign-flip',finite(row.pValue)?row.pValue<ROBUSTNESS_RULES.maxPValue:null,row.pValue],
+      ['fdr',finite(q[i])?q[i]<ROBUSTNESS_RULES.maxQValue:null,q[i]],
+      ['deflated-sharpe',finite(dsr?.probability)?dsr.probability>=ROBUSTNESS_RULES.minDeflated:null,dsr?.probability??null],
+      ['walk-forward',row.walk?row.walk.positive/row.walk.windows>=ROBUSTNESS_RULES.minWalkForward:null,row.walk?row.walk.positive/row.walk.windows:null],
+    ].map(([rule,pass,value])=>({rule,label:ruleText[rule],pass,value}));
+    const reasons=[];
+    if(row.observations<ROBUSTNESS_RULES.minObservations)reasons.push('short-sample');
+    if(row.gaps)reasons.push('missing-closes');
+    if(checks.some(c=>c.pass===null))reasons.push('unmeasured-check');
+    const verdict=reasons.length?'insufficient':checks.every(c=>c.pass)?'survived':'rejected';
+    return {strategy:row.id,benchmark,verdict,reasons,observations:row.observations,gaps:row.gaps,
+      deflated:dsr,walkForward:row.walk&&{windows:row.walk.windows,positive:row.walk.positive},checks};
+  });
+}
+
+export function researchTearSheets(dailyMarks,initialKrw,keys,benchmark='fixed'){
+  const cache=new Map(),get=key=>{if(!cache.has(key))cache.set(key,returnsFromMarks(dailyMarks,key,initialKrw));return cache.get(key);};
+  return Object.fromEntries(keys.map(key=>{
+    const base=benchmark+'-'+key.split('-').at(-1);
+    return [key,tearSheet(get(key),key===base?null:get(base))];
+  }));
+}
+
+// Did scored paper decisions beat the documented alternative (keep the old
+// weight for changes, the recorded alternative for holds)? Overlapping windows
+// on the same symbol count once, so one long move cannot be scored twice.
+export function decisionEdge(rounds,{basis='nextSessionOpen',minSample=20}={}){
+  const rows=[];
+  for(const round of Array.isArray(rounds)?rounds:[])for(const row of round.rows??[]){
+    const s=row?.[basis];
+    if(s?.state==='scored'&&finite(s.netBps)&&typeof s.entryDay==='string'&&typeof s.exitDay==='string')
+      rows.push({symbol:row.symbol,decision:row.decision,entry:s.entryDay,exit:s.exitDay,netBps:s.netBps});
+  }
+  rows.sort((a,b)=>a.entry<b.entry?-1:a.entry>b.entry?1:0);
+  const lastExit=new Map(),kept=[];let overlapping=0;
+  for(const r of rows){
+    if((lastExit.get(r.symbol)??'')>=r.entry){overlapping++;continue;}
+    lastExit.set(r.symbol,r.exit);kept.push(r);
+  }
+  const summarize=list=>{
+    const x=list.map(r=>r.netBps),n=x.length;
+    if(!n)return {n:0};
+    const m=mean(x),s=sd(x),sorted=[...x].sort((a,b)=>a-b);
+    return {n,meanBps:m,medianBps:quantile(sorted,0.5),hitRate:x.filter(v=>v>0).length/n,
+      tStat:s>0&&n>=3?m/s*Math.sqrt(n):null,pValue:signFlipPValue(x,{block:1})};
+  };
+  const all=summarize(kept),change=summarize(kept.filter(r=>r.decision==='change')),hold=summarize(kept.filter(r=>r.decision!=='change'));
+  const verdict=all.n<minSample?'insufficient-sample':all.meanBps>0&&finite(all.pValue)&&all.pValue<0.05?'edge-observed':'edge-not-shown';
+  return {basis,verdict,minSample,overlappingSkipped:overlapping,all,change,hold,
+    note:'비용 차감 후 대안 대비 bp. 표본이 작거나 p≥0.05면 판단이 유지보다 낫다고 볼 근거가 없습니다. 앞으로의 수익을 뜻하지 않습니다.'};
+}
