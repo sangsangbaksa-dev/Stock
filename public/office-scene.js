@@ -553,7 +553,7 @@ const nearPlane=.16;
 // Walk camera's view coordinates: positive Z is in front; positive Y is up.
 function walkCamera(w,h,eye){
   const sy=Math.sin(eye.yaw),cy=Math.cos(eye.yaw),pitch=eye.pitch,cp=Math.cos(pitch),sp=Math.sin(pitch);
-  const focal=Math.min(w*1.04,h*.97),cyScreen=h*.49,point=[eye.x,1.56+eye.jump+(eye.elevation??0),eye.z];
+  const focal=Math.min(w*.86,h*.8),cyScreen=h*.5,point=[eye.x,1.56+eye.jump+(eye.elevation??0),eye.z];
   const view=p=>{const dx=p[0]-point[0],dy=p[1]-point[1],dz=p[2]-point[2],f=dx*sy-dz*cy;
     return [dx*cy+dz*sy,dy*cp-f*sp,f*cp+dy*sp];};
   const projectView=p=>[w/2+p[0]*focal/p[2],cyScreen-p[1]*focal/p[2]];
@@ -632,7 +632,7 @@ function wallLabel(ctx,camera,index,offset){
 }
 // Enter council from the chair-free east aisle rather than looking over a
 // chair back. Both poses are inside their existing walkable circulation.
-const freshEye=(floor=1)=>({x:floor===3?3.03:.28,z:3.92,yaw:floor===3?-.55:-.16,pitch:-.06,jump:0,vy:0});
+const freshEye=(floor=1)=>({x:floor===3?3.03:.28,z:3.92,yaw:floor===3?-.55:-.16,pitch:-.02,jump:0,vy:0});
 // Ground footprints, in metres. Keep the union of both renderer designs:
 // a desktop does not extend over the empty space either side of the chair.
 const visitorRadius=.20;
