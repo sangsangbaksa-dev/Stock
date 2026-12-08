@@ -52,6 +52,7 @@ test('one headquarters: touch or keyboard opens each physical station and return
         await canvas.scrollIntoViewIfNeeded();
         const use=button('바라보는 대상 열기 · '+r.name);
         await use.waitFor();
+        assert.equal(await use.evaluate(b=>!!b.closest('.md-atelier-walk-tools')),width<500);
         if(width<500)await use.tap();else{await canvas.focus();await p.keyboard.press('KeyE');}
         await p.locator('#office-'+r.view).waitFor();
         assert.equal(new URL(p.url()).searchParams.get('view'),r.view);

@@ -930,7 +930,7 @@ export function mountOfficeScene(host,{onSelect,onInspect,onFacility}={}){
   const nativeFull=typeof root.requestFullscreen==='function'&&typeof doc.exitFullscreen==='function';
   const canLock=typeof canvas.requestPointerLock==='function'&&typeof doc.exitPointerLock==='function';
   const locked=()=>doc.pointerLockElement===canvas,fs=()=>doc.fullscreenElement===root;
-  let wantsLock=false,large=false;
+  let wantsLock=false,large=false,changingFullscreen=false;
   function releaseLook(){
     wantsLock=false;
     if(locked())doc.exitPointerLock();
@@ -940,7 +940,7 @@ export function mountOfficeScene(host,{onSelect,onInspect,onFacility}={}){
     lockBtn.setAttribute('aria-pressed',String(locked()));
     lockBtn.textContent=locked()?'고정 해제 · Esc':view==='walk'?'마우스 고정':'1인칭 · 마우스 고정';
     fullBtn.setAttribute('aria-pressed',String(fs()||large));
-    fullBtn.textContent=fs()?'전체 화면 종료':nativeFull?'전체 화면':large?'화면 축소':'화면 확대';
+    fullBtn.textContent=fs()?'전체 화면 종료':large?'화면 축소':nativeFull?'전체 화면':'화면 확대';
   }
   function lockError(){
     if(disposed||!wantsLock)return;
@@ -960,30 +960,43 @@ export function mountOfficeScene(host,{onSelect,onInspect,onFacility}={}){
   });
   listen(doc,'pointerlockerror',lockError);
   if(finePointer?.addEventListener)listen(finePointer,'change',immersionUI);
+  function setLarge(next,message=''){
+    large=next;root.classList.toggle('md-at-large',next);
+    immersionStatus.textContent=message;immersionUI();measure();
+    if(next&&view==='walk')revealPhoneDock();
+  }
   listen(fullBtn,'click',async()=>{
+    if(changingFullscreen)return;
     immersionStatus.textContent='';
-    if(!nativeFull){
-      large=!large;root.classList.toggle('md-at-large',large);immersionUI();measure();
-      if(large)immersionStatus.textContent='전체 화면 미지원 · 페이지 안에서 확대했습니다.';
-      return;
-    }
-    try{if(fs())await doc.exitFullscreen();else await root.requestFullscreen();}
-    catch{if(!disposed)immersionStatus.textContent='브라우저가 전체 화면 전환을 허용하지 않았습니다.';}
+    if(large){setLarge(false);return;}
+    if(!nativeFull){setLarge(true,'전체 화면 미지원 · 페이지 안에서 확대했습니다.');return;}
+    changingFullscreen=true;
+    const exiting=fs();
+    try{if(exiting)await doc.exitFullscreen();else await root.requestFullscreen();}
+    catch{
+      if(!disposed){
+        if(exiting)immersionStatus.textContent='브라우저가 전체 화면 종료를 허용하지 않았습니다. Esc를 눌러 보세요.';
+        else setLarge(true,'브라우저가 전체 화면 전환을 허용하지 않았습니다. 페이지 안에서 확대했습니다.');
+      }
+    }finally{changingFullscreen=false;}
   });
   listen(doc,'fullscreenchange',()=>{if(!fs())releaseLook();immersionUI();measure();});
   listen(root,'keydown',e=>{
     if(e.key==='Escape'&&large&&!locked()){
-      e.preventDefault();e.stopPropagation();large=false;root.classList.remove('md-at-large');
-      immersionStatus.textContent='';immersionUI();measure();fullBtn.focus({preventScroll:true});
+      e.preventDefault();e.stopPropagation();setLarge(false);fullBtn.focus({preventScroll:true});
     }
   },true);
   function placeWalkTools(){
-    const next=phoneControls?.matches?floorTools:monitorPane;
-    root.classList.toggle("md-at-touch-dock",!!phoneControls?.matches);
-    if(walkTools.nextElementSibling===next)return;
-    const active=doc.activeElement,restore=walkTools.contains(active);
-    root.insertBefore(walkTools,next);
-    if(restore)active.focus({preventScroll:true});
+    const touch=!!phoneControls?.matches,next=touch?floorTools:monitorPane;
+    root.classList.toggle('md-at-touch-dock',touch);
+    const active=doc.activeElement,restore=walkTools.contains(active)||active===use;
+    if(walkTools.nextElementSibling!==next)root.insertBefore(walkTools,next);
+    // Reuse the same action in the mobile dock, close to the reticle and pad.
+    // In desktop mode it stays with the matching transport controls.
+    if(touch&&use.parentElement!==walkTools)walkTools.append(use);
+    else if(!touch&&use.parentElement!==transport)transport.prepend(use);
+    use.textContent=touch?'열기':use.getAttribute('aria-label')??'바라보는 대상 열기';
+    if(restore&&doc.activeElement!==active)active.focus({preventScroll:true});
   }
   placeWalkTools();
   if(phoneControls?.addEventListener)listen(phoneControls,'change',placeWalkTools);
@@ -1008,7 +1021,10 @@ export function mountOfficeScene(host,{onSelect,onInspect,onFacility}={}){
     reticle.classList.toggle('md-at-acquired',!!target);
     const facility=facilities.find(f=>target==='facility:'+f.view);
     const name=facility?.label??(target==='lift'?'엘리베이터':target==='stairs'?'계단실':target?label(target)+' 모니터':'');
-    aimLabel.textContent=name;use.textContent=name?'바라보는 대상 열기 · '+name:'바라보는 대상 열기';
+    aimLabel.textContent=name;
+    const description=name?'바라보는 대상 열기 · '+name:'바라보는 대상 열기';
+    use.setAttribute('aria-label',description);
+    use.textContent=phoneControls?.matches?'열기':description;
   }
   function ui(){
     if((wantsLock||locked())&&(view!=='walk'||monOpen||trip))releaseLook();
@@ -1112,13 +1128,19 @@ export function mountOfficeScene(host,{onSelect,onInspect,onFacility}={}){
     if(target==='lift'||target==='stairs')approach(target);
     else if(target?.startsWith('facility:')){
       const f=officeFacilityAt(floor);
-      if(!f||target!=='facility:'+f.view||!onFacility)return;
+      if(!f||target!=='facility:'+f.view||!onFacility||changingFullscreen)return;
       releaseLook();down.clear();drag=null;hover='';
-      if(large){large=false;root.classList.remove('md-at-large');immersionUI();}
+      if(large)setLarge(false);
       if(fs()){
-        Promise.resolve(doc.exitFullscreen()).then(()=>{if(!disposed)onFacility(f);}).catch(()=>{
-          if(!disposed)immersionStatus.textContent='전체 화면을 종료한 뒤 단말을 다시 열어 주세요.';
-        });
+        changingFullscreen=true;
+        const from=floor;
+        // Repeated activation must not schedule two transitions while exiting.
+        void (async()=>{
+          try{await doc.exitFullscreen();}
+          catch{if(!disposed)immersionStatus.textContent='전체 화면을 종료한 뒤 단말을 다시 열어 주세요.';return;}
+          finally{changingFullscreen=false;}
+          if(!disposed&&view==='walk'&&floor===from&&!trip)onFacility(f);
+        })();
       } else onFacility(f);
     } else if(target)inspect(target);
   }
