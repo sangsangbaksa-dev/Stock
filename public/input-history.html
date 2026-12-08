@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>작성 기록 | Market Desk</title>
+<link rel="stylesheet" href="./input-history.css">
+<script type="module" src="./input-history.js"></script>
+</head>
+<body>
+<main>
+<nav aria-label="마켓 데스크"><a href="/?view=overview">Market Desk</a></nav>
+<header><p class="eyebrow">MADE BY HUMAN</p><h1>작성 기록</h1><p>저장한 글은 이 비공개 데스크에 접속한 모든 기기에서 볼 수 있습니다. 저장은 클로드 실행이나 주문을 시작하지 않습니다.</p></header>
+<form id="history-form">
+  <label for="history-body">새 지침 또는 메모</label>
+  <textarea id="history-body" name="body" maxlength="16000" required rows="7" spellcheck="false" placeholder="계좌번호, 비밀번호, 키는 적지 마세요."></textarea>
+  <button id="history-save" type="submit" disabled>기록 남기기</button>
+  <button id="history-refresh" type="button">최신 기록</button>
+</form>
+<p id="history-status" role="status" aria-live="polite">저장소를 확인하는 중입니다.</p>
+<section aria-labelledby="history-list-title">
+  <h2 id="history-list-title">저장된 글</h2>
+  <ol id="history-list"></ol>
+  <button id="history-more" type="button" hidden>이전 기록 더 보기</button>
+</section>
+</main>
+</body>
+</html>
