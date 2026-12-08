@@ -8,6 +8,7 @@ import {importedFreshness,keepFlowRecord,noFlowRecords,recordedTime} from './flo
 import {startDesktopFileImport} from './desktop-file-import.js';
 import {paperPerformancePresentation,performanceAttribution} from './performance-attribution.js';
 import {hurdleLedger} from './krx-hurdle.js';
+import {exposureHeadroom,krxCaps} from './krx-headroom.js';
 const get=id=>document.getElementById(id);
 const node=(tag,text,cls)=>{const result=document.createElement(tag);result.textContent=text;if(cls)result.className=cls;return result};
 const display=(n,d=2)=>Number.isFinite(n)?n.toLocaleString('en-US',{minimumFractionDigits:d,maximumFractionDigits:d}):'—';
@@ -163,6 +164,41 @@ function renderDesk(state) {
   get('last-reason').textContent=change?.note || '';
   get('desktop-clear').hidden=!imported&&!flowRecords.length;
   renderHurdle(snapshot?.publication?.routing);
+  renderHeadroom(state.market==='KRX'?snapshot?.publication?.routing:null);
+}
+
+const pctOf=bps=>display(bps/100,1)+'%';
+const headroomWord={ok:'여유',near:'빠듯',over:'초과',unknown:'업종 미확인'};
+function renderHeadroom(routing) {
+  const view=exposureHeadroom(routing), panel=get('headroom'), list=get('headroom-list'), totals=get('headroom-totals');
+  panel.hidden=!view;
+  list.replaceChildren(); totals.replaceChildren();
+  if(!view) return;
+  if(!view.complete){totals.append(node('span','비중 기록에 빈 칸이 있어 한도 여유를 계산하지 않았습니다.','headroom-warn'));return;}
+  const cash=node('span','','headroom-chip'), held=node('span','','headroom-chip');
+  cash.dataset.state=view.cash.status; held.dataset.state=view.holdings.status;
+  cash.append(node('b','현금'),document.createTextNode(' '+pctOf(view.cash.currentBps)+(view.changed?' → '+pctOf(view.cash.targetBps):'')+' / 하한 '+pctOf(view.cash.floorBps)));
+  held.append(node('b','보유'),document.createTextNode(' '+view.holdings.current+(view.changed?' → '+view.holdings.target:'')+' / '+view.holdings.limit+'종목'));
+  totals.append(cash,held);
+  // 막대 폭은 40%를 끝으로 둔다. 30% 선이 오른쪽 3/4 지점에 오도록.
+  const scale=bps=>Math.min(100,bps/40)+'%';
+  for(const group of view.groups){
+    const item=node('li','','headroom-row');
+    item.dataset.state=group.status;
+    const head=node('div','','headroom-name');
+    head.append(node('b',group.label),node('span',group.members.map(m=>m.name||m.symbol).join(' · ')),
+      node('em',group.known?(group.headroomBps>=0?'남은 자리 '+pctOf(group.headroomBps):'한도 '+pctOf(-group.headroomBps)+' 넘음'):headroomWord.unknown));
+    const bar=node('div','','headroom-bar');
+    bar.setAttribute('role','img');
+    bar.setAttribute('aria-label',`${group.label} 지금 ${pctOf(group.currentBps)}, 변경안 ${pctOf(group.targetBps)}, 한도 ${pctOf(krxCaps.groupBps)}`);
+    const now=node('i','','headroom-now'), next=node('i','','headroom-next'), cap=node('i','','headroom-cap');
+    now.style.width=scale(group.currentBps); next.style.width=scale(group.targetBps); cap.style.left=scale(krxCaps.groupBps);
+    bar.append(now,next,cap);
+    item.append(head,bar);
+    const loud=group.members.filter(m=>m.status!=='ok');
+    if(loud.length) item.append(node('p',loud.map(m=>(m.name||m.symbol)+' 단일 종목 '+pctOf(Math.max(m.currentBps,m.targetBps))).join(' · ')+' — 종목 한도 30% 기준','headroom-note'));
+    list.append(item);
+  }
 }
 
 const signedBp=n=>(n>0?'+':n<0?'−':'±')+Math.abs(n).toLocaleString('ko-KR')+'bp';
