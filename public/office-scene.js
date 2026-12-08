@@ -11,6 +11,14 @@ const floors=[
   {name:'리서치 스튜디오',en:'RESEARCH',purpose:'자료 검토·찬반 토론',wood:'#ccb48e',floor:'#c9c5b1',wall:'#e1d6bd',accent:'#616f87',carpet:'#abb8bd'},
   {name:'의사결정실',en:'BOARDROOM',purpose:'배심·최종 판단',wood:'#c09d7c',floor:'#c7b8ab',wall:'#ded0c3',accent:'#795f6e',carpet:'#b5a9b0'},
 ];
+const facilities=Object.freeze([
+  {floor:1,view:'plan',label:'로비 배치 안내',color:'#80b79f'},
+  {floor:2,view:'stack',label:'연구층 리서치 관제',color:'#7ca7ba'},
+  {floor:3,view:'terminal',label:'의사결정층 분석 터미널',color:'#d4a877'},
+].map(room=>Object.freeze(room)));
+const facilityBase=Object.freeze({x:2.85,z:3.12,w:1.12,d:.36});
+const facilityFace=Object.freeze({z:3.31,half:.50,bottom:1.20,top:1.92,reach:2.7});
+export function officeFacilityAt(floor){return facilities[floor-1]??null;}
 const desk=(key,floor,x,z,ink)=>({key,floor,x,z,ink});
 const seats=[
   desk('session',1,-5.2,-2.3,'#d9b97f'),desk('scheduled-normal',1,-1.5,-2.3,'#88b5a0'),
@@ -475,6 +483,13 @@ function level(index){
     box(props,-4.96,.07,2.02,.98,.08,.61,'#738276');box(props,-4.96,.13,2.02,.45,.75,.35,'#78897f');
     box(props,-4.96,.88,2.02,1.75,.11,.97,'#c0a481');plant(props,-6.37,3.61,.82);
   }
+  // Match the editable Blender console footprint, front face and palette.
+  const f=officeFacilityAt(index), k=facilityBase;
+  box(props,k.x,.012,k.z,k.w,.076,k.d,'#3d4943');
+  box(props,k.x,.089,k.z-.025,.69,1.17,.24,'#35453e');
+  box(props,k.x,1.18,k.z+.061,1.10,.76,.237,'#283d36');
+  box(props,k.x,1.24,3.306,1.006,.59,.008,'#121e1b');
+  for(let i=0;i<3;i++)box(props,k.x-.34,1.35+i*.12,3.314,.31+i*.17,.022,.004,f.color);
   const core=[],doors=[];landing(core,doors,index,theme);floorFeature(props,index);
   const interior=[];
   const ivory='#c5cac2';
@@ -633,6 +648,7 @@ function collides(x,z,floor){
   if(x>7.10)return !(x<11.86&&z>=2.86&&z<4.41);
   if(x< -7.10||Math.abs(z)>4.4)return true;
   const inRect=(cx,cz,w,d)=>Math.abs(x-cx)<w&&Math.abs(z-cz)<d;
+  if(touchesFootprint(x,z,facilityBase))return true;
   if(workstationFootprints[floor-1].some(rect=>touchesFootprint(x,z,rect)))return true;
   if(inRect(5.64,-4.08,1.09,.54)||inRect(6.55,-3.18,.59,.59)||inRect(-6.48,.04,.52,.52))return true;
   if(floor===1&&inRect(-.27,1.63,1.52,.66)||floor===2&&inRect(.46,2.07,.30,1.04)||
@@ -670,13 +686,13 @@ function safeState(input={}){
 // Intersect the *same* forward ray as the perspective camera/reticle with
 // front-facing workstation LCDs and landing entrances. The small tolerance
 // (world units, not pixels) also works on small touch displays.
-function sightTarget(eye,floor){
+export function officeSightTarget(eye,floor){
   const cp=Math.cos(eye.pitch),dx=Math.sin(eye.yaw)*cp,dy=Math.sin(eye.pitch),dz=-Math.cos(eye.yaw)*cp;
   if(dz>=-.001)return null;
   let nearest=3.8,best=null;
-  const hit=(z,x0,x1,y0,y1,item)=>{
+  const hit=(z,x0,x1,y0,y1,item,reach=nearest)=>{
     const t=(z-eye.z)/dz;
-    if(t<.16||t>nearest)return;
+    if(t<.16||t>Math.min(nearest,reach))return;
     const x=eye.x+t*dx,y=1.56+eye.jump+t*dy;
     if(x<x0||x>x1||y<y0||y>y1)return;
     nearest=t;best=item;
@@ -685,6 +701,8 @@ function sightTarget(eye,floor){
     hit(2.59,liftX-.86,liftX+.86,.12,2.39,'lift');
     hit(stairLayout.foot,stairLayout.left-.62,stairLayout.right+.62,.1,2.35,'stairs');
   }else{
+    const f=officeFacilityAt(floor),k=facilityBase,face=facilityFace;
+    if(f&&eye.z>face.z)hit(face.z,k.x-face.half,k.x+face.half,face.bottom,face.top,'facility:'+f.view,face.reach);
     for(const s of seats)if(s.floor===floor)hit(s.z-.18,s.x-.22-.59,s.x-.22+.59,1.26,1.98,s.key);
   }
   return best;
@@ -724,7 +742,10 @@ function makeWalkPlan(doc){
       seatLabel.textContent='선택 좌석 · '+(labels.get(chosen)??chosen);
       const furniture=[[-.27,1.63,2.71,.88],[.46,2.07,.22,1.61],[1.07,1.73,2.57,1.14]][floor-1];
       const [x,z,w,d]=furniture;
-      features.replaceChildren(svg('rect',{x:x-w/2,y:z-d/2,width:w,height:d,class:'plan-furniture'}));
+      const k=facilityBase;
+      const consoleMark=svg('rect',{x:k.x-k.w/2,y:k.z-k.d/2,width:k.w,height:k.d,class:'plan-target'});
+      const hoverText=svg('title');hoverText.textContent=officeFacilityAt(floor).label;consoleMark.append(hoverText);
+      features.replaceChildren(svg('rect',{x:x-w/2,y:z-d/2,width:w,height:d,class:'plan-furniture'}),consoleMark);
       desks.replaceChildren(...seats.filter(s=>s.floor===floor).map(s=>svg('rect',{
         x:s.x-1.24,y:s.z-.52,width:2.48,height:1.04,rx:.13,class:s.key===chosen?'plan-seat plan-target':'plan-seat'
       })));
@@ -741,7 +762,7 @@ function makeWalkPlan(doc){
 /** Local renderer. Input is sanitized role/status metadata only; no remote
  * account, screen capture, camera, mic, or model capability is requested.
  * Existing update/dispose and onSelect signature preserved. */
-export function mountOfficeScene(host,{onSelect,onInspect}={}){
+export function mountOfficeScene(host,{onSelect,onInspect,onFacility}={}){
   if(!host||typeof host.append!=='function')throw new TypeError('office scene host required');
   const doc=host.ownerDocument,win=doc.defaultView;
   const node=(tag,cls,text)=>dom(doc,tag,cls,text);
@@ -792,7 +813,7 @@ export function mountOfficeScene(host,{onSelect,onInspect}={}){
   transport.setAttribute('aria-label','건물 내 이동');transitState.setAttribute('role','status');
   transport.append(use,lift,stairs,dn,up,skip,leave,transitState);
   hint.id='office-walk-hint';
-  hint.textContent='WASD 이동 · ← → 회전 · Space 점프 · E 또는 ‘바라보는 대상 열기’로 가까운 모니터 정면이나 승강장을 선택합니다. ‘모니터 열기’는 목록에서 고른 좌석입니다. 마우스 고정 시 버튼을 누르지 않고 둘러봅니다. Esc로 고정을 풀고, 일반 보기에서는 Esc로 나갑니다. 모바일은 드래그로 둘러보고 이동 버튼을 길게 누르세요.';
+  hint.textContent='각 층의 황동 안내 단말에서 배치도·관제·터미널을 열 수 있습니다. WASD 이동 · ← → 회전 · Space 점프 · E 또는 ‘바라보는 대상 열기’로 가까운 모니터 정면이나 승강장을 선택합니다. ‘모니터 열기’는 목록에서 고른 좌석입니다. 마우스 고정 시 버튼을 누르지 않고 둘러봅니다. Esc로 고정을 풀고, 일반 보기에서는 Esc로 나갑니다. 모바일은 드래그로 둘러보고 이동 버튼을 길게 누르세요.';
   hint.hidden=true;
   const monHead=node('header');monHead.append(monTitle,closeMon);monitorPane.append(monHead,monMode,monRole,monList,monFoot);
   bar.append(viewTools,seatTools,info);root.append(stage,floorTools,bar,transport,hint,walkTools,monitorPane);host.append(root);
@@ -980,12 +1001,13 @@ export function mountOfficeScene(host,{onSelect,onInspect}={}){
   const status=k=>{const a=state.agents.get(k);return a?.error?'오류 신호':a?.status==='idle'&&a.at?'대기 신호':actionCopy[a?.status]??actionCopy.idle;};
   let renderedAim;
   function syncAim(){
-    const enabled=view==='walk'&&!trip,target=enabled?sightTarget(eye,floor):null;
+    const enabled=view==='walk'&&!trip,target=enabled?officeSightTarget(eye,floor):null;
     use.hidden=!enabled;
     if(renderedAim===target)return;renderedAim=target;
     use.disabled=!target;aimLabel.hidden=!target;
     reticle.classList.toggle('md-at-acquired',!!target);
-    const name=target==='lift'?'엘리베이터':target==='stairs'?'계단실':target?label(target)+' 모니터':'';
+    const facility=facilities.find(f=>target==='facility:'+f.view);
+    const name=facility?.label??(target==='lift'?'엘리베이터':target==='stairs'?'계단실':target?label(target)+' 모니터':'');
     aimLabel.textContent=name;use.textContent=name?'바라보는 대상 열기 · '+name:'바라보는 대상 열기';
   }
   function ui(){
@@ -1086,9 +1108,19 @@ export function mountOfficeScene(host,{onSelect,onInspect}={}){
   }
   function useSightline(){
     if(view!=='walk'||trip)return;
-    const target=sightTarget(eye,floor);
+    const target=officeSightTarget(eye,floor);
     if(target==='lift'||target==='stairs')approach(target);
-    else if(target)inspect(target);
+    else if(target?.startsWith('facility:')){
+      const f=officeFacilityAt(floor);
+      if(!f||target!=='facility:'+f.view||!onFacility)return;
+      releaseLook();down.clear();drag=null;hover='';
+      if(large){large=false;root.classList.remove('md-at-large');immersionUI();}
+      if(fs()){
+        Promise.resolve(doc.exitFullscreen()).then(()=>{if(!disposed)onFacility(f);}).catch(()=>{
+          if(!disposed)immersionStatus.textContent='전체 화면을 종료한 뒤 단말을 다시 열어 주세요.';
+        });
+      } else onFacility(f);
+    } else if(target)inspect(target);
   }
   let monitorReturn=null;
   function inspect(k=chosen){
@@ -1292,5 +1324,9 @@ export function mountOfficeScene(host,{onSelect,onInspect}={}){
     if(ctx){setFloor(seatFor.get(key).floor,false);focus=true;lastCache='';}
     ui();measure();schedule();selector.focus();
   }
-  update({});startBlender();return {update,dispose,focusRole};
+  function returnToBuilding(){
+    if(disposed||!ctx||trip)return false;
+    canvas.focus({preventScroll:true});measure();schedule();return doc.activeElement===canvas;
+  }
+  update({});startBlender();return {update,dispose,focusRole,returnToBuilding};
 }

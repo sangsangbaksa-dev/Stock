@@ -144,3 +144,14 @@ body.office-body{margin:0;color:var(--text);background:linear-gradient(135deg,#1
 @media(max-width:500px){.office-view-bar .office-view-tabs{grid-column:1/3;flex-wrap:wrap;min-width:0}.office-view-bar .office-controls{grid-column:1/-1;grid-row:2;justify-content:flex-start}.md-plan-body{padding:.65rem}.md-plan-head{padding:.7rem}.md-plan-row{font-size:.85rem}.md-plan-source{font-size:.76rem}}
 
 .md-plan-wire-recorded{stroke:#46625a;stroke-dasharray:2 5}
+
+/* A single building directory: companion screens share this way back. */
+.office-facility-return:not([hidden]){display:flex;align-items:center;justify-content:space-between;gap:.5rem;flex-wrap:wrap;padding:.35rem .7rem;margin:.5rem 0;border:1px solid #4f5a4a;border-left:3px solid #bc9b67;background:#162019;border-radius:4px}
+.office-facility-return span{font-size:.8rem;letter-spacing:.04em;color:#e2c99b}
+.office-facility-return button{min-height:44px}
+.office-facility-return button:focus-visible{outline:2px solid #f0d49a;outline-offset:2px}
+
+.office-building-directory{margin:.55rem 0 .15rem;color:#c6cdbc}
+.office-building-directory summary{min-height:44px;align-content:center;cursor:pointer;color:#c6cdbc}
+.office-building-directory ol{display:flex;flex-wrap:wrap;gap:.3rem;margin:0;padding:0;list-style:none}
+.office-building-directory button{min-height:44px}

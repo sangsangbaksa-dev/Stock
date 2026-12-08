@@ -45,7 +45,10 @@ test('static mirror keeps navigable project-prefixed assets, offline panels and 
       assert.ok(names.has(fileRef.slice(3)),fileRef);
   }
   const landing=await text(target,'index.html'),desk=await text(target,'desk.html');
-  assert.equal((landing.match(/href="\/Stock\/desk.html\?view=/g)||[]).length>=11,true);
+  const menu=landing.match(/<nav[^>]*aria-label="데스크 메뉴"[^>]*>(.*?)<\/nav>/s)[1];
+  assert.equal([...menu.matchAll(/href="\/Stock\/(?:desk.html\?view=[a-z-]+|office.html)"/g)].length,7);
+  const routes=[...desk.matchAll(/data-desk-view="([^"]+)"/g)].map(m=>m[1]);
+  for(const route of routes)assert.ok(desk.includes('href="/Stock/desk.html?view='+route+'"'),route);
   assert.match(desk,/https:\/\/stock-market-desk-phi\.vercel\.app\/\?view=commands/);
   assert.match(desk,/https:\/\/stock-market-desk-phi\.vercel\.app\/\?view=account/);
   assert.doesNotMatch(desk+landing,/<form|type="password"|id="command-unlock"/);

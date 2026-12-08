@@ -21,6 +21,7 @@ entrance=load_art("office_entrance")
 city=load_art("office_city")
 lounge=load_art("office_lounge")
 identity=load_art("office_identity")
+facilities=load_art("office_facilities")
 
 # Design in the app's right-handed coordinates (X east, Y up, Z south). Each
 # storey is an editable Blender collection; a camera and lights are edit aids,
@@ -309,6 +310,7 @@ for lev in (1,2,3):
     accent=["green","blue","burgundy"][lev-1]
     shell(lev,accent);(operations,research,council)[lev-1]()
     identity["fitted_circulation"](lev,floor_rect=floor_rect)
+    facilities["build_console"](lev,slab=slab,wall_rect=wall_rect,face=face,floor_rect=floor_rect)
     # Floor number as an architectural brass sign rather than an interface tag.
     slab("Storey / blade",3.52,.72,-4.37,.99,1.62,.11,accent)
     digit("Storey / zero",0,3.13,1.05,-4.308,.67,"bronze")

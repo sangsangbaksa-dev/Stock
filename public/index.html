@@ -7,7 +7,6 @@
 <title>Market Desk · 한국 주식 분석실</title>
 <link rel="stylesheet" href="/style.css">
 <link rel="stylesheet" href="/desk-menu.css">
-<script type="module" src="/desk-menu.js"></script>
 <link rel="stylesheet" href="/flow-krx.css">
 <link rel="stylesheet" href="/universe.css">
 <link rel="stylesheet" href="/guide.css">
@@ -25,26 +24,34 @@
   <nav class="desk-nav" aria-label="Market Desk 화면">
     <a data-desk-route="overview" href="/?view=overview" aria-current="page">운용 현황</a>
     <a data-desk-route="universe" href="/?view=universe">종목 검색</a>
-    <a data-desk-route="flow" href="/?view=flow">연결도</a>
+    <a data-desk-route="portfolio" href="/?view=portfolio">투자 기록</a>
+    <a data-desk-route="comparison" href="/?view=comparison">전략 연구</a>
+    <a data-desk-route="flow" href="/?view=flow">에이전트</a>
     <a href="/office.html">3D 사무실</a>
-    <details class="desk-more"><summary>전체 메뉴</summary>
-      <div class="desk-more-links">
-        <a data-desk-route="latest-decision" href="/?view=latest-decision">최근 판단</a>
-        <a data-desk-route="comparison" href="/?view=comparison">전략 비교</a>
-        <a href="/research.html">전략 실험실</a>
-        <a data-desk-route="portfolio" href="/?view=portfolio">투자 기록</a>
-        <a data-desk-route="team" href="/?view=team">분석팀</a>
-        <a data-desk-route="ops" href="/?view=ops">운영</a>
-        <a data-desk-route="guide" href="/?view=guide">운영 지침</a>
-        <a data-desk-route="human-guide" href="/?view=human-guide">Made by human</a>
-        <a data-desk-route="commands" href="/?view=commands">운용 명령</a>
-        <a data-desk-route="account" href="/?view=account">계정</a>
-      </div>
-    </details>
+    <a data-desk-route="guide" href="/?view=guide">운영·지침</a>
   </nav>
   <span id="mode" class="mode">연결 확인</span>
 </header>
 <main id="desk-main" tabindex="-1">
+  <nav class="desk-section-nav" data-desk-section="overview" aria-label="운용 현황 세부 메뉴">
+    <a data-desk-route="overview" href="/?view=overview" aria-current="page">성과</a>
+    <a data-desk-route="latest-decision" href="/?view=latest-decision">최근 판단</a>
+  </nav>
+  <nav class="desk-section-nav" data-desk-section="comparison" aria-label="전략 연구 세부 메뉴" hidden>
+    <a data-desk-route="comparison" href="/?view=comparison">전략 비교</a>
+    <a href="/research.html">전략 실험실</a>
+  </nav>
+  <nav class="desk-section-nav" data-desk-section="flow" aria-label="에이전트 세부 메뉴" hidden>
+    <a data-desk-route="flow" href="/?view=flow">연결도</a>
+    <a data-desk-route="team" href="/?view=team">분석팀</a>
+  </nav>
+  <nav class="desk-section-nav" data-desk-section="guide" aria-label="운영·지침 세부 메뉴" hidden>
+    <a data-desk-route="guide" href="/?view=guide">운영 지침</a>
+    <a data-desk-route="ops" href="/?view=ops">운영 상태</a>
+    <a data-desk-route="human-guide" href="/?view=human-guide">Made by human</a>
+    <a data-desk-route="commands" href="/?view=commands">운용 명령</a>
+    <a data-desk-route="account" href="/?view=account">계정</a>
+  </nav>
   <p id="desk-runtime-error" role="status" hidden>운용 화면을 불러오지 못했습니다. <button id="desk-runtime-reload" type="button">다시 불러오기</button></p>
   <div class="desk-view" data-desk-view="overview">
   <section class="hero">
