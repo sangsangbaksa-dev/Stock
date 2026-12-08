@@ -4,7 +4,7 @@ import {readFile} from 'node:fs/promises';
 
 const driver=process.env.MARKET_DESK_PLAYWRIGHT_MODULE;
 
-test('phone bottom navigation keeps seven links visible without covering the flow', {skip:!driver,timeout:40_000},async t=>{
+test('phone bottom navigation keeps seven links visible and focus clear at 200% text', {skip:!driver,timeout:40_000},async t=>{
   const {chromium}=await import(driver);
   const browser=await chromium.launch({executablePath:process.env.MARKET_DESK_CHROMIUM});
   t.after(()=>browser.close());
@@ -48,6 +48,39 @@ test('phone bottom navigation keeps seven links visible without covering the flo
           top:r.top,bottom:r.bottom,navTop:document.querySelector('.desk-nav').getBoundingClientRect().top,hit:node.contains(hit)};
       });
       assert.ok(after.mast<0&&after.top>0&&after.bottom<after.navTop&&after.hit,JSON.stringify(after));
+      await page.addStyleTag({content:'html{font-size:200%}'});
+      const zoom=page.getByRole('button',{name:'확대 보기',exact:true});
+      await zoom.focus();await page.keyboard.press('Enter');
+      const map=page.locator('.krx-network-viewport');
+      assert.equal(await map.getAttribute('data-mode'),'actual');
+      await page.locator('.krx-network-jumps').getByRole('button',{name:'에이전트 검토'}).focus();
+      await page.keyboard.press('Enter');
+      const snap=()=>page.evaluate(()=>{
+        const e=document.activeElement,r=e.getBoundingClientRect(),nav=document.querySelector('.desk-nav').getBoundingClientRect();
+        const p=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);
+        return {e:e.id||e.textContent,top:r.top,bottom:r.bottom,nav:nav.top,hit:e.contains(p),width:document.documentElement.scrollWidth};
+      });
+      const enlarged=await snap();
+      assert.match(enlarged.e,/^krx-flow-manual$/);
+      assert.ok(enlarged.hit&&enlarged.bottom<enlarged.nav,JSON.stringify(enlarged));
+      await page.keyboard.press('Escape');assert.equal(await map.getAttribute('data-mode'),'fit');
+      const last=page.locator('[data-flow-node]').last();await last.scrollIntoViewIfNeeded();await last.focus();
+      const atEnd=await snap();
+      assert.ok(atEnd.hit&&atEnd.top>=0&&atEnd.bottom<=atEnd.nav,JSON.stringify(atEnd));
+      const detail=page.getByRole('button',{name:'역할 상세 보기',exact:true});
+      await detail.focus();await page.keyboard.press('Enter');
+      const detailFocus=await snap();
+      assert.equal(detailFocus.e,'krx-network-detail-title');
+      assert.ok(detailFocus.hit&&detailFocus.bottom<detailFocus.nav,JSON.stringify(detailFocus));
+      const importLink=page.getByRole('link',{name:'기록 불러오기',exact:true});
+      await importLink.focus();await page.keyboard.press('Enter');
+      await page.locator('#desk-title').waitFor();
+      const imported=await snap();
+      assert.equal(imported.e,'desk-title');
+      assert.ok(imported.hit&&imported.top>=0&&imported.bottom<imported.nav,JSON.stringify(imported));
+      assert.equal(imported.width,width);
+      const beforeFiles=await page.locator('#desktop-file').evaluate(el=>el.files.length);
+      assert.equal(beforeFiles,0);
     }finally{await page.close();}
   });
 });

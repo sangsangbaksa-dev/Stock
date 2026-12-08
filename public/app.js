@@ -7,6 +7,7 @@ import {sourceUrl} from './desktop.js';
 import {importedFreshness,keepFlowRecord,noFlowRecords,recordedTime} from './flow-observation.js';
 import {startDesktopFileImport} from './desktop-file-import.js';
 import {paperPerformancePresentation,performanceAttribution} from './performance-attribution.js';
+import {hurdleLedger} from './krx-hurdle.js';
 const get=id=>document.getElementById(id);
 const node=(tag,text,cls)=>{const result=document.createElement(tag);result.textContent=text;if(cls)result.className=cls;return result};
 const display=(n,d=2)=>Number.isFinite(n)?n.toLocaleString('en-US',{minimumFractionDigits:d,maximumFractionDigits:d}):'—';
@@ -17,6 +18,8 @@ const won=new Intl.NumberFormat('ko-KR',{style:'currency',currency:'KRW'});
 const money=won;
 const moneyChange=n=>(Math.abs(n)<.5?'':n<0?'-':'+')+money.format(Math.abs(n));
 const shortDate = new Intl.DateTimeFormat('ko-KR',{month:'numeric',day:'numeric',timeZone:'Asia/Seoul'});
+const shortTime = new Intl.DateTimeFormat('ko-KR',{hour:'2-digit',minute:'2-digit',hourCycle:'h23',timeZone:'Asia/Seoul'});
+const sameDay = (a,b) => shortDate.format(a)===shortDate.format(b);
 const statusText={complete:'모의 분석 기록',stale:'새 시세 대기',unchanged:'변경 없음',error:'시세 확인 오류'};
 let server={mode:'loading'}, imported=null, flowRecords=noFlowRecords, range=30, active=-1, chartData=[];
 const canvas=get('chart'), ctx=canvas.getContext('2d');
@@ -159,6 +162,31 @@ function renderDesk(state) {
     : snapshot?.publication?'비중 변경 기록 없음':'판단 기록 대기';
   get('last-reason').textContent=change?.note || '';
   get('desktop-clear').hidden=!imported&&!flowRecords.length;
+  renderHurdle(snapshot?.publication?.routing);
+}
+
+const signedBp=n=>(n>0?'+':n<0?'−':'±')+Math.abs(n).toLocaleString('ko-KR')+'bp';
+function renderHurdle(routing) {
+  const rows=hurdleLedger(routing), list=get('hurdle-list');
+  get('hurdle').hidden=!rows.length;
+  list.replaceChildren(...rows.map(({symbol,name,route,action,currentBps,targetBps,hurdle})=>{
+    const item=node('li','','hurdle-row');
+    item.dataset.clears=String(hurdle.clears);
+    const head=node('div','','hurdle-name');
+    head.append(node('b',symbol),node('span',name),node('em',(route==='urgent'?'긴급 · ':'')+(action==='buy'?'확대':'축소')+' '+weight(currentBps)+' → '+weight(targetBps)));
+    const bar=node('div','','hurdle-bar');
+    bar.setAttribute('role','img');
+    bar.setAttribute('aria-label',`예상 이점 ${hurdle.gross}bp, 문턱 ${hurdle.threshold}bp(비용 ${hurdle.cost} + 여유 ${hurdle.buffer})`);
+    const cost=node('i','','hurdle-cost'), buffer=node('i','','hurdle-buffer'), gross=node('i','','hurdle-gross');
+    cost.style.width=hurdle.costPct+'%'; buffer.style.width=hurdle.bufferPct+'%'; gross.style.width=hurdle.grossPct+'%';
+    bar.append(cost,buffer,gross);
+    const nums=node('p','','hurdle-nums');
+    nums.append(node('span',`${hurdle.horizon}거래일`),node('span',`이점 ${hurdle.gross}bp`),node('span',`문턱 ${hurdle.threshold}bp`),
+      node('strong',signedBp(hurdle.margin)));
+    item.append(head,bar,nums);
+    if(hurdle.basis) item.append(node('p',hurdle.basis,'hurdle-basis'));
+    return item;
+  }));
 }
 
 function renderComparison(comparison,paper,attribution) {
@@ -387,14 +415,17 @@ function draw(){
   const labelX=i=>Math.max(0,Math.min(x(i)-12,right-32));
   const mid=Math.floor(last/2);
   const ticks=[0,last,...(Math.min(labelX(mid)-labelX(0),labelX(last)-labelX(mid))>56?[mid]:[])];
+  // 하루 안의 기록이면 날짜 대신 시각을 보여 줘야 눈금이 구분된다.
+  const intraday=sameDay(new Date(chartData[0].t),new Date(chartData[last].t));
   for(const i of new Set(ticks)){
-    ctx.fillStyle=palette.label;ctx.fillText(shortDate.format(new Date(chartData[i].t)),labelX(i),h-7);
+    const at=new Date(chartData[i].t);
+    ctx.fillStyle=palette.label;ctx.fillText(intraday?shortTime.format(at):shortDate.format(at),labelX(i),h-7);
   }
   const point=chartData[active];
   if(point){
     const position=x(active);
     ctx.strokeStyle=palette.cursor;ctx.setLineDash([4,5]);ctx.beginPath();ctx.moveTo(position,top);ctx.lineTo(position,bottom);ctx.stroke();ctx.setLineDash([]);
-    tooltip.textContent=shortDate.format(new Date(point.t))+' · '+money.format(point.value);
+    tooltip.textContent=shortDate.format(new Date(point.t))+' '+shortTime.format(new Date(point.t))+' · '+money.format(point.value);
     tooltip.hidden=false;tooltip.style.left=Math.max(0,Math.min(position+9,w-tooltip.offsetWidth))+'px';
   }
 }

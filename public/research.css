@@ -107,3 +107,4 @@ summary:hover{color:var(--ds-accent)}
 .method li strong{color:var(--ds-text)}
 .caution{margin-top:24px;padding:14px 16px;border:1px solid var(--ds-line);border-radius:10px;font-size:13.5px;line-height:1.6}
 @media (max-width:520px){select{width:100%}.controls button{flex:1 1 auto}}
+.lead-link{margin-top:12px;font-size:14px;font-weight:600}

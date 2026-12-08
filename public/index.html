@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#0a0c10">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <title>Market Desk · 한국 주식 분석실</title>
 <link rel="stylesheet" href="/style.css">
 <link rel="stylesheet" href="/desk-menu.css">
@@ -98,6 +99,7 @@
     <div class="desk-head"><div><h2 data-view-heading tabindex="-1" id="universe-title">한국 주식 전체</h2><p id="universe-status" role="status">한국 주식 목록을 확인하는 중이에요.</p></div></div>
     <div class="universe-body"><div class="universe-tools"><label>종목명 또는 코드 <input id="stock-search" type="search" placeholder="삼성전자 또는 005930" autocomplete="off" maxlength="80"></label>
       <button id="retry-stocks" type="button" hidden>목록 다시 불러오기</button></div>
+    <div class="universe-quick" role="group" aria-label="자주 찾는 종목"><span>자주 찾는 종목</span><button type="button" data-quick-search="삼성전자">삼성전자</button><button type="button" data-quick-search="SK하이닉스">SK하이닉스</button><button type="button" data-quick-search="LG에너지솔루션">LG에너지솔루션</button><button type="button" data-quick-search="현대차">현대차</button><button type="button" data-quick-search="NAVER">NAVER</button><button type="button" data-quick-search="카카오">카카오</button></div>
     <details class="universe-scope"><summary>데이터 연결 범위와 공식 자료</summary><ul id="universe-coverage-list"></ul></details>
     <p id="stock-count" aria-live="polite"></p><ul id="stock-matches"></ul><button id="more-stocks" type="button" hidden>더 보기</button></div>
   </section>
@@ -114,6 +116,14 @@
       <div><dt>다음 분석 예정</dt><dd id="next-scan">—</dd></div>
       <div><dt>최근 목표 비중 변경</dt><dd id="last-change">—</dd><p id="last-reason"></p></div>
     </dl>
+    <div class="hurdle" id="hurdle" hidden>
+      <div class="hurdle-head">
+        <img src="assets/hurdle-scale.webp" width="96" height="60" alt="" loading="lazy" decoding="async">
+        <div><h3>비용 문턱</h3><p>변경안마다 예상 이점이 왕복 비용과 안전 여유를 얼마나 넘었는지 적었습니다. 여유가 있다고 수익이 검증된 건 아닙니다.</p></div>
+      </div>
+      <ol id="hurdle-list" class="hurdle-list"></ol>
+      <p class="hurdle-key"><i data-k="cost"></i>왕복 비용 <i data-k="buffer"></i>안전 여유 <i data-k="gross"></i>예상 이점</p>
+    </div>
   </section>
   </div>
   <div class="desk-view" data-desk-view="comparison" hidden>
@@ -152,7 +162,7 @@
     <div class="heading"><div><div class="eyebrow">AGENT NETWORK</div><h2 data-view-heading tabindex="-1">에이전트 연결도</h2></div><span id="flow-state" class="decision"></span></div>
     <div class="flow-board">
       <div id="flow-map" class="flow-map" aria-label="모델 간 분석 전달 경로"></div>
-      <div class="flow-legend"><span>실선 · 입력 또는 검토 전달</span><span>점선 · 선택 단계의 추가 전달 경로</span></div>
+      <div class="flow-legend"><span>실선 · 입력 또는 검토 전달</span><span>점선 · 선택 단계의 추가 전달 경로</span><a href="/agents.html">에이전트 관제(2D·3D)로 크게 보기 →</a></div>
       <div id="flow-details" class="flow-details" aria-live="polite"></div>
     </div>
   </section>

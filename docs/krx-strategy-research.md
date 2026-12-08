@@ -82,3 +82,14 @@ node scripts/krx-strategy-research.mjs --pack 원본.json > 연구용-축약.jso
 python -m pip install quantstats==0.0.86
 python tools/research/check_quantstats.py market-desk-research-summary.json
 ```
+
+
+## 성과 지표·과최적화 탈락 검사·팩터 검증
+
+실험실 결과 아래에 세 패널이 붙습니다. 모두 같은 파일의 공통 종가와 선별 기록으로 이 기기에서 계산하며, 실제 성과나 앞으로의 수익을 뜻하지 않습니다.
+
+- **성과 지표표** ([QuantStats](https://github.com/ranaroussi/quantstats) 산식, 독립 구현): 누적·연환산 수익률, 변동성, 샤프, 소르티노, 최대 낙폭과 최장 낙폭 기간, 칼마, 일간 VaR·CVaR(역사적 5% 꼬리), 상승일 비율, 손익비, 왜도·초과첨도, 첫 바스켓 보유 대비 베타·알파·정보비율·상승/하락 포착률. 종가가 빠진 날은 0%로 채우지 않고 수익률 사슬을 끊어 `누락`으로 셉니다. 같은 수열로 QuantStats 0.0.86과 대조해 샤프·소르티노·낙폭·변동성·상승일 비율·손익비·베타·정보비율·PSR이 일치함을 테스트로 고정했습니다. CVaR은 QuantStats의 정규분포 기준과 달리 역사적 꼬리 평균이고, 왜도·첨도는 모집단 적률이라 소수점 셋째 자리에서 다를 수 있습니다.
+- **과최적화 탈락 검사** ([ai-trading-strategy-agents](https://github.com/roan-maverick/ai-trading-strategy-agents/blob/545c1767c5605ab9bc8cdde696065fae2785a0cc/atsa.example.yaml)의 강건성 관문과 [MIT-trader-skill](https://github.com/roan-maverick/MIT-trader-skill)의 다중 시도 보정을 참고): 모멘텀·편입 수 맞춘 모멘텀·위험 필터를 첫 바스켓 보유와 비교해 ① 기본 비용 차감 후 초과 ② 비용 2배에서도 초과 ③ 5거래일 블록 부호 순열검정 p<0.05 ④ 세 전략을 함께 본 BH 보정 q<0.10 ⑤ 첫 바스켓 대비 초과수익의 시도 수 보정 샤프(DSR, Bailey·López de Prado) ≥95% ⑥ 4개 연속 구간 중 3개 이상 초과를 모두 넘겨야 `탈락 조건 통과`입니다. 관측 40일 미만·공통 종가 누락이면 `판단 보류`입니다. 실험실 밖에서 더 많은 조건을 시험했다면 실제 시도 수가 더 크므로 기준을 더 엄격하게 봐야 합니다.
+- **팩터 검증** ([alphalens-reloaded](https://github.com/stefan-jansen/alphalens-reloaded) 방식, 독립 구현): 63일 모멘텀(현재 선별 점수), 5일 반전, 20일 저변동성, 20일 평균 이격을 매주 신호일 종가로 매기고, 다음 거래일 시가부터 1·5·20거래일 수익률과의 순위 IC, 5분위 평균 수익률, Q5−Q1 차이, 상위 분위 교체율을 계산합니다. 기간 안에 거래정지·기업행사·시세 누락이 있으면 그 종목 결과를 비우고, 표본의 90% 미만이면 그 주를 보류합니다. 앞 절반에서 찾은 방향이 뒤 절반에서도 |t|≥2(겹침 보정)이고 12개 시험 전체 BH q<0.10일 때만 `확인 구간 재현`입니다. 분위 수익률은 비용·세금 전 동일가중 평균이며, 왕복 수수료·슬리피지를 뺀 값을 따로 보여 줍니다.
+
+결과 JSON 받기에는 `tearSheets`, `robustness`, `factorCheck`가 함께 들어갑니다. 이 값들은 선별·체결·원장에 다시 들어가지 않습니다.

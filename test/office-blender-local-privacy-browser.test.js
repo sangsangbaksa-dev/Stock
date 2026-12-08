@@ -11,9 +11,10 @@ const publicOrigin='https://office.test',localOrigin='http://127.0.0.1:4397';
 const url='/office.html?renderer=blender',mesh='/office-blender-model.json',state='/office-state';
 const people='/office-makehuman-people.json';
 const staticNames=['/office.html','/office.css','/office-scene.css','/office-chat.css','/office-terminal.css','/office-research-stack.css','/office-orbit.css','/ds.css','/mobile.css',
+  '/office-command-wall.css','/office-command-wall.js','/assets/icons/clawd.webp','/favicon.svg',
   '/office.js','/office-scene.js','/office-state.js','/office-plan.js','/office-terminal.js','/office-chat.js','/krx-review-roles.js',
   '/office-blender.js','/office-blender-gpu.js','/office-ambience.js','/office-makehuman.js',mesh,people];
-const mime={html:'text/html',js:'text/javascript',css:'text/css',json:'application/json'};
+const mime={html:'text/html',js:'text/javascript',css:'text/css',json:'application/json',webp:'image/webp',svg:'image/svg+xml'};
 const dir=process.env.MARKET_DESK_OFFICE_TEST_PUBLIC
   ?pathToFileURL(resolve(process.env.MARKET_DESK_OFFICE_TEST_PUBLIC)+'/'):new URL('../public/',import.meta.url);
 const secret='SYNTHETIC_TRANSCRIPT_MUST_NOT_APPEAR',role='krx-debate-con';

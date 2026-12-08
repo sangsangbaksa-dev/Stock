@@ -10,9 +10,10 @@ import {pathToFileURL} from 'node:url';
 const driver=process.env.MARKET_DESK_PLAYWRIGHT_MODULE;
 const origin='https://office.test',mesh='/office-blender-model.json';
 const files=new Set(['office.html','office.css','office-scene.css','office-chat.css','office-terminal.css','office-research-stack.css','office-orbit.css','ds.css','mobile.css',
+  'office-command-wall.css','office-command-wall.js','assets/icons/clawd.webp','favicon.svg',
   'office.js','office-scene.js','office-state.js','office-plan.js','office-terminal.js','office-chat.js','krx-review-roles.js',
   'office-blender.js','office-blender-gpu.js','office-ambience.js','office-makehuman.js','office-makehuman-people.json',mesh.slice(1)]);
-const mime={js:'text/javascript',css:'text/css',html:'text/html',json:'application/json'};
+const mime={js:'text/javascript',css:'text/css',html:'text/html',json:'application/json',webp:'image/webp',svg:'image/svg+xml'};
 const publicDir=process.env.MARKET_DESK_OFFICE_TEST_PUBLIC
   ?pathToFileURL(resolve(process.env.MARKET_DESK_OFFICE_TEST_PUBLIC)+'/'):new URL('../public/',import.meta.url);
 const role='krx-debate-con',title='2F / 반대 토론 · 유지안 모니터';
