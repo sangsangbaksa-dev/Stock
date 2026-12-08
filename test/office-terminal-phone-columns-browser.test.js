@@ -20,7 +20,8 @@ test('phone office terminal keeps every KST timestamp inside its own signal colu
       await page.goto('https://office.test/office.html');
       await page.locator('.md-atelier-stage canvas').first().waitFor({state:'visible'});
       await page.getByRole('button',{name:'데모 재생',exact:true}).tap();
-      await page.getByRole('button',{name:'분석 터미널',exact:true}).tap();
+      await page.locator('.office-building-directory summary').tap();
+      await page.locator('#office-view-terminal').tap();
       const time=page.locator('.office-terminal-signals tbody time').first();
       await time.waitFor({state:'visible'});
       const metrics=await time.evaluate(at=>{

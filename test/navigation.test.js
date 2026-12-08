@@ -13,7 +13,14 @@ function fixture(url) {
   const links = names.map(name=>({dataset:{deskRoute:name}, textContent:name,
     setAttribute(name,value){this[name]=value}, removeAttribute(name){delete this[name]},
     hasAttribute(name){return Boolean(this[name])}, closest(selector){return selector==='details.desk-more'?null:this}}));
-  const doc = {title:'Market Desk', querySelectorAll(selector){return selector==='.desk-nav a[data-desk-route]'?links:nodes},
+  const submenus={overview:['overview','latest-decision'],flow:['flow','team'],comparison:['comparison'],
+    guide:['guide','ops','commands','account','human-guide']};
+  const sections=Object.entries(submenus).map(([deskSection,routes])=>({dataset:{deskSection},
+    querySelectorAll(){return routes.map(route=>links.find(l=>l.dataset.deskRoute===route));}}));
+  const primary=links.filter(l=>['overview','universe','portfolio','comparison','flow','guide'].includes(l.dataset.deskRoute))
+    .map(l=>({...l}));
+  const doc = {title:'Market Desk', querySelectorAll(selector){return selector==='.desk-nav a[data-desk-route]'?primary:
+    selector==='[data-desk-section]'?sections:nodes},
     getElementById(id){return id==='desk-main'?{focus(options){focused.push(['main',options])}}:anchors.get(id)},
     addEventListener(type,fn){clicks[type]=fn}};
   const win = {
@@ -29,7 +36,7 @@ function fixture(url) {
     clicks.click({button:0,target:links.find(node=>node.dataset.deskRoute===name),preventDefault(){handled=true},...overrides});
     return handled;
   };
-  return {doc,win,nodes,links,focused,views,events,entries,click,anchors};
+  return {doc,win,nodes,links,focused,views,events,entries,click,anchors,primary,sections};
 }
 const active = nodes => nodes.filter(node=>!node.hidden).map(node=>node.dataset.deskView);
 
@@ -49,11 +56,14 @@ test('separate top menu routes, active indicator, keyboard focus and Back preser
   assert.deepEqual(active(f.nodes),['universe']);
   assert.equal(universeLoads,1);
   assert.equal(f.win.location.href,origin+'/?view=universe');
-  assert.equal(f.links[1]['aria-current'],'page');
+  assert.equal(f.primary[1]['aria-current'],'page');
   assert.equal(f.click('team',{ctrlKey:true}),false);
   assert.equal(f.click('latest-decision'),true);
   assert.deepEqual(active(f.nodes),['latest-decision']);
-  assert.equal(f.links[1]['aria-current'],undefined);
+  assert.deepEqual(f.sections.filter(nav=>!nav.hidden).map(nav=>nav.dataset.deskSection),['overview']);
+  assert.equal(f.primary[0]['aria-current'],'location');
+  assert.equal(f.links.find(l=>l.dataset.deskRoute==='latest-decision')['aria-current'],'page');
+  assert.equal(f.primary[1]['aria-current'],undefined);
   assert.deepEqual(f.focused.at(-1),['latest-decision',{preventScroll:true}]);
   const retained = f.nodes[2]; retained.localImport='retained';
   assert.equal(f.click('guide'),true);
@@ -130,10 +140,13 @@ test('stock list is fetched on first visit only, not on overview',()=>{
   assert.equal(loads,1);
 });
 
-test('dashboard keeps one matching link per view and actual import and guide elements', async()=>{
+test('dashboard keeps every prior direct link in one of seven sections and retains import and guide elements', async()=>{
   const html=await readFile(new URL('../public/index.html',import.meta.url),'utf8');
   const nav=html.match(/<nav class="desk-nav"[^>]*>(.*?)<\/nav>/s)[1];
-  assert.deepEqual([...nav.matchAll(/data-desk-route="([^"]+)"/g)].map(x=>x[1]).sort(),[...names].sort());
+  assert.equal([...nav.matchAll(/<a\b/g)].length,7);
+  const menus=[...html.matchAll(/<nav[^>]*>(.*?)<\/nav>/gs)].map(m=>m[1]).join('');
+  assert.deepEqual([...new Set([...menus.matchAll(/data-desk-route="([^"]+)"/g)].map(m=>m[1]))].sort(),[...names].sort());
+  assert.match(menus,/href="\/research.html">전략 실험실/);
   assert.deepEqual([...html.matchAll(/data-desk-view="([^"]+)"/g)].map(x=>x[1]).sort(),[...names].sort());
   assert.equal((html.match(/id="desktop-file"/g)||[]).length,1);
   assert.equal((html.match(/id="guide-text"/g)||[]).length,1);

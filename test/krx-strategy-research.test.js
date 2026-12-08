@@ -83,10 +83,12 @@ test('the public example is clearly synthetic and its result is deterministic',a
   assert.deepEqual(a,compareKrxResearch(makeKrxResearchDemo()));
 });
 
-test('the local-only lab is linked from both menus and excludes network and form permissions',async()=>{
+test('the strategy category leads from the landing to the offline lab without network or form permissions',async()=>{
   const {readFile}=await import('node:fs/promises');
   const read=name=>readFile(new URL('../public/'+name,import.meta.url),'utf8');
-  for(const file of ['landing.html','index.html']) assert.match(await read(file),/href="\/research\.html">전략 실험실/);
+  assert.match(await read('landing.html'),/href="\/\?view=comparison">전략 연구/);
+  const desk=await read('index.html');
+  assert.match(desk,/<nav[^>]+data-desk-section="comparison"[^>]*>[\s\S]*?href="\/research\.html">전략 실험실[\s\S]*?<\/nav>/);
   const page=await read('research.html');
   assert.match(page,/connect-src 'none'/);
   assert.match(page,/form-action 'none'/);

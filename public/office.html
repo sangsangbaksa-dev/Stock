@@ -23,15 +23,12 @@
   <header class="office-intro">
     <div><p class="office-kicker">MARKET DESK <span aria-hidden="true">/</span> 본사</p>
        <h1>에이전트 사무실</h1>
-       <p>3D에서 걷고, 2D에서 활동을 확인하세요.</p></div>
+       <p>한 사옥에서 업무를 둘러보세요.</p></div>
     <p class="office-badge" id="office-mode" data-mode="waiting">연결 대기</p>
   </header>
   <div class="office-view-bar">
-    <div class="office-view-tabs" role="group" aria-label="에이전트 보기">
+    <div class="office-view-tabs" role="group" aria-label="사옥과 층별 업무 공간">
       <button id="office-view-scene" type="button" aria-pressed="true" aria-controls="office-scene-view">3D 사무실</button>
-      <button id="office-view-plan" type="button" aria-pressed="false" aria-controls="office-plan">2D 배치도</button>
-      <button id="office-view-terminal" type="button" aria-pressed="false" aria-controls="office-terminal">분석 터미널</button>
-      <button id="office-view-stack" type="button" aria-pressed="false" aria-controls="office-stack">리서치 관제</button>
     </div>
     <div class="office-controls" id="office-controls"><button id="office-demo" type="button">데모 재생</button>
           <button id="office-pause" type="button" hidden>일시정지</button><button id="office-demo-exit" type="button" hidden>데모 종료</button><button id="office-live" type="button" hidden>실시간 보기</button></div>
@@ -50,6 +47,10 @@
     </details>
   </div>
   <div class="office-replay" id="office-replay" hidden><span id="office-replay-label"></span><button type="button" id="office-replay-exit">현재로 돌아가기</button></div>
+  <div id="office-facility-return" class="office-facility-return" hidden>
+    <span id="office-facility-room"></span>
+    <button id="office-facility-close" type="button">3D 사옥으로 돌아가기</button>
+  </div>
   <section id="office-plan" class="md-plan" aria-label="2D 사무실 배치도" hidden></section>
   <section id="office-stack" aria-label="리서치 관제" hidden></section>
   <div id="office-terminal" class="office-terminal" role="region" aria-label="분석 터미널" hidden></div>
@@ -58,6 +59,14 @@
       <div class="office-panel-head"><div><p class="office-kicker">공간 안내</p><h2 id="office-floor-title">사옥 둘러보기</h2></div><span class="office-sheet-id">1–3층</span>
       </div>
       <div class="office-scene-wrap" id="office-scene" aria-label="3D 에이전트 좌석과 역할"></div>
+      <details class="office-building-directory">
+        <summary>직접 걷기 어려울 때: 층별 단말 안내</summary>
+        <ol>
+          <li><button id="office-view-plan" type="button" aria-controls="office-plan">1층 로비 안내 열기</button></li>
+          <li><button id="office-view-stack" type="button" aria-controls="office-stack">2층 연구 단말 열기</button></li>
+          <li><button id="office-view-terminal" type="button" aria-controls="office-terminal">3층 분석 단말 열기</button></li>
+        </ol>
+      </details>
       <p class="office-caption office-floor-note">1인칭으로 걸어서 층을 둘러볼 수 있습니다. 인물의 이동은 연출이며 실제 활동은 신호 기록에서 확인하세요.</p>
     </section>
     <aside class="office-panel office-detail" aria-labelledby="office-detail-title">

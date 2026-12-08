@@ -33,8 +33,12 @@ export function startDeskNavigation(doc, win, loadGuide = () => import('./guide.
   loadUniverse = () => import('./universe.js').then(module=>module.startUniverse(doc)),
   activateRuntime = () => null) {
   const panels = new Map([...doc.querySelectorAll('[data-desk-view]')].map(panel=>[panel.dataset.deskView,panel]));
-  const links = [...doc.querySelectorAll('.desk-nav a[data-desk-route]')];
-  if (!panels.has(overview) || !links.length) return;
+  const primary = [...doc.querySelectorAll('.desk-nav a[data-desk-route]')];
+  const sections = [...doc.querySelectorAll('[data-desk-section]')];
+  const secondary = sections.flatMap(nav => [...nav.querySelectorAll('a[data-desk-route]')]);
+  const parent = new Map(sections.flatMap(nav => [...nav.querySelectorAll('a[data-desk-route]')]
+    .map(link => [link.dataset.deskRoute, nav.dataset.deskSection])));
+  if (!panels.has(overview) || !primary.length) return;
   const title = doc.title;
   const scrollPositions = new Map();
   // History stores entry identity only; scroll coordinates never leave this page.
@@ -59,11 +63,17 @@ export function startDeskNavigation(doc, win, loadGuide = () => import('./guide.
     const previous = current;
     current = view;
     for (const [id, panel] of panels) panel.hidden = id !== view;
-    for (const link of links) {
+    const group = parent.get(view) || view;
+    for (const nav of sections) nav.hidden = nav.dataset.deskSection !== group;
+    for (const link of primary) {
+      if (link.dataset.deskRoute === group) link.setAttribute('aria-current', group === view ? 'page' : 'location');
+      else link.removeAttribute('aria-current');
+    }
+    for (const link of secondary) {
       if (link.dataset.deskRoute === view) link.setAttribute('aria-current','page');
       else link.removeAttribute('aria-current');
     }
-    const name = links.find(link=>link.dataset.deskRoute===view)?.textContent.trim();
+    const name = [...secondary, ...primary].find(link=>link.dataset.deskRoute===view)?.textContent.trim();
     doc.title = view === overview || !name ? title : name + ' · Market Desk';
     const appReady=activateRuntime(view);
     // The async graph may mount after even the load event; only restore an
@@ -134,13 +144,8 @@ export function startDeskNavigation(doc, win, loadGuide = () => import('./guide.
     const view = link?.dataset.deskRoute;
     if (!link || !panels.has(view) || link.hasAttribute('download') || link.target && link.target !== '_self') return;
     event.preventDefault();
-    const menu = link.closest('details.desk-more');
-    menu?.removeAttribute('open');
     const url = new URL(win.location.href);
-    if (view === current && !sectionAnchor(url,view)) {
-      menu?.querySelector('summary')?.focus();
-      return;
-    }
+    if (view === current && !sectionAnchor(url,view)) return;
     rememberScroll();
     anchored=false;
     const target = deskViewUrl(url,view);

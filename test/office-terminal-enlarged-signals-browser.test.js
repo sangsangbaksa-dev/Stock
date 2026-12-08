@@ -20,6 +20,7 @@ test('enlarged phone terminal keeps signal time, type, and keyboard filters sepa
       await page.goto('https://office.test/office.html?renderer=canvas');
       await page.locator('#office-demo').tap();
       await page.locator('#office-pause').tap();
+      await page.locator('.office-building-directory summary').tap();
       await page.locator('#office-view-terminal').tap();
       const signal=page.locator('.office-terminal-signals tbody time').first();
       await signal.waitFor();

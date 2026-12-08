@@ -27,10 +27,11 @@ test('keyboard transport hands focus to the next valid destination and never ste
       assert.ok(await floor(1).isDisabled(),'the current landing is not an actionable lift destination');
       assert.ok(await active(floor(2)),'calling the lift on 1F focuses its nearest destination rather than BODY');
       await page.keyboard.press('Enter');
-      const terminalTab=button('분석 터미널');
-      await terminalTab.press('Enter');
+      await page.locator('.office-building-directory summary').press('Enter');
+      await page.locator('#office-view-terminal').press('Enter');
+      const returnButton=page.locator('#office-facility-close');
       await arrives(2);
-      assert.ok(await active(terminalTab),'automatic arrival must not move the terminal focus');
+      assert.ok(await active(returnButton),'automatic arrival must not move the terminal focus');
       await button('3D 사무실').press('Enter');
       await button('사무실로').press('Enter');
 

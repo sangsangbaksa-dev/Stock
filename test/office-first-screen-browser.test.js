@@ -39,10 +39,12 @@ test('the office is visible without scrolling at common desktop and phone sizes'
       assert.ok(await file.isVisible());
       await page.keyboard.press('Enter');
       assert.ok(!await file.isVisible());
-      const terminal=page.getByRole('button',{name:'분석 터미널',exact:true});
+      await page.locator('.office-building-directory summary').click();
+      const terminal=page.locator('#office-view-terminal');
       await terminal.focus();
       await page.keyboard.press('Enter');
-      assert.equal(await terminal.getAttribute('aria-pressed'),'true');
+      assert.ok(await page.locator('#office-terminal').isVisible());
+      assert.ok(await page.locator('#office-facility-close').evaluate(n=>n===document.activeElement));
       const office=page.getByRole('button',{name:'3D 사무실',exact:true});
       await office.focus();
       await page.keyboard.press('Enter');

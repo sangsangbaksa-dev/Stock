@@ -28,8 +28,9 @@ test('3D office: animated lift/stairs, interruption, offscreen arrival without s
       await button('사장 1인칭').click();await button('계단실로').click();assert.ok(await button('계단 내려가기').isDisabled());
       await button('계단 올라가기').click();
       if(!reduce){
-        await button('분석 터미널').click();await arrived(2);
-        assert.equal(await focus(),'office-view-terminal');await button('3D 사무실').click();
+        await page.locator('.office-building-directory summary').click();
+        await page.locator('#office-view-terminal').click();await arrived(2);
+        assert.equal(await focus(),'office-facility-close');await button('3D 사무실').click();
         await page.waitForTimeout(160);assert.equal(await focus(),'office-view-scene');
       }else await arrived(2);
       await button('계단 올라가기').click();if(!reduce)await button('도착층 바로 보기').click();

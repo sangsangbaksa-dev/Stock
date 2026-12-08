@@ -29,7 +29,7 @@ test('closing a local office replay keeps keyboard focus inside the file tools',
       const active=()=>page.evaluate(()=>document.activeElement.id||document.activeElement.tagName);
       // Both views share the file controls. Supply synthetic bytes to the
       // native file input; the OS file dialog itself is outside this test.
-      if(width<500){await page.locator('#office-view-terminal').focus();await page.keyboard.press('Enter');}
+      if(width<500){await page.locator('.office-building-directory summary').click();await page.locator('#office-view-terminal').focus();await page.keyboard.press('Enter');}
       await summary.focus();await page.keyboard.press('Enter');
       await page.keyboard.press('Tab');assert.equal(await active(),'office-file-open');
       const fixture={name:'synthetic.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(replay))};

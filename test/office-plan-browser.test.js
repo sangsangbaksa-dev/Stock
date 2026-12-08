@@ -35,13 +35,16 @@ test('2D atlas shares real role/replay state and never starts the GPU for a plan
       assert.ok(await atlas.locator('.md-plan-wire').isVisible());
       assert.equal(await atlas.locator('.md-plan-source').textContent(),'모의 데모 · 실제 데이터 아님');
       assert.ok(!requests.some(f=>/\.glb$|^api\//.test(f)),'no 3D asset, data fetch or model call on public atlas');
+      await page.locator('#office-facility-close').click();
+      await page.locator('.office-building-directory summary').click();
       await page.locator('#office-view-terminal').click();
       await page.locator('.office-terminal-signals tbody tr button').last().click();
+      await page.locator('#office-facility-close').click();
       await page.locator('#office-view-plan').click();
       assert.equal(await atlas.locator('.md-plan-source').textContent(),'모의 데모 · 시점 보기');
       assert.ok(!(await atlas.locator('.md-plan-wire').isVisible()),'later handoff must not leak into pinned history');
       await page.locator('#office-replay-exit').click();
-      assert.ok(await page.locator('#office-view-plan').evaluate(n=>n===document.activeElement));
+      assert.ok(await page.locator('#office-facility-close').evaluate(n=>n===document.activeElement));
       const at='2026-01-02T01:00:00.000Z';
       const sample={kind:'market-desk-office-replay',version:1,recordedAt:at,events:[
         {role:'evidence-juror',target:'final-judge',kind:'handoff',at:'2026-01-02T00:59:00.000Z',run:'private-sample'},

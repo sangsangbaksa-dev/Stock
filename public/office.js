@@ -19,19 +19,27 @@ export function startOffice(doc,win,{fetcher=win.fetch.bind(win),makeScene=mount
   const orbitPreferences={speed:'fast',paused:false};
   const orbitRoles=visible=>visible?.agents.filter(a=>a.at).sort((a,b)=>Date.parse(b.at)-Date.parse(a.at)).map(a=>({id:a.role,label:officeRole.get(a.role)?.label??a.role,
     status:a.error?'blocked':a.status==='working'?'active':a.status==='talking'?'review':a.status==='stopped'?'complete':'idle'}))??[];
+  let facility=null;
   let view='scene',replaySource=null,rendered={visible:null,run:null},arrival=null;
   const setView=(next,{save=false,focus=false}={})=>{
     view=next;
+    const breadcrumb=el('facility-return'),facilityLabel=el('facility-room');
+    if(breadcrumb)breadcrumb.hidden=next==='scene';
+    if(facilityLabel){
+      const rooms={plan:'1F / 로비 안내',stack:'2F / 리서치 관제',terminal:'3F / 분석 터미널'};
+      facilityLabel.textContent=rooms[next]??'';
+    }
     el('scene-view').hidden=next!=='scene';el('terminal').hidden=next!=='terminal';
     el('plan').hidden=next!=='plan';el('stack').hidden=next!=='stack';
-    for(const key of views)el('view-'+key).setAttribute('aria-pressed',String(key===next));
+    el('view-scene').setAttribute('aria-pressed',String(next==='scene'));
     if(save){
       const url=new URL(win.location.href);
       if(next!=='scene')url.searchParams.set('view',next);
       else if(views.slice(1).includes(url.searchParams.get('view')))url.searchParams.delete('view');
       win.history.replaceState(null,'',url);
     }
-    if(focus)el('view-'+next).focus();
+    if(focus&&next==='scene')el('view-'+next).focus();
+    if(focus&&next!=='scene')el('facility-close')?.focus();
     if(next==='plan'&&!plan&&!planLoading){
       planLoading=true;
       void import('./office-plan.js').then(({mountOfficePlan})=>{
@@ -56,7 +64,9 @@ export function startOffice(doc,win,{fetcher=win.fetch.bind(win),makeScene=mount
         }});render();
       }).catch(()=>{stackLoading=false;el('stack').textContent='리서치 관제 화면을 불러오지 못했습니다.';});
     }
-    if(next==='scene'&&!scene)scene=makeScene(el('scene'),{onSelect:select,onInspect:role=>chat?.openDM(role)});
+    if(next==='scene'&&!scene)scene=makeScene(el('scene'),{onSelect:select,onInspect:role=>chat?.openDM(role),
+      onFacility(room){facility=room;setView(room.view,{save:true,focus:true});}
+    });
     if(rendered.visible)render();
     arrival?.sync();
   };
@@ -66,7 +76,15 @@ export function startOffice(doc,win,{fetcher=win.fetch.bind(win),makeScene=mount
     onOffice(role){setView('scene',{save:true,focus:true});select(role);scene.focusRole?.(role);},
     onEvent(event,source){inspectEvent(event,source);},
   });
-  for(const key of views)el('view-'+key).addEventListener('click',()=>setView(key,{save:true}));
+  function returnToBuilding(){
+    const restore=facility;facility=null;setView('scene',{save:true,focus:true});
+    if(restore)scene?.returnToBuilding?.();
+  }
+  el('facility-close')?.addEventListener('click',returnToBuilding);
+  for(const key of views)el('view-'+key).addEventListener('click',()=>{
+    if(key==='scene'&&view!=='scene')returnToBuilding();
+    else if(key!==view){facility=null;setView(key,{save:true,focus:true});}
+  });
   const chat=el('chat')?mountOfficeChat(el('chat')):null;
   const initial=new URL(win.location.href).searchParams.get('view');
   setView(views.includes(initial)?initial:'scene');
@@ -274,7 +292,7 @@ export function startOffice(doc,win,{fetcher=win.fetch.bind(win),makeScene=mount
   el('pause').addEventListener('click',()=>{render();demoPaused=!demoPaused;render();});
   el('live').addEventListener('click',()=>{if(!loopback||mode!=='file')return;++fileRequest;imported=null;replaySource=null;openMsg('');mode='live';runOverride='';replay=null;render();void refresh();});
   el('run').addEventListener('change',()=>{runOverride=el('run').value;replay=null;render();});
-  el('replay-exit').addEventListener('click',()=>{replay=null;render();const origin=replaySource?.();(origin?.getClientRects().length?origin:el(view==='scene'?'filter':'view-'+view)).focus();replaySource=null;});
+  el('replay-exit').addEventListener('click',()=>{replay=null;render();const origin=replaySource?.();(origin?.getClientRects().length?origin:el(view==='scene'?'filter':'facility-close')).focus();replaySource=null;});
   el('filter').addEventListener('change',render);
   doc.addEventListener('visibilitychange',refresh);
   const ticker=win.setInterval(()=>{if(!doc.hidden)render();},400);
