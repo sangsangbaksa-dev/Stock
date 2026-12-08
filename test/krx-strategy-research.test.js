@@ -225,3 +225,15 @@ test('marks the price-only return basis and does not silently discard explicit d
     assert.throws(()=>packKrxResearch(a),/현금배당 금액 입력은 지원하지 않습니다/);
   }
 });
+
+test('position sizing changes exposure; a missing close never becomes a zero daily return',()=>{
+  const input=fixture(), base=compareKrxResearch(input), half=compareKrxResearch(input,{targetBps:400});
+  assert.equal(half.targetBps,400);
+  assert.ok(half.variants['fixed-1'].meanStockWeightPct<base.variants['fixed-1'].meanStockWeightPct);
+  assert.ok(Number.isFinite(half.variants['fixed-1'].annualSharpe));
+  assert.ok(half.dailyMarks.every(row=>row.equities));
+  for(const q of Object.values(input.sessions[85].quotes))q.close=null;
+  const incomplete=compareKrxResearch(input);
+  assert.equal(incomplete.dailyMarks[85-63].equities,null);
+  assert.equal(incomplete.variants['fixed-1'].annualSharpe,null);
+});

@@ -63,26 +63,17 @@ function drawNetwork(){
     });
     svg.append(svgEl('rect',{x:gx-3,y:gy-3,width:6,height:6,class:'ors-node'}));
   });
-  // Original geometric desk owl: not a third-party logo.
-  const owl=svgEl('g',{transform:'translate(142 113)',class:'ors-owl','shape-rendering':'crispEdges'});
-  const blocks=[
-    ['M4 0h8v4h32V0h8v36h-4v8h-8v6H16v-6H8v-8H4z','#ca814d'],
-    ['M8 6h12v4h16V6h12v16H8z','#e6a268'],
-    ['M9 14h15v3h8v-3h15v15H32v-8h-8v8H9z','#352923'],
-    ['M13 17h8v8h-8zm22 0h8v8h-8z','#ffdd9a'],
-    ['M24 29h8v4h-4v4h-4z','#844329'],
-    ['M16 39h24v4H16z','#a9613e'],
-    ['M14 48h9v3h-9zm19 0h9v3h-9z','#f2ae77'],
-  ];
-  for(const [d,fill] of blocks) owl.append(svgEl('path',{d,fill}));
-  svg.append(owl);
+  const mascot=svgEl('g',{transform:'translate(170 140) scale(3.75 -3.75)','shape-rendering':'crispEdges'});
+  mascot.append(svgEl('path',{d:'M-6 4H6V1H8V-1H6V-3H5V-5H4V-3H2V-5H1V-3H-1V-5H-2V-3H-4V-5H-5V-3H-6V-1H-8V1H-6Z',fill:'#f6ad69'}),
+    svgEl('path',{d:'M-4.5 2.6h1.15V.95h-1.15zM3.35 2.6H4.5V.95H3.35z',fill:'#291d16'}));
+  svg.append(mascot);
   return {svg,select(id){for(const [k,nodes] of points) nodes.forEach(n=>n.classList.toggle('ors-active',k===id));}};
 }
 
 /** A 3D renderer is optional; it receives the stage and current selection. Return an optional
  * disposer (or Promise thereof). The stage emits researchstackselect on further selections.
  * The returned unmount function only removes DOM owned by this instance. */
-export function mountOfficeResearchStack(host, {mount3D} = {}){
+export function mountOfficeResearchStack(host, {mount3D,initialView} = {}){
   if(!host?.append) throw new TypeError('Research Stack requires a host element');
   const root=make('section','root'); root.setAttribute('aria-label','리서치 스택');
   const header=make('header','header'), name=make('div','intro');
@@ -201,6 +192,7 @@ export function mountOfficeResearchStack(host, {mount3D} = {}){
   flat.onclick=()=>setMode('2d');space.onclick=()=>setMode('3d');
   board.append(left,middle,right);root.append(header,board,logWrap,live);host.append(root);
   setSelected(RESEARCH_STACK_REPOS[0],false);lineLog('자료 지도 열림');
+  if(initialView==='3d')void setMode('3d');
   const dispose=()=>{if(disposed)return;disposed=true;gen++;reset3D();root.remove();};
   dispose.dispose=dispose;
   dispose.update=({modeLabel='',events=[]}={})=>{

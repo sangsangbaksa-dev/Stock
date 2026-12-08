@@ -47,7 +47,7 @@ export function startOffice(doc,win,{fetcher=win.fetch.bind(win),makeScene=mount
       void import('./office-research-stack.js').then(({mountOfficeResearchStack})=>{
         if(disposed)return;
         el('stack').replaceChildren();
-        stack=mountOfficeResearchStack(el('stack'),{async mount3D(host){
+        stack=mountOfficeResearchStack(el('stack'),{initialView:new URL(win.location.href).searchParams.get('visual'),async mount3D(host){
           const {mountOfficeOrbit}=await import('./office-orbit.js');
           if(disposed||!host.isConnected)return;
           const instance=mountOfficeOrbit(host,{win,preferences:orbitPreferences});
