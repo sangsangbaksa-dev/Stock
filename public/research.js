@@ -1,5 +1,6 @@
 import {makeKrxResearchDemo} from './krx-research-demo.js';
 import {krxResearchFileLimit} from './krx-research-format.js';
+import {renderResearchQuant} from './research-quant.js';
 
 const e=id=>document.getElementById(id);
 const demo=e('research-demo'), file=e('research-file'), cancel=e('research-cancel'), status=e('research-status');
@@ -39,7 +40,8 @@ function announce(text,failed=false){
 function render(result){
   const {status:state,returnBasis,holdout,variants,rounds,paired,monthly,weeklyRankIC,weeklyRankSummary,limitations,initialKrw,targetBps,dailyMarks}=result;
   // Export evaluation metrics and daily marks. Do not include the operator-provided source or file metadata.
-  currentReport={format:'market-desk-research-summary-v1',status:state,returnBasis,holdout,variants,rounds,paired,monthly,weeklyRankIC,weeklyRankSummary,limitations,initialKrw,targetBps,dailyMarks};
+  currentReport={format:'market-desk-research-summary-v1',status:state,returnBasis,holdout,variants,rounds,paired,monthly,weeklyRankIC,weeklyRankSummary,limitations,initialKrw,targetBps,dailyMarks,
+    tearSheets:result.tearSheets,robustness:result.robustness,factorCheck:result.factorCheck};
   const label=state==='synthetic-only'?'가상 자료 · 실적 아님':state==='incomplete'?'비교 자료 불완전 · 실제 성과 판단 불가':'과거 입력 · 원본/성과 독립 미검증';
   e('research-sample').textContent=label+' | '+holdout.start+' ~ '+holdout.end+' · 종목당 목표 '+(targetBps/100)+'%';
   e('research-coverage').textContent='공통 종가 '+holdout.commonFrames+' / '+holdout.sessions+
@@ -112,6 +114,7 @@ function render(result){
     append(list,'li',signalDate+' 신호 → '+outcomeDate+' 평가 · '+eligible+' → '+scorable+' → '+observed+'종목 · '+
       (ic===null?'보류: '+reasons.map(r=>why[r]).join(', '):'순위 상관 '+ic.toFixed(3)));
   }
+  renderResearchQuant(result,output);
   output.hidden=false;
 }
 function stop(){
