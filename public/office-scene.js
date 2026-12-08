@@ -207,6 +207,50 @@ function avatar(out,s,index,status,elapsed,animate,handwalk=0,cosmetic=null){
   if(working)workingMonitor(out,s,actionTime,animate);
   return {x,y:y+1.95,z};
 }
+// 클로드 직원: 주황색 상자 몸통, 검은 눈 두 개, 양옆 돌기, 짧은 다리 네 개.
+// 상태는 자리에서의 자세와 움직임으로만 보여 주며, 성과 지표를 흉내 내지 않는다.
+const clawdBody='#e8825a',clawdLeg='#cf6c45',clawdEye='#17191c';
+function turnFaces(out,from,cx,cz,yaw){
+  if(!yaw)return;
+  const c=Math.cos(yaw),d=Math.sin(yaw);
+  const spin=(v,n)=>{const dx=v[0]-(n?0:cx),dz=v[2]-(n?0:cz);return [dx*c-dz*d+(n?0:cx),v[1],dx*d+dz*c+(n?0:cz)];};
+  for(let j=from;j<out.length;j++){const f=out[j];f.vertices=f.vertices.map(v=>spin(v,false));f.center=spin(f.center,false);f.normal=spin(f.normal,true);}
+}
+function clawdFigure(out,x,z,{seated=false,yaw=0,gait=0,bob=0,lean=0,blink=false}={}){
+  const S=1.3,start=out.length,legH=(seated?.2:.2)*S,base=seated?.67:0,yb=base+legH+bob;
+  const W=.62*S,H=.42*S,D=.40*S;
+  for(const [i,lx] of [-.22,-.075,.075,.22].entries()){
+    const lift=gait?Math.max(0,(i%2?1:-1)*gait)*.06:0,step=gait?(i%2?1:-1)*gait*.05:0;
+    box(out,x+lx*S,base+lift,z+step,.075*S,legH+bob-lift+.01,.075*S,clawdLeg);
+  }
+  box(out,x,yb,z+lean,W,H,D,clawdBody);
+  for(const sx of [-1,1])box(out,x+sx*(W/2+.05*S),yb+.1*S,z+lean,.10*S,.10*S,.16*S,clawdBody);
+  const eyeH=(blink?.018:.11)*S;
+  for(const sx of [-1,1])box(out,x+sx*.13*S,yb+(.2+(blink?.045:0))*S,z+lean-D/2-.006,.05*S,eyeH,.012,clawdEye);
+  turnFaces(out,start,x,z,yaw);
+  return {x,y:yb+H+.18,z};
+}
+function clawd(out,s,index,status,elapsed,animate,handwalk=0,cosmetic=null){
+  const working=status==='working',talking=status==='talking',walking=status==='walking';
+  const t=animate?Math.max(0,elapsed):0;
+  const travel=walking?(animate?1-clamp(elapsed/1250,0,1):0):handwalk;
+  const x=s.x+travel*.84,z=s.z+.85+travel*1.16,moving=animate&&travel>.02;
+  const gait=moving?Math.sin(t*.02):0;
+  const bob=working&&animate?Math.abs(Math.sin(t*.012+index))*.02:talking&&animate?Math.abs(Math.sin(t*.008))*.06:moving?Math.abs(gait)*.03:(cosmetic?.liftY??0)*.5;
+  const lean=working?-.05:0,blink=animate&&((t+index*900)%4200)<140;
+  const pos=clawdFigure(out,x,z,{seated:!moving&&!talking,yaw:(cosmetic?.headYaw??0)*.6,gait,bob,lean,blink});
+  if(working)workingMonitor(out,s,t,animate);
+  return pos;
+}
+// 층마다 통로를 오가는 클로드 두 명. 장식용이며 에이전트 상태와 무관하다.
+const roamers=[{z:-.25,from:-6.1,to:3.5,speed:.00042,phase:0},{z:-.55,from:-5.6,to:3.2,speed:.00031,phase:.55}];
+function roamingClawds(out,floor,at,animate){
+  for(const [i,r] of roamers.entries()){
+    const u=animate?((at*r.speed+r.phase+floor*.29)%2+2)%2:.4+i*.7,back=u>1,k=back?2-u:u;
+    const ease=k*k*(3-2*k),x=r.from+(r.to-r.from)*ease,gait=animate?Math.sin(at*.02+i*1.7):0;
+    clawdFigure(out,x,r.z,{yaw:back?-Math.PI/2:Math.PI/2,gait,bob:Math.abs(gait)*.03});
+  }
+}
 // Three cutaway storeys. The overview uses an exploded section; first person is
 // perspective clipped on the near plane, not an enlarged orthographic image.
 const levelStep=5.0;
@@ -909,16 +953,12 @@ export function mountOfficeScene(host,{onSelect,onInspect,onFacility}={}){
     for(const {i,s,status,age,event,pose} of workers){
       const travel=event?Math.sin(Math.PI*handAge/1800)*.9:0;
       let pos=null;
-      if(people){
-        const count=faces.length;
-        try{
-          pos=people.poseActor(faces,{x:s.x,z:s.z+.85,index:i,status,elapsed:Math.max(0,age),motion:motion||!!pose,travel,cosmetic:pose});
-          if(!pos||![pos.x,pos.y,pos.z].every(Number.isFinite))throw Error('invalid role anchor');
-          if(status==='working')workingMonitor(faces,s,Math.max(0,age),motion);
-        }catch{faces.length=count;people=null;figureCache.clear();stage.dataset.people='basic';pos=null;schedule();}
-      }
-      points.push({s,status,pos:pos??avatar(faces,s,i,status,Math.max(0,age),motion,travel,pose)});
+      // 사람 모형 대신 클로드 직원을 그린다. 사람 모형 자산은 로딩 상태 표시에만 남는다.
+      pos=clawd(faces,s,i,status,Math.max(0,age),motion||!!pose,travel,pose);
+      points.push({s,status,pos});
     }
+    // 통로를 오가는 장식용 클로드는 사장 1인칭에서만 움직인다. 다른 보기는 정지 화면을 유지한다.
+    roamingClawds(faces,id,at,motion&&walk);if(motion&&walk)anim=true;
     data={key,faces,points,anim};figureCache.set(id,data);return data;
   }
   const remembered=new Map([[1,'session']]);
@@ -1272,9 +1312,10 @@ export function mountOfficeScene(host,{onSelect,onInspect,onFacility}={}){
           if(motion&&(status==='working'||status==='talking'||(status==='walking'&&elapsed<1300)))anim=true;
           const travel=transient&&hand.from===s.key&&!['stopped','stale','working'].includes(status)?Math.sin(Math.PI*handAge/1800)*.90:0;
           if(transient&&hand.from===s.key&&!['stopped','stale','working'].includes(status))anim=true;
-          const pos=avatar(people,s,i,status,elapsed,motion,travel);
+          const pos=clawd(people,s,i,status,elapsed,motion,travel);
           addPick(s,pos,status,level.y);
         }
+        roamingClawds(people,level.id,at,motion&&walk);if(motion&&walk)anim=true;
         mergePaint(ctx,level.props,surfaces(people,camera,level.y));
       }
     }
