@@ -206,7 +206,7 @@ const ruleText={
   'cost-stress':'비용 2배에서도 첫 바스켓 보유보다 높음',
   'sign-flip':'블록 부호 순열검정 p < 0.05',
   'fdr':'여러 전략을 함께 본 BH 보정 q < 0.10',
-  'deflated-sharpe':'시도 수 보정 샤프(DSR) 확률 ≥ 95%',
+  'deflated-sharpe':'초과수익의 시도 수 보정 샤프(DSR) ≥ 95%',
   'walk-forward':'4개 연속 구간 중 3개 이상 초과수익',
 };
 export const robustnessRuleText=ruleText;
@@ -223,7 +223,8 @@ export function robustnessGate(dailyMarks,initialKrw,{strategies=['momentum','ma
     const growth=a=>a.reduce((g,r)=>g*(1+r),1)-1;
     const net1=p1.length?growth(p1.map(p=>p[0]))-growth(p1.map(p=>p[1])):null;
     const net2=p2.length?growth(p2.map(p=>p[0]))-growth(p2.map(p=>p[1])):null;
-    const rs=s1.returns.map(x=>x.r);
+    // DSR is judged on the excess series: beating buy-and-hold is the claim under test.
+    const rs=excess;
     return {id,observations:excess.length,gaps:s1.gaps+base1.gaps,net1,net2,excess,rs,
       pValue:signFlipPValue(excess),walk:walkForward(excess)};
   });

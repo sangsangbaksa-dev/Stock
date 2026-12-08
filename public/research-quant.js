@@ -46,7 +46,7 @@ function renderGate(rows){
       li.append(el('span','rq-val ds-num',v));list.append(li);
     }
     card.append(list);
-    if(row.deflated)card.append(el('p','rq-note','시도 '+row.deflated.trials+'개 기준, 운으로 나올 수 있는 최고 연율 샤프 ≈ '+f(row.deflated.thresholdAnnual)));
+    if(row.deflated)card.append(el('p','rq-note','시도 '+row.deflated.trials+'개 기준, 운으로 나올 수 있는 최고 초과수익 연율 샤프 ≈ '+f(row.deflated.thresholdAnnual)));
     grid.append(card);
   }
   s.append(grid);
@@ -166,7 +166,14 @@ function renderFactors(fc){
   return s;
 }
 
+// The stylesheet is attached here so research.html stays untouched by this feature.
+function ensureStyles(){
+  if(document.querySelector('link[data-research-quant]'))return;
+  const link=document.createElement('link');link.rel='stylesheet';link.dataset.researchQuant='';
+  link.href=new URL('./research-quant.css',import.meta.url).href;document.head.append(link);
+}
 export function renderResearchQuant(result,host){
+  ensureStyles();
   let root=host.querySelector('#research-quant');
   if(!root){root=el('div','rq-root');root.id='research-quant';host.append(root);}
   root.replaceChildren();

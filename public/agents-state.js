@@ -28,8 +28,8 @@ const layout={
   'evidence-juror':{team:'jury',short:'증거',angle:112,radius:5.4,height:1.3,col:4,row:0},
   'risk-juror':{team:'jury',short:'위험',angle:138,radius:5.4,height:1.3,col:4,row:1},
   'countercase-juror':{team:'jury',short:'반론',angle:164,radius:5.4,height:1.3,col:4,row:2},
-  'final-judge':{team:'judge',short:'최종',angle:206,radius:3.9,height:1.0,col:5,row:1},
-  'kr:validate':{team:'check',short:'검산',angle:240,radius:3.3,height:0.7,col:6,row:1},
+  'final-judge':{team:'judge',short:'최종',angle:222,radius:4.6,height:1.0,col:5,row:1},
+  'kr:validate':{team:'check',short:'검산',angle:252,radius:3.6,height:0.7,col:6,row:1},
   'closing-reporter':{team:'report',short:'보고',angle:280,radius:4.4,height:0.9,col:7,row:1},
   'krx-urgent-risk':{team:'urgent',short:'긴급 위험',angle:318,radius:5.6,height:1.2,col:3,row:3},
 };

@@ -124,6 +124,25 @@ in vec3 aPos;in vec4 aColor;uniform mat4 uVP;out vec4 vColor;void main(){vColor=
 const LINE_FS=`#version 300 es
 precision highp float;in vec4 vColor;out vec4 o;void main(){o=vec4(vColor.rgb*vColor.a,1.);}`;
 
+const QUAD_VS=`#version 300 es
+in vec2 aPos;out vec2 vUv;void main(){vUv=aPos*.5+.5;gl_Position=vec4(aPos,0.,1.);}`;
+const BRIGHT_FS=`#version 300 es
+precision highp float;in vec2 vUv;uniform sampler2D uTex;out vec4 o;
+void main(){vec3 c=texture(uTex,vUv).rgb;float l=max(c.r,max(c.g,c.b));o=vec4(c*smoothstep(.42,.95,l),1.);}`;
+const BLUR_FS=`#version 300 es
+precision highp float;in vec2 vUv;uniform sampler2D uTex;uniform vec2 uDir;out vec4 o;
+void main(){vec3 c=texture(uTex,vUv).rgb*.227;
+c+=texture(uTex,vUv+uDir*1.385).rgb*.316;c+=texture(uTex,vUv-uDir*1.385).rgb*.316;
+c+=texture(uTex,vUv+uDir*3.231).rgb*.07;c+=texture(uTex,vUv-uDir*3.231).rgb*.07;o=vec4(c,1.);}`;
+const COMPOSITE_FS=`#version 300 es
+precision highp float;in vec2 vUv;uniform sampler2D uScene,uBloom;uniform float uTime,uBloomK;out vec4 o;
+float hash(vec2 p){return fract(sin(dot(p,vec2(12.9898,78.233)))*43758.5453);}
+void main(){vec2 d=vUv-.5;float r=dot(d,d);
+vec3 c=vec3(texture(uScene,vUv-d*.004).r,texture(uScene,vUv).g,texture(uScene,vUv+d*.004).b);
+vec3 b=texture(uBloom,vUv).rgb;c+=b*uBloomK;
+c=c/(1.+c*.18);c*=1.-r*.9;c+=(hash(vUv*vec2(1733.,977.)+uTime)-.5)*.018;
+o=vec4(c,1.);}`;
+
 function program(gl,vs,fs){
   const p=gl.createProgram();
   for(const [type,src] of [[gl.VERTEX_SHADER,vs],[gl.FRAGMENT_SHADER,fs]]){
@@ -156,6 +175,8 @@ export function createAgentScene(canvas,{labels,onSelect,reducedMotion=false}={}
     mesh=program(gl,MESH_VS,MESH_FS);floor=program(gl,FLOOR_VS,FLOOR_FS);
     sprite=program(gl,SPRITE_VS,SPRITE_FS);disc=program(gl,DISC_VS,DISC_FS);lines=program(gl,LINE_VS,LINE_FS);
   }catch{return null;}
+  let post=null;
+  try{post={bright:program(gl,QUAD_VS,BRIGHT_FS),blur:program(gl,QUAD_VS,BLUR_FS),comp:program(gl,QUAD_VS,COMPOSITE_FS)};}catch{post=null;}
 
   const buffer=(data,usage=gl.STATIC_DRAW)=>{const b=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,b);gl.bufferData(gl.ARRAY_BUFFER,data,usage);return b;};
   function meshVao(data){
@@ -168,6 +189,48 @@ export function createAgentScene(canvas,{labels,onSelect,reducedMotion=false}={}
 
   const floorVao=gl.createVertexArray();gl.bindVertexArray(floorVao);buffer(new Float32Array([-1,-1,1,-1,-1,1,1,1]));
   gl.enableVertexAttribArray(floor.a('aPos'));gl.vertexAttribPointer(floor.a('aPos'),2,gl.FLOAT,false,0,0);
+
+  // Post-processing: MSAA scene -> resolve -> bright pass -> blur ping-pong -> composite.
+  const quadVao=gl.createVertexArray();gl.bindVertexArray(quadVao);buffer(new Float32Array([-1,-1,1,-1,-1,1,1,1]));
+  if(post)for(const k of ['bright','blur','comp']){const a=post[k].a('aPos');gl.enableVertexAttribArray(a);gl.vertexAttribPointer(a,2,gl.FLOAT,false,0,0);}
+  const samples=Math.min(4,gl.getParameter(gl.MAX_SAMPLES)||0);
+  let targets=null;
+  function texture(w,h){const t=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,t);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA8,w,h,0,gl.RGBA,gl.UNSIGNED_BYTE,null);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);return t;}
+  function fboFor(tex){const f=gl.createFramebuffer();gl.bindFramebuffer(gl.FRAMEBUFFER,f);gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,tex,0);return f;}
+  function buildTargets(w,h){
+    if(!post)return null;
+    if(targets){for(const x of targets.textures)gl.deleteTexture(x);for(const x of targets.fbos)gl.deleteFramebuffer(x);for(const x of targets.rbs)gl.deleteRenderbuffer(x);}
+    const msaa=gl.createFramebuffer(),color=gl.createRenderbuffer(),depth=gl.createRenderbuffer();
+    gl.bindRenderbuffer(gl.RENDERBUFFER,color);gl.renderbufferStorageMultisample(gl.RENDERBUFFER,samples,gl.RGBA8,w,h);
+    gl.bindRenderbuffer(gl.RENDERBUFFER,depth);gl.renderbufferStorageMultisample(gl.RENDERBUFFER,samples,gl.DEPTH_COMPONENT24,w,h);
+    gl.bindFramebuffer(gl.FRAMEBUFFER,msaa);gl.framebufferRenderbuffer(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.RENDERBUFFER,color);
+    gl.framebufferRenderbuffer(gl.FRAMEBUFFER,gl.DEPTH_ATTACHMENT,gl.RENDERBUFFER,depth);
+    const ok1=gl.checkFramebufferStatus(gl.FRAMEBUFFER)===gl.FRAMEBUFFER_COMPLETE;
+    const hw=Math.max(1,w>>1),hh=Math.max(1,h>>1);
+    const sceneTex=texture(w,h),a=texture(hw,hh),b=texture(hw,hh);
+    const sceneFbo=fboFor(sceneTex),aFbo=fboFor(a),bFbo=fboFor(b);
+    const ok2=gl.checkFramebufferStatus(gl.FRAMEBUFFER)===gl.FRAMEBUFFER_COMPLETE;
+    gl.bindFramebuffer(gl.FRAMEBUFFER,null);
+    const t={msaa,sceneTex,sceneFbo,a,b,aFbo,bFbo,w,h,hw,hh,textures:[sceneTex,a,b],fbos:[msaa,sceneFbo,aFbo,bFbo],rbs:[color,depth]};
+    if(!ok1||!ok2){post=null;return null;}
+    return t;
+  }
+  function pass(prog,fbo,w,h,bind){gl.bindFramebuffer(gl.FRAMEBUFFER,fbo);gl.viewport(0,0,w,h);gl.useProgram(prog.p);bind(prog);gl.bindVertexArray(quadVao);gl.drawArrays(gl.TRIANGLE_STRIP,0,4);}
+  function tex(prog,name,unit,t){gl.activeTexture(gl.TEXTURE0+unit);gl.bindTexture(gl.TEXTURE_2D,t);gl.uniform1i(prog.u[name],unit);}
+  function finishPost(){
+    const t=targets;
+    gl.disable(gl.DEPTH_TEST);gl.disable(gl.BLEND);
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER,t.msaa);gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER,t.sceneFbo);
+    gl.blitFramebuffer(0,0,t.w,t.h,0,0,t.w,t.h,gl.COLOR_BUFFER_BIT,gl.LINEAR);
+    pass(post.bright,t.aFbo,t.hw,t.hh,p=>tex(p,'uTex',0,t.sceneTex));
+    for(const scale of [1,2.2]){
+      pass(post.blur,t.bFbo,t.hw,t.hh,p=>{tex(p,'uTex',0,t.a);gl.uniform2f(p.u.uDir,scale/t.hw,0);});
+      pass(post.blur,t.aFbo,t.hw,t.hh,p=>{tex(p,'uTex',0,t.b);gl.uniform2f(p.u.uDir,0,scale/t.hh);});
+    }
+    pass(post.comp,null,t.w,t.h,p=>{tex(p,'uScene',0,t.sceneTex);tex(p,'uBloom',1,t.a);gl.uniform1f(p.u.uTime,time%10);gl.uniform1f(p.u.uBloomK,1.15);});
+  }
 
   // Instanced quads (sprites + ground discs) share one corner buffer.
   const corners=new Float32Array([-1,-1,1,-1,-1,1,1,1]);
@@ -202,7 +265,7 @@ export function createAgentScene(canvas,{labels,onSelect,reducedMotion=false}={}
     const cap=Math.sqrt(2400000/Math.max(1,r.width*r.height*dpr*dpr));
     const scale=dpr*Math.min(1,cap);
     width=Math.max(1,Math.round(r.width*scale));height=Math.max(1,Math.round(r.height*scale));
-    if(canvas.width!==width||canvas.height!==height){canvas.width=width;canvas.height=height;}
+    if(canvas.width!==width||canvas.height!==height||!targets&&post){canvas.width=width;canvas.height=height;targets=buildTargets(width,height);}
   }
   const ro=new ResizeObserver(resize);ro.observe(canvas);resize();
 
@@ -279,15 +342,17 @@ export function createAgentScene(canvas,{labels,onSelect,reducedMotion=false}={}
     if(cam.auto)cam.yaw+=dt*0.07;
     for(let i=0;i<3;i++)cam.target[i]=lerp(cam.target[i],cam.goal[i],1-Math.exp(-dt*3));
     const cp=Math.cos(cam.pitch),sp=Math.sin(cam.pitch);
-    eye=[cam.target[0]+Math.cos(cam.yaw)*cp*cam.dist,cam.target[1]+sp*cam.dist,cam.target[2]+Math.sin(cam.yaw)*cp*cam.dist];
+    // Narrow (portrait) viewports pull the camera back so the whole ring fits.
+    const dist=cam.dist*Math.max(1,Math.pow(1.45/(width/height),0.75));
+    eye=[cam.target[0]+Math.cos(cam.yaw)*cp*dist,cam.target[1]+sp*dist,cam.target[2]+Math.sin(cam.yaw)*cp*dist];
     const view=lookAt(eye,cam.target),proj=perspective(0.82,width/height,0.1,120);
     vp=mul(proj,view);
     const right=[view[0],view[4],view[8]],upv=[view[1],view[5],view[9]];
 
-    gl.viewport(0,0,width,height);gl.clearColor(0.027,0.039,0.055,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+    gl.bindFramebuffer(gl.FRAMEBUFFER,targets?.msaa??null);gl.viewport(0,0,width,height);gl.clearColor(0.027,0.039,0.055,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
 
     // floor
-    gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);gl.depthMask(false);gl.disable(gl.DEPTH_TEST);
+    gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE);gl.depthMask(false);gl.disable(gl.DEPTH_TEST);
     gl.useProgram(floor.p);gl.uniformMatrix4fv(floor.u.uVP,false,vp);gl.uniform1f(floor.u.uSize,18);gl.uniform1f(floor.u.uTime,time);
     gl.bindVertexArray(floorVao);gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
 
@@ -354,7 +419,7 @@ export function createAgentScene(canvas,{labels,onSelect,reducedMotion=false}={}
       const err=s.status==='error'&&Math.sin(time*12)>0;
       gl.uniformMatrix4fv(mesh.u.uModel,false,model([s.pos[0],s.y,s.pos[2]],[k,k,k],s.spin,isCore?time*0.3:0));
       gl.uniform3fv(mesh.u.uColor,err?[1,0.3,0.35]:isCore?[1,0.86,0.58]:s.rgb);
-      gl.uniform1f(mesh.u.uGlow,s.glow);
+      gl.uniform1f(mesh.u.uGlow,isCore?s.glow*0.45:s.glow);
       gl.bindVertexArray(m.vao);gl.drawArrays(gl.TRIANGLES,0,m.count);
     }
 
@@ -363,7 +428,7 @@ export function createAgentScene(canvas,{labels,onSelect,reducedMotion=false}={}
     for(const s of stations){
       const isCore=s.id==='krx-review-coordinator';
       const pulse=s.status==='working'?0.5+0.5*Math.sin(time*6+s.angle):0.6;
-      sprites.push([s.pos[0],s.y+0.15,s.pos[2]],(isCore?3.2:1.7)*(0.6+s.glow*0.6),isCore?[1,0.8,0.5]:s.rgb,0.18+s.glow*0.55*pulse+(s.id===selected?0.35:0));
+      sprites.push([s.pos[0],s.y+0.15,s.pos[2]],(isCore?2.4:1.7)*(0.6+s.glow*0.6),isCore?[1,0.72,0.4]:s.rgb,(isCore?0.1+s.glow*0.25:0.18+s.glow*0.55*pulse)+(s.id===selected?0.25:0));
       if(s.status==='working'){
         for(let k=0;k<3;k++){const a=time*2.2+k*TAU/3;
           sprites.push([s.pos[0]+Math.cos(a)*0.95,s.y+Math.sin(a*1.3)*0.25,s.pos[2]+Math.sin(a)*0.95],0.22,s.rgb,0.9);}
@@ -395,18 +460,32 @@ export function createAgentScene(canvas,{labels,onSelect,reducedMotion=false}={}
     gl.bindVertexArray(sprites.vao);gl.bindBuffer(gl.ARRAY_BUFFER,sprites.buf);gl.bufferSubData(gl.ARRAY_BUFFER,0,sprites.data,0,sprites.count*8);
     gl.drawArraysInstanced(gl.TRIANGLE_STRIP,0,4,sprites.count);
     gl.depthMask(true);
+    if(targets&&post)finishPost();
 
-    // labels
+    // labels: project, then nudge overlapping chips upward (nearest keep their place)
+    const placed=[],items=[];
     for(const s of stations){
       const node=labelNodes.get(s.id);if(!node)continue;
-      const p=project([s.pos[0],s.y+(s.id==='krx-review-coordinator'?1.6:1.05),s.pos[2]]);
+      const p=project([s.pos[0],s.id==='krx-review-coordinator'?-0.15:s.y+1.05,s.pos[2]]);
       if(!p){node.n.hidden=true;continue;}
+      node.w=node.w||node.n.offsetWidth||64;node.h=node.h||node.n.offsetHeight||24;
+      items.push({s,node,p});
+    }
+    items.sort((a,b)=>a.p.depth-b.p.depth);
+    for(const {s,node,p} of items){
+      let x=p.x,y=p.y;const w=node.w,h=node.h;
+      for(let k=0;k<6;k++){
+        const hit=placed.find(r=>Math.abs(r.x-x)<(r.w+w)/2+4&&Math.abs(r.y-y)<(r.h+h)/2+2);
+        if(!hit)break;
+        y=hit.y-(hit.h+h)/2-3;
+      }
+      placed.push({x,y,w,h});
       node.n.hidden=false;
-      node.n.style.transform=`translate(${p.x.toFixed(1)}px,${p.y.toFixed(1)}px) translate(-50%,-100%)`;
+      node.n.style.transform=`translate(${x.toFixed(1)}px,${y.toFixed(1)}px) translate(-50%,-100%)`;
       node.n.style.opacity=String(clamp(1.35-p.depth/34,0.35,1));
       node.n.dataset.status=s.status;node.n.toggleAttribute('data-selected',s.id===selected);
       const text=s.status==='idle'?'':s.status==='working'?'작업':s.status==='active'?'진행':s.status==='done'?'완료':s.status==='waiting'?'대기':'오류';
-      if(node.st.textContent!==text)node.st.textContent=text;
+      if(node.st.textContent!==text){node.st.textContent=text;node.w=0;}
     }
   }
   raf=requestAnimationFrame(frame);
