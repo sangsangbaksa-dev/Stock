@@ -2,6 +2,18 @@
 
 2026년 12월 8일 KST 검토. 아래는 검토한 시점의 Git 리비전을 고정한 목록이다. **기존 방식과 일치**는 Market Desk가 이미 독립적으로 쓰던 개념이다. **모의 손익 검산**과 **별도 진단**은 이번 변경 기준이며, 나머지는 참고 또는 연결 제외다. 자료실을 열어도 외부 서비스, 모델 또는 거래소를 호출하지 않는다. 외부 코드, 가격, 강의, 모델 가중치와 영상 자산을 번들에 싣지 않았다. 라이선스 표시는 소프트웨어 또는 명시된 자료에 한한다.
 
+### 2026년 12월 9일 KST 추가 반영
+
+20개 저장소를 다시 내려받아 확인했다. 18개는 HEAD가 아래 고정 리비전과 같았다. FinRobot은 12월 8일 주식 뉴스 검색 기능(bfb851a)이, ib_async는 내부 이름 정리(1d097e7)가 추가됐지만 아래 판단을 바꾸지 않는다. 코드는 복사하지 않고 공개된 산식과 절차만 독립 구현했다.
+
+| 원본 | 새로 반영한 것 | 위치 |
+|---|---|---|
+| quantstats | 성과 지표표(CAGR·소르티노·칼마·VaR/CVaR·베타·정보비율 등), QuantStats 0.0.86과 수치 대조 테스트 | [krx-quant-stats.js](../public/krx-quant-stats.js) |
+| ai-trading-strategy-agents · MIT-trader-skill · machine-learning-for-trading | DSR·블록 부호 순열검정·워크포워드·BH 보정·비용 2배를 묶은 과최적화 탈락 검사 | [krx-quant-stats.js](../public/krx-quant-stats.js) |
+| alphalens-reloaded | 4개 팩터 × 1·5·20거래일 순위 IC, 5분위 수익률, Q5−Q1, 교체율, 탐색/확인 분할 | [krx-factor-check.js](../public/krx-factor-check.js) |
+| TradingAgents · ai-hedge-fund · FinRobot · Vibe-Trading | 분석→토론→위험→판단 흐름을 이 데스크 역할로 다시 그린 에이전트 관제(3D 궤도·2D 관제도·타임라인) | [agents.html](../public/agents.html) |
+| 나머지 (timesfm, edgartools, ta-lib, backtesting.py, AI Agent Lens, Mathematical Indicator, dexter, FinRL-X, QuantConnect MCP, hyperliquid, ib_async) | 기존 판단 유지. 예측 모델·미국 공시·주문 연결은 이번에도 붙이지 않음. 국내 공시는 OpenDART 경로 유지 | 아래 각 항목 |
+
 ### 이번 대조에서 확인한 점
 
 X의 단축 링크 20개를 각각 따라가서 목적지와 고정 리비전의 원문을 대조했다. 19개는 확인 당시 기본 브랜치 HEAD와 일치했다. ib_async는 HEAD가 바뀌었지만 아래에 인용한 테스트 파일의 내용은 이전 리비전과 같았다. 저장소 인기도와 데모 영상은 국내 운용 수익률의 근거로 쓰지 않았다.
