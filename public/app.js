@@ -55,7 +55,9 @@ function render() {
   get('pnl').textContent=hasEquity?(pnl>0?'+':'')+money.format(pnl):'—';
   get('return').textContent=hasEquity?pct(pnl/capital*100):'—';
   get('drawdown').textContent=hasEquity&&Number.isFinite(account.drawdown)?display(account.drawdown*100)+'%':'—';
-  for (const id of ['pnl','return']) get(id).className=hasEquity?(pnl>=0?'up':'down'):'';
+  for (const id of ['pnl','return']) get(id).className=hasEquity?(pnl>0?'up':pnl<0?'down':''):'';
+  get('performance').dataset.empty=String(!hasEquity);
+  get('performance-empty').hidden=hasEquity||state.mode==='loading';
   const attribution=performanceAttribution(paper.canShowValuation?state.comparison:null,account,{throughLastMark:paper.valuationGap});
   renderAttribution(attribution,paper);
   get('source').textContent=paper.openingUnverified?'검증된 초기 체결 없음 · 모의 성과 미산정':
@@ -96,6 +98,7 @@ function renderAttribution({baselineReturn,baselinePnl,aiDelta,aiDeltaPnl,applie
   get('ai-delta').textContent=aiDelta===null?'—':pctPoint(aiDelta);
   deltaAmount.className=aiDeltaPnl>0?'up':aiDeltaPnl<0?'down':'';
   get('ai-applied').textContent=appliedRounds===null?'—':appliedRounds.toLocaleString('ko-KR')+'회';
+  renderRace(baselinePnl,baselineReturn,aiDeltaPnl,aiDelta,appliedRounds);
   get('attribution-note').textContent=paper.openingUnverified?'검증된 초기 체결이 없어 손익과 낙폭을 집계하지 않습니다.':
     paper.valuationGap&&aiDeltaPnl!==null?recordedTime(paper.at)+' 마지막 공통 종가 기준입니다. 이후 체결의 기여액은 다음 공통 평가까지 보류합니다.':
     paper.valuationGap?'최신 공통 종가 평가가 없습니다. 이전 평가와 이후 모의 체결은 분리합니다.':
@@ -104,6 +107,34 @@ function renderAttribution({baselineReturn,baselinePnl,aiDelta,aiDeltaPnl,applie
     : appliedRounds===0
       ? 'AI 판단은 아직 반영되지 않았습니다. 위 전체 수익률은 초기 배분을 유지한 결과입니다.'
       : '같은 초기 배분·종목·시세·비용에서, 이후 AI 판단을 반영한 경우와 초기 배분을 유지한 경우의 순손익과 수익률 차이입니다.';
+}
+// AI 쪽 순손익은 초기 배분 유지 손익에 AI 판단 추가 손익을 더한 값이다. 둘 중 하나라도 없으면 비교하지 않는다.
+function renderRace(baselinePnl,baselineReturn,aiDeltaPnl,aiDelta,appliedRounds) {
+  const race=get('ai-race'),verdict=get('attribution-verdict');
+  const ready=Number.isFinite(baselinePnl)&&Number.isFinite(aiDeltaPnl);
+  race.hidden=!ready;verdict.hidden=!ready;
+  get('attribution-empty').hidden=ready||appliedRounds!==null;
+  race.replaceChildren();
+  if(!ready)return;
+  const aiPnl=baselinePnl+aiDeltaPnl;
+  const aiReturn=Number.isFinite(baselineReturn)&&Number.isFinite(aiDelta)?baselineReturn+aiDelta:null;
+  const rows=[
+    {label:'AI 판단 반영',note:appliedRounds?appliedRounds.toLocaleString('ko-KR')+'회 반영':'반영 전',pnl:aiPnl,ret:aiReturn,ai:true},
+    {label:'초기 배분 유지',note:'처음 비중 그대로 보유',pnl:baselinePnl,ret:baselineReturn,ai:false},
+  ].sort((a,b)=>b.pnl-a.pnl||(a.ai?-1:1));
+  const scale=Math.max(1,...rows.map(row=>Math.abs(row.pnl)));
+  rows.forEach((row,i)=>{
+    const item=node('li','','ai-race-row');item.dataset.side=row.ai?'ai':'hold';
+    const name=node('div','','ai-race-name');name.append(node('span',String(i+1),'ai-race-rank'),node('strong',row.label),node('small',row.note));
+    const bar=node('div','','ai-race-bar');const fill=node('i','',row.pnl>0?'up':row.pnl<0?'down':'');
+    fill.style.width=Math.max(2,Math.abs(row.pnl)/scale*100)+'%';bar.append(fill);
+    const value=node('div','','ai-race-value');
+    value.append(node('strong',moneyChange(row.pnl)||money.format(0),row.pnl>0?'up':row.pnl<0?'down':''),
+      node('small',row.ret===null?'수익률 미확인':pct(row.ret*100)));
+    item.append(name,bar,value);race.append(item);
+  });
+  verdict.dataset.tone=aiDeltaPnl>0?'up':aiDeltaPnl<0?'down':'';
+  verdict.textContent=appliedRounds===0?'AI 판단 반영 전':aiDeltaPnl>0?'AI 판단이 보유보다 앞섬':aiDeltaPnl<0?'단순 보유가 더 나음':'차이 없음';
 }
 function renderDesk(state) {
   const snapshot=state.snapshot;
@@ -138,7 +169,7 @@ function renderComparison(comparison,paper,attribution) {
     const metrics=paper.canShowValuation?result:null;
     const card=node('article','','comparison-card');
     card.append(node('h3',label),node('small','순수익률'),
-      node('strong',Number.isFinite(metrics?.netReturn)?pct(result.netReturn*100):'—',Number.isFinite(metrics?.netReturn)?(result.netReturn>=0?'up':'down'):null),
+      node('strong',Number.isFinite(metrics?.netReturn)?pct(result.netReturn*100):'—',Number.isFinite(metrics?.netReturn)?(result.netReturn>0?'up':result.netReturn<0?'down':null):null),
       node('p','최대 낙폭 (30분봉 종가) '+(Number.isFinite(metrics?.drawdown)?display(result.drawdown*100)+'%':'—')),
       ...(comparison?.market==='KRX'?[node('p','장중 낙폭 (공통 관측) '+(Number.isFinite(metrics?.intrabarDrawdown)?
         display(result.intrabarDrawdown*100)+'% · '+comparison.intrabar.intervalMinutes+'분 표본 · 확인 시가 '+comparison.intrabar.openingObserved+'회'+
@@ -320,9 +351,10 @@ function draw(){
   const w=canvas.clientWidth,h=canvas.clientHeight,dpr=window.devicePixelRatio||1;
   canvas.width=Math.round(w*dpr);canvas.height=Math.round(h*dpr);ctx.scale(dpr,dpr);
   const tooltip=get('tooltip');tooltip.hidden=true;
-  ctx.font='11px IBM Plex Mono,monospace';
+  ctx.font='11px JetBrains Mono,IBM Plex Mono,monospace';
+  const palette={line:'#6ee7c8',grid:'rgba(255,255,255,.06)',label:'#808a9e',up:'#ff5f6d',down:'#4d8dff',cursor:'rgba(238,241,246,.45)'};
   if(!chartData.length){
-    ctx.fillStyle='#a7ad9d';ctx.textAlign='center';ctx.fillText('기록이 쌓이면 자산 추이가 표시됩니다.',w/2,h/2);return;
+    ctx.fillStyle=palette.label;ctx.textAlign='center';ctx.font='13px Pretendard Variable,Pretendard,Noto Sans KR,sans-serif';ctx.fillText('모의 평가 기록이 쌓이면 자산 추이가 여기에 그려져요.',w/2,h/2);return;
   }
   const right=w-102,bottom=h-25,top=16;
   const values=chartData.map(point=>point.value);
@@ -334,8 +366,8 @@ function draw(){
   const y=value=>bottom-(value-lo)/span*(bottom-top);
   for(let i=0;i<5;i++){
     const value=lo+span*i/4,py=y(value);
-    ctx.strokeStyle='#3a4034';ctx.beginPath();ctx.moveTo(0,py);ctx.lineTo(right,py);ctx.stroke();
-    ctx.fillStyle='#a7ad9d';ctx.fillText(money.format(Math.round(value)).split('.')[0],right+7,py+4);
+    ctx.strokeStyle=palette.grid;ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(0,py);ctx.lineTo(right,py);ctx.stroke();
+    ctx.fillStyle=palette.label;ctx.fillText(money.format(Math.round(value)).split('.')[0],right+7,py+4);
   }
   const trace = ()=>{
     ctx.beginPath();
@@ -343,17 +375,25 @@ function draw(){
   };
   trace();
   ctx.lineTo(x(values.length-1),bottom);ctx.lineTo(x(0),bottom);ctx.closePath();
-  ctx.fillStyle='#293a22';ctx.fill();
-  trace();ctx.strokeStyle='#ceff82';ctx.lineWidth=2;ctx.stroke();
+  const area=ctx.createLinearGradient(0,top,0,bottom);area.addColorStop(0,'rgba(110,231,200,.22)');area.addColorStop(1,'rgba(110,231,200,0)');
+  ctx.fillStyle=area;ctx.fill();
+  // 시작 평가액 기준선: 위는 이익(빨강), 아래는 손실(파랑)
+  const base=y(values[0]);ctx.strokeStyle='rgba(238,241,246,.18)';ctx.lineWidth=1;ctx.setLineDash([3,4]);ctx.beginPath();ctx.moveTo(0,base);ctx.lineTo(right,base);ctx.stroke();ctx.setLineDash([]);
+  trace();ctx.strokeStyle=palette.line;ctx.lineWidth=2;ctx.lineJoin='round';ctx.stroke();
   const last=values.length-1;
-  ctx.beginPath();ctx.arc(x(last),y(values[last]),4,0,Math.PI*2);ctx.fillStyle='#ceff82';ctx.fill();
-  for(const i of new Set([0,Math.floor(last/2),last])){
-    ctx.fillStyle='#a7ad9d';ctx.fillText(shortDate.format(new Date(chartData[i].t)),Math.max(0,Math.min(x(i)-12,right-32)),h-7);
+  const endTone=values[last]>values[0]?palette.up:values[last]<values[0]?palette.down:palette.line;
+  ctx.beginPath();ctx.arc(x(last),y(values[last]),7,0,Math.PI*2);ctx.fillStyle=endTone+'33';ctx.fill();
+  ctx.beginPath();ctx.arc(x(last),y(values[last]),4,0,Math.PI*2);ctx.fillStyle=endTone;ctx.fill();
+  const labelX=i=>Math.max(0,Math.min(x(i)-12,right-32));
+  const mid=Math.floor(last/2);
+  const ticks=[0,last,...(Math.min(labelX(mid)-labelX(0),labelX(last)-labelX(mid))>56?[mid]:[])];
+  for(const i of new Set(ticks)){
+    ctx.fillStyle=palette.label;ctx.fillText(shortDate.format(new Date(chartData[i].t)),labelX(i),h-7);
   }
   const point=chartData[active];
   if(point){
     const position=x(active);
-    ctx.strokeStyle='#a7ad9d';ctx.setLineDash([4,5]);ctx.beginPath();ctx.moveTo(position,top);ctx.lineTo(position,bottom);ctx.stroke();ctx.setLineDash([]);
+    ctx.strokeStyle=palette.cursor;ctx.setLineDash([4,5]);ctx.beginPath();ctx.moveTo(position,top);ctx.lineTo(position,bottom);ctx.stroke();ctx.setLineDash([]);
     tooltip.textContent=shortDate.format(new Date(point.t))+' · '+money.format(point.value);
     tooltip.hidden=false;tooltip.style.left=Math.max(0,Math.min(position+9,w-tooltip.offsetWidth))+'px';
   }
