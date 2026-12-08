@@ -18,7 +18,7 @@ const assets=[
   'office-blender.js','office-blender-gpu.js','office-ambience.js','office-arrival.js',officeBlenderAssetName,'office-makehuman.js',officePeopleAsset,'office-state.js','office-plan.js','office-research-stack.js','office-research-stack.css','office-orbit.js','office-orbit.css','office-terminal.js','office-terminal.css','office-chat.js','office-chat.css','office-scene.js','office-scene.css','ops-budget-receipt-panel.js',
   'ops-observation-policy.js','performance-attribution.js','style.css','teams.js','trade-case.js',
   'universe.css','universe.js','research.html','research.css','research.js',
-  'krx-research.js','krx-research-demo.js','krx-research-worker.js','krx-research-format.js',
+  'mobile.css','mobile.js','krx-research.js','krx-research-demo.js','krx-research-worker.js','krx-research-format.js',
 ];
 const base='/Stock/',prod='https://stock-market-desk-phi.vercel.app/';
 const status='GitHub Pages 미러 · 정적 읽기 전용';
