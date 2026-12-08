@@ -5,11 +5,13 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="dark">
 <meta name="referrer" content="no-referrer">
-<title>3D 에이전트 사무실 | Market Desk</title>
+<title>2D·3D 에이전트 사무실 | Market Desk</title>
 <link rel="stylesheet" href="./office.css">
 <link rel="stylesheet" href="./office-scene.css">
 <link rel="stylesheet" href="./office-chat.css">
 <link rel="stylesheet" href="./office-terminal.css">
+<link rel="stylesheet" href="./office-research-stack.css">
+<link rel="stylesheet" href="./office-orbit.css">
 <script type="module" src="./office.js"></script>
 </head>
 <body class="office-body">
@@ -21,13 +23,15 @@
   <header class="office-intro">
     <div><p class="office-kicker">MARKET DESK <span aria-hidden="true">/</span> 본사</p>
        <h1>에이전트 사무실</h1>
-       <p>건물과 좌석은 3D에서, 확인된 활동은 분석 터미널에서 볼 수 있어요.</p></div>
+       <p>3D에서 걷고, 2D에서 활동을 확인하세요.</p></div>
     <p class="office-badge" id="office-mode" data-mode="waiting">연결 대기</p>
   </header>
   <div class="office-view-bar">
     <div class="office-view-tabs" role="group" aria-label="에이전트 보기">
       <button id="office-view-scene" type="button" aria-pressed="true" aria-controls="office-scene-view">3D 사무실</button>
+      <button id="office-view-plan" type="button" aria-pressed="false" aria-controls="office-plan">2D 배치도</button>
       <button id="office-view-terminal" type="button" aria-pressed="false" aria-controls="office-terminal">분석 터미널</button>
+      <button id="office-view-stack" type="button" aria-pressed="false" aria-controls="office-stack">리서치 관제</button>
     </div>
     <div class="office-controls" id="office-controls"><button id="office-demo" type="button">데모 재생</button>
           <button id="office-pause" type="button" hidden>일시정지</button><button id="office-demo-exit" type="button" hidden>데모 종료</button><button id="office-live" type="button" hidden>실시간 보기</button></div>
@@ -46,6 +50,8 @@
     </details>
   </div>
   <div class="office-replay" id="office-replay" hidden><span id="office-replay-label"></span><button type="button" id="office-replay-exit">현재로 돌아가기</button></div>
+  <section id="office-plan" class="md-plan" aria-label="2D 사무실 배치도" hidden></section>
+  <section id="office-stack" aria-label="리서치 관제" hidden></section>
   <div id="office-terminal" class="office-terminal" role="region" aria-label="분석 터미널" hidden></div>
   <div class="office-layout" id="office-scene-view">
     <section class="office-panel office-floor" aria-labelledby="office-floor-title">

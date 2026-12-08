@@ -763,7 +763,8 @@ export function mountOfficeScene(host,{onSelect,onInspect}={}){
   selector.setAttribute('aria-label','사무실 역할 선택');monitorPane.setAttribute('aria-label','선택한 자리 모니터');monitorPane.hidden=true;reticle.hidden=badge.hidden=true;
   viewTools.setAttribute('aria-label','보기 방식');floorTools.setAttribute('aria-label','층 선택');
   const plan=makeWalkPlan(doc);stage.append(plan.panel);
-  const outsideBtn=button('사옥 외관'),doorBtn=button('정문 가까이');
+  const outsideBtn=button('사옥 외관'),doorBtn=button('정문 가까이','md-at-entry-action');
+  stage.append(doorBtn);
   outsideBtn.hidden=doorBtn.hidden=true;
   const immersion=node('div','md-at-immersion'),lockBtn=button('마우스 고정'),fullBtn=button('전체 화면'),
     immersionStatus=node('span','md-at-immersion-status');
@@ -771,7 +772,7 @@ export function mountOfficeScene(host,{onSelect,onInspect}={}){
   immersionStatus.setAttribute('role','status');immersionStatus.setAttribute('aria-live','polite');
   immersion.append(immersionStatus,lockBtn,fullBtn);stage.append(immersion);
   const options=new Map();for(const s of seats){const op=node('option',null,labels.get(s.key));op.value=s.key;selector.append(op);options.set(s.key,op);}
-  viewTools.append(outsideBtn,doorBtn,allBtn,walkBtn,orbitBtn);
+  viewTools.append(outsideBtn,allBtn,walkBtn,orbitBtn);
   for(const row of officeFloorDirectory()){
     const b=button('', 'md-at-floor'),index=node('span','md-at-floor-index',row.level+'F');
     const name=node('strong','md-at-floor-name',row.name),purpose=node('span','md-at-floor-purpose',row.purpose);

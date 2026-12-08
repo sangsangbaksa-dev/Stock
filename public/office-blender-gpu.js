@@ -167,11 +167,14 @@ function vertex(block,n,x,y,z,r,g,b){
   block.xyz[f]=x;block.xyz[f+1]=y;block.xyz[f+2]=z;
   block.rgba[i]=r;block.rgba[i+1]=g;block.rgba[i+2]=b;block.rgba[i+3]=255;
 }
-function packStatic(model){
+// Also used by the offline renderer quality check; buffers are owned by the caller.
+export function packOfficeStaticFloors(model){
   if(model?.schema!==1||model.kind!=='market-desk-blender-mesh'||model.unitsPerMetre!==1000||
     !Array.isArray(model.palette)||!model.palette.length||model.palette.length>384||
     !Array.isArray(model.floors)||model.floors.length!==3)return invalid();
   const palette=model.palette.map(c=>typeof c==='string'&&hexPattern.test(c)?hexColor(c):invalid());
+  // Preserve the authored lamp swatch, independent of palette ordering.
+  const fixtures=model.palette.map(c=>c.toLowerCase()==='#fff0c0');
   const found=new Map();let total=0;
   for(const row of model.floors){
     const {level,positions:p,triangles:t}=row??{};
@@ -183,6 +186,17 @@ function packStatic(model){
     total+=count;if(total>MAX_STATIC)return invalid();
     for(const x of p)if(!integer(x)||Math.abs(x)>128000)return invalid();
     const block=createBlock(count*3);
+    // All three storeys share the same west glazing and south entrance. Bake a
+    // broad daylight gradient and darker floor contact into each static point
+    // once. Shared triangle corners sample the identical field: no diagonal
+    // seams, no animated lighting, extra attributes, textures or shader passes.
+    const pointLight=new Float32Array(p.length/3);
+    for(let i=0,q=0;i<p.length;i+=3,q++){
+      const west=Math.max(0,Math.min(1,(7000-p[i])/14000)),
+        south=Math.max(0,Math.min(1,(p[i+2]+4000)/8500)),
+        height=Math.max(0,Math.min(1,p[i+1]/2400));
+      pointLight[q]=.61*west+.24*south+.15*height;
+    }
     for(let j=0,n=0;j<t.length;j+=4){
       const a=t[j],b=t[j+1],c=t[j+2],k=t[j+3],max=p.length/3;
       if(!integer(a)||a<0||a>=max||!integer(b)||b<0||b>=max||!integer(c)||c<0||c>=max||
@@ -190,11 +204,21 @@ function packStatic(model){
       const ia=a*3,ib=b*3,ic=c*3,ux=p[ib]-p[ia],uy=p[ib+1]-p[ia+1],uz=p[ib+2]-p[ia+2],
         vx=p[ic]-p[ia],vy=p[ic+1]-p[ia+1],vz=p[ic+2]-p[ia+2],
         nx=uy*vz-uz*vy,ny=uz*vx-ux*vz,nz=ux*vy-uy*vx,len=Math.hypot(nx,ny,nz);
-      // The palette is sRGB. Soft sky illumination and a warm diagonal key
-      // keep the cutaway readable, including inside faces; no live shadow pass.
-      const light=.78+.22*Math.max(0,len?(nx*-.38+ny*.86+nz*.33)/len:0);
-      const color=palette[k],r=Math.round(color[0]*light),g=Math.round(color[1]*light),bl=Math.round(color[2]*light);
-      for(const i of [ia,ib,ic])vertex(block,n++,p[i]/1000,p[i+1]/1000,p[i+2]/1000,r,g,bl);
+      // A warm west/south key and cool shadow fill separate limestone,
+      // window reveals and soffits. This is an art-directed sRGB bake, not a
+      // physical daylight estimate. The authored fixture lamp is self-lit.
+      const inv=len?1/len:0,up=Math.max(0,ny*inv),
+        sun=Math.max(0,(-.76*nx+.48*ny+.44*nz)*inv),
+        lamp=fixtures[k];
+      const color=palette[k],base=.64+.11*up+.18*sun;
+      const red=base+.035*sun,green=base+.015,blue=base+.075*(1-sun);
+      for(const i of [ia,ib,ic]){
+        const daylight=.18*pointLight[i/3];
+        vertex(block,n++,p[i]/1000,p[i+1]/1000,p[i+2]/1000,
+          lamp?color[0]:Math.min(255,Math.round(color[0]*(red+daylight))),
+          lamp?color[1]:Math.min(255,Math.round(color[1]*(green+.86*daylight))),
+          lamp?color[2]:Math.min(255,Math.round(color[2]*(blue+.57*daylight))));
+      }
     }
     found.set(level,{bytes:block.rgba,count:count*3,cut:cut*3,exteriorEnd:exteriorEnd*3});
   }
@@ -255,7 +279,7 @@ export function createOfficeBlenderGPU(canvas,model,{onUnavailable}={}){
     gl=null;program=null;canvas=null;signLayer=null;
     batches.clear();owned=[];
   }
-  let mesh;try{mesh=packStatic(model);}catch{notify('invalid-model');return null;}
+  let mesh;try{mesh=packOfficeStaticFloors(model);}catch{notify('invalid-model');return null;}
   try{
     gl=canvas?.getContext?.('webgl',{alpha:true,depth:true,stencil:false,antialias:true,
       premultipliedAlpha:false,preserveDrawingBuffer:false,powerPreference:'low-power'});
