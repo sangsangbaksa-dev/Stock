@@ -19,7 +19,7 @@ const assets=[
   'ops-observation-policy.js','performance-attribution.js','style.css','teams.js','trade-case.js',
   'universe.css','universe.js','research.html','research.css','research.js',
   'krx-research.js','krx-research-demo.js','krx-research-worker.js','krx-research-format.js','ds.css','favicon.svg','office-command-wall.js','office-command-wall.css','assets/og-image.jpg','mobile.css','mobile.js',
-  'assets/hero-desk.webp','assets/hero-desk-sm.webp',
+  'krx-hurdle.js','assets/hero-desk.webp','assets/hero-desk-sm.webp','assets/hurdle-scale.webp',
   ...['overview','search','records','research','agents','office','guide'].map(name=>`assets/icons/${name}.webp`),'assets/icons/clawd.webp',
 ];
 const base='/Stock/',prod='https://stock-market-desk-phi.vercel.app/';
