@@ -1,5 +1,6 @@
 import {makeKrxResearchDemo} from './krx-research-demo.js';
 import {krxResearchFileLimit} from './krx-research-format.js';
+import {renderTickerWindows,mountDisclosureStudyReport} from './research-evidence.js';
 import {renderResearchQuant} from './research-quant.js';
 
 const e=id=>document.getElementById(id);
@@ -41,7 +42,7 @@ function render(result){
   const {status:state,returnBasis,holdout,variants,rounds,paired,monthly,weeklyRankIC,weeklyRankSummary,limitations,initialKrw,targetBps,dailyMarks}=result;
   // Export evaluation metrics and daily marks. Do not include the operator-provided source or file metadata.
   currentReport={format:'market-desk-research-summary-v1',status:state,returnBasis,holdout,variants,rounds,paired,monthly,weeklyRankIC,weeklyRankSummary,limitations,initialKrw,targetBps,dailyMarks,
-    tearSheets:result.tearSheets,robustness:result.robustness,factorCheck:result.factorCheck};
+    tearSheets:result.tearSheets,robustness:result.robustness,factorCheck:result.factorCheck,tickerWindowCoverage:result.tickerWindowCoverage};
   const label=state==='synthetic-only'?'가상 자료 · 실적 아님':state==='incomplete'?'비교 자료 불완전 · 실제 성과 판단 불가':'과거 입력 · 원본/성과 독립 미검증';
   e('research-sample').textContent=label+' | '+holdout.start+' ~ '+holdout.end+' · 종목당 목표 '+(targetBps/100)+'%';
   e('research-coverage').textContent='공통 종가 '+holdout.commonFrames+' / '+holdout.sessions+
@@ -119,6 +120,7 @@ function render(result){
       (ic===null?'보류: '+reasons.map(r=>why[r]).join(', '):'순위 상관 '+ic.toFixed(3)));
   }
   renderResearchQuant(result,output);
+  renderTickerWindows(e('research-ticker-window'),result.tickerWindowCoverage);
   output.hidden=false;
 }
 function stop(){
@@ -163,3 +165,5 @@ e('research-template').addEventListener('click',()=>downloadJson(makeKrxResearch
 e('research-download').addEventListener('click',()=>{
   if(currentReport&&!output.hidden) downloadJson(currentReport,'market-desk-research-summary.json');
 });
+
+mountDisclosureStudyReport(e('research-disclosure-report'),e('research-disclosure-status'),e('research-disclosure-result'));

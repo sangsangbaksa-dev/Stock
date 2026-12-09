@@ -1,4 +1,4 @@
-export const officeDeviceRoles=Object.freeze(['coordinator','triage','pro','con','evidence','risk','counter','emergency','judge','validate','report']);
+export const officeDeviceRoles=Object.freeze(['coordinator','triage','pro','con','evidence','risk','counter','emergency','judge','validate','strategy','report']);
 export const officeDeviceDefaults=Object.freeze({role:'auto',motion:'system'});
 const roles=new Set(['auto',...officeDeviceRoles]);
 const motions=new Set(['system','off']);

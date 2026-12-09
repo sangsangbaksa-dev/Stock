@@ -5,7 +5,7 @@ const stages=Object.freeze([
   ['research','리서치팀',['krx-review-coordinator','debate-triage']],
   ['debate','일반 토론팀',['krx-debate-pro','krx-debate-con']],
   ['risk','위험 검토팀',['evidence-juror','risk-juror','countercase-juror','krx-urgent-risk']],
-  ['portfolio','모의 판단·보고',['final-judge','closing-reporter']],
+  ['portfolio','모의 판단·복기·보고',['final-judge','krx-strategy-analyst','closing-reporter']],
 ]);
 const stageOf=new Map(stages.flatMap(([key,,roles])=>roles.map(role=>[role,key])));
 const statusFor=agent=>!agent?.at?'미관측':agent.error?'오류 신호':(statusLabels[agent.status]??'미관측');

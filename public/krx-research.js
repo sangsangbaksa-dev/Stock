@@ -3,6 +3,7 @@ import {cleanIndustryLabel} from './krx-industry.js';
 import {krxPaperPrice as price,krxPaperRate as rate,krxPaperObject as object,
   krxPaperCanMark,krxReplaySession,rebalanceKrxPaper,reconcileKrxPaper} from './krx-paper-execution.js';
 import {robustnessGate,researchTearSheets} from './krx-quant-stats.js';
+import {krxTickerWindowCoverage} from './krx-ticker-window-coverage.js';
 import {krxFactorCheck} from './krx-factor-check.js';
 import {restoreKrxResearch,compactValidatedKrxResearch,krxResearchMaxRows,krxResearchMaxDates} from './krx-research-format.js';
 
@@ -328,7 +329,7 @@ export function compareKrxResearch(input,{asOf=Date.now(),targetBps=800}={}) {
     paired:compareKrxResearchPair(variants,{...holdout,...rounds}),
     tearSheets:researchTearSheets(dailyMarks,initialKrw,Object.keys(variants)),
     robustness:robustnessGate(dailyMarks,initialKrw),
-    factorCheck:krxFactorCheck(config),
+    factorCheck:krxFactorCheck(config),tickerWindowCoverage:krxTickerWindowCoverage(config),
     monthly:months.map(({anchor,ending,previousSession,...period})=>{
       const complete=period.commonFrames===period.sessions&&ending?.date===period.lastDate&&
         (previousSession===null||anchor?.date===previousSession);
