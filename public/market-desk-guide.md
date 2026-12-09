@@ -78,6 +78,8 @@ KRX 정규장을 KST 09:00–11:00, 11:00–13:00, 13:00–15:00, 15:00–15:30 
 
 ### 첫 실행
 
+첫 연결 때는 [Claude Code 공식 Discord 채널](https://code.claude.com/docs/en/channels#discord)을 사용해. 설정 여부부터 확인하고, 미연결이면 공식 플러그인 `discord@claude-plugins-official`의 설치·재시작·페어링 절차를 안내해. 처음에는 본인과 봇의 비공개 DM만 허용하고 `/discord:access policy allowlist`로 제한해. 봇 토큰과 페어링 코드는 내가 로컬에서 입력할 테니 요청하거나 기록하지 마. 테스트도 내가 승인한 DM에서만 하고, 프롬프트·답변·투자 기록·계좌 자료를 Discord에 자동 게시하지 마. 실제 연결 확인 전에는 연결 완료라고 표시하지 마.
+
 Stock의 CLAUDE.md와 이 문서의 한국장 기준을 읽어줘. 검증된 국내 시세·뉴스·보유 목록부터 확인하고 KRX 거래일과 KST로 판단해. 국내 데이터 또는 계좌 연동이 없으면 관찰이나 모의 분석까지만 진행해.
 
 Claude 구독 로그인과 실제 사용률을 확인해. 추가 사용량 결제나 API 키로 전환하지 마. claimed가 없으면 모델 실행 없이 보류해. 수동 긴급의 claimed는 예약일 뿐이야. 모델을 부르기 직전에 `npm run kr:start -- 검토권ID 점검파일.json`을 실행해 started를 확인해. 시작하지 않은 예약은 만료 후에도 이 신호가 유효하고 예산·시세 기준을 충족할 때만 다시 받을 수 있어. 별도 세션에서 실제로 실행하지 않은 배심 표는 만들지 마.
@@ -346,9 +348,9 @@ npm run kr:command -- --clear
 
 ## 사장실 관제와 Claude Code 연결
 
-[사장실 관제](/office.html)에서 예시 로그, 에이전트 구체, 역할별 설명을 확인합니다. 배포 화면의 예시는 실제 활동이나 시세가 아니며, 입력한 초안은 서버로 보내지 않습니다. 구독으로 원격 입력하려면 실행 중인 Claude Code에서 `/remote-control`을 켠 뒤 동일 계정으로 원격 세션을 여세요.
+[사장실 관제](/office.html)는 실제 작업 신호를 보는 읽기 전용 화면입니다. 예시 로그와 프롬프트 입력·전송 기능은 없습니다. 운영 웹 주소에는 작업 PC 연결 안내만 표시되며 PC 기록을 업로드하거나 다른 기기로 전달하지 않습니다.
 
-같은 PC에서 실제 신호를 보려면 `node scripts/krx-office.mjs --settings`로 후크 설정을 확인해 기존 설정과 병합한 뒤 `npm run kr:office`를 실행합니다. 같은 PC에서 로컬 관제를 열면 확인된 작업 신호만 표시합니다. 프롬프트, 답변, 계좌 자료는 전송되지 않습니다. 오래된 신호나 연결이 끊긴 상태를 실제 작업으로 표시하지 않습니다.
+같은 PC에서 실제 신호를 보려면 `node scripts/krx-office.mjs --settings`로 후크 설정을 확인해 기존 설정과 병합한 뒤 `npm run kr:office`를 실행합니다. 같은 PC의 `http://127.0.0.1:4397/office.html`을 열면 약 4초마다 확인된 작업 신호를 갱신합니다. 프롬프트, 답변, 계좌 자료는 전송되지 않습니다. 오래된 신호나 연결이 끊긴 상태를 실제 작업으로 표시하지 않습니다.
 
 [설정·개인정보·중단 방법](https://github.com/sangsangbaksa-dev/Stock/blob/main/docs/krx-office.md) · [주식 자동화 도구 13개 비교](https://github.com/sangsangbaksa-dev/Stock/blob/main/docs/krx-automation-benchmarks.md)
 
