@@ -9,6 +9,7 @@ import {startDesktopFileImport} from './desktop-file-import.js';
 import {paperPerformancePresentation,performanceAttribution} from './performance-attribution.js';
 import {hurdleLedger} from './krx-hurdle.js';
 import {exposureHeadroom,krxCaps} from './krx-headroom.js';
+import {underwater,underwaterSentence} from './krx-underwater.js';
 const get=id=>document.getElementById(id);
 const node=(tag,text,cls)=>{const result=document.createElement(tag);result.textContent=text;if(cls)result.className=cls;return result};
 const display=(n,d=2)=>Number.isFinite(n)?n.toLocaleString('en-US',{minimumFractionDigits:d,maximumFractionDigits:d}):'—';
@@ -22,8 +23,9 @@ const shortDate = new Intl.DateTimeFormat('ko-KR',{month:'numeric',day:'numeric'
 const shortTime = new Intl.DateTimeFormat('ko-KR',{hour:'2-digit',minute:'2-digit',hourCycle:'h23',timeZone:'Asia/Seoul'});
 const sameDay = (a,b) => shortDate.format(a)===shortDate.format(b);
 const statusText={complete:'모의 분석 기록',stale:'새 시세 대기',unchanged:'변경 없음',error:'시세 확인 오류'};
-let server={mode:'loading'}, imported=null, flowRecords=noFlowRecords, range=30, active=-1, chartData=[];
+let server={mode:'loading'}, imported=null, flowRecords=noFlowRecords, range=30, active=-1, chartData=[], waterView=null;
 const canvas=get('chart'), ctx=canvas.getContext('2d');
+const waterCanvas=get('underwater'), waterCtx=waterCanvas.getContext('2d');
 const dateLabel = t => t && Number.isFinite(Date.parse(t)) ? format(new Date(t),'Asia/Seoul',true)+' KST' : '—';
 const weight = bps => Number.isFinite(bps)?display(bps/100,1)+'%':'—';
 function render() {
@@ -49,6 +51,9 @@ function render() {
   const latest = history.at(-1);
   const cutoff = range && latest ? Date.parse(latest.t)-(range-1)*86400000 : 0;
   chartData = history.filter(point=>Date.parse(point.t)>=cutoff);
+  waterView=underwater(chartData);
+  get('underwater').closest('.underwater').hidden=!chartData.length;
+  get('underwater-note').textContent=underwaterSentence(waterView,t=>shortDate.format(new Date(t))+' '+shortTime.format(new Date(t)));
   const hasEquity=paper.canShowValuation&&Number.isFinite(capital)&&capital>0;
   const pnl = hasEquity ? account.equity-capital : 0;
   get('valuation-label').textContent=paper.historical?'이전 모의 평가액':(hasEquity?'최근 모의 평가액':'모의 평가액');
@@ -464,16 +469,49 @@ function draw(){
     tooltip.textContent=shortDate.format(new Date(point.t))+' '+shortTime.format(new Date(point.t))+' · '+money.format(point.value);
     tooltip.hidden=false;tooltip.style.left=Math.max(0,Math.min(position+9,w-tooltip.offsetWidth))+'px';
   }
+  drawUnderwater();
 }
-canvas.addEventListener('pointermove',event=>{
+// 위 차트와 같은 가로 눈금을 써서 같은 시점이 세로로 맞도록 그린다.
+function drawUnderwater(){
+  const w=waterCanvas.clientWidth,h=waterCanvas.clientHeight,dpr=window.devicePixelRatio||1;
+  if(!w||!h)return;
+  waterCanvas.width=Math.round(w*dpr);waterCanvas.height=Math.round(h*dpr);waterCtx.scale(dpr,dpr);
+  const c=waterCtx, right=w-102, top=4, bottom=h-4;
+  c.font='11px JetBrains Mono,IBM Plex Mono,monospace';
+  c.strokeStyle='rgba(238,241,246,.22)';c.lineWidth=1;c.beginPath();c.moveTo(0,top+.5);c.lineTo(right,top+.5);c.stroke();
+  c.fillStyle='#808a9e';c.fillText('0%',right+7,top+8);
+  const series=waterView?.series;
+  if(!series||series.length!==chartData.length)return;
+  const floor=Math.min(-1,waterView.worst?.ddPct??0)*1.15;
+  c.fillText((Math.round(floor*10)/10).toFixed(1)+'%',right+7,bottom);
+  const stamps=series.map(point=>Date.parse(point.t)), start=stamps[0], span=Math.max(1,stamps.at(-1)-start);
+  const x=i=>(stamps[i]-start)/span*right, y=dd=>top+dd/floor*(bottom-top);
+  // 계단식: 다음 평가가 나오기 전까지는 직전 값이 유지된 것으로 본다.
+  c.beginPath();c.moveTo(x(0),top);
+  series.forEach((point,i)=>{if(i)c.lineTo(x(i),y(series[i-1].ddPct));c.lineTo(x(i),y(point.ddPct));});
+  c.lineTo(x(series.length-1),top);c.closePath();
+  c.fillStyle='rgba(77,141,255,.28)';c.fill();
+  c.strokeStyle='#4d8dff';c.lineWidth=1.25;c.stroke();
+  const worst=waterView.worst?series.findIndex(point=>point.t===waterView.worst.at):-1;
+  if(worst>=0){c.fillStyle='#4d8dff';c.fillRect(x(worst)-1.5,y(series[worst].ddPct)-1.5,3,3);}
+  if(active>=0&&series[active]){
+    const px=x(active);c.strokeStyle='rgba(238,241,246,.45)';c.setLineDash([4,5]);c.beginPath();c.moveTo(px,top);c.lineTo(px,bottom);c.stroke();c.setLineDash([]);
+    const label=(series[active].ddPct<0?'−'+(-series[active].ddPct).toFixed(2):'0.00')+'%';
+    c.fillStyle='#eef1f6';c.textAlign=px>right-60?'right':'left';c.fillText(label,px+(px>right-60?-6:6),bottom-2);c.textAlign='left';
+  }
+}
+const followPointer=event=>{
   const right=canvas.clientWidth-102;
   if(!chartData.length || event.offsetX>right){active=-1;draw();return;}
   const first=Date.parse(chartData[0].t),last=Date.parse(chartData.at(-1).t);
   const target=first+(last-first)*event.offsetX/right;
   active=chartData.reduce((nearest,point,i)=>Math.abs(Date.parse(point.t)-target)<Math.abs(Date.parse(chartData[nearest].t)-target)?i:nearest,0);
   draw();
-});
-canvas.addEventListener('pointerleave',()=>{active=-1;draw()});
+};
+for(const surface of [canvas,waterCanvas]){
+  surface.addEventListener('pointermove',followPointer);
+  surface.addEventListener('pointerleave',()=>{active=-1;draw()});
+}
 new ResizeObserver(draw).observe(canvas);
 for(const button of document.querySelectorAll('[data-range]'))button.onclick=()=>{
   range=Number(button.dataset.range);for(const sibling of document.querySelectorAll('[data-range]'))sibling.setAttribute('aria-pressed',String(sibling===button));active=-1;render();

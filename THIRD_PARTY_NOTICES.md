@@ -11,8 +11,11 @@ Market Desk에 다른 프로젝트의 코드나 아이디어를 가져올 때 �
 | 비용 문턱 원장 줄 배치 | [ErTasselli/OpenTerminal](https://github.com/ErTasselli/OpenTerminal) | MIT | 숫자를 고정폭 글꼴로 한 줄에 몰아 두는 터미널식 행 배치. 코드는 가져오지 않았다. |
 | 한도 여유 (`public/krx-headroom.js`, 최근 판단 화면) | [simonlin1212/vibe-astock](https://github.com/simonlin1212/vibe-astock) | Apache-2.0 | 저장소 설명의 題材輪動(테마 순환) 보드처럼 종목을 업종 단위로 묶어 한 줄씩 비교하는 방식. 코드는 가져오지 않았고 업종 묶음은 이 레포의 `groupKrxSectors`, 한도는 CLAUDE.md의 30%·20%·10종목 규칙을 그대로 썼다. |
 | 한도 여유 화면 방향 | [dragon1086/prism-insight](https://github.com/dragon1086/prism-insight) | AGPL-3.0 | 한국 주식 AI 분석에서 포트폴리오 집중을 따로 보여 주자는 방향만 참고. 코드는 보지도 가져오지도 않았다. |
+| 고점 대비 띠 (`public/krx-underwater.js`, 자산 추이 아래) | [ranaroussi/quantstats](https://github.com/ranaroussi/quantstats) | Apache-2.0 | tear sheet의 underwater plot처럼 평가액을 '직전 최고점 대비 몇 % 아래인가'로 바꿔 차트 아래에 붙이는 방식. 코드는 가져오지 않았고 계산·캔버스 그리기는 이 레포의 평가 기록 형식(`{t,value}`)에 맞춰 새로 썼다. |
+| 고점 대비 띠 문구 | [portfolio-performance/portfolio](https://github.com/portfolio-performance/portfolio) | EPL-1.0 | 최대 낙폭과 함께 회복 여부·기간을 같이 보여 주는 방향만 참고. 코드는 가져오지 않았다. |
 
 ## 직접 만든 에셋
 
 - `public/assets/hurdle-scale.webp`: 이 레포에서 Blender(bpy 5.x, Cycles CPU)로 렌더한 저울 이미지. 외부 모델·텍스처 없음.
 - `public/assets/headroom-level.webp`: 이 레포에서 Blender(bpy 5.3.1, Cycles CPU)로 렌더한 수평계 이미지. 외부 모델·텍스처 없음.
+- `public/assets/underwater-tank.webp`: 이 레포에서 Blender(bpy 5.3.1, Cycles CPU)로 렌더한 수조 그림. 스크립트는 `tools/blender/render_underwater.py`. 외부 모델·텍스처 없음.
