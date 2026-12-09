@@ -88,4 +88,17 @@
 
 **과적합 확률.** 바스켓 규칙 8개에 CSCV(16구간, 5,000 분할)를 돌리면 PBO가 0.54(슬리피지 20bp에서 0.50)입니다. 과거 성적이 가장 좋은 규칙을 고르는 것이 동전 던지기보다 낫지 않다는 뜻입니다. 시총 순 채택을 수익 근거가 아니라 회전·낙폭 근거로 설명한 이유가 이것입니다. `public/krx-quant-stats.js`의 `backtestOverfitting(series,{blocks})`로 누구나 다시 돌릴 수 있습니다.
 
+## 6. 3차 목록 (X '무료 프로 트레이더 도구' 글)
+
+| 리포 | 코드에서 확인한 것 | 결정 |
+| --- | --- | --- |
+| [microsoft/RD-Agent](https://github.com/microsoft/RD-Agent) `rdagent/scenarios/qlib/developer/feedback.py`, `factor_template/conf_baseline.yaml` | 팩터를 만들고 남길지 정하는 기준이 `1day.excess_return_with_cost.annualized_return`, IC, 낙폭인데, 이 값은 `test` 구간(2017-01~2020-08) 백테스트에서 나옵니다. 반복할 때마다 같은 평가 구간을 보고 고르므로 "기준선의 2.5배"는 탐색 안의 성적입니다. 비용은 CSI300 기준 매수 5bp·매도 15bp | 자동 팩터 생성은 넣지 않음. 우리 엣지 랩·바스켓 검산처럼 평가 구간은 한 번만 쓰고 시도 수를 모두 세야 함 |
+| [ZhuLinsen/daily_stock_analysis](https://github.com/ZhuLinsen/daily_stock_analysis) `src/core/backtest_engine.py`, `decision_signal_outcome_service.py` | LLM 의견을 1·3·5·10일 뒤 방향 적중, 손절·익절 도달로 채점. 손절·익절이 같은 날 닿으면 손절을 먼저로 봄 | 비용·보유 대안 대비가 없음. 우리 `kr:audit`(비용 차감, 유지안 대비)가 더 엄격해서 가져올 것 없음 |
+| [amazon-science/chronos-forecasting](https://github.com/amazon-science/chronos-forecasting) (12/04 커밋) | 가중치를 Hugging Face에서만 받음. 평가 스크립트는 예측 오차(MASE·WQL)이고 매매 손익이 아님 | 이 환경에서 가중치를 못 받아 재현 불가. Kronos와 같이 외부 예측 모델은 붙이지 않음. 개인 PC에서 돌린다면 2번 표의 비용·워크포워드 기준을 그대로 적용 |
+| [OpenBB](https://github.com/OpenBB-finance/OpenBB) `openbb_platform/providers` | 기본 공급자가 미국·국제기구 자료(SEC·FRED·FINRA·CBOE 등). KRX 공급자 없음 | 국내 자료원으로 쓸 수 없음 |
+| claude-trading-skills, TradingAgents, ai-hedge-fund | 1·4절에서 이미 코드 확인 | 추가 없음 |
+| capitol-api, tradingview-mcp | 미국 의원 거래, TradingView 지표 | 국내 주식과 무관해 제외 |
+
+"370k 스타"는 인기의 근거일 뿐 수익 근거가 아닙니다. 이번 목록에서 우리 자료로 비용을 이긴다고 확인된 것은 없었습니다.
+
 세 규칙 모두 매매를 만들지 않습니다. 확대를 줄이고 감시 순서를 바꿀 뿐이며, 실주문은 여전히 없습니다.
