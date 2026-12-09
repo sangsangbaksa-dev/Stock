@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; worker-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<title>에이전트 작업대 · Market Desk</title>
+<link rel="stylesheet" href="/research.css">
+<link rel="stylesheet" href="/ds.css">
+<link rel="stylesheet" href="/mobile.css">
+<link rel="stylesheet" href="/agent-workbench.css">
+<script type="module" src="/agent-workbench.js"></script>
+</head>
+<body class="research-page workbench-page">
+<a class="skip" href="#research-main">본문으로 건너뛰기</a>
+<header class="site-head">
+  <div class="wrap head-inner">
+    <a class="wordmark" href="/">
+      <svg viewBox="0 0 30 28" width="26" height="24" aria-hidden="true"><path d="m3 23 4-9h4l-4 9zm7 0 6-15h4l-6 15zm7 0 8-21h4l-8 21z" fill="currentColor"/></svg>
+      <span>MARKET DESK</span>
+    </a>
+    <nav class="product-nav" aria-label="데스크 메뉴">
+    <a href="/?view=overview">운용 현황</a>
+    <a href="/?view=universe">종목 검색</a>
+    <a href="/?view=portfolio">투자 기록</a>
+    <a href="/?view=comparison">전략 연구</a>
+    <a class="is-active" href="/?view=flow">에이전트</a>
+    <a href="/office.html">사장실 관제</a>
+    <a href="/?view=guide">운영·지침</a>
+    </nav>
+    <a class="ds-btn head-action" data-variant="primary" href="/?view=overview">데스크 열기 <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M4 12 12 4m-6 0h6v6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></a>
+  </div>
+</header>
+<main id="research-main">
+  <header class="page-intro">
+  <p class="eyebrow"><a href="/agents.html">에이전트 관제</a> <span aria-hidden="true">/</span> 작업대 <span aria-hidden="true">/</span> 모의 전용</p>
+  <h1>에이전트 작업대</h1>
+  <p class="lead">AI가 "끝났다"고 말하기 전에 거치는 세 단계입니다. 명세를 먼저 쓰고, 내보내기 전에 검산하고, 지난 판단의 성적을 기억합니다. 모든 계산은 이 탭 안에서만 합니다.</p>
+  </header>
+  <nav class="wb-jump" aria-label="작업대 도구">
+    <a href="#spec"><b>01</b><span>전략 명세서</span><small>Spec Kit식 · 쓰기 전에 정하기</small></a>
+    <a href="#preflight"><b>02</b><span>출고 전 점검</span><small>Superpowers·gstack식 · 끝내기 전 검산</small></a>
+    <a href="#memory"><b>03</b><span>판단 기억</span><small>claude-mem·NOFX식 · 지난 성적과 안전 모드</small></a>
+  </nav>
+
+  <section id="spec" class="setup wb-tool" aria-labelledby="spec-heading">
+    <p class="wb-kicker">01 · 명세 먼저</p>
+    <h2 id="spec-heading">전략 명세서</h2>
+    <p>돌려 보기 전에 무엇을 언제 어떻게 판정할지 적습니다. 결과를 본 뒤에 기준을 고친 회차는 탐색용이 됩니다. 예상 이점이 비용과 안전 여유를 못 넘으면 여기서 바로 탈락입니다.</p>
+    <form id="spec-form" class="wb-form" novalidate>
+      <label>전략 이름<input name="name" maxlength="60" required placeholder="예: 거래량 급증 다음 날 기관 순매수"></label>
+      <label class="wide">가설<textarea name="hypothesis" maxlength="400" rows="2" required placeholder="무엇이 왜 비용보다 더 벌 거라고 보는지"></textarea></label>
+      <label>대상<input name="universe" maxlength="120" required placeholder="예: 연결된 국내 상장주 중 유동성 상위"></label>
+      <label>진입 조건<input name="entry" maxlength="160" required placeholder="예: 다음 거래일 시가"></label>
+      <label>평가 기간 (거래일)<input name="horizon" type="number" inputmode="numeric" min="1" max="20" step="1" required value="5"></label>
+      <label>왕복 비용 (bp)<input name="cost" type="number" inputmode="numeric" min="1" max="1000" step="1" required placeholder="costs.json 값"></label>
+      <label>예상 이점 (bp)<input name="edge" type="number" inputmode="numeric" min="-10000" max="10000" step="1" required placeholder="보수적으로"></label>
+      <label>함께 보는 변형 수<input name="variants" type="number" inputmode="numeric" min="1" max="500" step="1" required value="1"></label>
+      <label class="wide">이점 추정 근거<textarea name="basis" maxlength="600" rows="2" required placeholder="원자료, 관측 시각, 계산식, 비용 가정"></textarea></label>
+      <label class="wide">폐기 조건<input name="kill" maxlength="200" required placeholder="예: 평가 구간 비용 차감 후 평균이 0 이하"></label>
+    </form>
+    <div id="spec-verdict" class="wb-verdict" role="status" aria-live="polite"></div>
+    <div class="controls">
+      <button id="spec-demo" type="button">예시 채우기</button>
+      <button id="spec-download" type="button" disabled>명세 JSON 받기</button>
+    </div>
+  </section>
+
+  <section id="preflight" class="setup wb-tool" aria-labelledby="pf-heading">
+    <p class="wb-kicker">02 · 끝내기 전 검산</p>
+    <h2 id="pf-heading">출고 전 점검</h2>
+    <p>market-desk-result.json을 열기 전에 운용 규칙과 같은 검산 함수를 먼저 돌립니다. 주문·계좌·키처럼 모의 결과에 있으면 안 되는 필드가 보이면 그 자리에서 막습니다.</p>
+    <div class="controls">
+      <button id="pf-demo-pass" type="button">통과 예시</button>
+      <button id="pf-demo-fail" type="button">막히는 예시</button>
+    </div>
+    <label for="pf-file">결과 JSON 불러오기</label>
+    <input id="pf-file" type="file" accept=".json,application/json" aria-describedby="pf-help">
+    <small id="pf-help">최대 8 MB. 서버로 보내거나 저장하지 않습니다.</small>
+    <p id="pf-status" class="wb-status" role="status" aria-live="polite"></p>
+    <div id="pf-output" hidden>
+      <p id="pf-overall" class="wb-overall"></p>
+      <ol id="pf-checks" class="wb-checks"></ol>
+      <h3 class="wb-sub">변경안별 비용 문턱</h3>
+      <div id="pf-hurdles" class="wb-hurdles"></div>
+    </div>
+  </section>
+
+  <section id="memory" class="setup wb-tool" aria-labelledby="mem-heading">
+    <p class="wb-kicker">03 · 기억</p>
+    <h2 id="mem-heading">판단 기억</h2>
+    <p>npm run kr:audit 결과를 넣으면 지난 판단을 비용 차감 후 성적으로 줄여 보여 줍니다. 최근 채점이 3건 연속 손실이면 안전 모드로 표시하고, 다음 회차는 변경보다 유지를 먼저 검토하도록 권합니다.</p>
+    <div class="controls">
+      <button id="mem-demo" type="button">가상 기록으로 체험</button>
+    </div>
+    <label for="mem-file">kr:audit JSON 불러오기</label>
+    <input id="mem-file" type="file" accept=".json,application/json" aria-describedby="mem-help">
+    <small id="mem-help">최대 16 MB. 계좌 정보는 들어 있지 않은 원장 채점 결과만 읽습니다.</small>
+    <p id="mem-status" class="wb-status" role="status" aria-live="polite"></p>
+    <div id="mem-output" hidden>
+      <div id="mem-strike" class="wb-strike"></div>
+      <p id="mem-edge" class="wb-edge"></p>
+      <div id="mem-table" class="wb-table" role="region" aria-label="종목별 판단 기억" tabindex="0"></div>
+    </div>
+  </section>
+
+  <section class="method wb-stack" aria-labelledby="stack-heading">
+    <h2 id="stack-heading">어디서 가져온 아이디어인가</h2>
+    <p>사용자가 공유한 X 글 두 개에서 왔습니다. 하나는 Claude Code용 리포 12개, 다른 하나는 AI 트레이딩 리포 10개 목록입니다. 첫 글의 "stock"은 주식이 아니라 아무것도 안 깐 기본 Claude Code라는 뜻이라, 도구를 그대로 깔지 않고 작업 습관만 옮겼습니다. 리포마다 무엇을 가져오고 무엇을 뺐는지 아래에 적었습니다.</p>
+    <div id="stack-list" class="wb-repos"></div>
+  </section>
+  <p class="caution">실주문 또는 Claude 호출과 연결되지 않습니다. 이 화면의 통과 표시는 kr:validate를 대신하지 않고, 안전 모드는 권고일 뿐 원장·검토권을 바꾸지 않습니다.</p>
+  <noscript>이 기기에서 계산하려면 JavaScript가 필요합니다.</noscript>
+</main>
+</body>
+</html>
