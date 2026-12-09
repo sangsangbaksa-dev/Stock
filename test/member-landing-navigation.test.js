@@ -5,6 +5,7 @@ import {startMemberLanding} from '../public/member.js';
 
 test('landing native submit can only log in and requires explicit, valid account creation',async()=>{
   const markup=await readFile(new URL('../public/landing.html',import.meta.url),'utf8');
+  assert.match(markup,/id="member-operator-signin" href="\/\?view=account"/);
   const match=markup.match(/<form id="member-form"[^>]*>[\s\S]*?<\/form>/);
   assert.ok(match);
   assert.equal((match[0].match(/type="submit"/g)||[]).length,1);
@@ -35,6 +36,12 @@ test('landing native submit can only log in and requires explicit, valid account
   assert.equal(pass.value,'');
   valid=true;pass.value='synthetic-password';
   create.handlers.get('click')();create.handlers.get('click')();
+  assert.deepEqual(requests,['login','signup']);
+  await new Promise(r=>setImmediate(r));
+  id.value=' WaLdO ';pass.value='synthetic-password';
+  id.handlers.get('blur')();
+  assert.match(elements.get('member-form-state').textContent,/패스키 로그인/);
+  form.handlers.get('submit')({preventDefault(){}});
   assert.deepEqual(requests,['login','signup']);
   assert.deepEqual(jumps,[]);
 });

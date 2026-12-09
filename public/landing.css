@@ -117,7 +117,7 @@ h1 em{font-style:normal;background:linear-gradient(92deg,var(--ds-accent),var(--
 .member-actions button:first-child{background:var(--ds-accent);border-color:var(--ds-accent);color:var(--ds-accent-ink)}
 .member-actions button:disabled{opacity:.55;cursor:wait}
 .member-landing p{margin-top:12px;color:var(--ds-muted);font-size:13px;line-height:1.55}
-#member-open-guide{display:inline-flex;align-items:center;min-height:44px;color:var(--ds-accent);font-weight:600}
+#member-open-guide,#member-operator-signin{display:inline-flex;align-items:center;min-height:44px;color:var(--ds-accent);font-weight:600}
 #member-open-guide[hidden]{display:none}
 .hero-note{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding-inline:4px;color:var(--ds-muted);font-size:13px}
 .hero-note span:first-child{color:var(--ds-accent);font-size:9px}
