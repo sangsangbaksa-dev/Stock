@@ -145,7 +145,7 @@ function renderFactors(fc){
       ['상위 분위 수익 확인',formatCoverage(e.all.quantileCoverage.at(-1))],
       ['하위 분위 수익 확인',formatCoverage(e.all.quantileCoverage[0])],
       ['상·하위 모두 확인한 회차',String(e.all.completeSpreadSnapshots)],
-      ['BH 보정 q (탐색용)',f(e.qValue,3)],['Q5−Q1 평균 (비용 전)',signedPct(e.all.spreadMean)],['왕복 수수료·슬리피지 차감',signedPct(e.netSpreadAfterCosts)],
+      ['BH 보정 q (탐색용)',f(e.qValue,3)],['Q5−Q1 평균 (비용 전)',signedPct(e.all.spreadMean)],['Q5−Q1 · 단순 비용 차감',signedPct(e.netSpreadAfterCosts)],
       ['상위 분위 교체율',pct(e.all.topTurnover,0)],['관측 / 예정 / 대기',e.all.observed+' / '+e.all.scheduled+' / '+e.all.pending],
     ]){const d=el('div');d.append(el('dt',undefined,k),el('dd','ds-num',v));dl.append(d);}
     detail.append(quantileBars(e.all.quantileMeans),dl);
@@ -174,13 +174,15 @@ function renderFactors(fc){
     el('p','rq-note','논문은 방법의 근거, X는 실험 아이디어입니다. 같은 확인 구간을 보고 규칙을 고쳤다면 그 기간은 새 검증에 쓰지 않습니다. 이 화면은 재사용 여부를 인증하지 않으며 자동 채택하지 않습니다.'));
   const sources=el('ul','rq-foot-list');
   for(const [label,href] of [
+    ['국내 고유변동성 연구의 설계 민감도 · 옥영경 외 (2018)','https://www.e-kjfs.org/upload/pdf/kjfs-2018-47-4-635.pdf'],
     ['상장폐지 수익 누락 편향 · Shumway (1997)','https://doi.org/10.1111/j.1540-6261.1997.tb03818.x'],
     ['백테스트 과최적화 · Bailey 외','https://doi.org/10.21314/jcf.2016.322'],
     ['독립 비평과 전략 반복 탐색 아이디어 · Argona0x (X)','https://x.com/Argona0x/status/2129222602782601277'],
   ]){
     const li=el('li');const a=el('a',undefined,label);a.href=href;li.append(a);sources.append(li);
   }
-  evidence.append(sources);s.append(evidence);
+  evidence.append(sources,el('p','rq-note',
+    'Q5−Q1은 두 그룹의 가격 수익률 차이입니다. 단순 비용 차감 값에는 매도세·공매도 비용·시장 충격이 빠져 있어 실행 가능한 매매 수익이 아닙니다.'));s.append(evidence);
   if(first)select(...first);
   return s;
 }

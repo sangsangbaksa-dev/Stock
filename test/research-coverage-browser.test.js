@@ -62,6 +62,8 @@ test('research flags synthetic gaps and then clears warnings on a complete run',
       await factor.getByText('검증 근거와 한계',{exact:true}).click();
       assert.equal(await factor.getByRole('link',{name:/Argona0x/}).getAttribute('href'),'https://x.com/Argona0x/status/2129222602782601277');
       assert.match(await factor.locator('.rq-source').innerText(),/재사용 여부를 인증하지 않으며 자동 채택하지 않습니다/);
+      assert.match(await factor.locator('.rq-source').innerText(),/실행 가능한 매매 수익이 아닙니다/);
+      assert.equal(await factor.getByRole('link',{name:/옥영경/}).count(),1);
       assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1), JSON.stringify(await page.evaluate(()=>[...document.querySelectorAll("body *")].filter(e=>e.getBoundingClientRect().right>innerWidth+1).slice(0,24).map(e=>[e.tagName,e.className?.baseVal??e.className,e.getBoundingClientRect().right,innerWidth]))));
       const basis=page.locator('#research-return-basis');
       assert.equal(await basis.isVisible(),true);

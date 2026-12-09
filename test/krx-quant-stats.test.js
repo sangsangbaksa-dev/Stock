@@ -159,3 +159,19 @@ test('a not-yet-elapsed endpoint stays pending even when no eligible prices exis
   assert.ok(e.rows.at(-1).reasons.includes('horizon-not-elapsed'));
   assert.equal(e.all.observed,0);
 });
+
+test('changing only confirmation closing prices can change confirmation but not any discovery statistic',()=>{
+  const input=makeFrozenCohort(), h=20;
+  const before=krxFactorCheck(input).factors.momentum63[h];
+  const changed=structuredClone(input);
+  for(const s of changed.sessions){
+    if(s.date<before.split.firstConfirmationSignal)continue;
+    for(const [name,q] of Object.entries(s.quotes))q.close=160-Number(name.slice(1));
+  }
+  const after=krxFactorCheck(changed).factors.momentum63[h];
+  assert.deepEqual(after.split,before.split);
+  assert.deepEqual(after.discovery,before.discovery);
+  assert.ok(before.confirmation.spreadMean>0&&after.confirmation.spreadMean<0);
+  assert.equal(before.confirmation.icMean,1);
+  assert.equal(after.confirmation.icMean,-1);
+});
