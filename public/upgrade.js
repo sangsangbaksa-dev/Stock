@@ -61,6 +61,10 @@ export function startUpgrade(doc=document,win=window){
   const ctx=canvas.getContext('2d');
   const scene=buildScene(REPOS);
   const reduce=win.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  // Blender로 렌더한 엔진(tools/blender/render_engine.py). 못 불러오면 점으로 그린 엔진을 그대로 쓴다.
+  const engineImg=new Image();let engineReady=false;
+  engineImg.decoding='async';engineImg.onload=()=>{engineReady=true;if(paused)draw(0);};
+  engineImg.src=new URL('./assets/engine-sprite.webp',import.meta.url).href;
   const sprites={ink:sprite(INK),grey:sprite(GREY),pale:sprite(PALE),orange:sprite(ORANGE),ember:sprite([240,130,80])};
   const $=id=>doc.getElementById(id);
   const total=REPOS.length;
@@ -204,8 +208,8 @@ export function startUpgrade(doc=document,win=window){
     const spin=t*.55;
     // 엔진 구: 자체 축으로 회전
     const cs=Math.cos(spin),ss=Math.sin(spin);
-    for(const p of scene.engine){const q={x:p.x*cs-p.z*ss,y:p.y,z:p.x*ss+p.z*cs};const pr=project(q);buf.push([pr,p.s,p.hot?(Math.sin(t*2.4+p.y*.05)>-.3?'orange':'ember'):'ink',1]);}
-    scene.rings.forEach((ring,ri)=>{const rs=t*(ri%2?-.8:.6);const ct=Math.cos(ring[0].tilt),st2=Math.sin(ring[0].tilt);
+    if(!engineReady)for(const p of scene.engine){const q={x:p.x*cs-p.z*ss,y:p.y,z:p.x*ss+p.z*cs};const pr=project(q);buf.push([pr,p.s,p.hot?(Math.sin(t*2.4+p.y*.05)>-.3?'orange':'ember'):'ink',1]);}
+    if(!engineReady)scene.rings.forEach((ring,ri)=>{const rs=t*(ri%2?-.8:.6);const ct=Math.cos(ring[0].tilt),st2=Math.sin(ring[0].tilt);
       for(const d of ring){const a=d.a+rs;const x=Math.cos(a)*d.R,z0=Math.sin(a)*d.R;const q={x,y:z0*st2,z:z0*ct};buf.push([project(q),d.s,d.s>2?'orange':'grey',.85]);}});
     scene.clusters.forEach((c,i)=>{const kind=i===st.current?'active':i<st.done?'done':'wait';
       c.pts.forEach((p,j)=>{const pr=project(p);let col=kind==='done'?'ink':kind==='wait'?'pale':(j%3===0||p.hub?'orange':'ink');if(kind==='active'&&j/c.pts.length>st.progress)col=j%2?'grey':'pale';buf.push([pr,p.s,col,1]);});});
@@ -230,18 +234,22 @@ export function startUpgrade(doc=document,win=window){
     ctx.fillStyle=glow;ctx.beginPath();ctx.arc(o.sx,o.sy,coreR*1.9,0,Math.PI*2);ctx.fill();
 
     // 엔진 궤도 고리: 점 사이를 얇은 주황 선으로 이어 회전하는 기관처럼 보이게 한다
-    scene.rings.forEach((ring,ri)=>{const rs=t*(ri%2?-.8:.6);const ct=Math.cos(ring[0].tilt),st2=Math.sin(ring[0].tilt);
+    if(!engineReady)scene.rings.forEach((ring,ri)=>{const rs=t*(ri%2?-.8:.6);const ct=Math.cos(ring[0].tilt),st2=Math.sin(ring[0].tilt);
       ctx.strokeStyle=`rgba(228,87,42,${.22+ri*.06})`;ctx.lineWidth=ri===1?1.2:.8;ctx.beginPath();
       ring.forEach((d,n)=>{const a=d.a+rs;const x=Math.cos(a)*d.R,z0=Math.sin(a)*d.R;const pr=project({x,y:z0*st2,z:z0*ct});n?ctx.lineTo(pr.sx,pr.sy):ctx.moveTo(pr.sx,pr.sy);});
       ctx.closePath();ctx.stroke();});
-    for(const [pr,s,col,alpha] of buf){if(pr.z<120)continue;const r=Math.min(11,Math.max(.6,s*pr.f));const fog=Math.max(.25,Math.min(1,1.55-pr.z/1700));
+    let engineDrawn=false;
+    const drawEngine=()=>{engineDrawn=true;if(!engineReady)return;const size=coreR*2.45,n=Math.floor(t*.55/(Math.PI*2)*24)%24,fw=engineImg.naturalWidth/6;
+      ctx.globalAlpha=1;ctx.drawImage(engineImg,(n%6)*fw,Math.floor(n/6)*fw,fw,fw,o.sx-size,o.sy-size,size*2,size*2);};
+    for(const [pr,s,col,alpha] of buf){if(pr.z<120)continue;if(!engineDrawn&&pr.z<o.z)drawEngine();const r=Math.min(11,Math.max(.6,s*pr.f));const fog=Math.max(.25,Math.min(1,1.55-pr.z/1700));
       ctx.globalAlpha=alpha*fog;ctx.drawImage(sprites[col],pr.sx-r,pr.sy-r,r*2,r*2);}
+    if(!engineDrawn)drawEngine();
     ctx.globalAlpha=1;
 
-    // 엔진 중심의 회전하는 별 모양(8갈래)
-    ctx.save();ctx.translate(o.sx,o.sy);ctx.rotate(t*.9);ctx.fillStyle='#e4572a';
+    // 엔진 중심의 회전하는 별 모양(8갈래): 렌더 이미지가 없을 때만
+    if(!engineReady){ctx.save();ctx.translate(o.sx,o.sy);ctx.rotate(t*.9);ctx.fillStyle='#e4572a';
     const R=coreR*.34;for(let n=0;n<8;n++){ctx.rotate(Math.PI/4);ctx.beginPath();ctx.moveTo(0,-R*.12);ctx.quadraticCurveTo(R*.16,-R*.55,0,-R*(n%2?.78:1));ctx.quadraticCurveTo(-R*.16,-R*.55,0,-R*.12);ctx.fill();}
-    ctx.beginPath();ctx.arc(0,0,R*.16,0,Math.PI*2);ctx.fill();ctx.restore();
+    ctx.beginPath();ctx.arc(0,0,R*.16,0,Math.PI*2);ctx.fill();ctx.restore();}
 
     // 활성 군집 표시: 가로 기준선, 원, 모서리 괄호
     if(st.current>=0){const p=project(scene.clusters[st.current].center);const rr=Math.max(46,150*p.f);
@@ -256,7 +264,7 @@ export function startUpgrade(doc=document,win=window){
       const show=active||i<st.done||i===st.current+1;s.style.opacity=show?'1':'0';s.className=active?'is-active':'';
       s.textContent=active?`${c.repo.name} / ${skipped(c.repo)?'SKIPPING':'INSTALLING'}`:c.repo.name;
       s.style.left=p.sx+'px';s.style.top=p.sy+'px';});
-    engineLabel.style.left=o.sx+'px';engineLabel.style.top=(o.sy-coreR*1.5)+'px';
+    engineLabel.style.left=o.sx+'px';engineLabel.style.top=(o.sy-coreR*(engineReady?2.35:1.5))+'px';
     updateUi(st);
   }
 

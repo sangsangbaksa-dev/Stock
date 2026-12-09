@@ -36,8 +36,8 @@ test('upgrade page renders the engine, queue, traits and stars without errors on
     const errors=[];page.on('pageerror',e=>errors.push(e.message));page.on('console',m=>{if(m.type()==='error')errors.push(m.text());});
     await page.route('https://desk.test/**',async route=>{
       const path=new URL(route.request().url()).pathname;
-      if(!/^\/[\w.-]+\.(html|css|js|svg)$/.test(path))return route.abort();
-      const type={html:'text/html',js:'text/javascript',css:'text/css',svg:'image/svg+xml'}[path.split('.').at(-1)];
+      if(!/^\/(?:assets\/)?[\w.-]+\.(html|css|js|svg|webp)$/.test(path))return route.abort();
+      const type={html:'text/html',js:'text/javascript',css:'text/css',svg:'image/svg+xml',webp:'image/webp'}[path.split('.').at(-1)];
       await route.fulfill({body:await readFile(new URL('../public'+path,import.meta.url)),contentType:type});
     });
     await page.goto('https://desk.test/upgrade.html');
@@ -51,6 +51,8 @@ test('upgrade page renders the engine, queue, traits and stars without errors on
     await page.locator('#up-queue button').nth(8).click();
     assert.match(await page.locator('#up-callout h3').textContent(),/claude-mem/);
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,'no sideways scroll');
+    // Blender 렌더 스프라이트(6칸 × 4줄)를 실제로 받아 엔진 자리에 쓴다
+    assert.equal(await page.evaluate(()=>new Promise(ok=>{const i=new Image();i.onload=()=>ok(i.naturalWidth/i.naturalHeight);i.onerror=()=>ok(0);i.src='/assets/engine-sprite.webp';})),1.5);
     assert.deepEqual(errors,[]);
     await page.close();
   }
