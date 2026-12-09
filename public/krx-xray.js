@@ -1,0 +1,148 @@
+import {krxCaps} from './krx-headroom.js';
+
+// 투자 기록 맨 위 '포트폴리오 X-ray'.
+// X에서 많이 돌던 "Claude로 계좌 X-ray" 프롬프트(보유별 손익, 집중 위험 신호등, 오늘 할 일 카드)를
+// 이 데스크의 모의 장부에 맞게 다시 짰다. 입력은 이미 화면에 있는 모의 계좌(평가액·현금·보유·체결)뿐이다.
+// 화면용 집계라 비중 변경이나 주문을 만들지 않는다. 비중 판단은 kr:validate가 맡는다.
+
+const finite=Number.isFinite;
+const positive=n=>finite(n)&&n>0;
+
+// 평균 단가법. 매수 단가에는 슬리피지가 이미 들어가 있으니 수수료만 더한다.
+// 매도는 그 평균 단가로 원가를 빼고, 수수료·매도세를 뺀 실현 손익을 남긴다.
+function ledger(fills) {
+  const books=new Map();
+  const totals={fee:0,tax:0,slippage:0,gross:0,buys:0,sells:0};
+  let skipped=0;
+  const sorted=[...fills].filter(Boolean).sort((a,b)=>(Date.parse(a.at)||0)-(Date.parse(b.at)||0));
+  for (const fill of sorted) {
+    const units=fill.units, price=fill.price;
+    if (typeof fill.symbol!=='string'||!positive(units)||!positive(price)||!['buy','sell'].includes(fill.side)) {skipped++;continue;}
+    const gross=positive(fill.gross)?fill.gross:units*price;
+    const fee=finite(fill.fee)?fill.fee:0, tax=finite(fill.tax)?fill.tax:0, slip=finite(fill.slippage)?fill.slippage:0;
+    totals.fee+=fee; totals.tax+=tax; totals.slippage+=slip;
+    // 초기 배분은 회전율에서 뺀다. 회전율은 판단으로 사고판 거래대금만 센다.
+    if (fill.reason!=='initial') totals.gross+=gross;
+    if (!books.has(fill.symbol)) books.set(fill.symbol,{units:0,basis:0,realized:0,cost:0,trades:0});
+    const book=books.get(fill.symbol);
+    book.cost+=fee+tax+slip; book.trades++;
+    if (fill.side==='buy') {
+      totals.buys++;
+      book.units+=units; book.basis+=gross+fee;
+    } else {
+      totals.sells++;
+      const sold=Math.min(units,book.units);
+      const avg=book.units>0?book.basis/book.units:0;
+      book.realized+=gross-fee-tax-avg*sold;
+      book.basis-=avg*sold; book.units-=sold;
+      if (book.units<=1e-9) {book.units=0;book.basis=0;}
+    }
+  }
+  return {books,totals,skipped};
+}
+
+function flag(key,label,status,detail) {return {key,label,status,detail};}
+
+function bandStatus(bps,cap) {
+  if (bps>cap) return 'over';
+  if (bps>=cap-krxCaps.nearBps) return 'near';
+  return 'ok';
+}
+
+export function portfolioXray(account,{capital=null,now=Date.now(),staleMs=36*3600000,circuit=null}={}) {
+  if (!account||typeof account!=='object') return null;
+  const equity=account.equity, cash=account.cash;
+  if (!positive(equity)||!finite(cash)) return null;
+  const fills=Array.isArray(account.fills)?account.fills:[];
+  const {books,totals,skipped}=ledger(fills);
+  const raw=account.positions&&typeof account.positions==='object'?Object.entries(account.positions):[];
+  const positions=[];
+  let unpriced=0, stale=0;
+  for (const [symbol,position] of raw) {
+    if (!position||!positive(position.units)) continue;
+    const book=books.get(symbol);
+    const value=positive(position.mark)?position.units*position.mark:null;
+    if (value===null) unpriced++;
+    const markAt=Date.parse(position.at);
+    if (value!==null&&(!finite(markAt)||now-markAt>staleMs)) stale++;
+    // 체결 기록과 보유 수량이 어긋나면 평균 단가를 믿을 수 없으니 손익을 비워 둔다.
+    const matched=book&&Math.abs(book.units-position.units)<1e-6&&book.units>0;
+    const avgCost=matched?book.basis/book.units:null;
+    const unrealized=matched&&value!==null?value-book.basis:null;
+    positions.push({
+      symbol,units:position.units,mark:positive(position.mark)?position.mark:null,value,
+      weightBps:value===null?null:Math.round(value/equity*10000),
+      avgCost,unrealized,unrealizedPct:unrealized===null?null:unrealized/book.basis,
+      realized:book?book.realized:0,costPaid:book?book.cost:0,trades:book?book.trades:0,
+    });
+  }
+  // 이미 다 판 종목도 실현 손익과 비용은 남긴다.
+  const closed=[...books].filter(([symbol,book])=>book.units===0&&!positions.some(p=>p.symbol===symbol))
+    .map(([symbol,book])=>({symbol,realized:book.realized,costPaid:book.cost,trades:book.trades}));
+  positions.sort((a,b)=>(b.value??-1)-(a.value??-1)||a.symbol.localeCompare(b.symbol));
+
+  const costTotal=totals.fee+totals.tax+totals.slippage;
+  const unrealizedSum=positions.reduce((s,p)=>s+(p.unrealized??0),0);
+  const realizedSum=[...books.values()].reduce((s,b)=>s+b.realized,0);
+  const pnl=positive(capital)?equity-capital:null;
+  // 비용을 빼기 전 손익 = 지금 손익 + 이미 낸 비용. 비용이 그중 몇 %를 가져갔는지가 '비용 누수'다.
+  const beforeCost=pnl===null?null:pnl+costTotal;
+  const history=Array.isArray(account.history)?account.history.filter(p=>positive(p?.value)):[];
+  const avgEquity=history.length?history.reduce((s,p)=>s+p.value,0)/history.length:equity;
+  const cost={
+    total:costTotal,fee:totals.fee,tax:totals.tax,slippage:totals.slippage,trades:totals.buys+totals.sells,
+    turnover:avgEquity>0?totals.gross/avgEquity:null,
+    ofCapitalBps:positive(capital)?costTotal/capital*10000:null,
+    shareOfGrossPnl:beforeCost!==null&&beforeCost>0?costTotal/beforeCost:null,
+    ateAllGains:beforeCost!==null&&beforeCost>0&&pnl<=0,
+  };
+
+  const cashBps=Math.round(cash/equity*10000);
+  const priced=positions.filter(p=>p.weightBps!==null);
+  const top=priced[0]??null;
+  const flags=[];
+  flags.push(top?flag('stock','단일 종목',bandStatus(top.weightBps,krxCaps.stockBps),
+    `${top.symbol} ${(top.weightBps/100).toFixed(1)}% · 한도 ${krxCaps.stockBps/100}%`):
+    flag('stock','단일 종목','ok','보유 없음'));
+  flags.push(flag('cash','현금 하한',cashBps<krxCaps.cashBps?'over':cashBps<krxCaps.cashBps+krxCaps.nearBps?'near':'ok',
+    `현금 ${(cashBps/100).toFixed(1)}% · 하한 ${krxCaps.cashBps/100}%`));
+  const count=positions.length;
+  flags.push(flag('count','보유 종목 수',count>krxCaps.holdings?'over':count===krxCaps.holdings?'near':'ok',
+    `${count}종목 · 상한 ${krxCaps.holdings}종목`));
+  flags.push(flag('marks','평가 시세',unpriced?'over':stale?'near':'ok',
+    unpriced?`${unpriced}종목 시세 없음`:stale?`${stale}종목 시세가 36시간보다 오래됨`:'모든 보유 시세 확인'));
+  if (circuit) flags.push(flag('circuit','낙폭 차단기',circuit.state==='halt'?'over':circuit.state==='cooldown'?'near':'ok',circuit.headline));
+  flags.push(flag('cost','비용 누수',cost.ateAllGains?'over':cost.shareOfGrossPnl!==null&&cost.shareOfGrossPnl>=0.3?'near':'ok',
+    cost.shareOfGrossPnl===null?(costTotal>0?`누적 비용 ${Math.round(costTotal).toLocaleString('ko-KR')}원`:'아직 낸 비용 없음'):
+      `비용 전 이익의 ${(cost.shareOfGrossPnl*100).toFixed(0)}%를 비용이 가져감`));
+
+  const actions=[];
+  const losers=positions.filter(p=>p.unrealizedPct!==null&&p.unrealizedPct<=-0.08).sort((a,b)=>a.unrealizedPct-b.unrealizedPct);
+  if (circuit?.state==='halt') actions.push({severity:'over',title:'신규 편입·확대는 쉬기',
+    why:circuit.detail});
+  else if (circuit?.state==='cooldown') actions.push({severity:'near',title:'확대는 다음 거래일 이후로',why:circuit.detail});
+  if (top&&top.weightBps>=krxCaps.stockBps-krxCaps.nearBps) actions.push({severity:top.weightBps>krxCaps.stockBps?'over':'near',
+    title:`${top.symbol} 비중 확인`,why:`한 종목이 ${(top.weightBps/100).toFixed(1)}%예요. 30% 한도 근처라 더 늘릴 자리가 거의 없어요.`});
+  if (cashBps<krxCaps.cashBps+krxCaps.nearBps) actions.push({severity:cashBps<krxCaps.cashBps?'over':'near',
+    title:'현금 여유 확인',why:`현금이 ${(cashBps/100).toFixed(1)}%라 20% 하한에 가까워요. 새 편입보다 기존 축소 검토가 먼저예요.`});
+  for (const p of losers.slice(0,2)) actions.push({severity:p.unrealizedPct<=-0.15?'over':'near',
+    title:`${p.symbol} 손실 ${(p.unrealizedPct*100).toFixed(1)}%`,
+    why:'평균 단가보다 많이 내려왔어요. 처음 편입 이유가 아직 유효한지, 무효 조건(invalidate)에 닿았는지 다시 보세요.'});
+  if (cost.ateAllGains) actions.push({severity:'over',title:'거래를 줄이는 편이 낫습니다',
+    why:'비용을 빼기 전엔 이익이었는데 비용 때문에 손익이 0 이하가 됐어요. 변경안 문턱을 높이는 게 수익에 직접 도움 돼요.'});
+  else if (cost.shareOfGrossPnl!==null&&cost.shareOfGrossPnl>=0.3) actions.push({severity:'near',title:'회전율 점검',
+    why:`비용이 비용 전 이익의 ${(cost.shareOfGrossPnl*100).toFixed(0)}%예요. 근거가 약한 변경은 유지로 두는 편이 남아요.`});
+  if (unpriced||stale) actions.push({severity:unpriced?'over':'near',title:'시세부터 새로 받기',
+    why:'오래되거나 빠진 시세로 계산한 비중이에요. 새 점검 전에는 판단에 쓰지 마세요.'});
+  if (!actions.length) actions.push({severity:'ok',title:'지금은 유지로 충분해요',
+    why:'한도·낙폭·비용 모두 여유가 있어요. 새 근거가 없으면 거래하지 않는 것도 수익 관리예요.'});
+  const rank={over:0,near:1,ok:2};
+  actions.sort((a,b)=>rank[a.severity]-rank[b.severity]);
+
+  return {
+    equity,cash,cashBps,positions,closed,
+    totals:{unrealized:unrealizedSum,realized:realizedSum,pnl},
+    cost,flags,actions:actions.slice(0,5),skippedFills:skipped,
+    worst:flags.some(f=>f.status==='over')?'over':flags.some(f=>f.status==='near')?'near':'ok',
+  };
+}

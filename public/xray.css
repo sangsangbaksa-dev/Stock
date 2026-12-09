@@ -1,0 +1,65 @@
+/* 낙폭 차단기(운용 현황)와 포트폴리오 X-ray(투자 기록). ds.css 토큰만 쓴다. */
+.circuit{display:grid;grid-template-columns:auto auto 1fr auto;align-items:center;gap:14px;margin-top:var(--sp-3,12px);padding:12px 18px;
+  border:1px solid var(--ds-line);border-radius:var(--ds-r);background:var(--ds-surface)}
+.circuit[hidden]{display:none}
+.circuit-lamp{width:12px;height:12px;border-radius:50%;background:var(--ds-accent);box-shadow:0 0 0 4px var(--ds-accent-soft)}
+.circuit[data-state=cooldown] .circuit-lamp{background:var(--ds-warn);box-shadow:0 0 0 4px rgba(255,181,71,.14)}
+.circuit[data-state=halt] .circuit-lamp{background:var(--ds-up);box-shadow:0 0 0 4px rgba(255,95,109,.16)}
+.circuit[data-state=halt]{border-color:rgba(255,95,109,.35)}
+.circuit-label{display:grid;gap:2px}
+.circuit-label small{font:600 11px/1.2 var(--ds-mono);letter-spacing:.06em;color:var(--ds-muted)}
+.circuit-label strong{font-size:16px}
+.circuit p{margin:0;font-size:13px;color:var(--ds-text-2)}
+.circuit a{font-size:12px;color:var(--ds-accent);white-space:nowrap}
+
+.xray{margin-bottom:var(--sp-3,12px);padding:20px 22px}
+.xray[hidden],.xray-empty[hidden]{display:none}
+.xray h3{font-size:20px;margin:4px 0 0}
+.xray .chart-head p{max-width:72ch}
+.xray h4{margin:18px 0 10px;font-size:14px;letter-spacing:-.01em}
+.xray h4 small{font-weight:400;color:var(--ds-muted);margin-left:6px}
+.xray .ds-chip[data-tone=warn]{border-color:rgba(255,181,71,.35);background:rgba(255,181,71,.1);color:var(--ds-warn)}
+.xray-flags{list-style:none;margin:16px 0 0;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:8px}
+.xray-flag{display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:4px 8px;padding:10px 12px;border:1px solid var(--ds-line);border-radius:var(--ds-r-sm);background:var(--ds-surface-2)}
+.xray-flag b{font-size:13px}
+.xray-flag small{font-size:11px;color:var(--ds-muted)}
+.xray-flag-detail{grid-column:1/-1;font-size:12px;color:var(--ds-text-2)}
+.xray-lamp{width:9px;height:9px;border-radius:50%;background:var(--ds-accent)}
+.xray-flag[data-state=near] .xray-lamp{background:var(--ds-warn)}
+.xray-flag[data-state=near] small{color:var(--ds-warn)}
+.xray-flag[data-state=over] .xray-lamp{background:var(--ds-up)}
+.xray-flag[data-state=over] small{color:var(--ds-up)}
+.xray-flag[data-state=over]{border-color:rgba(255,95,109,.3)}
+.xray-cols{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:24px}
+.xray-bars{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+.xray-bar{display:grid;grid-template-columns:96px 1fr 150px;align-items:center;gap:10px;font-size:12px}
+.xray-bar-name{display:flex;gap:6px;align-items:baseline;min-width:0}
+.xray-bar-name b{font:600 12px var(--ds-mono)}
+.xray-bar-name small{color:var(--ds-muted)}
+.xray-track{position:relative;height:10px;border-radius:5px;background:var(--ds-surface-3)}
+.xray-track::after{content:'';position:absolute;left:50%;top:-3px;bottom:-3px;width:1px;background:var(--ds-line-strong)}
+.xray-track i{position:absolute;top:0;bottom:0;border-radius:5px}
+.xray-track i[data-side=up]{left:50%;background:var(--ds-up)}
+.xray-track i[data-side=down]{right:50%;background:var(--ds-down)}
+.xray-bar-value{text-align:right;font-family:var(--ds-mono);white-space:nowrap}
+.xray-bar-value.flat{color:var(--ds-text-2)}
+.xray-cost{margin:0;display:grid;gap:8px}
+.xray-cost div{display:flex;justify-content:space-between;gap:12px;padding-bottom:8px;border-bottom:1px solid var(--ds-line);font-size:13px}
+.xray-cost dt{color:var(--ds-muted)}
+.xray-cost dd{margin:0;font-family:var(--ds-mono);text-align:right}
+.xray-cost .xray-cost-key dd{font-size:16px;color:var(--ds-warn)}
+.xray-actions{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:8px}
+.xray-action{padding:12px 14px;border-radius:var(--ds-r-sm);border:1px solid var(--ds-line);border-left:3px solid var(--ds-accent);background:var(--ds-surface-2)}
+.xray-action[data-state=near]{border-left-color:var(--ds-warn)}
+.xray-action[data-state=over]{border-left-color:var(--ds-up)}
+.xray-action b{font-size:13px}
+.xray-action p{margin:4px 0 0;font-size:12px;color:var(--ds-text-2);line-height:1.5}
+.xray-empty{margin-bottom:var(--sp-3,12px)}
+@media(max-width:760px){
+  .circuit{grid-template-columns:auto 1fr;padding:12px 14px}
+  .circuit p,.circuit a{grid-column:1/-1}
+  .xray{padding:16px}
+  .xray-cols{grid-template-columns:1fr;gap:4px}
+  .xray-bar{grid-template-columns:78px 1fr;row-gap:2px}
+  .xray-bar-value{grid-column:2;text-align:left}
+}

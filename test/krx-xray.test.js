@@ -1,0 +1,91 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {portfolioXray} from '../public/krx-xray.js';
+import {krxCircuit} from '../public/krx-circuit.js';
+
+const fill=(symbol,side,units,price,extra={})=>({symbol,side,units,price,gross:units*price,fee:Math.ceil(units*price*8/10000),
+  tax:side==='sell'?Math.ceil(units*price*15/10000):0,slippage:units*10,at:'2026-12-01T00:00:00.000Z',...extra});
+
+test('X-ray computes average-cost unrealized and realized profit from paper fills',()=>{
+  const fills=[
+    fill('005930','buy',100,70000,{at:'2026-12-01T00:00:00.000Z'}),
+    fill('005930','buy',100,74000,{at:'2026-12-02T00:00:00.000Z'}),
+    fill('005930','sell',50,80000,{at:'2026-12-03T00:00:00.000Z'}),
+    fill('000660','buy',10,200000,{at:'2026-12-01T00:00:00.000Z'}),
+  ];
+  const account={equity:50000000,cash:35000000,fills,
+    positions:{'005930':{units:150,mark:76000,at:'2026-12-04T06:30:00.000Z'},'000660':{units:10,mark:180000,at:'2026-12-04T06:30:00.000Z'}}};
+  const view=portfolioXray(account,{capital:50000000,now:Date.parse('2026-12-04T07:00:00.000Z')});
+  const samsung=view.positions.find(p=>p.symbol==='005930');
+  const basis=(7000000+fills[0].fee+7400000+fills[1].fee);
+  const avg=basis/200;
+  assert.ok(Math.abs(samsung.avgCost-avg)<1e-6);
+  assert.ok(Math.abs(samsung.unrealized-(150*76000-avg*150))<1e-6);
+  assert.ok(Math.abs(samsung.realized-(4000000-fills[2].fee-fills[2].tax-avg*50))<1e-6);
+  const hynix=view.positions.find(p=>p.symbol==='000660');
+  assert.ok(hynix.unrealized<0);
+  assert.equal(view.positions[0].symbol,'005930','largest position first');
+  assert.equal(view.cost.trades,4);
+  assert.equal(view.cost.total,fills.reduce((s,f)=>s+f.fee+f.tax+f.slippage,0));
+});
+
+test('X-ray refuses an average cost when fills disagree with held units',()=>{
+  const view=portfolioXray({equity:10000000,cash:5000000,fills:[fill('005930','buy',10,70000)],
+    positions:{'005930':{units:12,mark:70000,at:'2026-12-04T06:30:00.000Z'}}},{now:Date.parse('2026-12-04T07:00:00.000Z')});
+  assert.equal(view.positions[0].avgCost,null);
+  assert.equal(view.positions[0].unrealized,null);
+});
+
+test('X-ray flags concentration, the cash floor, stale marks and costs that ate all gains',()=>{
+  const now=Date.parse('2026-12-04T07:00:00.000Z');
+  const account={equity:10000000,cash:1500000,fills:[fill('005930','buy',100,32000)],
+    positions:{'005930':{units:100,mark:32000,at:'2026-12-01T06:30:00.000Z'}}};
+  const view=portfolioXray(account,{capital:10050000,now});
+  const by=Object.fromEntries(view.flags.map(f=>[f.key,f.status]));
+  assert.equal(by.stock,'over');
+  assert.equal(by.cash,'over');
+  assert.equal(by.marks,'near');
+  assert.equal(view.worst,'over');
+  assert.ok(view.actions.length<=5);
+  assert.equal(view.actions[0].severity,'over');
+  // 비용 전 이익은 양수인데 비용을 빼면 손실: 비용이 이익을 전부 가져간 경우
+  const lean=portfolioXray({equity:10000000,cash:9000000,fills:[fill('005930','buy',10,100000),fill('005930','sell',10,100000)],positions:{}},
+    {capital:10000500,now});
+  assert.equal(lean.cost.ateAllGains,true);
+  assert.equal(Object.fromEntries(lean.flags.map(f=>[f.key,f.status])).cost,'over');
+});
+
+test('X-ray stays empty without a valued account and calm when everything has room',()=>{
+  assert.equal(portfolioXray(null),null);
+  assert.equal(portfolioXray({equity:0,cash:0}),null);
+  const view=portfolioXray({equity:10000000,cash:8000000,fills:[],positions:{}},{capital:10000000});
+  assert.equal(view.worst,'ok');
+  assert.equal(view.actions.length,1);
+  assert.equal(view.actions[0].severity,'ok');
+});
+
+const day=(d,value,hour='06:30')=>({t:`2026-12-${d}T${hour}:00.000Z`,value});
+
+test('circuit breaker stays normal, cools down, then halts as losses deepen',()=>{
+  assert.equal(krxCircuit([day('01',100)]),null);
+  const calm=krxCircuit([day('01',100),day('02',101),day('03',100.5)]);
+  assert.equal(calm.state,'normal');
+  // 12/1(화)~12/4(금) 3일 연속 하락, 낙폭은 작다
+  const streak=krxCircuit([day('01',100),day('02',99.5),day('03',99),day('04',98.6)]);
+  assert.equal(streak.state,'cooldown');
+  assert.equal(streak.streak,3);
+  assert.match(streak.detail,/3거래일 연속 하락/);
+  const oneDay=krxCircuit([day('01',100),day('02',96.5)]);
+  assert.equal(oneDay.state,'cooldown');
+  const halt=krxCircuit([day('01',100),day('02',110),day('03',98)]);
+  assert.equal(halt.state,'halt');
+  assert.ok(halt.drawdownPct<-10);
+  assert.match(halt.detail,/축소·유지만/);
+});
+
+test('circuit breaker ignores weekend marks for the day count',()=>{
+  // 12/5·12/6은 주말. 주말 기록의 하락은 연속 하락일로 세지 않는다.
+  const view=krxCircuit([day('04',100),day('05',99),day('06',98),day('07',99.5)]);
+  assert.equal(view.streak,1);
+  assert.equal(view.state,'normal');
+});
