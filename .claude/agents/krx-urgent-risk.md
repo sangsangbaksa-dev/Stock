@@ -2,7 +2,7 @@
 name: krx-urgent-risk
 description: 시작이 기록된 긴급 검토권의 한 종목만 검토하는 독립 위험 역할이며 일반 배심과 별개입니다.
 tools: Read
-model: claude-fable-5-2
+model: claude-opus-5-5
 effort: high
 ---
 

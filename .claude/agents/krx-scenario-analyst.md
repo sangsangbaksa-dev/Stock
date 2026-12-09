@@ -2,7 +2,7 @@
 name: krx-scenario-analyst
 description: 운영자가 별도로 요청할 때만 실행하는 한국 현물 사전 시나리오 에이전트
 tools: TodoWrite
-model: claude-fable-5-2
+model: claude-opus-5-5
 effort: high
 maxTurns: 1
 ---

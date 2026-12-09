@@ -101,7 +101,8 @@ test('role instructions and checked-in model defaults match the plan',async()=>{
   for(const k of ['triage','evidence','risk','counter'])assert.equal(krxReviewRoles[k].model,'Opus');
   for(const {name,model,effort} of Object.values(krxReviewRoles).filter(role=>role.model!=='local')){
     const md=await readFile(new URL('../.claude/agents/'+name+'.md',import.meta.url),'utf8');
-    const identifier=model==='Fable'?'claude-fable-5-2':model.toLowerCase();
+    // 2026-12-10 하루 Fable 역할을 Opus 5.5로 대체한다. 마감 뒤 이 커밋을 되돌린다.
+    const identifier=model==='Fable'?'claude-opus-5-5':model.toLowerCase();
     assert.match(md,new RegExp('^model: '+identifier+'$','m'));
     assert.match(md,new RegExp('^effort: '+effort,'m'));
   }

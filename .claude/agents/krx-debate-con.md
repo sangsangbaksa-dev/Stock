@@ -2,7 +2,7 @@
 name: krx-debate-con
 description: 일반 토론에서 비중 유지 쪽 반론과 독립적인 대안 가설을 검토합니다.
 tools: Read
-model: claude-fable-5-2
+model: claude-opus-5-5
 effort: high
 ---
 

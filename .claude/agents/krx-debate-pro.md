@@ -2,7 +2,7 @@
 name: krx-debate-pro
 description: 일반 토론에서 검토권 범위 안의 모의 비중 변경을 지지할 근거를 독립적으로 확인합니다.
 tools: Read
-model: claude-fable-5-2
+model: claude-opus-5-5
 effort: high
 ---
 
