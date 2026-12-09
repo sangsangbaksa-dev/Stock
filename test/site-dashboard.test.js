@@ -90,8 +90,8 @@ test('dashboard opens with labeled demo data, takes a terminal file, and the det
     const errors=[];page.on('pageerror',e=>errors.push(e.message));page.on('console',m=>{if(m.type()==='error')errors.push(m.text());});
     await context.route('https://desk.test/**',async route=>{
       let path=new URL(route.request().url()).pathname;if(path==='/')path='/home.html';
-      if(!/^\/[\w.-]+\.(html|css|js|svg)$/.test(path))return route.abort();
-      const type={html:'text/html',js:'text/javascript',css:'text/css',svg:'image/svg+xml'}[path.split('.').at(-1)];
+      if(!/^\/(?:assets\/)?[\w.-]+\.(html|css|js|svg|webp)$/.test(path))return route.abort();
+      const type={html:'text/html',js:'text/javascript',css:'text/css',svg:'image/svg+xml',webp:'image/webp'}[path.split('.').at(-1)];
       const body=await readFile(new URL('../public'+path,import.meta.url)).catch(()=>null);
       return body?route.fulfill({body,contentType:type}):route.fulfill({status:404,body:'missing'});
     });
