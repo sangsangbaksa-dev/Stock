@@ -85,12 +85,15 @@ test('guide headings have deterministic Korean fragments without duplicate IDs',
 });
 
 
-test('public guide separates sample command-wall activity from local signals and input',()=>{
+test('public guide puts scoped Discord pairing in the first prompt and keeps the command wall read-only',()=>{
+  const first=textFor(section('첫 실행'));
+  assert.match(first,/discord@claude-plugins-official/);
+  assert.match(first,/비공개 DM.*discord:access policy allowlist/);
+  assert.match(first,/봇 토큰과 페어링 코드는 내가 로컬에서 입력/);
+  assert.match(first,/자동 게시하지 마/);
   const wall=guide.split('## 사장실 관제와 Claude Code 연결')[1]?.split('## 전략 실험실')[0]??'';
-  assert.match(wall,/예시는 실제 활동이나 시세가 아니며/);
-  assert.match(wall,/초안은 서버로 보내지 않습니다/);
-  assert.match(wall,/remote-control/);
-  assert.match(wall,/확인된 작업 신호만 표시/);
+  assert.match(wall,/예시 로그와 프롬프트 입력·전송 기능은 없습니다/);
+  assert.match(wall,/확인된 작업 신호를 갱신/);
   assert.match(wall,/프롬프트, 답변, 계좌 자료는 전송되지 않습니다/);
   const normal=textFor(section('일반 심층 검토의 단계별 종료 조건'));
   assert.match(normal,/공식 공시를 함께 확인한 후보가 없으면.*검토권도 예약하지 않는다/);

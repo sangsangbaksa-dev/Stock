@@ -20,7 +20,6 @@ test('command wall works on mobile and desktop and never fetches the retired bui
     const page=await browser.newPage({viewport:{width,height:760},reducedMotion:'reduce',hasTouch:width===320});
     const requests=[],errors=[];
     page.on('pageerror',e=>errors.push(e.message));
-    await page.addInitScript(()=>Object.defineProperty(navigator,'clipboard',{value:{async writeText(value){window.copied=value;}}}));
     await page.route('**/*',async route=>{
       const url=new URL(route.request().url()),name=url.pathname.slice(7),type=types[name.split('.').at(-1)];
       requests.push([route.request().method(),url.origin,url.pathname]);
@@ -31,22 +30,17 @@ test('command wall works on mobile and desktop and never fetches the retired bui
     await page.goto('https://mirror.test/Stock/office.html?view=stack&visual=3d');
     const wall=page.locator('#office-command-wall');
     await wall.getByRole('heading',{name:'사장실 관제 화면'}).waitFor();
-    assert.equal(await wall.getByText(/데모 화면 · 실제 기록 아님/).isVisible(),true);
+    assert.equal(await wall.getByText('연결되지 않음',{exact:true}).isVisible(),true);
     assert.equal(await wall.getByRole('button',{name:'회전 켜기'}).getAttribute('aria-pressed'),'false');
     const role=wall.getByRole('button',{name:/반대 토론/});
     await role.click();
     assert.equal(await role.getAttribute('aria-pressed'),'true');
     assert.match(await wall.locator('.cw-focus').textContent(),/가장 강한 반론/);
-    await wall.getByRole('button',{name:'다음 단계'}).click();
-    assert.match(await wall.locator('.cw-log').textContent(),/검토권 확인/);
-    await wall.getByRole('button',{name:'처음부터'}).click();
-    assert.doesNotMatch(await wall.locator('.cw-log').textContent(),/검토권 확인/);
-    const input=wall.getByRole('textbox',{name:'Claude에게 보낼 내용'});
-    await input.fill('PAPER REMOTE OK');
-    await wall.getByRole('button',{name:'복사',exact:true}).click();
-    await wall.getByText(/아직 전송되지 않았습니다/).waitFor();
-    assert.equal(await page.evaluate(()=>window.copied),'PAPER REMOTE OK');
-    assert.equal(await wall.getByRole('link',{name:'Claude 원격 세션 열기'}).getAttribute('href'),'https://claude.ai/code');
+    assert.equal(await wall.locator('form,input,textarea').count(),0);
+    assert.equal(await wall.getByRole('link',{name:/Claude 원격 세션/}).count(),0);
+    assert.equal(await wall.getByRole('button',{name:'다음 단계'}).count(),0);
+    assert.match(await wall.locator('.cw-log').textContent(),/연결된 작업 신호가 없습니다/);
+    assert.match(await wall.locator('.cw-live-note').textContent(),/npm run kr:office/);
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
     assert.equal(requests.some(([method,origin,path])=>method!=='GET'||origin!=='https://mirror.test'||/blender|makehuman|office-scene|\/office-state$/.test(path)),false);
     assert.deepEqual(errors,[]);
@@ -75,7 +69,8 @@ test('local wall shows verified hook metadata, never sample data, and clears act
   await wall.getByText('로컬 작업 신호 · 읽기 전용',{exact:true}).waitFor();
   assert.match(await wall.locator('.cw-log').textContent(),/10:00:01.*일반 토론 선별.*작업 신호/);
   assert.doesNotMatch(await wall.textContent(),/DO NOT RENDER|데모 화면/);
-  assert.equal(await wall.getByRole('button',{name:'다음 단계'}).isVisible(),false);
+  assert.equal(await wall.getByRole('button',{name:'다음 단계'}).count(),0);
+  assert.equal(await wall.locator('form,input,textarea').count(),0);
   offline=true;
   await wall.getByText('로컬 작업 신호 · 연결 없음',{exact:true}).waitFor({timeout:9000});
   assert.doesNotMatch(await wall.locator('.cw-log').textContent(),/일반 토론 선별/);
