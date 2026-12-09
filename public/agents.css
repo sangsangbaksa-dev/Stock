@@ -177,3 +177,5 @@ body[data-mode=live] .ag-transport input,body[data-mode=live] .ag-play,body[data
   .ag-label{font-size:11px;padding:4px 8px 4px 6px}
 }
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+.ag-upgrade-link{display:inline-flex;align-items:center;min-height:44px;color:#ff8a5c;font-weight:600;text-underline-offset:4px}
+.ag-upgrade-link:hover{color:#ffb08f}
