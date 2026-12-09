@@ -106,7 +106,7 @@ function icFill(ic){
 }
 function quantileBars(means){
   const w=260,h=120,pad=18,valid=means.filter(x=>typeof x==='number');
-  const box=svg('svg',{viewBox:`0 0 ${w} ${h}`,class:'rq-qbars',role:'img','aria-label':'분위별 평균 수익률'});
+  const box=svg('svg',{viewBox:`0 0 ${w} ${h}`,class:'rq-qbars',role:'img','aria-label':'동일 회차 기준 분위별 평균 수익률'});
   if(!valid.length)return box;
   const max=Math.max(1e-9,...valid.map(Math.abs)),mid=h/2,bw=(w-pad*2)/means.length;
   box.append(svg('line',{x1:pad,x2:w-pad,y1:mid,y2:mid,class:'rq-axis'}));
@@ -145,10 +145,13 @@ function renderFactors(fc){
       ['상위 분위 수익 확인',formatCoverage(e.all.quantileCoverage.at(-1))],
       ['하위 분위 수익 확인',formatCoverage(e.all.quantileCoverage[0])],
       ['상·하위 모두 확인한 회차',String(e.all.completeSpreadSnapshots)],
-      ['BH 보정 q (탐색용)',f(e.qValue,3)],['Q5−Q1 평균 (비용 전)',signedPct(e.all.spreadMean)],['Q5−Q1 · 단순 비용 차감',signedPct(e.netSpreadAfterCosts)],
+      ['다섯 분위 모두 확인한 회차',String(e.all.completeQuantileSnapshots)],
+      ['분위 순서와 수익률의 순위 상관',f(e.all.monotonic,3)],
+      ['BH 보정 q (탐색용)',f(e.qValue,3)],['Q5−Q1 평균 (전체 · 비용 전)',signedPct(e.all.spreadMean)],['Q5−Q1 (확인 · 단순 비용 차감)',signedPct(e.netSpreadAfterCosts)],
       ['상위 분위 교체율',pct(e.all.topTurnover,0)],['관측 / 예정 / 대기',e.all.observed+' / '+e.all.scheduled+' / '+e.all.pending],
     ]){const d=el('div');d.append(el('dt',undefined,k),el('dd','ds-num',v));dl.append(d);}
-    detail.append(quantileBars(e.all.quantileMeans),dl);
+    detail.append(e.all.completeQuantileSnapshots?quantileBars(e.all.quantileMeans):
+      el('p','rq-note','다섯 분위가 모두 확인된 회차가 없어 같은 날짜의 평균 수익률은 비교하지 않습니다.'),dl);
     if(e.reasons.length)detail.append(el('p','rq-note',e.reasons.map(r=>reasonText[r]??r).join(' · ')));
   };
   let first=null;

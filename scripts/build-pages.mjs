@@ -52,7 +52,9 @@ function transform(file,value){
     value=unique(value,'<head>',`<head>\n<meta http-equiv="Content-Security-Policy" content="${csp}">\n<meta name="referrer" content="no-referrer">\n<link rel="stylesheet" href="${base}pages-mirror.css">`);
     value=value.replace(/<body\b[^>]*>/,body=>`${body}\n<aside class="pages-status" role="note"><strong>${status}</strong> <span>${note}</span></aside>`);
   }
-  if(file==='index.html'){
+  if(file==='command-center.html'){
+    for(const marker of ['<script type="module" src="./office-device-panel.js"></script>','<link rel="stylesheet" href="./office-device-panel.css">'])value=unique(value,marker,'');
+  } else if(file==='index.html'){
     for(const forbidden of ['commands','account','member'])value=unique(value,`<script type="module" src="${base}${forbidden}.js"></script>`, '');
     value=between(value,'  <div class="desk-view" data-desk-view="human-guide" hidden>',
       '  <div class="desk-view" data-desk-view="commands" hidden>',

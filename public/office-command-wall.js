@@ -168,6 +168,16 @@ export function mountOfficeCommandWall(host,{doc=host.ownerDocument,win=doc.defa
     draw(t);
     if(rotating)raf=win.requestAnimationFrame(frame);
   }
+  function applyDevice(event){
+    const setting=event.detail;
+    if(!setting||!['system','off'].includes(setting.motion)||!(setting.role==='auto'||roles.some(r=>r.key===setting.role)))return;
+    selected=setting.role==='auto'?null:setting.role;
+    rotating=setting.motion==='system'&&!reduced();last=0;
+    motionBtn.textContent=rotating?'회전 멈춤':'회전 켜기';
+    motionBtn.setAttribute('aria-pressed',String(rotating));
+    if(!rotating&&raf){win.cancelAnimationFrame(raf);raf=0;}
+    updateFocus();draw();start();
+  }
   const start=()=>{if(!raf&&visible&&rotating)raf=win.requestAnimationFrame(frame);};
   const io=win.IntersectionObserver?new win.IntersectionObserver(es=>{visible=es.some(e=>e.isIntersecting);last=0;start();}):null;
   io?.observe(globe);
@@ -175,6 +185,7 @@ export function mountOfficeCommandWall(host,{doc=host.ownerDocument,win=doc.defa
   const ro=win.ResizeObserver?new win.ResizeObserver(resize):null;
   ro?.observe(canvas);
   win.addEventListener('resize',resize);
+  win.addEventListener('market-desk-office-device',applyDevice);
   updateFocus();
   if(local)void readLive();
   else{
@@ -182,7 +193,7 @@ export function mountOfficeCommandWall(host,{doc=host.ownerDocument,win=doc.defa
     sStep.textContent='연결 없음';
   }
   draw();start();
-  return ()=>{disposed=true;win.clearTimeout(poll);if(raf)win.cancelAnimationFrame(raf);io?.disconnect();ro?.disconnect();win.removeEventListener('resize',resize);};
+  return ()=>{disposed=true;win.clearTimeout(poll);if(raf)win.cancelAnimationFrame(raf);io?.disconnect();ro?.disconnect();win.removeEventListener('resize',resize);win.removeEventListener('market-desk-office-device',applyDevice);};
 }
 
 const wallHost=globalThis.document?.getElementById('office-command-wall');

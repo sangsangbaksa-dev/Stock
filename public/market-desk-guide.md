@@ -352,9 +352,13 @@ npm run kr:command -- --clear
 
 같은 PC에서 실제 신호를 보려면 `node scripts/krx-office.mjs --settings`로 후크 설정을 확인해 기존 설정과 병합한 뒤 `npm run kr:office`를 실행합니다. 같은 PC의 `http://127.0.0.1:4397/office.html`을 열면 약 4초마다 확인된 작업 신호를 갱신합니다. 프롬프트, 답변, 계좌 자료는 전송되지 않습니다. 오래된 신호나 연결이 끊긴 상태를 실제 작업으로 표시하지 않습니다.
 
+비공개 웹 관제에서 Waldo 패스키로 로그인하면 강조할 역할과 회전 설정을 기기 간 저장할 수 있습니다. 다른 기기에서 먼저 저장하면 덮어쓰지 않고 다시 불러오도록 안내합니다. 이 설정은 Claude 입력, 원격 실행, 운용 명령 또는 실주문에 연결되지 않습니다.
+
 [설정·개인정보·중단 방법](https://github.com/sangsangbaksa-dev/Stock/blob/main/docs/krx-office.md) · [주식 자동화 도구 13개 비교](https://github.com/sangsangbaksa-dev/Stock/blob/main/docs/krx-automation-benchmarks.md)
 
 ## 전략 실험실: 모멘텀과 위험 필터
+
+[12월 9일 후속 검증](https://github.com/sangsangbaksa-dev/Stock/blob/main/docs/market-desk-validation-dec9.md): 분위 비교는 다섯 분위가 모두 관측된 같은 날짜로 제한합니다. 판단 검산은 같은 기간에 노출된 여러 종목을 서로 독립인 시험으로 세지 않습니다.
 
 레딧에서 제안된 추세·시장 참여율 필터를 운영 규칙에 직접 넣지 않고, 별도 모의 비교 대상으로 둡니다. 첫 편입 후 보유, 63거래일 모멘텀, 위험 필터와 편입 수를 맞춘 모멘텀, 추세·변동성을 추가로 제한한 모멘텀을 같은 한국 주식 입력과 같은 평가 기간에서 비교합니다. 직전 장 마감 정보로만 선별하고 다음 거래일의 실제 시가 체결량 범위에서 모의 체결합니다. 수수료·매도비용·가격 불리함을 각각 기본 가정과 2배 가정으로 계산합니다.
 
