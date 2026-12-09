@@ -32,28 +32,42 @@
   </div>
 </header>
 <main id="research-main">
-  <header class="page-intro">
-  <p class="eyebrow"><a href="/?view=comparison">전략 연구</a> <span aria-hidden="true">/</span> 모의 전용</p>
-  <h1>전략 실험실</h1>
-  <p class="lead">종목을 고르는 네 가지 방법을 같은 기간과 비용으로 비교합니다. 거래비용이 두 배가 되어도 결과가 유지되는지 확인하세요.</p>
-  <p class="lead-link"><a href="/edge-lab.html">엣지 랩: 가설 변형 여러 개를 일곱 관문으로 걸러 아침 폐기 보고서 받기</a></p>
+  <header class="research-mast">
+    <div class="page-intro">
+      <p class="eyebrow"><a href="/?view=comparison">전략 연구</a><span aria-hidden="true">/</span> 한국 현물 · 모의 전용</p>
+      <h1>전략 실험실</h1>
+      <p class="lead">같은 기간과 비용으로 네 전략을 비교합니다. 수익률을 보기 전에 표본 수와 체결 조건부터 확인하세요.</p>
+    </div>
+    <nav class="lab-index" aria-label="실험실 바로가기">
+      <a href="#input-heading"><span>01</span>전략 비교<span aria-hidden="true">↘</span></a>
+      <a href="#news-study"><span>02</span>뉴스·공시<span aria-hidden="true">↘</span></a>
+      <a href="#portfolio-benchmark"><span>03</span>바스켓 비교<span aria-hidden="true">↘</span></a>
+      <a href="#source-notes"><span>04</span>근거 자료<span aria-hidden="true">↘</span></a>
+    </nav>
   </header>
   <section class="setup" aria-labelledby="input-heading">
-    <h2 id="input-heading">비교에 사용할 자료</h2>
-    <p>과거 시세 JSON은 이 탭에서만 계산합니다. 파일은 서버로 전송하거나 저장하지 않습니다. 계좌 정보나 인증키를 넣지 마세요.</p>
-    <div class="exposure-setting">
-      <label for="research-size">종목당 목표 비중</label>
-      <select id="research-size"><option value="800">8% · 기본</option><option value="400">4% · 비중 절반</option></select>
-      <small>같은 파일에서 비중만 바꿔 다시 실행하면, 추세 필터와 투자금 규모의 효과를 나눠 볼 수 있습니다.</small>
+    <div class="setup-intro">
+      <p class="lab-kicker">01 / 비교 설계</p>
+      <h2 id="input-heading" tabindex="-1">비교에 사용할 자료</h2>
+      <p>시세 파일은 이 탭 안에서만 계산하며 서버에 보내거나 저장하지 않습니다. 계좌 정보나 인증키는 넣지 마세요.</p>
+      <button id="research-demo" type="button" aria-describedby="demo-note">가상 자료로 체험</button>
+      <p class="setup-note" id="demo-note">예제는 가상 시세이며 실제 시장 실적이 아닙니다.</p>
+      <a class="edge-link" href="/edge-lab.html">과적합 가설을 걸러내는 엣지 랩 ↗</a>
     </div>
-    <div class="controls">
-      <button id="research-demo" type="button">가상 자료로 체험</button>
-      <button id="research-template" type="button">가상 예제 JSON 받기</button>
+    <div class="setup-form">
+      <div class="exposure-setting">
+        <label for="research-size">종목당 목표 비중</label>
+        <select id="research-size"><option value="800">8% · 기본</option><option value="400">4% · 비중 절반</option></select>
+        <small>같은 파일로 비중만 바꿔 자금 규모의 영향을 살펴보세요.</small>
+      </div>
+      <label for="research-file">내 JSON 불러오기</label>
+      <input id="research-file" type="file" accept=".json,application/json" aria-describedby="research-file-help">
+      <small id="research-file-help">최대 48 MiB · 평가 전 63거래일, 평가 기간 40거래일 이상</small>
+      <div class="controls">
+        <button id="research-template" type="button">가상 예제 JSON 받기</button>
+      </div>
+      <button id="research-cancel" type="button" hidden>계산 취소</button>
     </div>
-    <label for="research-file">내 JSON 불러오기</label>
-    <input id="research-file" type="file" accept=".json,application/json" aria-describedby="research-file-help">
-    <small id="research-file-help">최대 48 MB. 일반·축약 JSON 지원. 평가 전 63거래일, 평가 기간 40거래일 이상.</small>
-    <button id="research-cancel" type="button" hidden>계산 취소</button>
   </section>
   <p id="research-status" role="status" aria-live="polite">시작하려면 가상 자료나 JSON 파일을 선택하세요.</p>
   <section id="research-output" aria-labelledby="result-heading" hidden>
@@ -61,8 +75,11 @@
       <h2 id="result-heading">비교 결과</h2>
       <button id="research-download" type="button">결과 JSON 받기</button>
     </div>
-    <p id="research-sample"></p>
-    <p id="research-coverage"></p>
+    <div class="lab-receipt">
+      <div><span>평가 범위</span><p id="research-sample"></p></div>
+      <div><span>사용한 표본</span><p id="research-coverage"></p></div>
+      <div><span>입력에 기록된 출처 · 독립 확인 아님</span><p id="research-input-source"></p></div>
+    </div>
     <p id="research-return-basis">수익률과 낙폭은 배당·예수금 이자를 제외하고 거래비용을 차감한 가격 기준입니다. 총수익률이 아닙니다.</p>
     <p id="research-evidence">결과를 본 뒤 조건을 바꿔 같은 기간으로 다시 평가하면 탐색용입니다. 이 도구는 이전 평가 이력을 추적하거나 독립 검증을 인증하지 않습니다.</p>
     <p id="research-quality" hidden></p>
@@ -80,7 +97,8 @@
       <div id="research-months" role="region" aria-label="월별 결과 표" tabindex="0"></div>
     </details>
   </section>
-  <details class="method">
+  <div class="archive-head"><p class="lab-kicker">02—04 / 검증 자료</p><h2>어떤 자료로 검증했나</h2></div>
+  <details class="method source-shelf" id="news-study">
     <summary>뉴스·공시 뒤 가격 반응</summary>
     <p>OpenDART 기록의 최초 관측일이 끝난 뒤, 다음 거래일부터 가격을 비교합니다. 발표 직후 반응이나 뉴스의 인과 효과로 해석하지 않습니다.</p>
     <p><code>npm run kr:news-study -- 공시알림.json 일별연구.json</code>의 결과를 여기서 읽을 수 있습니다. 파일은 업로드하지 않습니다.</p>
@@ -89,8 +107,24 @@
     <p id="research-disclosure-status" role="status">가져온 공시 검증 결과가 없습니다.</p>
     <div id="research-disclosure-result"></div>
   </details>
-  <details class="method">
-    <summary>X에서 가져온 실험 가설</summary>
+  <details class="method source-shelf" id="portfolio-benchmark">
+    <summary>고정 랭킹과 전체 조합 비교</summary>
+    <p>같은 사전 기간에서 고른 두 바스켓을 이후 기간의 조정 종가로 추적합니다. 비교가 가능한 소수 후보 안에서만 전체 조합을 검사합니다. 양자 칩을 사용하지 않으며 실현 수익률이나 모의 체결을 계산하지 않습니다.</p>
+    <p><code>npm run kr:quant-benchmark -- 일별연구.json 종목코드목록 10</code>의 JSON 결과를 엽니다. 종목코드는 쉼표로 구분합니다.</p>
+    <label for="research-benchmark-file">바스켓 비교 결과 JSON</label>
+    <input type="file" id="research-benchmark-file" accept=".json,application/json" aria-describedby="research-benchmark-status">
+    <p id="research-benchmark-status" role="status" aria-live="polite">아직 불러온 결과가 없습니다.</p>
+    <div id="research-benchmark-result"></div>
+  </details>
+  <details class="method source-shelf" id="source-notes">
+    <summary>근거 자료와 채택하지 않은 주장</summary>
+    <p>논문·공식 문서는 방법의 근거이고, 소셜 게시물은 검증할 가설입니다. 어느 쪽도 마켓 데스크의 실계좌 성과가 아닙니다.</p>
+    <ul class="source-ledger">
+      <li><strong>검증 절차</strong><span>같은 표본에서 많이 고를수록 우연히 좋아 보이는 전략이 나올 수 있습니다.</span><a href="https://doi.org/10.21314/jcf.2016.322">백테스트 과적합 연구 ↗</a></li>
+      <li><strong>공시 원천</strong><span>공시 접수일과 처음 확인한 시각을 구분합니다. 날짜만으로 장중 발표 시점을 복원하지 않습니다.</span><a href="https://opendart.fss.or.kr/guide/detail.do?apiGrpCd=DS001&amp;apiId=2019001">OpenDART 필드 정의 ↗</a></li>
+      <li><strong>포트폴리오 실험</strong><span>연구자가 공개한 양자 하드웨어 실험은 국내 주식의 투자 성과 검증이 아닙니다. 단순 랭킹을 대조군으로 남깁니다.</span><a href="https://github.com/maddykws/quantum-portfolio-ising-claude/tree/b57364c2082c9ead6c5bbe04676e49ccbf493da4">실험 코드·비교 기준 ↗</a></li>
+    </ul>
+    <h3>소셜 게시물에서 가져온 실험 가설</h3>
     <p>Argona는 SOL에서 추세 필터를 넣고 매매당 증거금을 줄이자 낙폭이 작아졌다고 보고했습니다. 같은 12개월에 조건을 바꾼 결과이며 독립 검증 자료는 공개되지 않았습니다. 이 실험실은 국내 현물의 종목당 비중을 8%와 4%로 나눠 비용·낙폭·단순 보유 대비 차이를 계산합니다.</p>
     <p>Grok으로 암호화폐 청산 연쇄를 잡았다는 수익 사례는 원장과 비용을 확인할 수 없어 채택하지 않았습니다. 호크스 모형은 이벤트의 빈도, 호가 가중 중간값은 표시 호가의 불균형을 보여주는 가설이며 한국 현물의 방향이나 수익을 증명하지 않습니다.</p>
     <p><a href="https://arxiv.org/abs/1412.7096">호가 이벤트 모형 연구</a> · <a href="https://opendart.fss.or.kr/guide/detail.do?apiGrpCd=DS001&amp;apiId=2019001">OpenDART 공시검색 필드</a></p>

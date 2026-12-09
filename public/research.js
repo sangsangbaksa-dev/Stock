@@ -1,6 +1,6 @@
 import {makeKrxResearchDemo} from './krx-research-demo.js';
 import {krxResearchFileLimit} from './krx-research-format.js';
-import {renderTickerWindows,mountDisclosureStudyReport} from './research-evidence.js';
+import {renderTickerWindows,mountDisclosureStudyReport,mountPortfolioBenchmark} from './research-evidence.js';
 import {renderResearchQuant} from './research-quant.js';
 
 const e=id=>document.getElementById(id);
@@ -45,6 +45,7 @@ function render(result){
     tearSheets:result.tearSheets,robustness:result.robustness,factorCheck:result.factorCheck,tickerWindowCoverage:result.tickerWindowCoverage};
   const label=state==='synthetic-only'?'가상 자료 · 실적 아님':state==='incomplete'?'비교 자료 불완전 · 실제 성과 판단 불가':'과거 입력 · 원본/성과 독립 미검증';
   e('research-sample').textContent=label+' | '+holdout.start+' ~ '+holdout.end+' · 종목당 목표 '+(targetBps/100)+'%';
+  e('research-input-source').textContent=result.source||'출처 미기재';
   e('research-coverage').textContent='공통 종가 '+holdout.commonFrames+' / '+holdout.sessions+
     '거래일 · 선별 '+rounds.evaluated+'회 · 자료 부족으로 건너뜀 '+rounds.skipped+'회';
   const quality=e('research-quality'), flags=[];
@@ -76,15 +77,18 @@ function render(result){
       append(card,'h3',labels[key]);
       append(card,'p',cost===1?'기본 비용':'비용 2배');
       const list=append(card,'dl');
-      for(const [name,value] of [
+      const detail=append(card,'details',undefined,'metric-extra');
+      append(detail,'summary','체결·비용 세부 지표');
+      const extra=append(detail,'dl');
+      for(const [i,[name,value]] of [
         ['비용 차감 가격 수익률',pct(variant.returnPct)],['최대 낙폭',pct(variant.maxDrawdownPct)],
         ['연율 샤프 (무위험 0%)',variant.annualSharpe===null?'평가 불가':variant.annualSharpe.toFixed(2)],
         ['누적 거래비용',money.format(variant.costKrw)+'원'],['거래대금 / 원금',pct(variant.turnoverPct)],
         ['평균 주식 비중',pct(variant.meanStockWeightPct)],['전액 현금인 공통 종가',variant.zeroStockCloses+'일'],
         ['체결 기록',number.format(variant.fills)+'건'],['미체결 / 부분체결',variant.blockedRounds+' / '+variant.partialRounds+'회'],
         ['마지막 공통 평가일',variant.markedAt??'없음'],
-      ]){
-        const row=append(list,'div',undefined,'metric');
+      ].entries()){
+        const row=append(i<3?list:extra,'div',undefined,'metric');
         append(row,'dt',name);append(row,'dd',value);
       }
     }
@@ -167,3 +171,17 @@ e('research-download').addEventListener('click',()=>{
 });
 
 mountDisclosureStudyReport(e('research-disclosure-report'),e('research-disclosure-status'),e('research-disclosure-result'));
+
+mountPortfolioBenchmark(e('research-benchmark-file'),e('research-benchmark-status'),e('research-benchmark-result'));
+
+// Fragment links open their target in one tap, even on a repeated click after manual closure.
+const revealShelf=hash=>{
+  const shelf=['#news-study','#portfolio-benchmark','#source-notes'].includes(hash)&&document.getElementById(hash.slice(1));
+  if(shelf)shelf.open=true;
+};
+document.querySelector('.lab-index').addEventListener('click',event=>{
+  const anchor=event.target.closest('a[href^="#"]');
+  if(anchor)revealShelf(anchor.hash);
+});
+window.addEventListener('hashchange',()=>revealShelf(location.hash));
+revealShelf(location.hash);

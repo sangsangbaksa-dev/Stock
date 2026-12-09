@@ -1,0 +1,50 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {makeKrxResearchDemo} from '../public/krx-research-demo.js';
+import {runKrxQuantBenchmark} from '../lib/krx-quant-benchmark.js';
+const fixture=()=>makeKrxResearchDemo();
+const opts={symbols:Array.from({length:15},(_,i)=>String(900001+i)),pick:10};
+
+test('covariance search uses a fixed cardinality and beats its greedy training objective',()=>{
+  const r=runKrxQuantBenchmark(fixture(),opts);
+  assert.ok(r.feasibleBaskets>1);
+  assert.equal(r.exact.basket.length,10);
+  assert.equal(r.greedy.basket.length,10);
+  assert.ok(r.exact.trainingScore>=r.greedy.trainingScore-1e-14);
+  assert.equal(r.comparable,true);
+  assert.equal(r.exact.holdout.days,75);
+  assert.deepEqual(r,runKrxQuantBenchmark(fixture(),{...opts,symbols:[...opts.symbols].reverse()}));
+});
+
+test('changing future marks and sector data cannot change either frozen training basket',()=>{
+  const input=fixture(),original=runKrxQuantBenchmark(input,opts);
+  for(const row of input.sessions.filter(s=>s.date>=input.holdoutStart)){
+    row.quotes[original.exact.basket[0]].signalClose*=3;
+    row.universe[original.exact.basket[0]].sector='미래에 바뀐 업종';
+  }
+  const changed=runKrxQuantBenchmark(input,opts);
+  for(const k of ['exact','greedy']){
+    assert.deepEqual(changed[k].basket,original[k].basket);
+    assert.equal(changed[k].trainingScore,original[k].trainingScore);
+  }
+  assert.notEqual(changed.exact.holdout.endValueMultiple,original.exact.holdout.endValueMultiple);
+});
+
+test('one missing future mark makes the shared comparison unavailable, not backfilled',()=>{
+  const input=fixture(),first=runKrxQuantBenchmark(input,opts);
+  delete input.sessions.at(-1).quotes[first.exact.basket[0]];
+  const r=runKrxQuantBenchmark(input,opts);
+  assert.equal(r.comparable,false);
+  assert.equal(r.exact.holdout,null);
+  assert.equal(r.exact.missingDate,input.sessions.at(-1).date);
+  assert.deepEqual(r.exact.basket,first.exact.basket);
+});
+
+test('missing decision-time data and impossible sector diversity fail closed',()=>{
+  const input=fixture();
+  delete input.sessions[62].quotes['900001'];
+  assert.throws(()=>runKrxQuantBenchmark(input,opts),/시세/);
+  const single=fixture();
+  for(const s of opts.symbols)single.sessions[62].universe[s].sector=' 반도체 ';
+  assert.throws(()=>runKrxQuantBenchmark(single,opts),/분산/);
+});
