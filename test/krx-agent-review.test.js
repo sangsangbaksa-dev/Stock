@@ -4,6 +4,7 @@ import {readFile} from 'node:fs/promises';
 import {prepareKrxAgentReview,krxReviewRoles} from '../lib/krx-agent-review.js';
 import {krxEntryPolicy} from '../lib/krx-universe.js';
 import {krxReviewPolicy,priceOrigin} from '../public/trade-case.js';
+import {quietDaily,quietDailyBars} from './fixtures/krx-quiet-daily.js';
 const now=new Date('2026-12-04T00:34:00.000Z'),at='2026-12-04T00:32:00.000Z',quote='2026-12-04T00:30:00.000Z';
 const day='2026-12-04',ids=['005930','000660'];
 const command={mode:'normal'};
@@ -40,7 +41,7 @@ test('verified urgent reviews never enter ordinary debate and unknown exposure c
   packet.entryEligibility[ids[0]].block='거래소 위험 예고';
   const plan=prepareKrxAgentReview(packet,{mode:'urgent-only'},now);
   assert.deepEqual([plan.route,plan.requiresExplicitUrgentStart,plan.maxDebates],['urgent',true,0]);
-  assert.deepEqual(plan.candidates,[{symbol:ids[0],scope:'reduce-only'}]);
+  assert.deepEqual(plan.candidates,[{symbol:ids[0],scope:'reduce-only',postEvent:'unknown'}]);
   assert.deepEqual(plan.stages.map(s=>s.name),['krx-urgent-risk','final-judge','kr:validate']);
   packet.entryEligibility[ids[0]].day='2026-12-03';
   assert.equal(prepareKrxAgentReview(packet,command,now).route,'hold');
@@ -155,4 +156,26 @@ test('ordinary change preflight counts only unique disclosures known to the same
   packet.independentEvidence[one]=[valid];
   packet.priceEvidenceIds[one]=priceOrigin(two);
   assert.equal(prepareKrxAgentReview(packet,command,now).evidenceReadyDebates,0);
+});
+
+test('plan does not open an increase debate the event guard would reject',()=>{
+  const packet=base();
+  packet.priceEvidenceIds=Object.fromEntries(ids.map(symbol=>[symbol,priceOrigin(symbol)]));
+  packet.independentEvidence=Object.fromEntries(ids.map((symbol,i)=>[symbol,[disclosure(symbol,'2026120400000'+(i+1),quote)]]));
+  packet.daily=ids.map(symbol=>quietDaily(symbol));
+  // A +9% close three sessions ago on ids[0]: increase is blocked, a held name may only shrink.
+  const shocked=quietDailyBars();
+  shocked[shocked.length-3]={...shocked[shocked.length-3],c:Math.round(shocked[shocked.length-4].c*1.09)};
+  packet.daily[0]={...packet.daily[0],bars:shocked};
+  const plan=prepareKrxAgentReview(packet,command,now);
+  assert.equal(plan.route,'ordinary');
+  const bySymbol=Object.fromEntries(plan.candidates.map(c=>[c.symbol,c]));
+  assert.equal(bySymbol[ids[0]].scope,'reduce-only');
+  assert.equal(Math.abs(bySymbol[ids[0]].postEvent.moveBps)>=800,true);
+  assert.equal(bySymbol[ids[1]].scope,'paper-increase-review');
+  assert.equal(bySymbol[ids[1]].postEvent,'clear');
+  // Without completed daily bars nothing is cleared for an increase.
+  const unknown=base();
+  unknown.priceEvidenceIds=packet.priceEvidenceIds;unknown.independentEvidence=packet.independentEvidence;
+  assert.ok(prepareKrxAgentReview(unknown,command,now).candidates.every(c=>c.scope==='reduce-only'&&c.postEvent==='unknown'));
 });
