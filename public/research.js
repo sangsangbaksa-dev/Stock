@@ -89,7 +89,11 @@ function render(result){
     }
   }
   const tableParent=e('research-months');tableParent.replaceChildren();
-  const table=append(tableParent,'table');
+  const scroll=append(tableParent,'div',null,'research-month-scroll');
+  scroll.tabIndex=0;
+  scroll.setAttribute('role','region');
+  scroll.setAttribute('aria-label','월별 수익률 표');
+  const table=append(scroll,'table');
   append(table,'caption','월별 비용 차감 가격 수익률');
   const title=append(append(table,'thead'),'tr');
   for(const text of ['평가 구간','공통 종가',...Object.values(labels)]){

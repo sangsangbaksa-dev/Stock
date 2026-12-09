@@ -100,3 +100,62 @@ test('decision edge skips overlapping windows on one symbol and needs a real sam
   const many=[{rows:Array.from({length:30},(_,i)=>row('S'+i,'change','2026-10-01','2026-10-05',25+(i%5)))}];
   assert.equal(decisionEdge(many).verdict,'edge-observed');
 });
+
+function makeFrozenCohort(){
+  const symbols=Array.from({length:21},(_,k)=>'S'+String(k+1).padStart(2,'0'));
+  const sessions=[];
+  let d=new Date('2025-01-06T12:00:00Z');
+  while(sessions.length<168){
+    if(d.getUTCDay()>=1&&d.getUTCDay()<=5){
+      const n=sessions.length;
+      sessions.push({date:d.toISOString().slice(0,10),
+        universe:Object.fromEntries(symbols.map(s=>[s,{state:'eligible'}])),
+        quotes:Object.fromEntries(symbols.map((s,k)=>[s,{signalClose:100*(1+(k+1)/1000)**n,open:100,close:100+k}]))});
+    }
+    d.setUTCDate(d.getUTCDate()+1);
+  }
+  return {sessions,cutoff:63,feeBps:0,slippageBps:0};
+}
+
+test('future gaps cannot promote a lower-ranked stock or change turnover on a previously frozen signal',()=>{
+  const baseline=makeFrozenCohort();
+  const changed=structuredClone(baseline);
+  changed.sessions[63].quotes.S21.halted=true;
+  changed.sessions[63].quotes.S17.close=2000;
+  const before=krxFactorCheck(baseline).factors.momentum63[1];
+  const after=krxFactorCheck(changed).factors.momentum63[1];
+  const a=after.rows[0];
+  assert.deepEqual(a.quantileCoverage.at(-1),{expected:4,observed:3});
+  assert.equal(a.observed,20);
+  assert.equal(a.quantiles.at(-1),null);
+  assert.equal(a.spread,null);
+  assert.ok(a.reasons.includes('incomplete-quantile'));
+  assert.ok(before.rows[0].quantiles.at(-1)>0);
+  assert.equal(before.all.completeSpreadSnapshots-after.all.completeSpreadSnapshots,1);
+  assert.deepEqual(after.rows.map(r=>r.topTurnover),before.rows.map(r=>r.topTurnover));
+});
+
+test('discovery returns end before the first confirmation signal, including 20-day overlapping labels',()=>{
+  const checked=krxFactorCheck(makeFrozenCohort()).factors.momentum63;
+  for(const h of [1,5,20]){
+    const e=checked[h],done=e.rows.filter(r=>!r.pending),half=Math.floor(done.length/2);
+    const boundary=done[half].signalDate;
+    const kept=done.slice(0,half).filter(r=>r.exitDate<boundary);
+    assert.equal(e.split.firstConfirmationSignal,boundary);
+    assert.equal(e.split.lastDiscoveryExit,kept.at(-1).exitDate);
+    assert.ok(e.split.lastDiscoveryExit<boundary);
+    assert.equal(e.discovery.scheduled,kept.length);
+    assert.equal(e.split.excludedOverlapping,half-kept.length);
+  }
+  assert.ok(checked[20].split.excludedOverlapping>0);
+});
+
+test('a not-yet-elapsed endpoint stays pending even when no eligible prices exist',()=>{
+  const input=makeFrozenCohort();
+  for(const s of input.sessions)s.universe={};
+  const e=krxFactorCheck(input).factors.momentum63[20];
+  assert.ok(e.rows.at(-1).pending);
+  assert.equal(e.rows.at(-1).exitDate,null);
+  assert.ok(e.rows.at(-1).reasons.includes('horizon-not-elapsed'));
+  assert.equal(e.all.observed,0);
+});

@@ -68,12 +68,14 @@ function forwardReturn(sessions,start,h,symbol){
   return {r:exit/entry-1};
 }
 
-// Ties are ordered by symbol so the result never depends on input key order.
-function quantileMeans(scores,returns,count,symbols){
-  const order=scores.map((s,i)=>[s,i]).sort((a,b)=>a[0]-b[0]||(symbols[a[1]]<symbols[b[1]]?-1:symbols[a[1]]>symbols[b[1]]?1:0));
-  const buckets=Array.from({length:count},()=>[]),members=Array.from({length:count},()=>[]);
-  order.forEach(([,i],rank)=>{const b=Math.min(count-1,Math.floor(rank*count/order.length));buckets[b].push(returns[i]);members[b].push(i);});
-  return {means:buckets.map(b=>mean(b)),members};
+// Freeze all five equally sized groups at the signal close. A future missing
+// outcome must never promote someone from another group.
+function quantileMembers(scored){
+  const order=scored.map((_,i)=>i).sort((i,j)=>scored[i].score-scored[j].score||
+    (scored[i].symbol<scored[j].symbol?-1:scored[i].symbol>scored[j].symbol?1:0));
+  const groups=Array.from({length:FACTOR_QUANTILES},()=>[]);
+  order.forEach((i,rank)=>groups[Math.floor(rank*FACTOR_QUANTILES/order.length)].push(i));
+  return groups;
 }
 
 function summarize(rows,h,stepSessions){
@@ -85,7 +87,13 @@ function summarize(rows,h,stepSessions){
   const spreads=rows.map(r=>r.spread).filter(x=>x!==null);
   const qm=Array.from({length:FACTOR_QUANTILES},(_,b)=>mean(rows.map(r=>r.quantiles?.[b]).filter(x=>typeof x==='number')));
   const turnover=rows.map(r=>r.topTurnover).filter(x=>x!==null);
-  return {observed:n,scheduled:rows.length,pending:rows.filter(r=>r.pending).length,
+  const resolved=rows.filter(r=>!r.pending);
+  const coverage=Array.from({length:FACTOR_QUANTILES},(_,b)=>resolved.reduce((a,r)=>{
+    const q=r.quantileCoverage?.[b];
+    return q?{expected:a.expected+q.expected,observed:a.observed+q.observed}:a;
+  },{expected:0,observed:0}));
+  return {observed:n,scheduled:rows.length,pending:rows.length-resolved.length,quantileCoverage:coverage,
+    completeSpreadSnapshots:spreads.length,
     icMean:m,icStd:s,icir:s>0?m/s:null,tStat:t,hitRate:n?ics.filter(x=>x>0).length/n:null,
     spreadMean:mean(spreads),quantileMeans:qm,
     monotonic:qm.every(x=>x!==null)?spearman(qm.map((_,i)=>i),qm):null,
@@ -112,30 +120,41 @@ export function krxFactorCheck(config){
           const v=factorValues(sessions,i-1,symbol);
           if(v)scored.push({symbol,score:v[factor]});
         }
-        const outcomes=scored.map(x=>forwardReturn(sessions,i,h,x.symbol));
-        const row={signalDate:signal.date,entryDate:sessions[i].date,eligible:eligible.length,scored:scored.length,
-          observed:0,ic:null,spread:null,quantiles:null,topTurnover:null,pending:false,reasons:[]};
-        if(outcomes.some(o=>o.pending)){row.pending=true;row.reasons.push('horizon-not-elapsed');return row;}
-        const keep=outcomes.map((o,k)=>o.missing?null:k).filter(k=>k!==null);
-        row.observed=keep.length;
+        const end=i+h-1;
+        const row={signalDate:signal.date,entryDate:sessions[i].date,exitDate:sessions[end]?.date??null,
+          eligible:eligible.length,scored:scored.length,observed:0,ic:null,spread:null,quantiles:null,
+          quantileCoverage:null,topTurnover:null,pending:end>=sessions.length,reasons:[]};
         if(scored.length<FACTOR_QUANTILES*2)row.reasons.push('small-cohort');
         if(eligible.length&&scored.length/eligible.length<0.9)row.reasons.push('signal-coverage');
+        const signalValid=!row.reasons.length;
+        const groups=signalValid?quantileMembers(scored):null;
+        if(groups){
+          const top=new Set(groups.at(-1).map(k=>scored[k].symbol));
+          if(previousTop&&top.size)row.topTurnover=[...top].filter(x=>!previousTop.has(x)).length/top.size;
+          previousTop=top;
+        }else previousTop=null; // Do not bridge an unmeasurable scheduled signal.
+        if(row.pending){row.reasons.push('horizon-not-elapsed');return row;}
+        const outcomes=scored.map(x=>forwardReturn(sessions,i,h,x.symbol));
+        const keep=outcomes.map((o,k)=>o.missing?null:k).filter(k=>k!==null);
+        row.observed=keep.length;
+        if(groups)row.quantileCoverage=groups.map(g=>({expected:g.length,observed:g.filter(k=>!outcomes[k].missing).length}));
         if(scored.length&&keep.length/scored.length<0.9)row.reasons.push('outcome-coverage');
-        if(row.reasons.length)return row;
-        const s=keep.map(k=>scored[k].score),r=keep.map(k=>outcomes[k].r);
-        row.ic=spearman(s,r);
-        const {means,members}=quantileMeans(s,r,FACTOR_QUANTILES,keep.map(k=>scored[k].symbol));
-        row.quantiles=means;
-        row.spread=means.at(-1)!==null&&means[0]!==null?means.at(-1)-means[0]:null;
-        const top=new Set(members.at(-1).map(k=>scored[keep[k]].symbol));
-        if(previousTop&&top.size)row.topTurnover=[...top].filter(x=>!previousTop.has(x)).length/top.size;
-        previousTop=top;
+        if(!groups||row.reasons.length)return row;
+        // Rank IC is a matched-pair diagnostic. Bucket returns, unlike IC, are
+        // emitted only for completely observed frozen buckets.
+        row.ic=spearman(keep.map(k=>scored[k].score),keep.map(k=>outcomes[k].r));
+        row.quantiles=groups.map((g,b)=>row.quantileCoverage[b].observed===g.length?mean(g.map(k=>outcomes[k].r)):null);
+        row.spread=row.quantiles.at(-1)!==null&&row.quantiles[0]!==null?row.quantiles.at(-1)-row.quantiles[0]:null;
+        if(row.quantileCoverage.some(q=>q.observed<q.expected))row.reasons.push('incomplete-quantile');
         return row;
       });
-      // Split only snapshots whose horizon has elapsed, so pending weeks don't hollow out the confirmation half.
       const done=rows.filter(r=>!r.pending),half=Math.floor(done.length/2);
-      results[factor][h]={all:summarize(rows,h,step),discovery:summarize(done.slice(0,half),h,step),
-        confirmation:summarize(done.slice(half),h,step),rows};
+      const confirm=done.slice(half),boundary=confirm[0]?.signalDate??null;
+      // Even equal dates share a price observation; require an earlier exit.
+      const discovery=done.slice(0,half).filter(r=>r.exitDate<boundary);
+      results[factor][h]={all:summarize(rows,h,step),discovery:summarize(discovery,h,step),
+        confirmation:summarize(confirm,h,step),split:{firstConfirmationSignal:boundary,
+          lastDiscoveryExit:discovery.at(-1)?.exitDate??null,excludedOverlapping:half-discovery.length},rows};
     }
   }
   // Multiple-testing control across every factor x horizon tried.
@@ -162,8 +181,10 @@ export function krxFactorCheck(config){
   return {kind:'factor-check',horizons:FACTOR_HORIZONS,quantiles:FACTOR_QUANTILES,
     snapshots:weekStarts.length,stepSessions:step,roundTripBps,factors:results,
     notes:['팩터 값은 신호일 종가까지, 수익률은 다음 거래일 시가부터 계산합니다.',
-      '앞 절반(탐색)과 뒤 절반(확인)을 나눠 확인 구간에서만 판정합니다.',
-      '겹치는 기간의 t값은 겹침 비율만큼 줄였고, 여러 팩터·기간을 함께 시험한 만큼 BH 보정을 적용했습니다.',
+      '탐색 수익률 기간이 확인 구간의 첫 신호일과 겹치면 탐색에서 제외합니다.',
+      '분위는 신호일에 고정합니다. 미래 수익이 누락된 분위는 계산하지 않으며 종목을 채워 넣지 않습니다.',
+      '순위 IC는 수익률이 확인된 종목만 사용하므로 누락 편향이 남을 수 있습니다.',
+      '구간 내부의 기간 중첩과 여러 시험을 근사 보정했습니다. 탐색적 진단일 뿐, 독립 표본이나 예측력 검증이 아닙니다.',
       '분위 수익률은 거래비용·세금 전 동일가중 평균이며 계좌 수익률이 아닙니다.']};
 }
 

@@ -51,6 +51,18 @@ test('research flags synthetic gaps and then clears warnings on a complete run',
       assert.equal(await page.getByText(/비용 차감 가격 수익률 차이/).count(),2);
       assert.equal(await page.getByText(/평균 주식 비중 차이/).count(),2);
       assert.equal(await page.locator('#research-results article').count(),8);
+      const factor=page.locator('#rq-factor-h').locator('..');
+      await factor.getByText('첫 확인 신호일',{exact:true}).waitFor();
+      const cell=factor.locator('.rq-heat-cell').nth(2);
+      await cell.click();
+      assert.equal(await cell.getAttribute('aria-pressed'),'true');
+      for(const label of ['마지막 탐색 수익일','경계에서 제외한 회차','상위 분위 수익 확인','하위 분위 수익 확인']){
+        assert.equal(await factor.getByText(label,{exact:true}).isVisible(),true);
+      }
+      await factor.getByText('검증 근거와 한계',{exact:true}).click();
+      assert.equal(await factor.getByRole('link',{name:/Argona0x/}).getAttribute('href'),'https://x.com/Argona0x/status/2129222602782601277');
+      assert.match(await factor.locator('.rq-source').innerText(),/재사용 여부를 인증하지 않으며 자동 채택하지 않습니다/);
+      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1), JSON.stringify(await page.evaluate(()=>[...document.querySelectorAll("body *")].filter(e=>e.getBoundingClientRect().right>innerWidth+1).slice(0,24).map(e=>[e.tagName,e.className?.baseVal??e.className,e.getBoundingClientRect().right,innerWidth]))));
       const basis=page.locator('#research-return-basis');
       assert.equal(await basis.isVisible(),true);
       assert.match(await basis.innerText(),/배당·예수금 이자를 제외.*총수익률이 아닙니다/);
@@ -60,6 +72,7 @@ test('research flags synthetic gaps and then clears warnings on a complete run',
       const report=JSON.parse(await readFile(await download.path(),'utf8'));
       assert.equal(report.returnBasis,'net-price-excluding-dividends-and-cash-interest');
       assert.equal(Object.hasOwn(report,'source'),false);
+      assert.equal(typeof report.factorCheck.factors.momentum63[20].split.excludedOverlapping,'number');
       const unsupported=makeKrxResearchDemo();
       Object.values(unsupported.sessions.at(-1).quotes)[0].cashDividendPerShareKrw=1000;
       await page.locator('#research-file').setInputFiles({name:'dividends.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(unsupported))});
