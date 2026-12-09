@@ -4,7 +4,7 @@ import {execFileSync} from 'node:child_process';
 import {mkdtemp,rm,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {fileURLToPath} from 'node:url';
+import {fileURLToPath,pathToFileURL} from 'node:url';
 import {studyKrxDisclosures} from '../lib/krx-news-study.js';
 
 const day='2026-11-06', asOf=Date.parse('2026-12-09T14:00:00Z');
@@ -107,7 +107,7 @@ test('CLI accepts exactly two local files and runs with fetch disabled',async()=
       writeFile(guard,"globalThis.fetch=()=>{throw Error('external fetch not allowed');};\n"),
     ]);
     const script=fileURLToPath(new URL('../scripts/krx-news-study.mjs',import.meta.url));
-    const output=execFileSync(process.execPath,['--import',guard,script,dia,prices],{encoding:'utf8'});
+    const output=execFileSync(process.execPath,['--import',pathToFileURL(guard).href,script,dia,prices],{encoding:'utf8'});
     assert.equal(JSON.parse(output).kind,'krx-disclosure-study-v1');
   }finally{await rm(tmp,{force:true,recursive:true});}
 });
