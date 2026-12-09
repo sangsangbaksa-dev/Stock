@@ -86,7 +86,7 @@ test('guide headings have deterministic Korean fragments without duplicate IDs',
 
 
 test('public guide separates sample command-wall activity from local signals and input',()=>{
-  const wall=textFor(section('사장실 관제와 Claude Code 연결'));
+  const wall=guide.split('## 사장실 관제와 Claude Code 연결')[1]?.split('## 전략 실험실')[0]??'';
   assert.match(wall,/예시는 실제 활동이나 시세가 아니며/);
   assert.match(wall,/초안은 서버로 보내지 않습니다/);
   assert.match(wall,/remote-control/);
