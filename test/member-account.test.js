@@ -13,8 +13,8 @@ function memory(){
       const revision='rev-'+(++next);rows.set(path,{value:structuredClone(value),revision});return {revision};
     }};
 }
-function server(store,{now=()=>new Date('2026-12-05T08:00:00.000Z'),configured=true,signing=secret}={}){
-  const handle=memberAccountHandler({store,config:()=>configured?signing:null,clock:now});
+function server(store,{now=()=>new Date('2026-12-05T08:00:00.000Z'),configured=true,signing=secret,allowSignup=true}={}){
+  const handle=memberAccountHandler({store,config:()=>configured?signing:null,clock:now,allowSignup});
   return async(method,body,cookie,extra={})=>{
     const out={headers:{}};
     const res={status(v){out.status=v;return res;},json(v){out.body=v;return out;},setHeader(k,v){out.headers[k.toLowerCase()]=v;}};
@@ -23,6 +23,25 @@ function server(store,{now=()=>new Date('2026-12-05T08:00:00.000Z'),configured=t
   };
 }
 const token=result=>result.headers['set-cookie']?.split(';')[0];
+test('production closes public signup before touching storage and existing accounts keep their notes',async()=>{
+  const store=memory(),fixture=server(store);
+  const old=await fixture('POST',{action:'signup',id:'saved-guide',password:synthetic});
+  assert.equal(old.status,201);
+  const saved=await fixture('POST',{action:'guide-save',accountId:'saved-guide',text:'기존 지침',revision:old.body.revision},token(old));
+  assert.equal(saved.status,200);
+  const locked=server(store,{allowSignup:false});
+  const size=store.rows.size;
+  const reject=await locked('POST',{action:'signup',id:'new-guide',password:synthetic});
+  assert.equal(reject.status,403);
+  assert.deepEqual(reject.body,{error:'signup-closed'});
+  assert.equal(token(reject),undefined);
+  assert.equal(store.rows.size,size);
+  assert.equal((await locked('GET',null,token(old))).body.text,'기존 지침');
+  const login=await locked('POST',{action:'login',id:'saved-guide',password:synthetic});
+  assert.equal(login.status,200);
+  assert.equal(login.body.text,'기존 지침');
+  assert.equal(getPasskeyOwner(token(login),secret),null);
+});
 test('two devices log into the same password account and synchronize one versioned private guide',async()=>{
   const store=memory();
   const a=server(store),b=server(store);
