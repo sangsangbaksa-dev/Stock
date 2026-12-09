@@ -19,7 +19,7 @@ const assets=[
   'ops-observation-policy.js','performance-attribution.js','style.css','teams.js','trade-case.js',
   'universe.css','universe.js','research.html','research.css','research.js',
   'krx-research.js','krx-research-demo.js','krx-research-worker.js','krx-research-format.js','ds.css','favicon.svg','office-command-wall.js','office-command-wall.css','assets/og-image.jpg','mobile.css','mobile.js',
-  'krx-hurdle.js','krx-headroom.js','assets/headroom-level.webp','assets/hero-desk.webp','assets/hero-desk-sm.webp','assets/hurdle-scale.webp',
+  'krx-hurdle.js','krx-headroom.js','krx-underwater.js','assets/headroom-level.webp','assets/underwater-tank.webp','assets/hero-desk.webp','assets/hero-desk-sm.webp','assets/hurdle-scale.webp',
   ...['overview','search','records','research','agents','office','guide'].map(name=>`assets/icons/${name}.webp`),'assets/icons/clawd.webp',
   'krx-quant-stats.js','krx-factor-check.js','research-quant.js','research-quant.css','agents.html','agents.css','agents.js','agents-state.js','agents-scene.js','agents-map.js',
 ];
