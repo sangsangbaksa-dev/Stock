@@ -115,14 +115,18 @@ export function agentLiveFrame(raw,receivedAt=Date.now()){
   const snap=readOfficeSnapshot(raw,receivedAt);
   if(!snap)return null;
   const start=snap.events.length?Date.parse(snap.events[0].at):0;
+  return {stations:liveStationStatus(snap.events,receivedAt,snap.stale),stale:snap.stale,
+    events:snap.events.map(e=>({...e,t:(Date.parse(e.at)-start)/1000,note:''}))};
+}
+export function liveStationStatus(events,now,stale=false){
   const stations=new Map();
   // Keep a fresh heartbeat in run B from reactivating a stale actor in run A,
   // or a SessionEnd in run A from terminating actors in run B.
-  for(const agent of reduceOffice(snap.events,{mode:'live',run:officeAllRuns,now:receivedAt,stale:snap.stale}).agents){
+  for(const agent of reduceOffice(events,{mode:'live',run:officeAllRuns,now,stale}).agents){
     const mapped=agent.error?'error':({walking:'active',working:'working',talking:'active',stopped:'done',stale:'stale',idle:'waiting'})[agent.status];
     stations.set(agent.role,agent.at?mapped:'idle');
   }
-  return {stations,stale:snap.stale,events:snap.events.map(e=>({...e,t:(Date.parse(e.at)-start)/1000,note:''}))};
+  return stations;
 }
 export function eventsFromSnapshot(raw){
   return agentLiveFrame(raw)?.events??null;

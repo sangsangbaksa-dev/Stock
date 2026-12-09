@@ -81,6 +81,14 @@ test('local wall shows verified hook metadata, never sample data, and clears act
   await wall.getByText('로컬 작업 신호 · 읽기 전용',{exact:true}).waitFor();
   await wall.getByText('수신 확인',{exact:true}).waitFor();
   assert.match(await wall.locator('.cw-log').textContent(),/일반 토론 선별.*작업 신호/);
+  await page.clock.setFixedTime(freshAt+91_000);
+  const resumed=await page.evaluate(()=>{
+    document.dispatchEvent(new Event('visibilitychange'));
+    return document.querySelector('#office-command-wall').textContent;
+  });
+  assert.match(resumed,/오래된 기록/);
+  await page.clock.setFixedTime(Date.now());
+  await wall.getByText('수신 확인',{exact:true}).waitFor({timeout:9000});
   old=true;
   await wall.getByText('오래된 기록',{exact:true}).waitFor({timeout:9000});
   assert.match(await wall.locator('.cw-log').textContent(),/일반 토론 선별/);

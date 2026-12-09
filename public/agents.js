@@ -1,9 +1,9 @@
 // Agent observatory controller: one playhead drives the 3D orbit, the 2D map,
 // the swimlane timeline and the feed. No network except the loopback stream.
-import {STATIONS,stationById,TEAMS,STATUS_TEXT,DEMO_SECONDS,demoEvents,agentLiveFrame,stateAt,formatClock} from './agents-state.js';
+import {STATIONS,stationById,TEAMS,STATUS_TEXT,DEMO_SECONDS,demoEvents,agentLiveFrame,liveStationStatus,stateAt,formatClock} from './agents-state.js';
 import {createAgentScene} from './agents-scene.js';
 import {createAgentMap,createTimeline,renderFeed} from './agents-map.js';
-import {officeIsLoopback,readOfficeReplay} from './office-state.js';
+import {officeIsLoopback,readOfficeReplay,officeStaleMs} from './office-state.js';
 
 const $=id=>document.getElementById(id);
 const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -62,7 +62,7 @@ let lastFrame=0;
 function tick(now){
   requestAnimationFrame(tick);
   const dt=lastFrame?Math.min(0.1,(now-lastFrame)/1000):0;lastFrame=now;
-  if(mode==='live'){t=Math.max(0,(Date.now()-liveStart)/1000);duration=Math.max(duration,t);draw();return;}
+  if(mode==='live'){const now=Date.now();expireLive(now);t=Math.max(0,(now-liveStart)/1000);duration=Math.max(duration,t);draw();return;}
   if(playing){
     t+=dt*speed;
     if(t>duration+2){t=0;lastKey='';}
@@ -101,6 +101,23 @@ function clearLive(message,error=false){
   liveStart=Date.now();liveStations=null;
   load([],1,message);if(error)status(message,true);
 }
+function expireLive(now){
+  const latest=events.at(-1);
+  if(latest&&now-Date.parse(latest.at)>=officeStaleMs){
+    clearLive('오래된 관측 기록 '+events.length+'건 · 현재 활동은 확인할 수 없습니다.');
+    return true;
+  }
+  return false;
+}
+document.addEventListener('visibilitychange',()=>{
+  if(document.hidden||mode!=='live'||!events.length)return;
+  const now=Date.now();
+  if(!expireLive(now)){
+    liveStations=liveStationStatus(events,now);
+    t=Math.max(0,(now-liveStart)/1000);duration=Math.max(duration,t);
+    draw(true);
+  }
+});
 async function poll(epoch){
   if(mode!=='live'||epoch!==pollEpoch)return;
   try{
