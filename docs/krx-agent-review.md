@@ -23,6 +23,9 @@
 | 4 | `countercase-juror` | Opus · High | 반대 근거를 실제로 다뤘는지와 판정을 뒤집을 조건을 확인한다. |
 | 5 | `final-judge` | Fable · High | Fable 예산과 변경 근거가 남았을 때만 1회. 검토권·독립 의견·비용 범위 안에서 유지 또는 모의 비중안을 작성한다. |
 | 6 | `kr:validate` | 로컬 검산, 모델 없음 | 원본/검토권, 종목·업종·현금·비용 한도를 다시 대조한다. 통과만 새 모의 원장, 실패는 기존 원장 유지다. |
+| 선택 | `krx-scenario-analyst` | Fable · High | 기준시각 자료만으로 1·5·20 거래일 상승·횡보·하락 조건을 검토한다. |
+| 선택 | `krx-news-analyst` | Fable · High | 출처·최초 관측·정정·중복을 확인하고 사실과 영향 가설을 나눈다. |
+| 선택 | `krx-outcome-analyst` | Fable · High | 검산된 모의 결과의 성공·실패·유지·보류를 동일 기준으로 분석한다. |
 | 선택 | `krx-strategy-analyst` | Fable · High | 별도 요청과 검산 통과 후 계좌 식별 정보 없는 모의 결과를 복기하고 다음 검증 가설만 제시한다. |
 | 선택 | `closing-reporter` | Opus · Low | 별도 요청이 있을 때 검산된 근거만 요약한다. 비중·원장을 수정하지 않는다. |
 
