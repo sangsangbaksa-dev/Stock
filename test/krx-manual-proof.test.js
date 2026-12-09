@@ -5,6 +5,7 @@ import {createHash} from 'node:crypto';
 import {checkKrxScaleApprovals,pinKrxIndependentEvidence,prepareKrxScaleApproval,
   validateKrxIndependentBasis} from '../lib/krx-manual-proof.js';
 import {priceOrigin} from '../public/trade-case.js';
+import {quietDaily} from './fixtures/krx-quiet-daily.js';
 
 const symbol='005930', another='000660', day='2026-12-04';
 const checkedAt=day+'T00:32:00Z', quoteAt=day+'T00:30:00Z', now=new Date(day+'T00:36:00Z');
@@ -15,7 +16,7 @@ const filing={symbol,filingId,corpCode:'00000100',publishedDate:day,title:'주�
 const snapshot={version:1,source:'OpenDART',day,checkedAt:day+'T00:29:00Z',complete:true,currentMaterial:[filing]};
 const rawRows=[{symbol,route:'skip',currentBps:800,quoteAt,listingMarket:'KOSPI'}];
 const pinned=()=>pinKrxIndependentEvidence(rawRows,[snapshot],checkedAt);
-const packet={universe:{dates:{KOSPI:day}},entryEligibility:{[symbol]:{policy:krxEntryPolicy,market:'KOSPI',group:'ST',day,block:null}},draft:{checkedAt,rows:rawRows},priceEvidenceIds:{[symbol]:priceId},independentEvidence:pinned()};
+const packet={daily:[quietDaily(symbol)],universe:{dates:{KOSPI:day}},entryEligibility:{[symbol]:{policy:krxEntryPolicy,market:'KOSPI',group:'ST',day,block:null}},draft:{checkedAt,rows:rawRows},priceEvidenceIds:{[symbol]:priceId},independentEvidence:pinned()};
 const raw=JSON.stringify(packet);
 const receipt={claimId,packetHash:createHash('sha256').update(raw).digest('hex'),claimedSymbols:[symbol]};
 const votes=['증거','위험'].map(voter=>({voter,action:'buy',origins:[priceId]}));

@@ -149,6 +149,7 @@ async function scan() {
       matched:packet.draft.rows.filter(row=>row.sectorSource==='KRX KIND').length,
       manual:packet.draft.rows.filter(row=>row.sectorSource==='사용자 지정').length,
       unmapped:packet.draft.rows.filter(row=>!row.sector).length};
+    packet.marketCapEok=Object.fromEntries(coverage.map(({symbol,marketCapEok})=>[symbol,Number.isFinite(marketCapEok)?marketCapEok:null]));
     packet.paperBasket=paperBasket(packet);
     if (packet.paperBasket.holdings.length) packet.paperReplaySnapshot={
       observedAt:new Date().toISOString(),universeAsOf:universeCapturedAt,

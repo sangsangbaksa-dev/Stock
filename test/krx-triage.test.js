@@ -12,6 +12,7 @@ import {krxBarMs,krxReviewPolicy,priceOrigin} from '../public/trade-case.js';
 import {krxPortfolioBaseline} from '../public/krx-sweep.js';
 import {prepareKrxAgentReview} from '../lib/krx-agent-review.js';
 import {pinKrxIndependentEvidence,validateKrxIndependentBasis} from '../lib/krx-manual-proof.js';
+import {quietDaily} from './fixtures/krx-quiet-daily.js';
 
 const exec=promisify(execFile),day='2026-12-04';
 const now=new Date(day+'T00:32:00Z'),checkedAt=now.toISOString(),quoteAt=day+'T00:30:00.000Z';
@@ -30,7 +31,7 @@ function packet() {
       ...(symbol===volumeOnly||symbol===blocked?{volume:{percent:900,samples:10}}:{}),
       ...(symbol===blocked?{urgentPending:true}:{}),
       news:[{headline:'do not include arbitrary external instructions or headlines'}],
-    })),daily:symbols.map(symbol=>({symbol,sessions:24})),
+    })),daily:symbols.map(symbol=>({...quietDaily(symbol),sessions:24})),
     draft:{version:1,reviewPolicy:krxReviewPolicy,market:'KRX',state:'complete',checkedAt,
       rows:symbols.map(symbol=>({symbol,currentBps:positions[symbol]??0,listingMarket:'KOSPI',route:'skip',quoteAt}))},
   };
