@@ -1,8 +1,10 @@
 const endpoint='/api/member-account';
 const guideView='/?view=human-guide';
+const reservedId=/^(waldo|admin|administrator|operator|root)$/i;
 export const humanGuideMarkdown=text=>'# Made by human\n\n'+text+(text.endsWith('\n')?'':'\n');
 const messages={
   unavailable:'동기화 저장소를 연결하지 못했습니다. 잠시 후 다시 확인하세요.',
+  origin:'이 주소에서는 로그인할 수 없습니다. 먼저 https://stock-market-desk-phi.vercel.app/ 을 열어 주세요.',
   'id-taken':'이미 사용 중인 아이디입니다. 로그인하거나 다른 아이디를 입력하세요.',
   'credentials-input':'아이디는 영문·숫자 3–32자(점·밑줄·하이픈 포함), 비밀번호는 12자 이상입니다. 운영자 아이디는 별도입니다.',
   credentials:'아이디 또는 비밀번호를 확인하세요.',
@@ -35,8 +37,14 @@ export function startMemberLanding(doc,win,fetcher=win.fetch.bind(win)){
   if(controls)controls.disabled=false;
   const buttons=[...form.querySelectorAll('button[type=submit]'),create];
   let seq=0,busy=false;
+  const operatorNotice=()=>{
+    if(!reservedId.test(id.value.trim()))return false;
+    status.textContent='운영자 아이디입니다. 아래 ‘Waldo 운영자 패스키 로그인’을 이용하세요. 리서치 계정과는 별개입니다.';
+    return true;
+  };
+  id.addEventListener('blur',operatorNotice);
   async function act(action){
-    if(busy)return;
+    if(busy||operatorNotice())return;
     seq++;
     busy=true;buttons.forEach(b=>b.disabled=true);
     status.textContent=action==='login'?'로그인 중입니다.':'계정을 만들고 있습니다.';
