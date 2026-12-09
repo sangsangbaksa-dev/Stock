@@ -99,6 +99,7 @@ export function mountDisclosureStudyReport(input,status,host){
 // Display only known fields of a local report. Structural checks cannot attest its provenance.
 const calendarDay=x=>day(x)&&Number.isFinite(Date.parse(x+'T00:00:00Z'))&&new Date(x+'T00:00:00Z').toISOString().slice(0,10)===x;
 const fraction=x=>finite(x)&&x>=0&&x<=1;
+const approx=(a,b)=>Math.abs(a-b)<=1e-10*Math.max(1,Math.abs(a),Math.abs(b));
 export function portfolioBenchmarkSummary(data){
   if(data?.kind!=='krx-quant-benchmark-v1'||!['synthetic','historical-unverified'].includes(data.inputKind)||
     typeof data.source!=='string'||!data.source.trim()||data.source.length>160||
@@ -120,6 +121,13 @@ export function portfolioBenchmarkSummary(data){
     entries.push({key,basket:row.basket,holdout:{days:h.days,endValueMultiple:h.endValueMultiple,maxDrawdown:h.maxDrawdown}});
   }
   const comparable=entries.every(e=>e.holdout!==null);
+  const [greedy,exact]=entries;
+  if(data.exact.trainingScore<data.greedy.trainingScore&&!approx(data.exact.trainingScore,data.greedy.trainingScore))return null;
+  if(greedy.basket.every(code=>exact.basket.includes(code))&&
+    (!approx(data.exact.trainingScore,data.greedy.trainingScore)||
+      Boolean(greedy.holdout)!==Boolean(exact.holdout)||
+      (comparable?(!approx(greedy.holdout.endValueMultiple,exact.holdout.endValueMultiple)||
+        !approx(greedy.holdout.maxDrawdown,exact.holdout.maxDrawdown)):greedy.missingDate!==exact.missingDate)))return null;
   if(comparable!==data.comparable||comparable&&entries[0].holdout.days!==entries[1].holdout.days)return null;
   return {synthetic:data.inputKind==='synthetic',source:data.source,trainingEnd:data.trainingEnd,holdoutStart:data.holdoutStart,chosenCount:data.chosenCount,feasible:data.feasibleBaskets,cash:data.cashFraction,sector:data.sectorCap,comparable,entries};
 }

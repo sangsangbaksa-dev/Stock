@@ -93,3 +93,19 @@ test('public CLI consumes real research schema, writes only JSON, rejects missin
     assert.ok(!bad.stderr.includes(dir));
   }finally{rmSync(dir,{recursive:true,force:true});}
 });
+
+test('as-of seal hides all unclosed synthetic outcomes and prevents rolling into future marks',()=>{
+  const input=makeKrxResearchDemo(),symbol=ticker;
+  const asOf=Date.parse('2020-04-02T05:00:00Z');
+  const partial=studyKrxVolatility(input,symbol,{asOf});
+  assert.equal(partial.comparison.pairedDays,0);
+  assert.equal(partial.coverage.forecastDays,1);
+  assert.ok(partial.days[0].forecasts);
+  assert.ok(partial.days.every(row=>row.realizedAbsLogMoveBps===null && row.unavailableReason==='outcome-not-closed'));
+  const atClose=studyKrxVolatility(input,symbol,{asOf:Date.parse('2020-04-02T06:30:00Z')});
+  assert.equal(atClose.comparison.pairedDays,1);
+  assert.equal(atClose.coverage.forecastDays,2);
+  assert.deepEqual(atClose.days[0].forecasts,partial.days[0].forecasts);
+  for(const row of input.sessions.slice(63))row.quotes[symbol].signalClose*=3;
+  assert.deepEqual(studyKrxVolatility(input,symbol,{asOf}),partial);
+});

@@ -12,7 +12,7 @@ const make=()=>{
     trainingEnd:'2025-04-10',holdoutStart:'2025-04-11',chosenCount:3,feasibleBaskets:8,
     cashFraction:.2,sectorCap:.3,comparable:true,
     greedy:{name:'single-name-rank',basket:[...basket],trainingScore:.01,holdout:{...holdout}},
-    exact:{name:'exact-covariance-search',basket:[...basket],trainingScore:.02,holdout:{...holdout,endValueMultiple:.99}}};
+    exact:{name:'exact-covariance-search',basket:[basket[0],basket[1],'900004'],trainingScore:.02,holdout:{...holdout,endValueMultiple:.99}}};
 };
 test('basket result rejects inconsistent comparison, dates, model type, number or basket',()=>{
   assert.equal(portfolioBenchmarkSummary(make()).entries.length,2);
@@ -23,10 +23,17 @@ test('basket result rejects inconsistent comparison, dates, model type, number o
     x=>{x.greedy.basket[1]=x.greedy.basket[0];},
     x=>{x.holdoutStart='2024-02-30';},
     x=>{x.exact.name='fake';},
+    x=>{x.exact.trainingScore=-.02;},
+    x=>{x.exact.basket=[...x.greedy.basket];},
+    x=>{x.exact.basket=[...x.greedy.basket];x.exact.trainingScore=x.greedy.trainingScore;},
+    x=>{x.exact.basket=[...x.greedy.basket];x.exact.trainingScore=x.greedy.trainingScore;x.exact.holdout=null;x.exact.missingDate='2025-05-15';x.comparable=false;},
     x=>{x.source='';},
     x=>{x.inputKind='live';},
   ];
   for(const mutate of mutations){const r=make();mutate(r);assert.equal(portfolioBenchmarkSummary(r),null);}
+  const same=make();same.exact.basket=[...same.greedy.basket].reverse();same.exact.trainingScore=same.greedy.trainingScore;
+  same.exact.holdout.endValueMultiple=same.greedy.holdout.endValueMultiple+2e-15;
+  assert.equal(portfolioBenchmarkSummary(same).comparable,true);
   const missing=make();missing.exact.holdout=null;missing.exact.missingDate='2025-05-15';missing.comparable=false;
   assert.equal(portfolioBenchmarkSummary(missing).comparable,false);
 });
