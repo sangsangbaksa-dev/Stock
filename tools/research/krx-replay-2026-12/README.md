@@ -14,6 +14,9 @@ python3 -I events_ew.py             # 급변 사건연구 (같은 날 적격 종
 python3 -I events_size.py           # 시총 상위 200 / 나머지
 python3 -I lag.py                   # 사건 뒤 1~10거래일 진입
 python3 -I voltarget.py             # 변동성 목표 덧씌우기 (기각)
+python3 -I basket_bt2.py            # 2차: 규칙 8개 (과열 회피·1개월 반전 추가) → basket_nav2.json
+node pbo.mjs /tmp/research/basket_nav2.json @10                    # 백테스트 과적합 확률(CSCV)
+python3 -I gbdt3.py                 # 2차: 그래디언트 부스팅 5일 예측, 연도별 워크포워드 (lightgbm, scikit-learn 필요)
 ```
 
 `lag.py`, `events_*.py`는 `basket_bt.py`의 앞부분(자료 정리)을 그대로 읽어 씁니다.

@@ -318,3 +318,50 @@ export function decisionEdge(rounds,{basis='nextSessionOpen',minSample=20}={}){
   return {basis,verdict,minSample,overlappingSkipped:overlapping,all,change,hold,
     note:'평균 bp와 적중률은 비용 차감 후 건별 결과입니다. 검정은 기간이 겹치는 종목을 한 묶음으로 보며 각 기간에 같은 비중을 줍니다. 연속해서 겹치면 전체가 한 기간입니다. 서로 다른 기간도 같은 시장 흐름을 탈 수 있어, 관찰 결과는 수익성의 증명이 아닙니다.'};
 }
+
+// Probability of Backtest Overfitting by combinatorially symmetric cross-validation
+// (Bailey, Borwein, Lopez de Prado & Zhu 2017). `series` holds one equal-length
+// per-period return array per strategy tried on the same dates. Time is cut into
+// `blocks` contiguous parts; for every half/half split the in-sample Sharpe winner
+// is ranked out of sample. PBO is the share of splits where it lands at or below
+// the median. Above 0.5 means picking the backtest winner did worse than chance.
+// Independent JavaScript implementation; QuantDinger (Apache-2.0) was read for comparison.
+export function backtestOverfitting(series,{blocks=16,maxSplits=5000,seed=20261209}={}){
+  const n=series.length;
+  if(n<2||blocks<4||blocks%2)return {available:false,reason:'전략 2개 이상과 4 이상의 짝수 구간이 필요합니다.'};
+  const T=Math.min(...series.map(s=>s.length));
+  if(!(T>=blocks*5)||series.some(s=>s.slice(0,T).some(x=>!finite(x))))
+    return {available:false,reason:'구간마다 5개 이상의 유한한 수익률이 필요합니다.'};
+  const size=Math.floor(T/blocks);
+  const stats=series.map(s=>Array.from({length:blocks},(_,b)=>{
+    const part=s.slice(b*size,b===blocks-1?T:(b+1)*size);
+    let sum=0,sq=0;for(const x of part){sum+=x;sq+=x*x;}
+    return {n:part.length,sum,sq};
+  }));
+  const sharpe=(i,set)=>{
+    let k=0,sum=0,sq=0;for(const b of set){const p=stats[i][b];k+=p.n;sum+=p.sum;sq+=p.sq;}
+    const m=sum/k,v=(sq-k*m*m)/(k-1);return v>0?m/Math.sqrt(v):0;
+  };
+  const splits=[];
+  (function pick(start,chosen){
+    if(chosen.length===blocks/2){splits.push(chosen.slice());return;}
+    for(let b=start;b<=blocks-(blocks/2-chosen.length);b++){chosen.push(b);pick(b+1,chosen);chosen.pop();}
+  })(0,[]);
+  let used=splits;
+  if(splits.length>maxSplits){
+    const next=rng(seed);used=[];const taken=new Set();
+    while(used.length<maxSplits){const i=Math.floor(next()*splits.length);if(!taken.has(i)){taken.add(i);used.push(splits[i]);}}
+  }
+  const logits=[];let below=0;
+  for(const train of used){
+    const inTrain=new Set(train),test=[...Array(blocks).keys()].filter(b=>!inTrain.has(b));
+    let best=0,bestIs=-Infinity;
+    for(let i=0;i<n;i++){const s=sharpe(i,train);if(s>bestIs){bestIs=s;best=i;}}
+    const oos=Array.from({length:n},(_,i)=>sharpe(i,test));
+    const rank=oos.filter(x=>x<oos[best]).length+1+(oos.filter(x=>x===oos[best]).length-1)/2;
+    const w=rank/(n+1),logit=Math.log(w/(1-w));
+    logits.push(logit);if(logit<=0)below++;
+  }
+  logits.sort((a,b)=>a-b);
+  return {available:true,strategies:n,blocks,splits:used.length,probability:below/used.length,medianLogit:quantile(logits,.5)};
+}
