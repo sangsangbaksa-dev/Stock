@@ -25,8 +25,8 @@ test('phone bottom navigation keeps seven links visible and focus clear at 200% 
       await page.goto('https://desk.test/?view=flow');
       const data=page.locator('[data-flow-node="data"]'),mast=page.locator('.desk-mast');
       await data.waitFor();
-      const shortcut=page.getByRole('link',{name:'클로드 코드 3D',exact:true});
-      assert.equal(await shortcut.getAttribute('href'),'/office.html?view=stack&visual=3d');
+      const shortcut=page.locator('[data-desk-section=flow] a[href="/office.html"]');
+      assert.equal(await shortcut.getAttribute('href'),'/office.html');
       const before=await mast.evaluate(node=>{
         const links=[...node.querySelectorAll('.desk-nav a')],counts={};
         for(const link of links){const y=Math.round(link.getBoundingClientRect().top);counts[y]=(counts[y]??0)+1;}

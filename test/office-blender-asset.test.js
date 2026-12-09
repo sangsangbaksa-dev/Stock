@@ -29,11 +29,11 @@ test('malformed meshes and extra data fail without revealing input contents',()=
   expect(encode(null));expect(encode([mesh()]));
 });
 
-test('canonical link guard covers all fixed Blender assets',async()=>{
+test('canonical link guard no longer expects retired Blender assets',async()=>{
   const {canonicalFiles}=await import('../scripts/build-pages-move.mjs');
   const paths=new Map(canonicalFiles);
   for(const file of ['office-blender.js','office-blender-gpu.js','office-ambience.js','office-arrival.js','office-blender-model.json'])
-    assert.equal(paths.get('/'+file),file);
+    assert.equal(paths.has('/'+file),false);
 });
 
 test('loopback serves a validated mesh, not a private substituted export or other JSON',async t=>{

@@ -344,24 +344,11 @@ npm run kr:command -- --clear
 
 지침을 별도 Claude Code 세션에 전달할 때는 해당 계정에서 **저장본 Markdown 받기**를 선택해 내려받은 파일 또는 직접 복사한 지침을 제공한다. 웹에 저장한다고 모델 호출을 자동으로 시작하지 않는다. 이 메모는 검토 우선순위와 보고 형식만 바꿀 수 있다. 검토권·시세원 허가·사용량 상한·위험 제한·실주문 금지를 무시하라는 지시는 적용하지 않는다.
 
-## 3D 에이전트 사무실과 Claude Code 연결
+## 사장실 관제와 Claude Code 연결
 
-위 메뉴의 [3D 사무실](/office.html)은 **공개 데모**입니다. 예시 재생은 실제 Claude 활동이나 시세를 뜻하지 않습니다. 실시간 화면은 Claude가 켜져 있는 컴퓨터에서만 엽니다.
+[사장실 관제](/office.html)에서 예시 로그, 에이전트 구체, 역할별 설명을 확인합니다. 배포 화면의 예시는 실제 활동이나 시세가 아니며, 입력한 초안은 서버로 보내지 않습니다. 구독으로 원격 입력하려면 실행 중인 Claude Code에서 `/remote-control`을 켠 뒤 동일 계정으로 원격 세션을 여세요.
 
-**회사 전체**에서 세 층과 사옥 바깥을 보고, **사장 1인칭**으로 로비와 내부를 걸어 다닐 수 있습니다. **휴식 연출**을 켜면 자리에서 쉬는 동작을 볼 수 있지만, 이 동작은 Claude 작업 기록이 아닙니다. 불러오기 실패 또는 데이터 절약·동작 줄이기 설정에서는 **기본 보기**로 전환할 수 있습니다. PC는 WASD·방향키·Space(점프)·Esc(나가기), 모바일은 화면의 이동·점프 버튼을 사용합니다. 모니터에는 역할과 최근 활동 신호가 표시됩니다. 전체 봇·DM·채팅방의 예시 대화는 모의이며, 작성한 메모는 이 탭에만 남고 Claude에게 전송되지 않습니다.
-
-1. Stock 폴더에서 본인 구독으로 공식 Claude Code에 로그인합니다. 이 작업 신호 표시에는 별도 모델 API나 API 키가 필요하지 않습니다.
-2. `node scripts/krx-office.mjs --settings`로 확인한 후크를 프로젝트의 `.claude/settings.local.json`에 병합합니다. 기존 설정을 덮어쓰지 마세요.
-3. 첫 터미널에서 `npm run kr:office`를 실행하고 같은 PC의 브라우저에 `http://127.0.0.1:4397/office.html`을 입력합니다.
-4. 두 번째 터미널에서 `claude --agent krx-review-coordinator`를 실행합니다. 화면에는 수신이 확인된 시작·작업·인계·종료·오류만 보입니다. 프롬프트·답변·계좌 자료는 보내지 않습니다. 연결되지 않았거나 오래된 기록은 현재 활동과 구분됩니다.
-
-기존 예약 관찰의 상태도 보려면 그 실행 환경에 `MARKET_DESK_OFFICE_ENABLED=true`를 선택적으로 추가합니다. 실제 프로세스 시작과 이후 확인된 종결·오류만 표시하며, 예약이나 모델 호출을 새로 켜지는 않습니다.
-
-`node scripts/krx-office.mjs --check`로 로컬 후크 설정과 최근 신호만 확인할 수 있습니다. Claude를 호출하거나 구독 정보를 확인하는 명령이 아닙니다.
-
-### 같은 PC에서 로비 입장 확인
-
-입장 기록은 기본적으로 꺼져 있습니다. 로컬 모드를 켠 뒤 로비 버튼을 누를 때만 같은 PC에서 입장 시각을 남깁니다. 공개 페이지 방문이나 새로고침은 입장으로 기록하지 않습니다. Claude Desktop은 연결 설정 후 최신 입장을 읽을 수 있습니다. 로비 인사 아래 **Claude Desktop에서 열기**를 누르면 고정 문구를 새 초안에 채웁니다. 보내기는 앱에서 직접 눌러야 하며, 입장만으로 앱이나 채팅이 자동 실행되지는 않습니다. Haiku 인사는 별도 설정과 API 키가 필요한 선택 기능으로, Claude 구독과 별도 요금이 적용될 수 있습니다. [설정과 과금 범위](https://github.com/sangsangbaksa-dev/Stock/blob/main/docs/krx-office-presence.md).
+같은 PC에서 실제 신호를 보려면 `node scripts/krx-office.mjs --settings`로 후크 설정을 확인해 기존 설정과 병합한 뒤 `npm run kr:office`를 실행합니다. 같은 PC에서 로컬 관제를 열면 확인된 작업 신호만 표시합니다. 프롬프트, 답변, 계좌 자료는 전송되지 않습니다. 오래된 신호나 연결이 끊긴 상태를 실제 작업으로 표시하지 않습니다.
 
 [설정·개인정보·중단 방법](https://github.com/sangsangbaksa-dev/Stock/blob/main/docs/krx-office.md) · [주식 자동화 도구 13개 비교](https://github.com/sangsangbaksa-dev/Stock/blob/main/docs/krx-automation-benchmarks.md)
 

@@ -129,7 +129,7 @@ $('ag-file').addEventListener('change',async e=>{
     const first=Date.parse(data.events[0].at);
     const rows=data.events.map(ev=>({...ev,t:(Date.parse(ev.at)-first)/1000,note:''}));
     setMode('file');load(rows,rows.at(-1).t+3,`기록 파일 · 신호 ${rows.length}건을 이 탭에서만 재생합니다.`);setPlaying(true);
-  }catch{status('3D 사무실에서 저장한 관측 기록 JSON인지 확인하세요.',true);}
+  }catch{status('이전에 내보낸 관측 기록 JSON인지 확인하세요.',true);}
 });
 
 setMode('demo');setPlaying(!reduced);draw(true);

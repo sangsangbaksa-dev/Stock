@@ -37,6 +37,14 @@
       "dest": "/landing.html"
     },
     {
+      "src": "^/office(?:\\.html)?/?$",
+      "dest": "/command-center.html"
+    },
+    {
+      "src": "^/office(?:\\.(?:js|css)|-(?:scene|terminal|plan|chat|research-stack|blender(?:-gpu|-model)?|makehuman(?:-people)?|ambience|arrival)\\.(?:js|css|json))$",
+      "status": 404
+    },
+    {
       "handle": "filesystem"
     }
   ]
