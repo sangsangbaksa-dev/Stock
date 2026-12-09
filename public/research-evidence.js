@@ -95,3 +95,69 @@ export function mountDisclosureStudyReport(input,status,host){
     }catch{if(serial===version)status.textContent='지원하는 공시 분석 JSON(최대 4 MB)을 확인하세요.';}
   });
 }
+
+// Display only known fields of a local report. Structural checks cannot attest its provenance.
+const calendarDay=x=>day(x)&&Number.isFinite(Date.parse(x+'T00:00:00Z'))&&new Date(x+'T00:00:00Z').toISOString().slice(0,10)===x;
+const fraction=x=>finite(x)&&x>=0&&x<=1;
+const approx=(a,b)=>Math.abs(a-b)<=1e-10*Math.max(1,Math.abs(a),Math.abs(b));
+export function portfolioBenchmarkSummary(data){
+  if(data?.kind!=='krx-quant-benchmark-v1'||!['synthetic','historical-unverified'].includes(data.inputKind)||
+    typeof data.source!=='string'||!data.source.trim()||data.source.length>160||
+    !calendarDay(data.trainingEnd)||!calendarDay(data.holdoutStart)||data.trainingEnd>=data.holdoutStart||
+    !Number.isInteger(data.chosenCount)||data.chosenCount<3||data.chosenCount>10||
+    !integer(data.feasibleBaskets)||data.feasibleBaskets<1||!fraction(data.cashFraction)||!fraction(data.sectorCap))return null;
+  const entries=[];
+  for(const [key,name] of [['greedy','single-name-rank'],['exact','exact-covariance-search']]){
+    const row=data[key];
+    if(row?.name!==name||!Array.isArray(row.basket)||row.basket.length!==data.chosenCount||
+      !row.basket.every(x=>typeof x==='string'&&/^\d{6}$/.test(x))||new Set(row.basket).size!==data.chosenCount||
+      !finite(row.trainingScore))return null;
+    const h=row.holdout;
+    if(h===null){
+      if(!calendarDay(row.missingDate)||row.missingDate<data.holdoutStart)return null;
+      entries.push({key,basket:row.basket,missingDate:row.missingDate,holdout:null});continue;
+    }
+    if(!h||!integer(h.days)||h.days<1||h.days>1500||!finite(h.endValueMultiple)||h.endValueMultiple<0||!fraction(h.maxDrawdown))return null;
+    entries.push({key,basket:row.basket,holdout:{days:h.days,endValueMultiple:h.endValueMultiple,maxDrawdown:h.maxDrawdown}});
+  }
+  const comparable=entries.every(e=>e.holdout!==null);
+  const [greedy,exact]=entries;
+  if(data.exact.trainingScore<data.greedy.trainingScore&&!approx(data.exact.trainingScore,data.greedy.trainingScore))return null;
+  if(greedy.basket.every(code=>exact.basket.includes(code))&&
+    (!approx(data.exact.trainingScore,data.greedy.trainingScore)||
+      Boolean(greedy.holdout)!==Boolean(exact.holdout)||
+      (comparable?(!approx(greedy.holdout.endValueMultiple,exact.holdout.endValueMultiple)||
+        !approx(greedy.holdout.maxDrawdown,exact.holdout.maxDrawdown)):greedy.missingDate!==exact.missingDate)))return null;
+  if(comparable!==data.comparable||comparable&&entries[0].holdout.days!==entries[1].holdout.days)return null;
+  return {synthetic:data.inputKind==='synthetic',source:data.source,trainingEnd:data.trainingEnd,holdoutStart:data.holdoutStart,chosenCount:data.chosenCount,feasible:data.feasibleBaskets,cash:data.cashFraction,sector:data.sectorCap,comparable,entries};
+}
+export function mountPortfolioBenchmark(input,status,host){
+  if(!input||!host||!status)return;
+  const d=host.ownerDocument;let version=0;
+  input.addEventListener('change',async()=>{
+    const serial=++version,file=input.files?.[0];host.replaceChildren();input.value='';
+    status.textContent='아직 불러온 결과가 없습니다.';
+    if(!file)return;
+    try{
+      if(file.size>128*1024)throw Error('size');
+      const r=portfolioBenchmarkSummary(JSON.parse(await file.text()));
+      if(serial!==version)return;
+      if(!r)throw Error('shape');
+      status.textContent=(r.synthetic?'가상 자료 · 실적 아님':'로컬 과거 결과 · 원본 독립 미검증')+' · '+(r.comparable?'공통 기간 비교 가능':'비교 보류 · 확인되지 않은 시세');
+      host.append(el(d,'p','출처(파일 기재): '+r.source),
+        el(d,'p','학습 종료 '+r.trainingEnd+' · 평가 시작 '+r.holdoutStart+' · '+r.chosenCount+'종목 · 조건을 충족한 '+r.feasible.toLocaleString('ko-KR')+'개 조합 · 시작 현금 '+(r.cash*100).toFixed(0)+'% · 최초 업종 상한 '+(r.sector*100).toFixed(0)+'%.'));
+      const cards=el(d,'div');cards.className='benchmark-pair';
+      for(const entry of r.entries){
+        const card=el(d,'article');
+        card.append(el(d,'h4',entry.key==='greedy'?'고정 랭킹':'전체 조합 탐색'));
+        const h=entry.holdout;
+        card.append(el(d,'p',h?'평가 '+h.days+'거래일 · 시작값 대비 '+h.endValueMultiple.toFixed(3)+'배 · 종가 기준 최대 낙폭 '+(h.maxDrawdown*100).toFixed(2)+'%':'평가 보류 · 자료 누락일 '+entry.missingDate));
+        const basket=el(d,'p',entry.basket.join(' · '));basket.className='basket-list';card.append(basket);
+        cards.append(card);
+      }
+      host.append(cards,el(d,'p','조정 종가로 표시한 값입니다. 수수료·세금·슬리피지·배당과 실제 체결을 반영한 수익률이 아닙니다.'));
+    }catch{
+      if(serial===version){host.replaceChildren();status.textContent='불러오지 못했습니다. 128 KiB 이하의 지원하는 바스켓 비교 결과 JSON인지 확인하세요.';}
+    }
+  });
+}

@@ -53,7 +53,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-      - run: node --test test/office-device-settings.test.js test/office-command-wall.test.js test/office-prompt-compose.test.js test/krx-public-guide.test.js test/office-terminal.test.js test/office-chat.test.js test/office-state.test.js test/office-workstation-clearance.test.js test/office-blender-fitout.test.js test/office-blender-daylight.test.js test/office-blender-daylight-court.test.js test/office-orbit-engine.test.js test/office-research-stack.test.js test/overnight-source-crosswalk.test.js test/krx-office-events.test.js test/krx-office-automatic.test.js test/krx-auto-external-consent.test.js test/krx-shared-instructions.test.js test/krx-shared-response.test.js
+      - run: node --test test/office-device-settings.test.js test/office-command-wall.test.js test/office-prompt-compose.test.js test/krx-public-guide.test.js test/office-terminal.test.js test/office-chat.test.js test/office-state.test.js test/office-workstation-clearance.test.js test/office-blender-fitout.test.js test/office-blender-daylight.test.js test/office-blender-daylight-court.test.js test/office-orbit-engine.test.js test/office-orbit-observatory.test.js test/office-research-stack.test.js test/overnight-source-crosswalk.test.js test/krx-office-events.test.js test/krx-office-automatic.test.js test/krx-auto-external-consent.test.js test/krx-shared-instructions.test.js test/krx-shared-response.test.js
       - run: node scripts/krx-office.mjs --settings
       - run: node scripts/krx-office.mjs --check
       - run: node build.mjs

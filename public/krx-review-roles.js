@@ -10,7 +10,10 @@ export const krxReviewRoles=Object.freeze({
   emergency:role('krx-urgent-risk','긴급 독립 위험','Fable','high','시작을 기록한 적격 한 종목만 검토합니다. 일반 토론·배심을 사용하지 않습니다.'),
   judge:role('final-judge','모의 최종 판단','Fable','high','한도·증거가 허용할 때만 모의 비중안을 판단합니다. 부족하면 유지하고 실제 주문을 내지 않습니다.'),
   validate:role('kr:validate','원장 기록 검산','local','deterministic','검토권·최신 시세·비용·보유·현금 조건을 검산합니다. 통과한 모의 결과만 기록합니다.'),
-  strategy:role('krx-strategy-analyst','선택 전략 분석·복기','Fable','high','별도 요청이 있을 때 검산된 모의 기록의 비용·표본 부족·반례를 분석합니다. 전략이나 원장을 자동으로 바꾸지 않습니다.'),
+  scenario:role('krx-scenario-analyst','사전 주가 시나리오','Fable','high','당시 확인된 자료로 상승·횡보·하락 조건과 무효화 기준을 정리합니다.'),
+  news:role('krx-news-analyst','뉴스·공시 분석','Fable','high','원출처, 최초 확인 시각, 정정 여부와 종목 연결을 점검합니다.'),
+  outcome:role('krx-outcome-analyst','성공·실패 요인','Fable','high','검산된 모의 결과를 바탕으로 신호·시장·비용·체결의 영향을 구분합니다.'),
+  strategy:role('krx-strategy-analyst','전략 분석·다음 검증','Fable','high','별도 요청이 있을 때 검산된 모의 기록의 비용·표본 부족·반례를 분석합니다. 전략이나 원장을 자동으로 바꾸지 않습니다.'),
   report:role('closing-reporter','선택 보고','Opus','low','별도 요청이 있을 때 확정된 근거만 요약합니다. 원장이나 비중을 바꾸지 않습니다.'),
 });
 const planned=[
@@ -21,6 +24,6 @@ const planned=[
   ]},
   {label:'일반 심층 · 토론과 배심',tone:'#8fcaec',roles:['coordinator','triage','pro','con','evidence','risk','counter'].map(k=>krxReviewRoles[k])},
   {label:'긴급 · 판정과 검산',tone:'#d3b7f1',roles:['emergency','judge','validate'].map(k=>krxReviewRoles[k])},
-  {label:'선택 · 전략 복기와 보고',tone:'#b9b5e2',roles:['strategy','report'].map(k=>krxReviewRoles[k])},
+  {label:'선택 · 페이블 연구와 보고',tone:'#b9b5e2',roles:['scenario','news','outcome','strategy','report'].map(k=>krxReviewRoles[k])},
 ];
 export const krxReviewTeamGroups=Object.freeze(planned.map(group=>Object.freeze({...group,roles:Object.freeze(group.roles)})));

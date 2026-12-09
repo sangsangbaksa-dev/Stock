@@ -78,6 +78,10 @@ function validate(input,asOf) {
   return {initialKrw,feeBps,slippageBps,participationBps,sessions,calendar,cutoff,source,inputKind};
 }
 
+export function readKrxResearchInput(input,{asOf=Date.now()}={}) {
+  return validate(restoreKrxResearch(input),asOf);
+}
+
 function candidates(sessions,i) {
   const row=sessions[i], eligible=Object.entries(row.universe).filter(([,u])=>u.state==='eligible');
   const sample=sessions.slice(i-LOOKBACK+1,i+1);
