@@ -13,6 +13,7 @@
 <link rel="stylesheet" href="/guide.css">
 <link rel="stylesheet" href="/commands.css">
 <link rel="stylesheet" href="/account.css">
+<link rel="stylesheet" href="/xray.css">
 <link rel="stylesheet" href="/ds.css">
 <link rel="stylesheet" href="/mobile.css">
 <script type="module" src="/mobile.js"></script>
@@ -72,6 +73,12 @@
       <div class="metric"><small>누적 손익</small><strong id="pnl">—</strong></div>
       <div class="metric"><small>포트폴리오 전체 수익률</small><strong id="return">—</strong></div>
       <div class="metric"><small>최대 낙폭</small><strong id="drawdown">—</strong></div>
+    </div>
+    <div id="circuit" class="circuit" data-state="normal" role="status" hidden>
+      <span class="circuit-lamp" aria-hidden="true"></span>
+      <div class="circuit-label"><small>낙폭 차단기</small><strong id="circuit-state">—</strong></div>
+      <p id="circuit-detail"></p>
+      <a href="/?view=portfolio" data-desk-route="portfolio">포트폴리오 X-ray</a>
     </div>
     <div id="performance-empty" class="ds-empty perf-empty" hidden>
       <strong>아직 집계된 모의 성과가 없어요</strong>
@@ -147,6 +154,17 @@
   <div class="desk-view" data-desk-view="portfolio" hidden>
   <section id="portfolio" class="portfolio" aria-labelledby="portfolio-title">
     <div class="heading"><h2 data-view-heading tabindex="-1" id="portfolio-title">투자 기록</h2><span id="publication-time" class="decision">게시 대기</span></div>
+    <section id="xray" class="xray chart-panel" aria-labelledby="xray-title" hidden>
+      <div class="chart-head"><div><div class="eyebrow">PORTFOLIO X-RAY · 비용 차감 후</div><h3 id="xray-title">포트폴리오 X-ray</h3><p>모의 장부의 체결 기록으로 종목별 평균 단가 손익, 거래비용이 가져간 몫, 한도·낙폭 신호를 한 번에 봅니다. 주문이나 비중 변경을 만들지 않아요.</p></div><span id="xray-verdict" class="ds-chip"></span></div>
+      <ul id="xray-flags" class="xray-flags" aria-label="위험 신호등"></ul>
+      <div class="xray-cols">
+        <div><h4>종목별 손익 <small>평균 단가 기준</small></h4><ol id="xray-bars" class="xray-bars"></ol><p id="xray-realized" class="portfolio-meta"></p></div>
+        <div><h4>비용 누수</h4><dl id="xray-cost" class="xray-cost"></dl></div>
+      </div>
+      <h4>오늘 확인할 것</h4>
+      <ol id="xray-actions" class="xray-actions"></ol>
+    </section>
+    <p id="xray-empty" class="ds-empty xray-empty">모의 평가 기록이 있어야 X-ray를 그릴 수 있어요. <a href="/?view=latest-decision" data-desk-route="latest-decision">최근 판단</a>에서 터미널 기록을 불러오세요.</p>
     <div class="portfolio-grid">
       <article class="portfolio-card">
         <h3>집중 검토 종목</h3>
