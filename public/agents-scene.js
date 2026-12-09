@@ -484,7 +484,7 @@ export function createAgentScene(canvas,{labels,onSelect,reducedMotion=false}={}
       node.n.style.transform=`translate(${x.toFixed(1)}px,${y.toFixed(1)}px) translate(-50%,-100%)`;
       node.n.style.opacity=String(clamp(1.35-p.depth/34,0.35,1));
       node.n.dataset.status=s.status;node.n.toggleAttribute('data-selected',s.id===selected);
-      const text=s.status==='idle'?'':s.status==='working'?'작업':s.status==='active'?'진행':s.status==='done'?'완료':s.status==='waiting'?'대기':'오류';
+      const text=s.status==='idle'?'':s.status==='working'?'작업':s.status==='active'?'진행':s.status==='done'?'완료':s.status==='waiting'?'대기':s.status==='stale'?'갱신 없음':'오류';
       if(node.st.textContent!==text){node.st.textContent=text;node.w=0;}
     }
   }

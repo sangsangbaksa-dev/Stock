@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {STATIONS,ROUTES,stationById,demoEvents,DEMO_SECONDS,stateAt,eventsFromSnapshot} from '../public/agents-state.js';
+import {STATIONS,ROUTES,stationById,demoEvents,DEMO_SECONDS,stateAt,eventsFromSnapshot,agentLiveFrame} from '../public/agents-state.js';
 import {officeRoles} from '../public/office-state.js';
 import {stationPosition} from '../public/agents-scene.js';
 
@@ -58,4 +58,16 @@ test('3D positions are finite and stations do not overlap',()=>{
   for(const p of pts)assert.ok(p.every(Number.isFinite));
   for(let i=0;i<pts.length;i++)for(let j=i+1;j<pts.length;j++)
     assert.ok(Math.hypot(pts[i][0]-pts[j][0],pts[i][1]-pts[j][1],pts[i][2]-pts[j][2])>1,STATIONS[i].id+' '+STATIONS[j].id);
+});
+
+test('a fresh unrelated session cannot reactivate an expired role or terminate another session',()=>{
+  const epoch=Date.parse('2026-12-09T01:00:00Z'),at=s=>new Date(epoch+s*1000).toISOString();
+  const event=(s,run,role,kind)=>({at:at(s),run,role,kind});
+  const snapshot={version:1,mode:'live',source:'claude-code-hooks',serverAt:at(100),events:[
+    event(1,'older','risk-juror','work'),event(98,'new','debate-triage','work'),event(99,'third','session','end')
+  ]};
+  const frame=agentLiveFrame(snapshot,epoch+100000),state=stateAt(frame.events,100,frame.stations);
+  assert.equal(frame.stale,false);assert.equal(state.active,1);
+  assert.equal(state.status.get('risk-juror').status,'stale');
+  assert.equal(state.status.get('debate-triage').status,'working');
 });

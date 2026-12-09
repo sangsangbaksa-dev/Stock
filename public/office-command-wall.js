@@ -2,7 +2,7 @@
 // 화면은 승인된 루프백 실행기의 읽기 전용 작업 신호만 표시한다.
 import {ROUTES} from './agents-state.js';
 import {krxReviewRoles} from './krx-review-roles.js';
-import {eventLabels,officeIsLoopback,officeRole,readOfficeSnapshot} from './office-state.js';
+import {eventLabels,officeIsLoopback,officeRole,readOfficeSnapshot,officeStaleMs} from './office-state.js';
 
 const roleKeys=Object.keys(krxReviewRoles);
 const roles=roleKeys.map((key,i)=>({key,no:String(i+1).padStart(2,'0'),...krxReviewRoles[key]}));
@@ -58,7 +58,12 @@ export function mountOfficeCommandWall(host,{doc=host.ownerDocument,win=doc.defa
   stage.append(canvas,frameTag,wireKey,fallback);
   const tools=el(doc,'div','cw-viz-tools'),viewBtn=button('위에서 보기','cw-view');
   viewBtn.setAttribute('aria-pressed','false');tools.append(viewBtn,motionBtn);
-  globe.append(vizHead,stage,tools,focus);
+  const routeCard=el(doc,'section','cw-route-card');routeCard.hidden=true;
+  routeCard.setAttribute('aria-label','선택 역할의 구조상 연결');
+  const routeTitle=el(doc,'h3','cw-route-title');routeTitle.tabIndex=-1;
+  const routeDetail=el(doc,'div','cw-route-detail');
+  routeCard.append(routeTitle,routeDetail);
+  globe.append(vizHead,stage,tools,focus,routeCard);
 
   // 오른쪽: 지표
   const side=el(doc,'section','cw-side');side.setAttribute('aria-label','관제 지표');
@@ -86,8 +91,35 @@ export function mountOfficeCommandWall(host,{doc=host.ownerDocument,win=doc.defa
   const scene=makeInstrument(roles);
   let active=null,selected=null,angle=.55,raf=0,visible=true,last=0,nextPaint=0,drawCost=0,poll=0,disposed=false,logKey='';
   let pitch=.44,topView=false,picked=[],pointer=null;
+  let latestSnapshot=null,expiryTimer=0;
   const stamp=new Intl.DateTimeFormat('ko-KR',{timeZone:'Asia/Seoul',hourCycle:'h23',hour:'2-digit',minute:'2-digit',second:'2-digit'});
+  let inspectedKey;
+  function inspectRoutes(){
+    if(inspectedKey===selected)return;
+    inspectedKey=selected;
+    const current=roles.find(r=>r.key===selected);
+    routeCard.hidden=!current;
+    routeDetail.replaceChildren();
+    if(!current)return;
+    routeTitle.textContent=current.label+' · 연결 역할';
+    for(const [field,other,heading,cls] of [['to','from','받는 곳','cw-wire-in'],['from','to','보내는 곳','cw-wire-out']]){
+      const group=el(doc,'div','cw-route-group');
+      const neighbors=scene.wires.filter(e=>e[field]===selected);
+      const label=el(doc,'strong',cls,heading+' '+neighbors.length);
+      group.append(label);
+      for(const e of neighbors){
+        const next=roles.find(r=>r.key===e[other]);
+        const b=button(next.no+' '+next.label,'cw-neighbor');
+        b.setAttribute('aria-label',next.label+' 연결 보기');
+        b.addEventListener('click',()=>{selected=next.key;updateFocus();draw();routeTitle.focus({preventScroll:true});});
+        group.append(b);
+      }
+      if(!neighbors.length)group.append(el(doc,'span','cw-no-route','표시된 역할 간 경로 없음'));
+      routeDetail.append(group);
+    }
+  }
   function updateFocus(){
+    inspectRoutes();
     const role=roles.find(r=>r.key===(selected??active));
     focus.textContent=role?role.no+' · '+role.label+' — '+role.task:'궤도의 번호나 역할 목록을 선택하면 담당 업무가 표시됩니다. 화살표는 구조상 전달 방향이며 실시간 작업 신호는 아닙니다.';
     wireKey.hidden=!selected||!ctx;
@@ -111,10 +143,12 @@ export function mountOfficeCommandWall(host,{doc=host.ownerDocument,win=doc.defa
     sStep.textContent=status;badge.textContent=title;modeLabel.textContent=detail;
   }
   function paintLive(snapshot){
+    latestSnapshot=snapshot;win.clearTimeout(expiryTimer);
     const events=snapshot.events;
     sKept.textContent=String(events.length);
     sKilled.textContent=String(events.filter(e=>e.kind==='error').length);
     const latest=events.at(-1);
+    if(latest&&!snapshot.stale)expiryTimer=win.setTimeout(expireLive,Math.max(0,Date.parse(latest.at)+officeStaleMs-Date.now()));
     active=!snapshot.stale&&latest&&['start','work','handoff'].includes(latest.kind)?roles.find(r=>r.name===latest.role)?.key??null:null;
     const tail=events.slice(-8),key=JSON.stringify(tail);
     if(key!==logKey){
@@ -133,6 +167,13 @@ export function mountOfficeCommandWall(host,{doc=host.ownerDocument,win=doc.defa
     liveStatus(latest?(snapshot.stale?'오래된 기록':'수신 확인'):'신호 없음', '로컬 작업 신호 · 읽기 전용', latest?'마지막 확인 '+stamp.format(new Date(latest.at))+' KST':'신호가 수신되기 전에는 활동을 표시하지 않습니다.');
     updateFocus();draw();
   }
+  function expireLive(){
+    const latest=latestSnapshot?.events.at(-1);
+    if(disposed||!latest||latestSnapshot.stale)return;
+    const remaining=Date.parse(latest.at)+officeStaleMs-Date.now();
+    if(remaining<=0)paintLive({...latestSnapshot,stale:true});
+    else{win.clearTimeout(expiryTimer);expiryTimer=win.setTimeout(expireLive,remaining);}
+  }
   async function readLive(){
     if(disposed)return;
     try{
@@ -142,6 +183,7 @@ export function mountOfficeCommandWall(host,{doc=host.ownerDocument,win=doc.defa
       if(!disposed)paintLive(record);
     }catch{
       if(!disposed){
+        latestSnapshot=null;win.clearTimeout(expiryTimer);
         active=null;logKey='';sKept.textContent=sKilled.textContent='—';
         log.replaceChildren(el(doc,'li','cw-dim','로컬 실행기 신호를 확인하지 못했습니다.'));
         liveStatus('연결 없음','로컬 작업 신호 · 연결 없음','작업 PC에서 관제 실행 상태를 확인하세요.');
@@ -217,7 +259,7 @@ export function mountOfficeCommandWall(host,{doc=host.ownerDocument,win=doc.defa
   const start=()=>{if(!disposed&&!doc.hidden&&ctx&&!raf&&visible&&rotating)raf=win.requestAnimationFrame(frame);};
   const io=win.IntersectionObserver?new win.IntersectionObserver(es=>{visible=es.some(e=>e.isIntersecting);last=0;start();}):null;
   io?.observe(globe);
-  function visibility(){last=0;nextPaint=0;if(doc.hidden&&raf){win.cancelAnimationFrame(raf);raf=0;}else start();}
+  function visibility(){last=0;nextPaint=0;if(doc.hidden&&raf){win.cancelAnimationFrame(raf);raf=0;}else if(!doc.hidden){expireLive();start();}}
   function mediaChange(){if(reduced()){rotating=false;motionBtn.textContent='회전 켜기';motionBtn.setAttribute('aria-pressed','false');if(raf){win.cancelAnimationFrame(raf);raf=0;}draw();}}
   motion?.addEventListener?.('change',mediaChange);
   doc.addEventListener('visibilitychange',visibility);
@@ -233,7 +275,7 @@ export function mountOfficeCommandWall(host,{doc=host.ownerDocument,win=doc.defa
     sStep.textContent='연결 없음';
   }
   draw();start();
-  return ()=>{disposed=true;win.clearTimeout(poll);if(raf)win.cancelAnimationFrame(raf);io?.disconnect();ro?.disconnect();motion?.removeEventListener?.('change',mediaChange);doc.removeEventListener('visibilitychange',visibility);win.removeEventListener('resize',resize);win.removeEventListener('market-desk-office-device',applyDevice);};
+  return ()=>{disposed=true;win.clearTimeout(poll);win.clearTimeout(expiryTimer);if(raf)win.cancelAnimationFrame(raf);io?.disconnect();ro?.disconnect();motion?.removeEventListener?.('change',mediaChange);doc.removeEventListener('visibilitychange',visibility);win.removeEventListener('resize',resize);win.removeEventListener('market-desk-office-device',applyDevice);};
 }
 
 

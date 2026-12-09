@@ -28,6 +28,12 @@ test('research flags synthetic gaps and then clears warnings on a complete run',
       const page=await context.newPage(), errors=[];
       page.on('pageerror',e=>errors.push(e.message));
       await page.goto('http://127.0.0.1:'+server.address().port+'/research.html');
+      await page.getByText('근거 자료와 채택하지 않은 주장',{exact:true}).click();
+      const references=page.locator('[aria-labelledby="observatory-references"]');
+      assert.equal(await references.getByRole('link',{name:'X 게시물 ↗'}).getAttribute('href'),'https://x.com/guangGitHub/status/2032841684954779772');
+      assert.match(await references.innerText(),/외부 그림과 캐릭터는 가져오지 않았습니다.*실제로 들어온 로컬 훅 신호/s);
+      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+      await page.getByText('근거 자료와 채택하지 않은 주장',{exact:true}).click();
       const data=makeKrxResearchDemo();
       // Holdout day 63 offers no opening trades; remove another close after
       // the momentum baskets are established, then render a complete fixture.
