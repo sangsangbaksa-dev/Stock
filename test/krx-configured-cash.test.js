@@ -12,6 +12,7 @@ import {krxBarMs,krxReviewPolicy,priceOrigin} from '../public/trade-case.js';
 import {matchesInstalledHoldings} from '../lib/krx-budget-store.js';
 import {createHash} from 'node:crypto';
 import {pinKrxIndependentEvidence,prepareKrxScaleApproval,saveKrxScaleApproval} from '../lib/krx-manual-proof.js';
+import {quietDaily} from './fixtures/krx-quiet-daily.js';
 
 const symbol='005930', day='2026-12-04', checkedAt=day+'T00:32:00.000Z', now=new Date(day+'T00:32:01.000Z');
 const usage={checkedAt,sessionPct:10,weeklyPct:10,fableWeeklyPct:10,observedBps:0};
@@ -20,7 +21,7 @@ function packet(positions){
   return {mode:'full',budgetPolicy:krxBudgetId,reviewPolicy:krxReviewPolicy,
     portfolioBaseline:krxPortfolioBaseline(positions,paperBasket),paperBasket,review:[symbol],
     universe:{dates:{KOSPI:day}},entryEligibility:{[symbol]:{policy:krxEntryPolicy,market:'KOSPI',group:'ST',day,block:null}},
-    facts:[{symbol,fresh:true,move:.02}],daily:[{symbol,sessions:25}],
+    facts:[{symbol,fresh:true,move:.02}],daily:[quietDaily(symbol)],
     roundTripCostBps:{[symbol]:20},priceEvidenceIds:{[symbol]:priceOrigin(symbol)},
     draft:{market:'KRX',version:1,reviewPolicy:krxReviewPolicy,state:'complete',checkedAt,
       nextAt:null,rows:[{symbol,currentBps:positions==null?null:0,route:'skip',quoteAt:day+'T00:30:00.000Z',sector:'대표 업종',listingMarket:'KOSPI',sources:[]}]},
@@ -56,7 +57,7 @@ test('an empty roster cannot waive account identity or a candidate evidence guar
   for(const breakCase of [
     p=>{p.draft.rows[0].quoteAt=null;},
     p=>{p.facts[0].fresh=false;},
-    p=>{p.daily[0].sessions=19;},
+    p=>{p.daily[0].sessions=19;p.daily[0].bars=p.daily[0].bars.slice(-19);},
     p=>{p.roundTripCostBps[symbol]=0;},
     p=>{p.facts[0].move=0;},
   ]){
@@ -180,7 +181,7 @@ test('paper liquidation is not an account update; fresh confirmed cash can re-en
     p.paperBasket={holdings:[{symbol:fictional,paperBps:800}]};
     p.review=[fictional];p.universe.dates.KOSPI=date;
     p.entryEligibility={[fictional]:{policy:krxEntryPolicy,market:'KOSPI',group:'ST',day:date,block:null}};
-    p.facts=[{symbol:fictional,fresh:true,move:currentBps?-.025:.025}];p.daily=[{symbol:fictional,sessions:25}];
+    p.facts=[{symbol:fictional,fresh:true,move:currentBps?-.025:.025}];p.daily=[quietDaily(fictional)];
     p.roundTripCostBps={[fictional]:20};p.priceEvidenceIds={[fictional]:origin};
     const filing={filingId,symbol:fictional,corpCode:'99999999',publishedDate:date,title:'합성 회귀 공시',
       url:'https://dart.fss.or.kr/dsaf001/main.do?rcpNo='+filingId};
