@@ -162,7 +162,7 @@ function web(port,path,headers={},method='GET'){
 
 test('the loopback Office HTTP bridge serves only local allowlisted assets and no broker or secret paths',async t=>{
   const dir=await work(t),folder=join(dir,'events'),pub=join(dir,'public');
-  await mkdir(pub);await writeFile(join(pub,'office.html'),'<h1>3D office fixture</h1>');
+  await mkdir(pub);await writeFile(join(pub,'command-center.html'),'<h1>Command center fixture</h1>');
   await writeFile(join(pub,'office-plan.js'),'export const fixture=1;');
   await writeFile(join(pub,'.env'),'not an asset');await writeFile(join(pub,'passwd'),'not an asset');
   await recordOfficeHook(folder,payload('SessionStart'),now);
@@ -171,7 +171,7 @@ test('the loopback Office HTTP bridge serves only local allowlisted assets and n
   t.after(()=>new Promise(resolve=>server.close(resolve)));
   const {port,address}=server.address();assert.equal(address,'127.0.0.1');
   const normal=await web(port,'/?view=office',{'Sec-Fetch-Site':'none'});
-  assert.equal(normal.status,200);assert.match(normal.text,/3D office fixture/);
+  assert.equal(normal.status,200);assert.match(normal.text,/Command center fixture/);
   const plan=await web(port,'/office-plan.js',{'Sec-Fetch-Site':'same-origin'});
   assert.equal(plan.status,200);assert.match(plan.headers['content-type'],/javascript/);
   assert.equal(plan.text,'export const fixture=1;');

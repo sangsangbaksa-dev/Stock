@@ -85,13 +85,13 @@ test('guide headings have deterministic Korean fragments without duplicate IDs',
 });
 
 
-test('public guide separates office visuals, intentional local arrival and paid provider processing',()=>{
-  assert.match(guide,/휴식 연출.*Claude 작업 기록이 아닙니다/);
-  const arrival=textFor(section('같은 PC에서 로비 입장 확인'));
-  assert.match(arrival,/입장 기록은 기본적으로 꺼져 있습니다/);
-  assert.match(arrival,/공개 페이지 방문이나 새로고침은 입장으로 기록하지 않습니다/);
-  assert.match(arrival,/Claude Desktop에서 열기.*보내기는 앱에서 직접 눌러야.*자동 실행되지는 않습니다/);
-  assert.match(arrival,/별도 설정과 API 키.*별도 요금/);
+test('public guide separates sample command-wall activity from local signals and input',()=>{
+  const wall=textFor(section('사장실 관제와 Claude Code 연결'));
+  assert.match(wall,/예시는 실제 활동이나 시세가 아니며/);
+  assert.match(wall,/초안은 서버로 보내지 않습니다/);
+  assert.match(wall,/remote-control/);
+  assert.match(wall,/확인된 작업 신호만 표시/);
+  assert.match(wall,/프롬프트, 답변, 계좌 자료는 전송되지 않습니다/);
   const normal=textFor(section('일반 심층 검토의 단계별 종료 조건'));
   assert.match(normal,/공식 공시를 함께 확인한 후보가 없으면.*검토권도 예약하지 않는다/);
 });

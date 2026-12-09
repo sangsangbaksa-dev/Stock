@@ -51,10 +51,10 @@ test('a happy HTTP status alone is not enough to replace the Pages fallback',asy
   assert.equal(await canonicalSiteReady((url,opts)=>url.endsWith('/office.html')?new Response('stale'):fixture(url,opts)),false);
   assert.equal(await canonicalSiteReady(()=>{throw Error('unreachable');}),false);
   const partial=await inspectCanonical((url,opts)=>url.endsWith('/krx-research-worker.js')?new Response('old worker'):
-    url.endsWith('/office-scene.js')?new Response('not found',{status:404}):fixture(url,opts));
+    url.endsWith('/office-command-wall.js')?new Response('not found',{status:404}):fixture(url,opts));
   assert.equal(partial.ready,false);
   assert.deepEqual(partial.checks.filter(r=>r.status!=='match'),[
-    {path:'/office-scene.js',status:'http-error',httpStatus:404},
+    {path:'/office-command-wall.js',status:'http-error',httpStatus:404},
     {path:'/krx-research-worker.js',status:'mismatch'},
   ]);
 });
@@ -68,8 +68,7 @@ test('Pages retains generated guide bookmarks, not unrelated data',()=>{
 });
 
 test('every office stylesheet and its direct/transitive application modules are required for handoff',async()=>{
-  const office=['office.css','office-scene.css','office-chat.css','office-terminal.css',
-    'office.js','office-scene.js','office-chat.js','office-terminal.js','office-state.js','office-plan.js','office-research-stack.js','office-research-stack.css','office-orbit.js','office-orbit.css','krx-review-roles.js'];
+  const office=['office-command-wall.css','office-command-wall.js','office-state.js','krx-review-roles.js'];
   const byPath=new Map(canonicalFiles);
   const source=new Map(await Promise.all(canonicalFiles.map(async([path,file])=>
     [path,await readFile(new URL('../public/'+file,import.meta.url))])));

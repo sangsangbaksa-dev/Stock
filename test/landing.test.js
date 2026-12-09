@@ -26,7 +26,7 @@ test('landing and dashboard offer the same seven destinations without an overflo
   assert.deepEqual(anchors(menu).map(pair=>pair[0]),['/?view=overview','/?view=universe','/?view=portfolio',
     '/?view=comparison','/?view=flow','/office.html','/?view=guide']);
   assert.doesNotMatch(menu,/<details/);
-  assert.match(html,/button-secondary" href="\/office.html">3D 사무실 보기/);
+  assert.match(html,/button-secondary" href="\/office.html">사장실 관제 보기/);
   assert.doesNotMatch(html,/class="feature-grid"/);
   assert.equal((html.match(/<h1\b/g)||[]).length,1);
   assert.match(html,/href="#main"/);

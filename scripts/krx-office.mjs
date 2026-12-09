@@ -13,7 +13,7 @@ const css='text/css; charset=utf-8',js='text/javascript; charset=utf-8',html='te
 const assets=new Map([
   ['/office-blender.js',['office-blender.js',js]],['/office-blender-gpu.js',['office-blender-gpu.js',js]],
   ['/'+officeBlenderAssetName,[officeBlenderAssetName,'application/json; charset=utf-8']],
-  ['/',['office.html',html]],['/office.html',['office.html',html]],
+  ['/',['command-center.html',html]],['/office.html',['command-center.html',html]],
   ['/office-makehuman.js',['office-makehuman.js',js]],
   ['/'+officePeopleAsset,[officePeopleAsset,'application/json; charset=utf-8']],
   ['/office-ambience.js',['office-ambience.js',js]],['/office-arrival.js',['office-arrival.js',js]],

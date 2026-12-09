@@ -56,13 +56,13 @@ test('static mirror keeps navigable project-prefixed assets, offline panels and 
   assert.match(landing,/href="\/Stock\/office.html"/);
   assert.match(desk,/href="\/Stock\/office.html"/);
   const office=await text(target,'office.html');
-  assert.match(office,/href="\.\/office-chat\.css"/);
-  assert.match(office,/id="office-chat"/);
-  assert.match(office,/href="\.\/office-terminal\.css"/);
-  assert.match(await text(target,'office-terminal.js'),/export function mountOfficeTerminal/);
-  assert.match(await text(target,'office-plan.js'),/export /);
-  assert.match(await text(target,'office.js'),/from '\.\/office-chat\.js'/);
-  assert.match(await text(target,'office-chat.js'),/export function mountOfficeChat/);
+  assert.match(office,/href="\.\/office-command-wall\.css"/);
+  assert.match(office,/id="office-command-wall"/);
+  assert.doesNotMatch(office,/office-scene|office-terminal|Blender/);
+  for(const retired of ['office.js','office-scene.js','office-blender-model.json','office-makehuman-people.json']){
+    assert.equal(names.has(retired),false,retired);
+  }
+  assert.equal(office,await text(target,'command-center.html'));
   assert.doesNotMatch(await text(target,'office.html'),/href="http:\/\/127\.0\.0\.1/);
   assert.match(await text(target,'market-desk-guide.md'),/\]\(\/Stock\/office.html\)/);
   assert.match(desk,/불러온 상태는 이 탭의 메모리에만 표시합니다/);
@@ -141,6 +141,6 @@ test('the static office and navigation build identically from a CRLF checkout',a
     await writeFile(path,data);
   }
   await buildPages(crlf,source);
-  for(const file of ['index.html','desk.html','landing.js','office.html','office.js','market-desk-guide.md'])
+  for(const file of ['index.html','desk.html','landing.js','office.html','office-command-wall.js','market-desk-guide.md'])
     assert.equal(await text(crlf,file),await text(lf,file),file);
 });
