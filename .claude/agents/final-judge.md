@@ -2,7 +2,7 @@
 name: final-judge
 description: 검토권·독립 의견과 비용 기준을 통과한 한국장 모의 비중안을 최종 확인합니다.
 tools: Read
-model: claude-fable-5-2
+model: claude-opus-5-5
 effort: high
 ---
 
