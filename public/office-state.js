@@ -16,10 +16,11 @@ const actorId=/^(?:[a-f0-9]{16}|actor-[1-9][0-9]{0,2})$/;
 const iso=s=>typeof s==='string'&&/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/.test(s)&&Number.isFinite(Date.parse(s))&&new Date(s).toISOString()===s;
 export const officeStaleMs=90_000;
 export const officeAllRuns='*';
-export function readOfficeSnapshot(raw) {
+export function readOfficeSnapshot(raw,receivedAt=Date.now()) {
   if(raw?.version!==1||raw.mode!=='live'||raw.source!=='claude-code-hooks'||!Array.isArray(raw.events)||raw.events.length>250)return null;
   if(raw.serverAt!==undefined&&!iso(raw.serverAt))return null;
-  const ceiling=raw.serverAt?Date.parse(raw.serverAt)+5000:Infinity;
+  const captured=raw.serverAt?Date.parse(raw.serverAt):NaN;
+  const ceiling=Number.isFinite(captured)?captured:Infinity;
   const events=[];
   for(const row of raw.events){
     if(!row||!officeRole.has(row.role)||typeof row.kind!=='string'||!Object.hasOwn(eventLabels,row.kind)||!iso(row.at)||
@@ -30,7 +31,15 @@ export function readOfficeSnapshot(raw) {
     events.push({at:row.at,run:row.run,role:row.role,kind:row.kind,...(row.actor===undefined?{}:{actor:row.actor}),
       ...(row.kind==='handoff'?{target:row.target}:{})});
   }
-  return {events,serverAt:raw.serverAt,stale:raw.stale===true};
+  // The display observes a local collector, not a remote exchange clock. A
+  // delayed snapshot can carry stale:false from when it was first captured.
+  // Sort the allowlisted copy only; equal timestamps retain collector order.
+  events.sort((a,b)=>a.at<b.at?-1:a.at>b.at?1:0);
+  const latest=Date.parse(events.at(-1)?.at);
+  const stale=raw.stale===true||!Number.isFinite(receivedAt)||!Number.isFinite(captured)||
+    !Number.isFinite(latest)||captured>receivedAt+5000||receivedAt-latest>officeStaleMs||
+    captured-latest>officeStaleMs;
+  return {events,serverAt:raw.serverAt,stale};
 }
 export function officeRuns(events){
   const unique=new Map();

@@ -200,3 +200,20 @@ test('office entrance admits the continuous front aisle, not the shaft, the stai
   }
   assert.equal(officeWalkable(0,3.92,4),false);
 });
+
+test('collector and receipt clocks both bound liveness; fixed snapshots never stay fresh',()=>{
+  const rows=[event(20,'session','end'),event(1,'session','start'),event(20,'risk-juror','end')];
+  const raw={version:1,mode:'live',source:'claude-code-hooks',stale:false,serverAt:at(20),events:rows};
+  const read=(s,changes={})=>readOfficeSnapshot({...raw,...changes},start+s*1000);
+  const fresh=read(25);
+  assert.equal(fresh.stale,false);
+  assert.deepEqual(fresh.events.map(e=>[e.role,e.kind]),[['session','start'],['session','end'],['risk-juror','end']]);
+  assert.equal(rows[0].kind,'end');
+  assert.equal(read(110).stale,false);assert.equal(read(111).stale,true);
+  assert.equal(read(22,{stale:true}).stale,true);
+  assert.equal(read(121,{serverAt:at(121)}).stale,true);
+  assert.equal(read(10).stale,true);
+  assert.equal(read(22,{serverAt:undefined}).stale,true);
+  assert.equal(read(22,{events:[event(22,'session','work')]}).events.length,0);
+  assert.equal(read(22,{events:[]}).stale,true);
+});

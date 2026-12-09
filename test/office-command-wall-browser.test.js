@@ -36,6 +36,17 @@ test('command wall works on mobile and desktop and never fetches the retired bui
     await role.click();
     assert.equal(await role.getAttribute('aria-pressed'),'true');
     assert.match(await wall.locator('.cw-focus').textContent(),/가장 강한 반론/);
+    const routes=wall.getByRole('region',{name:'선택 역할의 구조상 연결'});
+    assert.match(await routes.textContent(),/받는 곳 1.*일반 토론 선별.*보내는 곳 2.*위험 배심.*반론 배심/);
+    await routes.getByRole('button',{name:'위험 배심 연결 보기'}).click();
+    assert.match(await routes.getByRole('heading').textContent(),/위험 배심/);
+    assert.equal(await routes.getByRole('heading').evaluate(n=>n===document.activeElement),true);
+    assert.equal(await wall.locator('[data-key="risk"] .cw-role').getAttribute('aria-pressed'),'true');
+    await wall.locator('[data-key="news"] .cw-role').click();
+    assert.equal(await routes.getByRole('button').count(),0);
+    assert.equal(await routes.getByText('표시된 역할 간 경로 없음').count(),2);
+    await wall.locator('[data-key="news"] .cw-role').click();
+    assert.equal(await routes.isVisible(),false);
     assert.equal(await wall.locator('form,input,textarea').count(),0);
     assert.equal(await wall.getByRole('link',{name:/Claude 원격 세션/}).count(),0);
     assert.equal(await wall.getByRole('button',{name:'다음 단계'}).count(),0);
@@ -54,12 +65,13 @@ test('local wall shows verified hook metadata, never sample data, and clears act
   const {chromium}=await import(driver);
   const browser=await chromium.launch({...(process.env.MARKET_DESK_CHROMIUM?{executablePath:process.env.MARKET_DESK_CHROMIUM}:{})});
   t.after(()=>browser.close());
-  const page=await browser.newPage({reducedMotion:'reduce'});let offline=false;
+  const page=await browser.newPage({reducedMotion:'reduce'});let offline=false,old=false;
+  const freshAt=Date.now(), stamp=ms=>new Date(ms).toISOString();
   await page.route('**/*',async route=>{
     const url=new URL(route.request().url());const name=url.pathname.slice(1);
     if(url.origin!=='http://127.0.0.1:4397')return route.abort();
     if(name==='office-state')return route.fulfill({status:offline?503:200,json:{version:1,mode:'live',source:'claude-code-hooks',stale:false,
-      serverAt:'2026-12-09T01:00:02.000Z',events:[{run:'test',role:'debate-triage',kind:'work',at:'2026-12-09T01:00:01.000Z',prompt:'DO NOT RENDER'}]}});
+      serverAt:stamp(freshAt-(old?120_000:0)),events:[{run:'test',role:'debate-triage',kind:'work',at:stamp(freshAt-(old?121_000:1000)),prompt:'DO NOT RENDER'}]}});
     const type=types[name.split('.').at(-1)];if(!type||!/^[a-z0-9./-]+$/.test(name))return route.abort();
     try{return route.fulfill({contentType:type,body:await readFile(new URL('../public/'+(name==='office.html'?'command-center.html':name),import.meta.url))});}
     catch{return route.abort();}
@@ -67,7 +79,11 @@ test('local wall shows verified hook metadata, never sample data, and clears act
   await page.goto('http://127.0.0.1:4397/office.html');
   const wall=page.locator('#office-command-wall');
   await wall.getByText('로컬 작업 신호 · 읽기 전용',{exact:true}).waitFor();
-  assert.match(await wall.locator('.cw-log').textContent(),/10:00:01.*일반 토론 선별.*작업 신호/);
+  await wall.getByText('수신 확인',{exact:true}).waitFor();
+  assert.match(await wall.locator('.cw-log').textContent(),/일반 토론 선별.*작업 신호/);
+  old=true;
+  await wall.getByText('오래된 기록',{exact:true}).waitFor({timeout:9000});
+  assert.match(await wall.locator('.cw-log').textContent(),/일반 토론 선별/);
   assert.doesNotMatch(await wall.textContent(),/DO NOT RENDER|데모 화면/);
   assert.equal(await wall.getByRole('button',{name:'다음 단계'}).count(),0);
   assert.equal(await wall.locator('form,input,textarea').count(),0);

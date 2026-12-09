@@ -58,7 +58,12 @@ export function mountOfficeCommandWall(host,{doc=host.ownerDocument,win=doc.defa
   stage.append(canvas,frameTag,wireKey,fallback);
   const tools=el(doc,'div','cw-viz-tools'),viewBtn=button('위에서 보기','cw-view');
   viewBtn.setAttribute('aria-pressed','false');tools.append(viewBtn,motionBtn);
-  globe.append(vizHead,stage,tools,focus);
+  const routeCard=el(doc,'section','cw-route-card');routeCard.hidden=true;
+  routeCard.setAttribute('aria-label','선택 역할의 구조상 연결');
+  const routeTitle=el(doc,'h3','cw-route-title');routeTitle.tabIndex=-1;
+  const routeDetail=el(doc,'div','cw-route-detail');
+  routeCard.append(routeTitle,routeDetail);
+  globe.append(vizHead,stage,tools,focus,routeCard);
 
   // 오른쪽: 지표
   const side=el(doc,'section','cw-side');side.setAttribute('aria-label','관제 지표');
@@ -87,7 +92,33 @@ export function mountOfficeCommandWall(host,{doc=host.ownerDocument,win=doc.defa
   let active=null,selected=null,angle=.55,raf=0,visible=true,last=0,nextPaint=0,drawCost=0,poll=0,disposed=false,logKey='';
   let pitch=.44,topView=false,picked=[],pointer=null;
   const stamp=new Intl.DateTimeFormat('ko-KR',{timeZone:'Asia/Seoul',hourCycle:'h23',hour:'2-digit',minute:'2-digit',second:'2-digit'});
+  let inspectedKey;
+  function inspectRoutes(){
+    if(inspectedKey===selected)return;
+    inspectedKey=selected;
+    const current=roles.find(r=>r.key===selected);
+    routeCard.hidden=!current;
+    routeDetail.replaceChildren();
+    if(!current)return;
+    routeTitle.textContent=current.label+' · 연결 역할';
+    for(const [field,other,heading,cls] of [['to','from','받는 곳','cw-wire-in'],['from','to','보내는 곳','cw-wire-out']]){
+      const group=el(doc,'div','cw-route-group');
+      const neighbors=scene.wires.filter(e=>e[field]===selected);
+      const label=el(doc,'strong',cls,heading+' '+neighbors.length);
+      group.append(label);
+      for(const e of neighbors){
+        const next=roles.find(r=>r.key===e[other]);
+        const b=button(next.no+' '+next.label,'cw-neighbor');
+        b.setAttribute('aria-label',next.label+' 연결 보기');
+        b.addEventListener('click',()=>{selected=next.key;updateFocus();draw();routeTitle.focus({preventScroll:true});});
+        group.append(b);
+      }
+      if(!neighbors.length)group.append(el(doc,'span','cw-no-route','표시된 역할 간 경로 없음'));
+      routeDetail.append(group);
+    }
+  }
   function updateFocus(){
+    inspectRoutes();
     const role=roles.find(r=>r.key===(selected??active));
     focus.textContent=role?role.no+' · '+role.label+' — '+role.task:'궤도의 번호나 역할 목록을 선택하면 담당 업무가 표시됩니다. 화살표는 구조상 전달 방향이며 실시간 작업 신호는 아닙니다.';
     wireKey.hidden=!selected||!ctx;

@@ -1,7 +1,7 @@
 // Shared state for the agent activity observatory (2D map + 3D orbit).
 // Pure functions only: no DOM, no network. Live data comes from the local
 // kr:office stream (allowlisted role/kind/time metadata, never transcripts).
-import {officeRoles,readOfficeSnapshot} from './office-state.js';
+import {officeRoles,readOfficeSnapshot,reduceOffice,officeAllRuns} from './office-state.js';
 
 export const TEAMS=Object.freeze({
   input:{label:'입력·예약',color:'#87d4ff'},
@@ -111,16 +111,26 @@ export function demoEvents(epoch=Date.UTC(2026,11,9,0,30)){
 }
 
 // Live snapshots reuse the office allowlist; kr:validate never appears there.
-export function eventsFromSnapshot(raw){
-  const snap=readOfficeSnapshot(raw);
+export function agentLiveFrame(raw,receivedAt=Date.now()){
+  const snap=readOfficeSnapshot(raw,receivedAt);
   if(!snap)return null;
   const start=snap.events.length?Date.parse(snap.events[0].at):0;
-  return snap.events.map(e=>({...e,t:(Date.parse(e.at)-start)/1000,note:''}));
+  const stations=new Map();
+  // Keep a fresh heartbeat in run B from reactivating a stale actor in run A,
+  // or a SessionEnd in run A from terminating actors in run B.
+  for(const agent of reduceOffice(snap.events,{mode:'live',run:officeAllRuns,now:receivedAt,stale:snap.stale}).agents){
+    const mapped=agent.error?'error':({walking:'active',working:'working',talking:'active',stopped:'done',stale:'stale',idle:'waiting'})[agent.status];
+    stations.set(agent.role,agent.at?mapped:'idle');
+  }
+  return {stations,stale:snap.stale,events:snap.events.map(e=>({...e,t:(Date.parse(e.at)-start)/1000,note:''}))};
+}
+export function eventsFromSnapshot(raw){
+  return agentLiveFrame(raw)?.events??null;
 }
 
 const HANDOFF_SECONDS=2.4;
 // Status of every station at playhead `t` (seconds since the first event).
-export function stateAt(events,t){
+export function stateAt(events,t,liveStations=null){
   const status=new Map(STATIONS.map(s=>[s.id,{status:'idle',since:null,work:0,handoffs:0,note:''}]));
   const flights=[];let last=null,count=0;
   for(const e of events){
@@ -139,11 +149,12 @@ export function stateAt(events,t){
     if(e.note)st.note=e.note;
     if(e.role==='session'&&e.kind==='end')for(const v of status.values())if(v.status!=='idle'&&v.status!=='error')v.status='done';
   }
+  if(liveStations)for(const [role,value] of liveStations){const cell=status.get(role);if(cell)cell.status=value;}
   const active=[...status.values()].filter(v=>v.status==='active'||v.status==='working').length;
   return {status,flights,last,count,active};
 }
 
-export const STATUS_TEXT=Object.freeze({idle:'대기',active:'진행',working:'작업 중',waiting:'입력 대기',done:'완료',error:'오류'});
+export const STATUS_TEXT=Object.freeze({idle:'대기',active:'진행',working:'작업 중',waiting:'입력 대기',done:'완료',error:'오류',stale:'갱신 없음'});
 
 export function formatClock(seconds){
   const s=Math.max(0,Math.floor(seconds));

@@ -1,6 +1,6 @@
 // Agent observatory controller: one playhead drives the 3D orbit, the 2D map,
 // the swimlane timeline and the feed. No network except the loopback stream.
-import {STATIONS,stationById,TEAMS,STATUS_TEXT,DEMO_SECONDS,demoEvents,eventsFromSnapshot,stateAt,formatClock} from './agents-state.js';
+import {STATIONS,stationById,TEAMS,STATUS_TEXT,DEMO_SECONDS,demoEvents,agentLiveFrame,stateAt,formatClock} from './agents-state.js';
 import {createAgentScene} from './agents-scene.js';
 import {createAgentMap,createTimeline,renderFeed} from './agents-map.js';
 import {officeIsLoopback,readOfficeReplay} from './office-state.js';
@@ -39,9 +39,9 @@ function renderDetail(){
   if(info?.note){const n=document.createElement('blockquote');n.textContent=info.note;box.append(n);}
 }
 
-let current=null,lastKey='';
+let liveStations=null,current=null,lastKey='';
 function draw(force=false){
-  current=stateAt(events,t);
+  current=stateAt(events,t,mode==='live'?liveStations:null);
   const key=current.count+':'+current.flights.map(f=>f.progress.toFixed(2)).join(',');
   scene?.setState(current);
   if(force||key!==lastKey){
@@ -87,7 +87,7 @@ document.addEventListener('keydown',e=>{
 });
 
 function setMode(next){
-  mode=next;clearInterval(timer);
+  mode=next;clearTimeout(timer);pollEpoch++;
   for(const b of document.querySelectorAll('.ag-mode'))b.setAttribute('aria-pressed',String(b.dataset.mode===next));
   $('ag-mode-text').textContent=next==='demo'?'DEMO':next==='live'?'LIVE':'REPLAY';
   document.body.dataset.mode=next;
@@ -96,18 +96,34 @@ function load(nextEvents,total,message){
   events=nextEvents;duration=Math.max(1,total);t=0;lastKey='';
   timeline.setEvents(events,duration);status(message);draw(true);
 }
-async function poll(){
+let pollEpoch=0;
+function clearLive(message,error=false){
+  liveStart=Date.now();liveStations=null;
+  load([],1,message);if(error)status(message,true);
+}
+async function poll(epoch){
+  if(mode!=='live'||epoch!==pollEpoch)return;
   try{
     const r=await fetch('/office-state',{cache:'no-store',credentials:'omit',signal:AbortSignal.timeout(4000)});
     if(!r.ok)throw Error();
-    const next=eventsFromSnapshot(await r.json());
-    if(!next)throw Error();
+    const frame=agentLiveFrame(await r.json());
+    if(mode!=='live'||epoch!==pollEpoch)return;
+    if(!frame)throw Error();
+    const next=frame.events;
+    if(next.length&&frame.stale){
+      clearLive('오래된 관측 기록 '+next.length+'건 · 현재 활동은 확인할 수 없습니다.');
+      return;
+    }
     if(next.length){
       const first=Date.parse(next[0].at);liveStart=first;
-      events=next;duration=Math.max(30,(Date.now()-first)/1000);timeline.setEvents(events,duration);
+      liveStations=frame.stations;lastKey='';events=next;duration=Math.max(30,(Date.now()-first)/1000);timeline.setEvents(events,duration);
       status(`실시간 · 최근 30분 신호 ${next.length}건. 대화 내용은 받지 않습니다.`);
-    }else{liveStart=Date.now();events=[];status('실시간 연결됨 · 아직 받은 신호가 없습니다. 두 번째 터미널에서 claude --agent krx-review-coordinator를 실행하세요.');}
-  }catch{status('로컬 수집기에 연결하지 못했습니다. npm run kr:office가 실행 중인지 확인하세요.',true);}
+    }else clearLive('실시간 연결됨 · 아직 받은 신호가 없습니다. 두 번째 터미널에서 claude --agent krx-review-coordinator를 실행하세요.');
+  }catch{
+    if(mode==='live'&&epoch===pollEpoch)clearLive('로컬 수집기에 연결하지 못했습니다. npm run kr:office가 실행 중인지 확인하세요.',true);
+  }finally{
+    if(mode==='live'&&epoch===pollEpoch)timer=setTimeout(()=>poll(epoch),2000);
+  }
 }
 for(const b of document.querySelectorAll('.ag-mode')){
   b.addEventListener('click',()=>{
@@ -115,7 +131,7 @@ for(const b of document.querySelectorAll('.ag-mode')){
     if(m==='demo'){setMode('demo');load(demoEvents(),DEMO_SECONDS,'가상 회차를 재생합니다. 실제 시세·주문·모델 응답이 아닙니다.');setPlaying(!reduced);}
     else if(m==='live'){
       if(!loopback){status('실시간은 kr:office를 켠 PC에서 http://127.0.0.1:4397/agents.html로 열 때만 됩니다. 공개 사이트는 PC 기록을 읽지 않습니다.',true);return;}
-      setMode('live');poll();timer=setInterval(poll,2000);
+      setMode('live');clearLive('로컬 수집기의 첫 신호를 기다립니다.');poll(pollEpoch);
     }else $('ag-file').click();
   });
 }
