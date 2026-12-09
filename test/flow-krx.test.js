@@ -24,7 +24,9 @@ test('KRX graph keeps ordinary/urgent Claude and rules-only lanes separate from 
   ]);
   assert.equal(krxFlowNodes.sonnet.tag,'Sonnet');
   assert.equal(krxFlowNodes.opus.tag,'Opus');
-  assert.equal(krxFlowNodes.triage.tag,'Fable · High');
+  assert.equal(krxFlowNodes.triage.tag,'Opus · High');
+  assert.equal(krxFlowNodes.jury.tag,'Opus · High');
+  assert.equal(krxFlowNodes.debate.tag,'Fable · High');
   const slotLimit='30분 구간 상한 일반 '+krxSlotCaps.full+'회 / 긴급 '+krxSlotCaps.urgent+'회';
   assert.ok(krxFlowNodes.sonnet.detail.includes(slotLimit));
   assert.ok(krxFlowNodes.opus.detail.includes(slotLimit));

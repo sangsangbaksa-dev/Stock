@@ -1,0 +1,113 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {execFileSync} from 'node:child_process';
+import {mkdtemp,rm,writeFile} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {fileURLToPath,pathToFileURL} from 'node:url';
+import {studyKrxDisclosures} from '../lib/krx-news-study.js';
+
+const day='2026-11-06', asOf=Date.parse('2026-12-09T14:00:00Z');
+const makeAlert=(serial,changes={})=>{
+  const filingId='20261106'+String(serial).padStart(6,'0');
+  return {filingId,corpCode:'00123456',symbol:'005930',publishedDate:day,
+    firstSeenAt:'2026-11-06T06:05:00Z',priceStatus:'unconfirmed',modelEligible:false,
+    title:'회생절차개시신청',category:'continuity',
+    url:'https://dart.fss.or.kr/dsaf001/main.do?rcpNo='+filingId,...changes};
+};
+const diary=alerts=>({version:1,source:'OpenDART',scope:'domestic-listed-official-filings-only',
+  day,complete:true,checkedAt:'2026-11-06T10:00:00Z',hasPublicationTime:false,alerts,currentMaterial:[makeAlert(99)]});
+const quote=(open=100,close=105,extras={})=>({open,close,halted:false,corporateAction:false,...extras});
+const priceFile=()=>{
+  const file={calendar:{},sessions:[],source:'합성 가격 자료',inputKind:'synthetic'};
+  for(let i=6;i<=45;i++){
+    const d=new Date(Date.UTC(2026,10,i)),date=d.toISOString().slice(0,10);
+    if([0,6].includes(d.getUTCDay())||i===9)file.calendar[date]=null;
+    else{
+      file.calendar[date]={open:'09:00',close:'15:30'};
+      file.sessions.push({date,quotes:{'005930':quote(i===6?50:100,i===6?1000:105)}});
+    }
+  }
+  return file;
+};
+const study=(alerts,prices=priceFile())=>studyKrxDisclosures(diary(alerts),prices,{asOf});
+
+test('only persisted alerts count, never the baseline nor release-day returns',()=>{
+  const report=study([makeAlert(1)]);
+  const [e]=report.events;
+  assert.equal(e.firstSeenAt,'2026-11-06T06:05:00.000Z');
+  assert.equal(e.outcomes[1].entryDay,'2026-11-10');
+  assert.equal(e.outcomes[1].exitDay,'2026-11-10');
+  assert.ok(Math.abs(e.outcomes[1].grossBps-500)<1e-8);
+  assert.equal(e.outcomes[5].exitDay,'2026-11-16');
+  assert.equal(e.outcomes[20].exitDay,'2026-12-07');
+  assert.equal(report.byCategory.continuity[1].scored,1);
+  assert.equal(study([]).events.length,0);
+});
+
+test('strict metadata, contradictory receipt and issuer mappings never bind an invented symbol',()=>{
+  const primary=makeAlert(1), duplicate={...primary,firstSeenAt:'2026-11-06T15:05:00+09:00'};
+  const inputs=[primary,duplicate,makeAlert(2),makeAlert(2,{symbol:'000660'}),
+    makeAlert(3,{firstSeenAt:'2026-11-06T15:05:00Z'}),makeAlert(4,{url:'https://example.com'}),makeAlert(5,{corpCode:'00999999',symbol:'000660'})];
+  const report=study(inputs);
+  assert.equal(report.counts.exactDuplicates,1);
+  assert.deepEqual(report.events.map(e=>e.filingId),[primary.filingId,makeAlert(5).filingId]);
+  assert.equal(report.quarantine.find(q=>q.filingId===makeAlert(2).filingId).reason,'conflicting-receipt');
+  assert.equal(report.counts.quarantined,3);
+  assert.deepEqual(study([...inputs].reverse()),report);
+  assert.equal(study([primary,makeAlert(6,{corpCode:'00000666'})]).counts.quarantined,2);
+});
+
+test('later same-issuer headlines and corrections are visible without inflating coverage',()=>{
+  const report=study([makeAlert(3,{title:'[기재정정] 회생절차개시신청'}),makeAlert(2),makeAlert(1)]);
+  assert.deepEqual(report.events.map(e=>e.status),['study','same-issuer-category','revision']);
+  assert.deepEqual(report.coverage[1],{events:3,scored:1,pending:0,unavailable:0,excluded:2});
+});
+
+test('missing price, pending periods and unverified calendar are not replaced by later observations',()=>{
+  const prices=priceFile();
+  const missing=prices.sessions.find(x=>x.date==='2026-11-12');
+  delete missing.quotes['005930'];
+  let e=study([makeAlert(1)],prices).events[0];
+  assert.equal(e.outcomes[1].status,'scored');
+  assert.equal(e.outcomes[5].exitDay,'2026-11-16');
+  assert.equal(e.outcomes[5].reason,'missing-price-or-status');
+  assert.equal(e.outcomes[5].grossBps,null);
+  missing.quotes['005930']=quote(100,100,{corporateAction:true});
+  assert.equal(study([makeAlert(1)],prices).events[0].outcomes[5].reason,'corporate-action');
+  missing.quotes['005930']=quote(100,100,{halted:true});
+  assert.equal(study([makeAlert(1)],prices).events[0].outcomes[5].reason,'halted');
+  prices.inputKind='historical-unverified';
+  prices.sessions=prices.sessions.filter(x=>x.date<='2026-11-11');
+  e=studyKrxDisclosures(diary([makeAlert(1)]),prices,{asOf:Date.parse('2026-11-11T07:00:00Z')}).events[0];
+  assert.equal(e.outcomes[5].reason,'horizon-not-closed');
+  delete prices.calendar['2026-11-09'];
+  e=study([makeAlert(1)],prices).events[0];
+  assert.equal(e.outcomes[1].reason,'calendar-gap');
+  assert.equal(e.outcomes[1].entryDay,null);
+});
+
+test('future prices cannot change observed cohort, provenance, or an elapsed 1-day outcome',()=>{
+  const prices=priceFile();
+  const before=study([makeAlert(1)],prices);
+  for(const row of prices.sessions.filter(r=>r.date>'2026-11-10'))row.quotes['005930']=quote(90,500);
+  const after=study([makeAlert(1)],prices);
+  assert.deepEqual(before.counts,after.counts);
+  assert.deepEqual(before.events[0].outcomes[1],after.events[0].outcomes[1]);
+  assert.notEqual(before.events[0].outcomes[5].grossBps,after.events[0].outcomes[5].grossBps);
+});
+
+test('CLI accepts exactly two local files and runs with fetch disabled',async()=>{
+  const tmp=await mkdtemp(join(tmpdir(),'market-desk-disclosure-study-'));
+  try{
+    const dia=join(tmp,'diary.json'), prices=join(tmp,'prices.json'), guard=join(tmp,'no-network.mjs');
+    await Promise.all([
+      writeFile(dia,JSON.stringify(diary([makeAlert(1)]))),
+      writeFile(prices,JSON.stringify(priceFile())),
+      writeFile(guard,"globalThis.fetch=()=>{throw Error('external fetch not allowed');};\n"),
+    ]);
+    const script=fileURLToPath(new URL('../scripts/krx-news-study.mjs',import.meta.url));
+    const output=execFileSync(process.execPath,['--import',pathToFileURL(guard).href,script,dia,prices],{encoding:'utf8'});
+    assert.equal(JSON.parse(output).kind,'krx-disclosure-study-v1');
+  }finally{await rm(tmp,{force:true,recursive:true});}
+});

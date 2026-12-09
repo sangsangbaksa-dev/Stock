@@ -19,7 +19,7 @@ const assets=[
   'krx-research.js','krx-research-demo.js','krx-research-worker.js','krx-research-format.js','ds.css','favicon.svg','office-command-wall.js','office-command-wall.css','assets/og-image.jpg','mobile.css','mobile.js',
   'krx-hurdle.js','krx-headroom.js','krx-underwater.js','assets/headroom-level.webp','assets/underwater-tank.webp','assets/hero-desk.webp','assets/hero-desk-sm.webp','assets/hurdle-scale.webp',
   ...['overview','search','records','research','agents','office','guide'].map(name=>`assets/icons/${name}.webp`),'assets/icons/clawd.webp',
-  'krx-quant-stats.js','krx-factor-check.js','research-quant.js','research-quant.css','agents.html','agents.css','agents.js','agents-state.js','agents-scene.js','agents-map.js',
+  'research-evidence.js','krx-ticker-window-coverage.js','krx-quant-stats.js','krx-factor-check.js','research-quant.js','research-quant.css','agents.html','agents.css','agents.js','agents-state.js','agents-scene.js','agents-map.js',
 ];
 const base='/Stock/',prod='https://stock-market-desk-phi.vercel.app/';
 const status='GitHub Pages 미러 · 정적 읽기 전용';
@@ -52,7 +52,9 @@ function transform(file,value){
     value=unique(value,'<head>',`<head>\n<meta http-equiv="Content-Security-Policy" content="${csp}">\n<meta name="referrer" content="no-referrer">\n<link rel="stylesheet" href="${base}pages-mirror.css">`);
     value=value.replace(/<body\b[^>]*>/,body=>`${body}\n<aside class="pages-status" role="note"><strong>${status}</strong> <span>${note}</span></aside>`);
   }
-  if(file==='index.html'){
+  if(file==='command-center.html'){
+    for(const marker of ['<script type="module" src="./office-device-panel.js"></script>','<link rel="stylesheet" href="./office-device-panel.css">'])value=unique(value,marker,'');
+  } else if(file==='index.html'){
     for(const forbidden of ['commands','account','member'])value=unique(value,`<script type="module" src="${base}${forbidden}.js"></script>`, '');
     value=between(value,'  <div class="desk-view" data-desk-view="human-guide" hidden>',
       '  <div class="desk-view" data-desk-view="commands" hidden>',

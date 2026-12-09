@@ -2,7 +2,7 @@
 name: risk-juror
 description: 국내 모의 비중 변경의 하방 위험을 검토하는 독립 배심
 tools: Read
-model: claude-fable-5-2
+model: opus
 effort: high
 ---
 

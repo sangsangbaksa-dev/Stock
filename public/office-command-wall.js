@@ -3,7 +3,7 @@
 import {krxReviewRoles} from './krx-review-roles.js';
 import {eventLabels,officeIsLoopback,officeRole,readOfficeSnapshot} from './office-state.js';
 
-const roleKeys=['coordinator','triage','pro','con','evidence','risk','counter','emergency','judge','validate','report'];
+const roleKeys=['coordinator','triage','pro','con','evidence','risk','counter','emergency','judge','validate','strategy','report'];
 const roles=roleKeys.map((key,i)=>({key,no:String(i+1).padStart(2,'0'),...krxReviewRoles[key]}));
 
 function el(doc,tag,cls,text){const n=doc.createElement(tag);if(cls)n.className=cls;if(text!=null)n.textContent=text;return n;}
@@ -39,7 +39,7 @@ export function mountOfficeCommandWall(host,{doc=host.ownerDocument,win=doc.defa
 
   // 가운데: 에이전트 구체
   const globe=el(doc,'section','cw-globe');globe.setAttribute('aria-label','에이전트 네트워크 구체');
-  const canvas=el(doc,'canvas');canvas.setAttribute('role','img');canvas.setAttribute('aria-label','11개 검토 역할이 연결된 회전하는 네트워크');
+  const canvas=el(doc,'canvas');canvas.setAttribute('role','img');canvas.setAttribute('aria-label',roles.length+'개 검토 역할이 연결된 회전하는 네트워크');
   const focus=el(doc,'p','cw-focus');
   const motionBtn=button(rotating?'회전 멈춤':'회전 켜기','cw-motion');
   motionBtn.setAttribute('aria-pressed',String(rotating));
@@ -168,6 +168,16 @@ export function mountOfficeCommandWall(host,{doc=host.ownerDocument,win=doc.defa
     draw(t);
     if(rotating)raf=win.requestAnimationFrame(frame);
   }
+  function applyDevice(event){
+    const setting=event.detail;
+    if(!setting||!['system','off'].includes(setting.motion)||!(setting.role==='auto'||roles.some(r=>r.key===setting.role)))return;
+    selected=setting.role==='auto'?null:setting.role;
+    rotating=setting.motion==='system'&&!reduced();last=0;
+    motionBtn.textContent=rotating?'회전 멈춤':'회전 켜기';
+    motionBtn.setAttribute('aria-pressed',String(rotating));
+    if(!rotating&&raf){win.cancelAnimationFrame(raf);raf=0;}
+    updateFocus();draw();start();
+  }
   const start=()=>{if(!raf&&visible&&rotating)raf=win.requestAnimationFrame(frame);};
   const io=win.IntersectionObserver?new win.IntersectionObserver(es=>{visible=es.some(e=>e.isIntersecting);last=0;start();}):null;
   io?.observe(globe);
@@ -175,6 +185,7 @@ export function mountOfficeCommandWall(host,{doc=host.ownerDocument,win=doc.defa
   const ro=win.ResizeObserver?new win.ResizeObserver(resize):null;
   ro?.observe(canvas);
   win.addEventListener('resize',resize);
+  win.addEventListener('market-desk-office-device',applyDevice);
   updateFocus();
   if(local)void readLive();
   else{
@@ -182,7 +193,7 @@ export function mountOfficeCommandWall(host,{doc=host.ownerDocument,win=doc.defa
     sStep.textContent='연결 없음';
   }
   draw();start();
-  return ()=>{disposed=true;win.clearTimeout(poll);if(raf)win.cancelAnimationFrame(raf);io?.disconnect();ro?.disconnect();win.removeEventListener('resize',resize);};
+  return ()=>{disposed=true;win.clearTimeout(poll);if(raf)win.cancelAnimationFrame(raf);io?.disconnect();ro?.disconnect();win.removeEventListener('resize',resize);win.removeEventListener('market-desk-office-device',applyDevice);};
 }
 
 const wallHost=globalThis.document?.getElementById('office-command-wall');

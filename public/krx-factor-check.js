@@ -85,7 +85,10 @@ function summarize(rows,h,stepSessions){
   const overlap=Math.max(1,h/stepSessions);
   const t=n>=3&&s>0?m/s*Math.sqrt(n)/Math.sqrt(overlap):null;
   const spreads=rows.map(r=>r.spread).filter(x=>x!==null);
-  const qm=Array.from({length:FACTOR_QUANTILES},(_,b)=>mean(rows.map(r=>r.quantiles?.[b]).filter(x=>typeof x==='number')));
+  // Compare buckets on identical signal dates. Separate date samples can
+  // turn market-wide moves into a spurious factor ranking.
+  const matched=rows.filter(r=>r.quantiles?.length===FACTOR_QUANTILES&&r.quantiles.every(Number.isFinite));
+  const qm=Array.from({length:FACTOR_QUANTILES},(_,b)=>mean(matched.map(r=>r.quantiles[b])));
   const turnover=rows.map(r=>r.topTurnover).filter(x=>x!==null);
   const resolved=rows.filter(r=>!r.pending);
   const coverage=Array.from({length:FACTOR_QUANTILES},(_,b)=>resolved.reduce((a,r)=>{
@@ -93,7 +96,7 @@ function summarize(rows,h,stepSessions){
     return q?{expected:a.expected+q.expected,observed:a.observed+q.observed}:a;
   },{expected:0,observed:0}));
   return {observed:n,scheduled:rows.length,pending:rows.length-resolved.length,quantileCoverage:coverage,
-    completeSpreadSnapshots:spreads.length,
+    completeSpreadSnapshots:spreads.length,completeQuantileSnapshots:matched.length,
     icMean:m,icStd:s,icir:s>0?m/s:null,tStat:t,hitRate:n?ics.filter(x=>x>0).length/n:null,
     spreadMean:mean(spreads),quantileMeans:qm,
     monotonic:qm.every(x=>x!==null)?spearman(qm.map((_,i)=>i),qm):null,
@@ -183,7 +186,8 @@ export function krxFactorCheck(config){
     notes:['팩터 값은 신호일 종가까지, 수익률은 다음 거래일 시가부터 계산합니다.',
       '탐색 수익률 기간이 확인 구간의 첫 신호일과 겹치면 탐색에서 제외합니다.',
       '분위는 신호일에 고정합니다. 미래 수익이 누락된 분위는 계산하지 않으며 종목을 채워 넣지 않습니다.',
-      '순위 IC는 수익률이 확인된 종목만 사용하므로 누락 편향이 남을 수 있습니다.',
+      '다섯 분위의 평균 비교는 모두 확인된 같은 회차만, Q5−Q1은 상·하위 두 분위가 확인된 회차만 사용합니다.',
+      '순위 IC와 분위 비교는 확인된 자료만 사용하므로 누락 편향이 남을 수 있습니다.',
       '구간 내부의 기간 중첩과 여러 시험을 근사 보정했습니다. 탐색적 진단일 뿐, 독립 표본이나 예측력 검증이 아닙니다.',
       '분위 수익률은 거래비용·세금 전 동일가중 평균이며 계좌 수익률이 아닙니다.']};
 }

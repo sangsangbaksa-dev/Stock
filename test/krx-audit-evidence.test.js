@@ -145,6 +145,11 @@ test('CLI audit keeps missing manifests unscored and accepts a verified local fi
   result=JSON.parse(command.stdout);
   assert.equal(result.counts.afterDecision.scored,1);
   assert.equal(result.counts.nextSessionOpen.scored,1);
+  for(const basis of ['afterDecision','nextSessionOpen']){
+    assert.equal(result.decisionEdge[basis].verdict,'insufficient-sample');
+    assert.equal(result.decisionEdge[basis].all.blockCount,1);
+    assert.equal(result.decisionEdge[basis].all.pValue,result.decisionEdge[basis].all.blockMeanBps>0?0.5:1);
+  }
   delete input.calendar.sessions[next];
   assert.throws(()=>prepareKrxAuditEvidence(input),/빠짐없이/);
 });

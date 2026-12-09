@@ -30,6 +30,9 @@ test('coordinator planning is not a claim, model run, or trading decision',()=>{
   assert.deepEqual(result.stages.map(s=>s.name),
     ['debate-triage','krx-debate-pro','krx-debate-con','evidence-juror','risk-juror','countercase-juror','final-judge','kr:validate']);
   assert.equal(result.optionalAfterValidation.name,'closing-reporter');
+  assert.equal(result.optionalStrategyAfterValidation.name,'krx-strategy-analyst');
+  assert.equal(result.optionalStrategyAfterValidation.model,'Fable');
+  assert.ok(!result.stages.some(role=>role.name==='krx-strategy-analyst'));
 });
 test('verified urgent reviews never enter ordinary debate and unknown exposure cannot be added',()=>{
   const packet=base();
@@ -95,6 +98,7 @@ test('stale, future, malformed and other-market data-only inputs retain the no-n
   }
 });
 test('role instructions and checked-in model defaults match the plan',async()=>{
+  for(const k of ['triage','evidence','risk','counter'])assert.equal(krxReviewRoles[k].model,'Opus');
   for(const {name,model,effort} of Object.values(krxReviewRoles).filter(role=>role.model!=='local')){
     const md=await readFile(new URL('../.claude/agents/'+name+'.md',import.meta.url),'utf8');
     const identifier=model==='Fable'?'claude-fable-5-2':model.toLowerCase();

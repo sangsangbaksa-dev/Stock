@@ -37,6 +37,7 @@
     "kr:sectors": "node scripts/krx-check.mjs sectors",
     "kr:research": "node scripts/krx-strategy-research.mjs",
     "kr:flow-events": "node scripts/krx-flow-events.mjs",
+    "kr:news-study": "node scripts/krx-news-study.mjs",
     "kr:alpha-decay": "node scripts/krx-alpha-decay.mjs",
     "kr:edge-lab": "node scripts/krx-edge-lab.mjs"
   },

@@ -258,17 +258,48 @@ export function researchTearSheets(dailyMarks,initialKrw,keys,benchmark='fixed')
   }));
 }
 
-// Did scored paper decisions beat the documented alternative (keep the old
-// weight for changes, the recorded alternative for holds)? Overlapping windows
-// on the same symbol count once, so one long move cannot be scored twice.
+// A shared market interval is one inference unit regardless of how many
+// symbols were scored. Intersections include both endpoints and are transitive.
+function decisionWindowMeans(rows){
+  const blocks=[];
+  for(const row of rows){
+    const last=blocks.at(-1);
+    if(last&&row.entry<=last.end){
+      if(row.exit>last.end)last.end=row.exit;
+      last.total+=row.netBps;last.count++;
+    }else blocks.push({end:row.exit,total:row.netBps,count:1});
+  }
+  return blocks.map(b=>b.total/b.count);
+}
+
+function windowSignTest(means){
+  if(!means.length)return null;
+  if(means.length>12)return signFlipPValue(means,{block:1});
+  // One-sided enumeration includes the observed sign assignment and ties.
+  const absolute=means.map(Math.abs),observed=means.reduce((a,b)=>a+b,0);
+  const tol=16*Number.EPSILON*Math.max(1,absolute.reduce((a,b)=>a+b,0));
+  let hits=0;
+  const visit=(i,sum)=>{
+    if(i===absolute.length){if(sum>=observed-tol)hits++;return;}
+    visit(i+1,sum+absolute[i]);visit(i+1,sum-absolute[i]);
+  };
+  visit(0,0);return hits/2**means.length;
+}
+
+const validEdgeDay=d=>typeof d==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(d)&&
+  Number.isFinite(Date.parse(d))&&new Date(d).toISOString().slice(0,10)===d;
+
+// Descriptive fields are per paper decision. Inference first removes
+// repeated overlapping scores on a symbol, then gives nonoverlapping market
+// windows equal weight. Distinct windows may still share regime exposure.
 export function decisionEdge(rounds,{basis='nextSessionOpen',minSample=20}={}){
   const rows=[];
-  for(const round of Array.isArray(rounds)?rounds:[])for(const row of round.rows??[]){
+  for(const round of Array.isArray(rounds)?rounds:[])for(const row of round?.rows??[]){
     const s=row?.[basis];
-    if(s?.state==='scored'&&finite(s.netBps)&&typeof s.entryDay==='string'&&typeof s.exitDay==='string')
+    if(s?.state==='scored'&&finite(s.netBps)&&validEdgeDay(s.entryDay)&&validEdgeDay(s.exitDay)&&s.exitDay>=s.entryDay)
       rows.push({symbol:row.symbol,decision:row.decision,entry:s.entryDay,exit:s.exitDay,netBps:s.netBps});
   }
-  rows.sort((a,b)=>a.entry<b.entry?-1:a.entry>b.entry?1:0);
+  rows.sort((a,b)=>a.entry<b.entry?-1:a.entry>b.entry?1:a.exit<b.exit?-1:a.exit>b.exit?1:String(a.symbol).localeCompare(String(b.symbol)));
   const lastExit=new Map(),kept=[];let overlapping=0;
   for(const r of rows){
     if((lastExit.get(r.symbol)??'')>=r.entry){overlapping++;continue;}
@@ -276,13 +307,14 @@ export function decisionEdge(rounds,{basis='nextSessionOpen',minSample=20}={}){
   }
   const summarize=list=>{
     const x=list.map(r=>r.netBps),n=x.length;
-    if(!n)return {n:0};
-    const m=mean(x),s=sd(x),sorted=[...x].sort((a,b)=>a-b);
-    return {n,meanBps:m,medianBps:quantile(sorted,0.5),hitRate:x.filter(v=>v>0).length/n,
-      tStat:s>0&&n>=3?m/s*Math.sqrt(n):null,pValue:signFlipPValue(x,{block:1})};
+    if(!n)return {n:0,blockCount:0,blockMeanBps:null,tStat:null,pValue:null};
+    const sorted=[...x].sort((a,b)=>a-b);
+    const blocks=decisionWindowMeans(list),blockCount=blocks.length,blockMeanBps=mean(blocks),s=sd(blocks);
+    return {n,meanBps:mean(x),medianBps:quantile(sorted,0.5),hitRate:x.filter(v=>v>0).length/n,
+      blockCount,blockMeanBps,tStat:s>0&&blockCount>=3?blockMeanBps/s*Math.sqrt(blockCount):null,pValue:windowSignTest(blocks)};
   };
   const all=summarize(kept),change=summarize(kept.filter(r=>r.decision==='change')),hold=summarize(kept.filter(r=>r.decision!=='change'));
-  const verdict=all.n<minSample?'insufficient-sample':all.meanBps>0&&finite(all.pValue)&&all.pValue<0.05?'edge-observed':'edge-not-shown';
+  const verdict=all.blockCount<minSample?'insufficient-sample':all.blockMeanBps>0&&finite(all.pValue)&&all.pValue<0.05?'edge-observed':'edge-not-shown';
   return {basis,verdict,minSample,overlappingSkipped:overlapping,all,change,hold,
-    note:'비용 차감 후 대안 대비 bp. 표본이 작거나 p≥0.05면 판단이 유지보다 낫다고 볼 근거가 없습니다. 앞으로의 수익을 뜻하지 않습니다.'};
+    note:'평균 bp와 적중률은 비용 차감 후 건별 결과입니다. 검정은 기간이 겹치는 종목을 한 묶음으로 보며 각 기간에 같은 비중을 줍니다. 연속해서 겹치면 전체가 한 기간입니다. 서로 다른 기간도 같은 시장 흐름을 탈 수 있어, 관찰 결과는 수익성의 증명이 아닙니다.'};
 }

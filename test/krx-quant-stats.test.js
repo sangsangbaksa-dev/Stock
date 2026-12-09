@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {tearSheet,returnsFromMarks,probabilisticSharpe,deflatedSharpe,signFlipPValue,benjaminiHochberg,
   walkForward,robustnessGate,normalCdf,normalInv} from '../public/krx-quant-stats.js';
-import {krxFactorCheck} from '../public/krx-factor-check.js';
+import {krxFactorCheck,spearman} from '../public/krx-factor-check.js';
 import {compareKrxResearch} from '../public/krx-research.js';
 import {makeKrxResearchDemo} from '../public/krx-research-demo.js';
 
@@ -98,14 +98,22 @@ test('decision edge skips overlapping windows on one symbol and needs a real sam
   assert.equal(e.all.n,2);
   assert.equal(e.verdict,'insufficient-sample');
   const many=[{rows:Array.from({length:30},(_,i)=>row('S'+i,'change','2026-10-01','2026-10-05',25+(i%5)))}];
-  assert.equal(decisionEdge(many).verdict,'edge-observed');
+  const blocked=decisionEdge(many);
+  assert.equal(blocked.all.n,30);
+  assert.equal(blocked.all.blockCount,1);
+  assert.equal(blocked.verdict,'insufficient-sample');
+  const datePlus=days=>new Date(Date.UTC(2026,9,1+days)).toISOString().slice(0,10);
+  const independent=[{rows:Array.from({length:30},(_,i)=>row('S'+i,'change',datePlus(2*i),datePlus(2*i+1),25+(i%5)))}];
+  const acrossDates=decisionEdge(independent);
+  assert.equal(acrossDates.all.blockCount,30);
+  assert.equal(acrossDates.verdict,'edge-observed');
 });
 
-function makeFrozenCohort(){
-  const symbols=Array.from({length:21},(_,k)=>'S'+String(k+1).padStart(2,'0'));
+function makeFrozenCohort({size=21,length=168}={}){
+  const symbols=Array.from({length:size},(_,k)=>'S'+String(k+1).padStart(2,'0'));
   const sessions=[];
   let d=new Date('2025-01-06T12:00:00Z');
-  while(sessions.length<168){
+  while(sessions.length<length){
     if(d.getUTCDay()>=1&&d.getUTCDay()<=5){
       const n=sessions.length;
       sessions.push({date:d.toISOString().slice(0,10),
@@ -174,4 +182,45 @@ test('changing only confirmation closing prices can change confirmation but not 
   assert.ok(before.confirmation.spreadMean>0&&after.confirmation.spreadMean<0);
   assert.equal(before.confirmation.icMean,1);
   assert.equal(after.confirmation.icMean,-1);
+});
+
+test('five-bucket means and monotonicity require identical dates, not different flat-return days',()=>{
+  const input=makeFrozenCohort({size:50,length:85});
+  const entryDates=krxFactorCheck(input).factors.momentum63[1].rows.map(r=>r.entryDate);
+  assert.equal(entryDates.length,5);
+  entryDates.forEach((date,bucket)=>{
+    const quotes=input.sessions.find(s=>s.date===date).quotes;
+    const codes=Object.keys(quotes);
+    for(const symbol of codes)quotes[symbol].close=98+bucket;
+    // This date has one complete bucket, but 46/50 outcomes are still
+    // available, so the 90% overall guard does not suppress the test.
+    for(let b=0;b<5;b++)if(b!==bucket)quotes[codes[b*10]].close=null;
+  });
+  const partial=krxFactorCheck(input).factors.momentum63[1];
+  const firstAvailable=partial.rows.map((r,b)=>r.quantiles[b]);
+  assert.equal(spearman([0,1,2,3,4],firstAvailable),1);
+  assert.ok(partial.rows.every(r=>r.observed===46&&r.ic===null));
+  assert.deepEqual(partial.all.quantileMeans,[null,null,null,null,null]);
+  assert.equal(partial.all.completeQuantileSnapshots,0);
+  assert.equal(partial.all.monotonic,null);
+
+  const next=makeFrozenCohort({size:50,length:86}).sessions.at(-1);
+  assert.equal(next.date>input.sessions.at(-1).date,true);
+  for(const q of Object.values(next.quotes))q.close=101;
+  input.sessions.push(next);
+  const oneCommon=krxFactorCheck(input).factors.momentum63[1];
+  assert.equal(oneCommon.all.completeQuantileSnapshots,1);
+  for(const mean of oneCommon.all.quantileMeans)near(mean,0.01,1e-12);
+  assert.equal(oneCommon.all.monotonic,null);
+  assert.equal(oneCommon.all.completeSpreadSnapshots,1);
+  assert.equal(oneCommon.all.spreadMean,0);
+});
+
+test('Q5−Q1 still uses a date when an unrelated middle bucket is incomplete',()=>{
+  const input=makeFrozenCohort({size:20,length:64});
+  input.sessions[63].quotes.S10.close=null;
+  const summary=krxFactorCheck(input).factors.momentum63[1].all;
+  assert.equal(summary.completeQuantileSnapshots,0);
+  assert.equal(summary.completeSpreadSnapshots,1);
+  near(summary.spreadMean,.16,1e-12);
 });
