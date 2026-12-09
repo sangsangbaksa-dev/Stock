@@ -185,12 +185,12 @@ test('flow lane anchors restore after graph mount, support Back and reset via th
 });
 
 
-test('bare root can serve the landing page while every dashboard view has an explicit entry',async()=>{
+test('bare root serves the new single dashboard while every old dashboard view keeps an explicit entry',async()=>{
   const config=JSON.parse(await readFile(new URL('../vercel.json',import.meta.url),'utf8'));
   const exactRoot=config.routes.filter(route=>route.src==='^/$');
   assert.deepEqual(exactRoot,[
     {src:'^/$',has:[{type:'query',key:'view'}],dest:'/index.html'},
-    {src:'^/$',dest:'/landing.html'},
+    {src:'^/$',dest:'/home.html'},
   ]);
   assert.ok(config.routes.indexOf(exactRoot[1])<config.routes.findIndex(route=>route.handle==='filesystem'));
   assert.equal(config.routes[0].headers['X-Content-Type-Options'],'nosniff');

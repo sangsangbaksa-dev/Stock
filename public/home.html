@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#efede9">
+<meta name="color-scheme" content="light">
+<meta name="description" content="Market Desk 원화 모의 운용 대시보드. 보유 종목, 종목별 그래프, 비용을 뺀 총 환산 수익을 한 화면에 모았습니다.">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<title>대시보드 · Market Desk</title>
+<link rel="stylesheet" href="/site.css">
+<link rel="stylesheet" href="/home.css">
+<script type="module" src="/home.js"></script>
+</head>
+<body class="site-page">
+<a class="h-skip" href="#site-main">본문으로 건너뛰기</a>
+<header class="site-head">
+  <a class="site-brand" href="/"><span class="site-orb" aria-hidden="true"></span>MARKET DESK</a>
+  <nav class="site-nav" aria-label="사이트 메뉴">
+    <a href="/" aria-current="page">대시보드</a>
+    <a href="/detail.html">상세항목</a>
+    <a href="/upgrade.html">엔진</a>
+  </nav>
+  <div class="site-tools">
+    <span class="site-chip" id="site-chip" data-source="demo" role="status">예시 데이터</span>
+    <input class="site-file" id="site-file" type="file" accept=".json,application/json">
+    <label class="site-btn" for="site-file">결과 파일 불러오기</label>
+    <button class="site-btn is-ghost" id="site-reset" type="button" hidden>예시로 보기</button>
+  </div>
+</header>
+<p class="site-note" id="site-note" role="status" hidden></p>
+<main id="site-main" tabindex="-1">
+  <section class="h-hero" aria-labelledby="h-total-label">
+    <div class="h-total">
+      <p class="h-eyebrow" id="h-total-label">총 환산 수익 <span>· 수수료·세금·슬리피지 차감 후</span></p>
+      <p class="h-total-value" id="h-total">—</p>
+      <p class="h-total-sub"><b id="h-return">—</b><span id="h-total-path">원금 — → 평가액 —</span></p>
+      <p class="h-total-asof" id="h-asof">평가 시각 —</p>
+    </div>
+    <dl class="h-keys">
+      <div><dt>평가액</dt><dd id="k-equity">—</dd><small id="k-equity-sub">원금 —</small></div>
+      <div><dt>현금</dt><dd id="k-cash">—</dd><small id="k-cash-sub">비중 —</small></div>
+      <div><dt>단순 보유 대비</dt><dd id="k-edge">—</dd><small id="k-edge-sub">AI 판단 —회</small></div>
+      <div><dt>누적 비용</dt><dd id="k-cost">—</dd><small id="k-cost-sub">수수료 · 세금 · 슬리피지</small></div>
+      <div><dt>평가 · 실현 손익</dt><dd id="k-split">—</dd><small id="k-split-sub">보유 중 · 매도 실현</small></div>
+      <div><dt>최대 낙폭</dt><dd id="k-dd">—</dd><small>고점 대비 가장 깊었던 하락</small></div>
+    </dl>
+  </section>
+
+  <section class="h-card h-equity" aria-labelledby="h-equity-title">
+    <header class="h-card-head">
+      <div><h2 id="h-equity-title">자산 추이</h2><p id="h-equity-note">AI 판단을 반영한 계좌와 처음 비중을 그대로 둔 계좌를 같은 비용으로 비교해요.</p></div>
+      <div class="h-legend"><span><i class="is-ai"></i>내 계좌</span><span><i class="is-base"></i>단순 보유</span></div>
+      <div class="h-range" role="group" aria-label="기간">
+        <button type="button" data-days="5" aria-pressed="false">5일</button>
+        <button type="button" data-days="10" aria-pressed="false">10일</button>
+        <button type="button" data-days="0" aria-pressed="true">전체</button>
+      </div>
+    </header>
+    <div class="h-plot"><canvas id="h-equity-chart" role="img" aria-label="모의 계좌 평가액 추이"></canvas><output class="h-tip" id="h-equity-tip" hidden></output></div>
+  </section>
+
+  <section class="h-card h-holdings" aria-labelledby="h-holdings-title">
+    <header class="h-card-head">
+      <div><h2 id="h-holdings-title">보유 종목 <b id="h-holdings-count">0</b></h2><p>평단은 체결가에 수수료·슬리피지를 더한 값이에요. 줄을 누르면 상세항목으로 갑니다.</p></div>
+    </header>
+    <div class="h-table-wrap">
+      <table class="h-table">
+        <thead><tr><th scope="col">종목</th><th scope="col" class="c-spark">흐름</th><th scope="col">수량</th><th scope="col">평단</th><th scope="col">현재가</th><th scope="col">평가액</th><th scope="col" class="c-weight">비중</th><th scope="col">평가손익</th></tr></thead>
+        <tbody id="h-rows"></tbody>
+        <tfoot><tr><th scope="row">현금</th><td class="c-spark"></td><td></td><td></td><td></td><td id="h-cash-value">—</td><td class="c-weight" id="h-cash-weight"></td><td></td></tr></tfoot>
+      </table>
+    </div>
+  </section>
+</main>
+<footer class="h-ticker" aria-hidden="true"><span class="h-live">● HOLDINGS</span><div class="h-ticker-track"><div class="h-ticker-run" id="h-ticker"></div></div></footer>
+<footer class="site-foot">
+  <span>원화 모의 운용 · 실제 주문을 내지 않습니다</span>
+  <span>기록은 이 탭에만 보관하고 서버로 보내지 않습니다</span>
+  <span class="site-foot-sep"></span>
+  <a href="/?view=overview">이전 운영 화면</a>
+  <a href="/?view=account">계정·패스키</a>
+</footer>
+</body>
+</html>

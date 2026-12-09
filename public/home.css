@@ -1,0 +1,152 @@
+/* 대시보드·상세항목 본문. 공통 머리는 site.css. */
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--s-paper);color:var(--s-ink)}
+body{font:12px/1.5 var(--s-mono);letter-spacing:.01em;-webkit-font-smoothing:antialiased;font-variant-numeric:tabular-nums}
+body[data-drop=on]{outline:3px dashed var(--s-orange);outline-offset:-8px}
+a{color:inherit}
+:focus-visible{outline:2px solid var(--s-orange);outline-offset:2px}
+.h-skip{position:absolute;left:-999px;top:8px;background:var(--s-ink);color:var(--s-paper);padding:8px 12px;z-index:40}
+.h-skip:focus{left:8px}
+main{display:grid;gap:12px;padding:14px var(--s-pad) 18px;max-width:1520px;margin:0 auto}
+main:focus{outline:none}
+[data-tone=up]{color:var(--s-up)}[data-tone=down]{color:var(--s-down)}[data-tone=flat]{color:var(--s-ink)}
+.h-eyebrow{margin:0;font-size:10.5px;letter-spacing:.05em;color:var(--s-mute)}
+.h-eyebrow span{letter-spacing:.04em}
+
+/* 첫 줄: 총 환산 수익 + 핵심 숫자 */
+.h-hero{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,1.4fr);gap:12px}
+.h-total{position:relative;overflow:hidden;padding:20px 22px 18px;background:var(--s-card);border:1px solid var(--s-line);border-bottom:2px solid var(--s-orange)}
+.h-total::after{content:'';position:absolute;right:-60px;top:-60px;width:220px;height:220px;border-radius:50%;
+  background:radial-gradient(circle at 40% 40%,#ffd2bd55,#e4572a1f 45%,transparent 70%);pointer-events:none}
+.h-total-value{margin:12px 0 4px;font:700 clamp(34px,4.6vw,60px)/1 var(--s-mono);letter-spacing:-.03em;word-break:keep-all}
+.h-total-sub{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 14px;margin:8px 0 0;color:var(--s-ink-2)}
+.h-total-sub b{font-size:18px;letter-spacing:-.01em}
+.h-total-asof{margin:14px 0 0;font-size:10px;letter-spacing:.08em;color:var(--s-mute)}
+.h-keys{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1px;margin:0;background:var(--s-line);border:1px solid var(--s-line)}
+.h-keys div{display:grid;align-content:start;gap:6px;padding:14px 16px;background:var(--s-card);min-width:0}
+.h-keys dt{font-size:10px;letter-spacing:.05em;color:var(--s-mute)}
+.h-keys dd{margin:0;font:600 clamp(16px,1.6vw,21px)/1.15 var(--s-mono);letter-spacing:-.01em;overflow-wrap:anywhere}
+.h-keys small{font-size:10px;color:var(--s-ink-2);overflow-wrap:anywhere}
+
+/* 카드 */
+.h-card{background:var(--s-card);border:1px solid var(--s-line);min-width:0}
+.h-card-head{display:flex;flex-wrap:wrap;align-items:flex-end;gap:10px 22px;padding:14px 16px 10px;border-bottom:1px solid var(--s-line-2)}
+.h-card-head>div:first-child{flex:1 1 300px;min-width:0}
+.h-card-head h2{margin:0;font:700 13px/1.2 var(--s-mono);letter-spacing:.04em}
+.h-card-head h2 b{margin-left:6px;color:var(--s-orange)}
+.h-card-head p{margin:5px 0 0;font-size:10.5px;color:var(--s-ink-2)}
+.h-legend{display:flex;gap:14px;font-size:10px;color:var(--s-ink-2)}
+.h-legend i{display:inline-block;width:16px;height:0;margin-right:6px;vertical-align:middle;border-top:2px solid var(--s-orange)}
+.h-legend i.is-base{border-top:2px dashed #a7a29a}
+.h-range{display:flex;border:1px solid var(--s-line)}
+.h-range button{appearance:none;min-height:28px;padding:0 12px;border:0;background:none;color:var(--s-ink-2);font:600 10px/1 var(--s-mono);letter-spacing:.08em;cursor:pointer}
+.h-range button+button{border-left:1px solid var(--s-line)}
+.h-range button[aria-pressed=true]{background:var(--s-ink);color:var(--s-paper)}
+.h-plot{position:relative;height:clamp(220px,32vh,340px);padding:6px 4px 2px}
+.h-plot canvas{display:block;width:100%;height:100%;touch-action:pan-y}
+.h-tip{position:absolute;left:0;top:0;display:grid;gap:3px;min-width:140px;padding:8px 10px;background:#fbfaf8f5;border:1px solid var(--s-ink);font-size:10.5px;pointer-events:none;box-shadow:0 8px 24px -16px #0006}
+.h-tip b{font-size:9.5px;letter-spacing:.08em;color:var(--s-mute)}
+.h-tip span::before{content:'';display:inline-block;width:7px;height:7px;margin-right:6px;border-radius:50%;background:var(--c)}
+
+/* 보유 종목 표 */
+.h-table-wrap{overflow-x:auto}
+.h-table{width:100%;border-collapse:collapse;font-size:11.5px}
+.h-table th,.h-table td{padding:10px 14px;text-align:right;white-space:nowrap;border-bottom:1px solid var(--s-line-2);font-weight:400}
+.h-table thead th{padding-top:9px;padding-bottom:9px;font-size:10px;letter-spacing:.04em;color:var(--s-mute);background:var(--s-paper-2)}
+.h-table th:first-child,.h-table td:first-child{text-align:left}
+.h-table tbody tr{cursor:pointer;transition:background .15s}
+.h-table tbody tr:hover{background:#fff}
+.h-table tfoot th,.h-table tfoot td{color:var(--s-ink-2);border-bottom:0}
+.h-name{display:grid;gap:2px;text-decoration:none}
+.h-name b{font-size:12.5px;font-weight:700}
+.h-name small{font-size:10px;color:var(--s-mute)}
+.h-name:hover b{color:var(--s-orange)}
+.h-spark{display:block;width:120px;height:34px;margin-left:auto}
+.c-weight{min-width:120px}
+.c-weight>span:last-child{display:inline-block;min-width:44px}
+.h-bar{display:inline-block;width:60px;height:5px;margin-right:8px;vertical-align:middle;background:var(--s-line-2)}
+.h-bar i{display:block;height:100%;background:var(--s-orange)}
+.c-pl{display:table-cell}
+.c-pl b{display:block;font-weight:700}
+.c-pl small{display:block;font-size:10px}
+.h-empty{text-align:center!important;color:var(--s-mute);padding:26px!important}
+
+/* 아래 띠 */
+.h-ticker{display:flex;align-items:center;gap:14px;height:30px;padding:0 var(--s-pad);background:var(--s-ink);color:#e9e6e0;font-size:10.5px;overflow:hidden}
+.h-live{color:var(--s-orange);letter-spacing:.14em;white-space:nowrap}
+.h-ticker-track{flex:1;overflow:hidden;mask-image:linear-gradient(90deg,transparent,#000 4%,#000 96%,transparent)}
+.h-ticker-run{display:inline-flex;gap:34px;white-space:nowrap;animation:h-run 40s linear infinite}
+.h-ticker-run b{color:#fff;margin-right:4px}
+.h-ticker-run em{font-style:normal}
+.h-ticker-run [data-tone=up]{color:#ff7a6c}.h-ticker-run [data-tone=down]{color:#7fa6ff}
+@keyframes h-run{to{transform:translateX(-50%)}}
+@media (prefers-reduced-motion:reduce){.h-ticker-run{animation:none}}
+
+/* 상세항목 */
+.d-picks{display:flex;gap:6px;overflow-x:auto;padding-bottom:2px}
+.d-pick{display:grid;gap:2px;min-width:118px;padding:9px 12px;border:1px solid var(--s-line);background:var(--s-card);text-decoration:none}
+.d-pick b{font-size:12px}
+.d-pick em{font-style:normal;font-size:10.5px}
+.d-pick:hover{border-color:var(--s-ink)}
+.d-pick[aria-current=true]{border-color:var(--s-orange);box-shadow:inset 0 -2px 0 var(--s-orange);background:#fff}
+.d-head{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-end;gap:10px 24px;padding:16px 16px 12px;border-bottom:1px solid var(--s-line-2)}
+.d-head h1{margin:6px 0 0;font:700 clamp(22px,2.6vw,32px)/1.05 var(--s-mono);letter-spacing:-.01em}
+.d-price{display:grid;justify-items:end;gap:4px}
+.d-price b{font:700 clamp(20px,2.2vw,28px)/1 var(--s-mono)}
+.d-price span{font-size:11px}
+.d-body{display:grid;grid-template-columns:minmax(0,1fr) 280px}
+.d-plot{height:clamp(260px,40vh,400px)}
+.d-stats{display:grid;align-content:start;margin:0;border-left:1px solid var(--s-line-2)}
+.d-stats div{display:flex;justify-content:space-between;gap:12px;padding:10px 16px;border-bottom:1px solid var(--s-line-2)}
+.d-stats dt{font-size:10.5px;letter-spacing:.03em;color:var(--s-mute)}
+.d-stats dd{margin:0;font-weight:600;text-align:right}
+.d-legend{display:flex;flex-wrap:wrap;gap:6px 16px;margin:0;padding:8px 16px 12px;font-size:10px;color:var(--s-ink-2);border-top:1px solid var(--s-line-2)}
+.d-legend i{display:inline-block;width:14px;margin-right:6px;vertical-align:middle}
+.d-legend .is-price{border-top:2px solid var(--s-ink)}
+.d-legend .is-avg{border-top:1px dashed var(--s-ink)}
+.d-legend .is-buy,.d-legend .is-sell{width:0;height:0;border:5px solid transparent}
+.d-legend .is-buy{border-bottom:8px solid var(--s-up);border-top:0}
+.d-legend .is-sell{border-top:8px solid var(--s-down);border-bottom:0}
+.d-fill-table td[data-tone]{font-weight:700}
+.d-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.d-costs{display:grid;margin:0;padding:6px 0}
+.d-costs div{display:grid;grid-template-columns:110px 1fr auto;align-items:center;gap:12px;padding:9px 16px}
+.d-costs dt{font-size:10.5px;color:var(--s-ink-2)}
+.d-costs dd{margin:0;font-weight:600}
+.d-costs .h-bar{width:100%;margin:0}
+.d-costs .is-total{border-top:1px solid var(--s-line)}
+.d-costs .is-total dd{color:var(--s-orange)}
+.d-costs .is-note dt,.d-costs .is-note dd{color:var(--s-mute);font-weight:400}
+.d-recon{margin:0;padding:6px 0;list-style:none}
+.d-recon li{display:flex;justify-content:space-between;gap:12px;padding:8px 16px;font-size:11.5px}
+.d-recon li+li{border-top:1px dotted var(--s-line)}
+.d-recon .is-total{border-top:1px solid var(--s-ink)!important;font-weight:700;font-size:13px}
+
+@media (max-width:1080px){
+  .h-hero{grid-template-columns:1fr}
+  .d-body{grid-template-columns:1fr}
+  .d-stats{grid-template-columns:repeat(2,minmax(0,1fr));border-left:0;border-top:1px solid var(--s-line-2)}
+}
+@media (max-width:720px){
+  main{padding:10px 10px 14px;gap:10px}
+  .h-keys{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .h-keys div{padding:12px}
+  .h-total{padding:16px}
+  .d-grid{grid-template-columns:1fr}
+  .d-stats{grid-template-columns:1fr}
+  .c-spark{display:none}
+  .h-table th,.h-table td{padding:9px 10px}
+  /* 휴대폰: 표를 카드처럼 접는다 */
+  .h-holdings .h-table thead{display:none}
+  .h-holdings .h-table,.h-holdings .h-table tbody,.h-holdings .h-table tfoot{display:block}
+  .h-holdings .h-table tr{display:grid;grid-template-columns:1fr auto;gap:2px 12px;padding:10px 12px;border-bottom:1px solid var(--s-line-2)}
+  .h-holdings .h-table th,.h-holdings .h-table td{display:none;padding:0;border:0;text-align:left}
+  .h-holdings .h-table th:first-child{display:block;grid-row:span 2}
+  .h-holdings .h-table td.c-pl{display:block;text-align:right}
+  .h-holdings .h-table td:nth-child(6){display:block;text-align:right;color:var(--s-ink-2);font-size:10.5px}
+  .h-holdings .h-table td.c-weight{display:block;grid-column:1/-1;margin-top:6px}
+  .h-holdings .h-table td.c-weight .h-bar{width:calc(100% - 56px)}
+  .h-holdings .h-table tfoot tr{grid-template-columns:1fr auto}
+  .h-holdings .h-table tfoot td:nth-child(6){order:2}
+  .h-holdings .h-table td.h-empty{display:block;grid-column:1/-1}
+}
