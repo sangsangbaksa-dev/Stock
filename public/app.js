@@ -11,6 +11,8 @@ import {hurdleLedger} from './krx-hurdle.js';
 import {exposureHeadroom,krxCaps} from './krx-headroom.js';
 import {underwater,underwaterSentence} from './krx-underwater.js';
 import {dayGrid,dayGridSentence,dayChangeText} from './krx-day-grid.js';
+import {krxCircuit} from './krx-circuit.js';
+import {renderXray} from './xray-panel.js';
 const get=id=>document.getElementById(id);
 const node=(tag,text,cls)=>{const result=document.createElement(tag);result.textContent=text;if(cls)result.className=cls;return result};
 const display=(n,d=2)=>Number.isFinite(n)?n.toLocaleString('en-US',{minimumFractionDigits:d,maximumFractionDigits:d}):'—';
@@ -56,6 +58,8 @@ function render() {
   get('underwater').closest('.underwater').hidden=!chartData.length;
   get('underwater-note').textContent=underwaterSentence(waterView,t=>shortDate.format(new Date(t))+' '+shortTime.format(new Date(t)));
   renderDayGrid(dayGrid(history,cutoff));
+  const circuit=krxCircuit(history);
+  renderCircuit(circuit);
   const hasEquity=paper.canShowValuation&&Number.isFinite(capital)&&capital>0;
   const pnl = hasEquity ? account.equity-capital : 0;
   get('valuation-label').textContent=paper.historical?'이전 모의 평가액':(hasEquity?'최근 모의 평가액':'모의 평가액');
@@ -96,10 +100,19 @@ function render() {
   renderComparison(state.comparison,paper,attribution);
   renderUsage(state);
   renderPortfolio(snapshot?.publication,account,paper);
+  renderXray(paper.canShowValuation?account:null,{capital,circuit,historical:paper.historical});
   updateFlow(state.mode, snapshot, state.market, {
     state:state.check?.state, observationOnly:state.observationOnly, ruleBased:state.ruleBased, records:flowRecords,
   });
   draw();
+}
+function renderCircuit(view) {
+  const box=get('circuit');
+  box.hidden=!view;
+  if (!view) return;
+  box.dataset.state=view.state;
+  get('circuit-state').textContent=view.headline;
+  get('circuit-detail').textContent=view.detail;
 }
 function renderAttribution({baselineReturn,baselinePnl,aiDelta,aiDeltaPnl,appliedRounds},paper) {
   get('baseline-pnl').textContent=baselinePnl===null?'—':moneyChange(baselinePnl);
