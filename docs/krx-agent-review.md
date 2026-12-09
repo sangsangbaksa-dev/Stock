@@ -5,7 +5,7 @@
 ## 시작 절차
 
 1. Stock 폴더의 Claude Code에서 `claude --agent krx-review-coordinator`로 총괄을 시작한다. [Claude Code의 공식 서브에이전트 설정](https://code.claude.com/docs/en/sub-agents#restrict-which-subagents-can-be-spawned)을 따른다. 최신 로컬 한국장 점검 파일 경로를 전달한다. 기존 구독과 허용된 시세원만 사용한다.
-2. 총괄은 `npm run kr:agent-review -- "점검파일.json"`을 실행해 경로와 역할 순서를 받는다. 이 명령은 시세 공급자·모델을 호출하거나 검토권을 발급하지 않는다. 설정한 보유 전체 또는 명시한 현금 100%를 확인한다. 확인한 보유·시세·일봉이 부족하거나 참고 바스켓만 있으면 규칙 관찰에서 끝낸다.
+2. 총괄은 `npm run kr:agent-review -- "점검파일.json"`을 실행해 경로와 역할 순서를 받는다. 이 명령은 시세 공급자·모델을 호출하거나 검토권을 발급하지 않는다. 설정한 보유 전체 또는 명시한 현금 100%를 확인한다. 확인한 보유·시세·일봉이 부족하거나 참고 바스켓만 있으면 규칙 관찰에서 끝낸다. 마감 때 저장한 `npm run kr:audit` 결과를 두 번째 인자로 주면(`npm run kr:agent-review -- 점검파일.json 감사.json`) 비용 차감 후 연속 손실을 함께 본다. 3건 연속 손실(safety)이거나 파일을 읽지 못하면 확대 검토(`paper-increase-review`)를 주지 않고, 보유 종목의 축소 검토만 남긴다. 다음 채점이 0bp 이상이면 풀린다. 파일을 주지 않으면 `threeStrike.state`가 `not-provided`로 표시되고 이전과 같이 동작한다.
 3. 현재 사용자 운용 명령과 같은 한국 날짜의 최신 실제 구독 사용량을 다시 확인한다. 일반과 긴급 중 적격 경로 하나만 선택한다. `kr:claim-fable -- full` 또는 `kr:claim-fable -- urgent`의 발급 결과가 있어야 한다. 계획의 후보가 아니라 **실제로 발급된 검토권의 종목, scope, 비용, 유효 시각**만 사용한다. 모델 호출이 허용되지 않으면 추가 모델 없이 유지한다.
 
 일반 후보 선별과 배심 3역할은 Opus High다. 찬반 토론·긴급 독립 위험·최종 판단은 Fable 5.2 High, 검토권 조율은 Sonnet Low, 선택 요약은 Opus Low다. 전략 복기(Fable 5.2 High)는 별도 요청과 검산 및 사용량 확인이 있을 때만 실행한다. 예약 관찰은 별도다. Fable 사용량이 확인되지 않거나 별도 한도에 닿으면 심층 검토권을 발급하지 않는다.
