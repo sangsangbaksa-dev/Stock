@@ -20,6 +20,7 @@ const assets=[
   'krx-hurdle.js','krx-headroom.js','krx-underwater.js','krx-day-grid.js','krx-xray.js','krx-circuit.js','xray-panel.js','xray.css','assets/headroom-level.webp','assets/underwater-tank.webp','assets/daygrid-tiles.webp','assets/hero-desk.webp','assets/hero-desk-sm.webp','assets/hurdle-scale.webp',
   ...['overview','search','records','research','agents','office','guide'].map(name=>`assets/icons/${name}.webp`),'assets/icons/clawd.webp',
   'research-evidence.js','krx-ticker-window-coverage.js','krx-quant-stats.js','krx-factor-check.js','research-quant.js','research-quant.css','agents.html','agents.css','agents.js','agents-state.js','agents-scene.js','agents-map.js',
+  'upgrade.html','upgrade.css','upgrade.js','agent-upgrade-data.js',
 ];
 const base='/Stock/',prod='https://stock-market-desk-phi.vercel.app/';
 const status='GitHub Pages 미러 · 정적 읽기 전용';
