@@ -34,7 +34,7 @@
     },
     {
       "src": "^/$",
-      "dest": "/landing.html"
+      "dest": "/home.html"
     },
     {
       "src": "^/office(?:\\.html)?/?$",

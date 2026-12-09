@@ -1,0 +1,172 @@
+// 새 사이트(대시보드·상세항목)가 함께 쓰는 데이터 계층.
+// 터미널 결과 파일은 기존 대시보드와 같은 검증기(parseFlowImport)를 그대로 통과해야 하고,
+// 여기서는 그 결과로 보유 종목·평단·비용·가격 흐름만 다시 계산한다. 화면 코드는 DOM만 만진다.
+import {parseFlowImport} from './flow-observation.js';
+import {paperPerformancePresentation,performanceAttribution} from './performance-attribution.js';
+
+export const storageKey='market-desk:site-file';
+const barMs=30*60*1000;
+
+// ── 예시 데이터 ─────────────────────────────────────────────
+// 파일이 없을 때 화면 모양을 보여 주는 가공 기록. 실제 시세가 아니고, 같은 검증기를 통과한다.
+const demoBook=[
+  {symbol:'005930',name:'삼성전자',sector:'전기·전자',price:61200,drift:.00018,vol:.0040,weight:2200},
+  {symbol:'000660',name:'SK하이닉스',sector:'전기·전자',price:187500,drift:.0003,vol:.0062,weight:1800},
+  {symbol:'035420',name:'NAVER',sector:'서비스업',price:203000,drift:-.0003,vol:.0050,weight:1200},
+  {symbol:'005380',name:'현대차',sector:'운수장비',price:241500,drift:.00005,vol:.0045,weight:1200},
+  {symbol:'105560',name:'KB금융',sector:'금융업',price:79800,drift:.00012,vol:.0034,weight:800},
+];
+function rng(seed){return()=>{seed|=0;seed=seed+0x6D2B79F5|0;let t=Math.imul(seed^seed>>>15,1|seed);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296;};}
+export function krxTick(p){return p<2000?1:p<5000?5:p<20000?10:p<50000?50:p<200000?100:p<500000?500:1000;}
+const toTick=p=>{const t=krxTick(p);return Math.max(t,Math.round(p/t)*t);};
+const kstDay=ms=>new Date(ms+9*3600000).toISOString().slice(0,10);
+
+// 오늘(한국 시간) 이전 평일 days일 치 30분봉. 개장 09:00~15:00 시작 봉 13개.
+export function demoInput(now=Date.now(),days=18){
+  const dates=[];
+  for(let d=Date.parse(kstDay(now)+'T00:00:00Z')-86400000;dates.length<days;d-=86400000){
+    const w=new Date(d).getUTCDay();if(w!==0&&w!==6)dates.unshift(new Date(d).toISOString().slice(0,10));
+  }
+  const r=rng(20261209), gauss=()=>{let u=0,v=0;while(!u)u=r();while(!v)v=r();return Math.sqrt(-2*Math.log(u))*Math.cos(2*Math.PI*v);};
+  const last=Object.fromEntries(demoBook.map(s=>[s.symbol,s.price]));
+  const frames=[];
+  const weights=Object.fromEntries(demoBook.map(s=>[s.symbol,s.weight]));
+  // 두 번의 AI 판단: 7일째 NAVER 축소·하이닉스 확대, 13일째 현대차 일부 축소.
+  const plans={6:{...weights,'035420':600,'000660':2400},12:{...weights,'035420':600,'000660':2400,'005380':800,'105560':1200}};
+  dates.forEach((date,di)=>{
+    for(let b=0;b<13;b++){
+      const at=Date.parse(date+'T00:00:00Z')+b*barMs; // KST 09:00 + b*30분
+      const quotes={};
+      for(const s of demoBook){
+        const gap=b===0?gauss()*s.vol*1.6:0;
+        const open=toTick(last[s.symbol]*(1+gap));
+        const close=toTick(open*(1+s.drift+gauss()*s.vol));
+        last[s.symbol]=close;
+        quotes[s.symbol]={open,close,openVolume:200000+Math.floor(r()*400000),halted:false,corporateAction:false};
+      }
+      const frame={at:new Date(at).toISOString(),quotes};
+      if(plans[di]&&b===2)Object.assign(frame,{ai:plans[di],decidedAt:new Date(at+barMs+60000).toISOString()});
+      frames.push(frame);
+    }
+  });
+  const checkedAt=new Date(Date.parse(frames.at(-1).at)+barMs).toISOString();
+  const finalWeights=plans[12];
+  return {
+    version:1,market:'KRX',state:'complete',checkedAt,demo:true,
+    rows:demoBook.map(s=>({symbol:s.symbol,name:s.name,sector:s.sector,route:'skip',currentBps:finalWeights[s.symbol],
+      quoteAt:checkedAt,reason:'예시 데이터 · 유지',invalidate:'예시 데이터'})),
+    comparison:{symbols:demoBook.map(s=>s.symbol),initialWeights:weights,initialKrw:50000000,
+      feeBps:2,slippageBps:10,sellTaxBps:Object.fromEntries(demoBook.map(s=>[s.symbol,15])),participationBps:100,frames},
+  };
+}
+
+// ── 파일 읽기 ───────────────────────────────────────────────
+export function readSiteFile(raw,{now=Date.now()}={}){
+  const parsed=parseFlowImport(raw,{now});
+  if(!parsed.state) throw Error('이 파일에는 보유 기록이 없어요. 결과 파일(market-desk-result.json)을 골라 주세요.');
+  const body=raw&&Object.hasOwn(raw,'recordedAt')&&Object.hasOwn(raw,'result')?raw.result:raw;
+  return portfolioView(parsed.state,body,{now,demo:raw?.demo===true});
+}
+
+const closeOf=(frame,s)=>frame?.quotes?frame.quotes[s]?.close:frame?.close?.[s];
+export function priceSeries(frames,symbol){
+  if(!Array.isArray(frames))return [];
+  return frames.flatMap(f=>{const c=closeOf(f,symbol),t=Date.parse(f?.at);
+    return Number.isFinite(c)&&c>0&&Number.isFinite(t)?[{t:new Date(t+barMs).toISOString(),v:c}]:[];});
+}
+
+// 체결 기록으로 종목별 평단(수수료·슬리피지 포함)과 실현 손익을 다시 계산한다.
+// 매수: 원가 += 체결금액 + 수수료. 매도: 실현 = (체결금액 − 수수료 − 세금) − 평단×수량.
+export function costBasis(fills){
+  const by=new Map();
+  for(const f of fills||[]){
+    if(!f||!Number.isFinite(f.units)||!(f.units>0))continue;
+    const row=by.get(f.symbol)||{symbol:f.symbol,units:0,basis:0,realized:0,fee:0,tax:0,slippage:0,bought:0,sold:0,fills:[]};
+    const gross=Number.isFinite(f.gross)?f.gross:f.units*f.price;
+    const fee=f.fee||0,tax=f.tax||0;
+    if(f.side==='buy'){row.units+=f.units;row.basis+=gross+fee;row.bought+=gross;}
+    else{
+      const avg=row.units>0?row.basis/row.units:0, n=Math.min(f.units,row.units);
+      row.realized+=gross-fee-tax-avg*n;row.basis-=avg*n;row.units-=n;row.sold+=gross;
+      if(row.units===0)row.basis=0;
+    }
+    row.fee+=fee;row.tax+=tax;row.slippage+=f.slippage||0;row.fills.push(f);
+    by.set(f.symbol,row);
+  }
+  return by;
+}
+
+export function portfolioView(state,body,{now=Date.now(),demo=false}={}){
+  const comparison=state.comparison;
+  const ai=comparison?.strategies?.ai||null, base=comparison?.strategies?.equal||null;
+  const paper=paperPerformancePresentation(comparison,ai,{now});
+  const attribution=performanceAttribution(paper.canShowValuation?comparison:null,ai,{throughLastMark:paper.valuationGap});
+  const capital=comparison?.initialCapital??null;
+  const valued=paper.canShowValuation&&Number.isFinite(capital)&&capital>0;
+  const names=new Map((body?.rows||[]).map(r=>[r.symbol,{name:typeof r.name==='string'?r.name.trim().slice(0,60):'',
+    sector:typeof r.sector==='string'?r.sector.trim().slice(0,60):''}]));
+  for(const row of state.snapshot?.publication?.routing||[])if(!names.get(row.symbol)?.name&&row.name)names.set(row.symbol,{name:row.name,sector:row.sector||''});
+  const frames=body?.comparison?.frames;
+  const basis=costBasis(ai?.fills);
+  const equity=valued?ai.equity:null;
+  const holdings=Object.entries(ai?.positions||{}).map(([symbol,p])=>{
+    const b=basis.get(symbol)||{units:p.units,basis:null,realized:0,fee:0,tax:0,slippage:0,fills:[]};
+    const value=Number.isFinite(p.mark)?p.units*p.mark:null;
+    const avg=b.units>0&&Number.isFinite(b.basis)?b.basis/b.units:null;
+    const unrealized=value!==null&&avg!==null?value-b.basis:null;
+    return {symbol,name:names.get(symbol)?.name||symbol,sector:names.get(symbol)?.sector||'',units:p.units,mark:p.mark,markAt:p.at,
+      value,weight:value!==null&&equity>0?value/equity:null,avgCost:avg,basis:avg===null?null:b.basis,
+      unrealized,unrealizedPct:unrealized!==null&&b.basis>0?unrealized/b.basis:null,realized:b.realized,
+      fee:b.fee,tax:b.tax,slippage:b.slippage,fills:b.fills,series:priceSeries(frames,symbol)};
+  }).sort((a,b)=>(b.value??-1)-(a.value??-1));
+  const held=new Set(holdings.map(h=>h.symbol));
+  const closed=[...basis.values()].filter(b=>!held.has(b.symbol)).map(b=>({symbol:b.symbol,name:names.get(b.symbol)?.name||b.symbol,
+    sector:names.get(b.symbol)?.sector||'',realized:b.realized,fee:b.fee,tax:b.tax,slippage:b.slippage,fills:b.fills,series:priceSeries(frames,b.symbol)}));
+  const fills=ai?.fills||[];
+  const sum=k=>fills.reduce((n,f)=>n+(Number.isFinite(f[k])?f[k]:0),0);
+  const costs={fee:sum('fee'),tax:sum('tax'),slippage:sum('slippage')};costs.total=costs.fee+costs.tax+costs.slippage;
+  const pnl=valued?equity-capital:null;
+  return {
+    demo,checkedAt:state.check?.checkedAt||null,valuationAt:paper.at,historical:paper.historical,
+    openingUnverified:paper.openingUnverified,valued,capital,equity,cash:ai?.cash??null,
+    pnl,returnPct:pnl===null?null:pnl/capital,preCostPnl:pnl===null?null:pnl+costs.total,
+    drawdown:valued&&Number.isFinite(ai.drawdown)?ai.drawdown:null,
+    costs,fills,holdings,closed,
+    realized:[...basis.values()].reduce((n,b)=>n+b.realized,0),
+    unrealized:holdings.every(h=>h.unrealized!==null)?holdings.reduce((n,h)=>n+h.unrealized,0):null,
+    baseline:{pnl:attribution.baselinePnl,returnPct:attribution.baselineReturn},
+    aiDelta:attribution.aiDeltaPnl,aiDeltaPct:attribution.aiDelta,appliedRounds:attribution.appliedRounds,
+    history:valued?ai.history.map(p=>({t:p.t,v:p.value})):[],
+    baselineHistory:valued&&base?base.history.map(p=>({t:p.t,v:p.value})):[],
+  };
+}
+
+// ── 탭 보관 ─────────────────────────────────────────────────
+// 대시보드 ↔ 상세항목 ↔ 엔진 화면을 오가도 같은 탭에서는 기록을 유지한다(sessionStorage).
+// 탭을 닫으면 사라지고 다른 탭과 공유하지 않는다. 서버로는 아무것도 보내지 않는다.
+export function loadSaved(storage){
+  try{const text=storage?.getItem(storageKey);return text?JSON.parse(text):null;}catch{return null;}
+}
+export function save(storage,raw){
+  try{storage?.setItem(storageKey,JSON.stringify(raw));return true;}catch{return false;}
+}
+export function forget(storage){try{storage?.removeItem(storageKey);}catch{}}
+
+// 저장본이 있으면 그것, 없거나 깨졌으면 예시 데이터.
+export function currentView(storage,{now=Date.now()}={}){
+  const raw=loadSaved(storage);
+  if(raw){try{return {view:readSiteFile(raw,{now}),source:'file'};}catch{forget(storage);}}
+  return {view:readSiteFile(demoInput(now),{now}),source:'demo'};
+}
+
+// ── 표시 형식 ───────────────────────────────────────────────
+const wonFmt=new Intl.NumberFormat('ko-KR');
+export const won=n=>Number.isFinite(n)?wonFmt.format(Math.round(n))+'원':'—';
+export const signedWon=n=>!Number.isFinite(n)?'—':(Math.round(n)>0?'+':Math.round(n)<0?'−':'')+wonFmt.format(Math.abs(Math.round(n)))+'원';
+export const pct=(n,d=2)=>!Number.isFinite(n)?'—':(n>0?'+':n<0?'−':'')+Math.abs(n*100).toFixed(d)+'%';
+export const plain=(n,d=0)=>Number.isFinite(n)?n.toLocaleString('ko-KR',{maximumFractionDigits:d,minimumFractionDigits:d}):'—';
+export const tone=n=>!Number.isFinite(n)||Math.round(n*1e6)===0?'flat':n>0?'up':'down';
+export const kst=(iso,{date=true,time=true}={})=>{
+  const t=Date.parse(iso);if(!Number.isFinite(t))return '—';
+  return new Intl.DateTimeFormat('ko-KR',{timeZone:'Asia/Seoul',...(date?{month:'numeric',day:'numeric'}:{}),...(time?{hour:'2-digit',minute:'2-digit',hourCycle:'h23'}:{})}).format(new Date(t));
+};

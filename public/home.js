@@ -1,0 +1,88 @@
+// 대시보드: 총 환산 수익, 핵심 숫자, 자산 추이, 보유 종목 표.
+import {legacyLandingTarget} from './landing.js';
+import {kst,pct,plain,signedWon,tone,won} from './site-data.js';
+import {chartColors,mountLineChart} from './site-chart.js';
+import {el,startShell} from './site-shell.js';
+
+const manwon=n=>!Number.isFinite(n)?'—':Math.abs(n)>=1e8?(n/1e8).toFixed(2)+'억':Math.round(n/1e4).toLocaleString('ko-KR')+'만';
+
+// 일봉 단위가 아니라 거래일 기준으로 자른다(마지막 기록일에서 n거래일).
+export function lastSessions(points,days){
+  if(!days)return points;
+  const day=p=>new Date(Date.parse(p.t)+9*3600000).toISOString().slice(0,10);
+  const keep=new Set([...new Set(points.map(day))].slice(-days));
+  return points.filter(p=>keep.has(day(p)));
+}
+
+function sparkline(points,color){
+  const c=el('canvas','h-spark');c.width=120;c.height=34;c.setAttribute('aria-hidden','true');
+  const g=c.getContext('2d');if(points.length<2||!g)return c;
+  const dpr=2;c.width=120*dpr;c.height=34*dpr;g.scale(dpr,dpr);
+  const vs=points.map(p=>p.v),lo=Math.min(...vs),hi=Math.max(...vs);
+  const x=i=>2+i/(points.length-1)*116,y=v=>3+(1-(v-lo)/(hi-lo||1))*28;
+  g.strokeStyle=color;g.lineWidth=1.3;g.lineJoin='round';g.beginPath();
+  points.forEach((p,i)=>i?g.lineTo(x(i),y(p.v)):g.moveTo(x(i),y(p.v)));g.stroke();
+  g.fillStyle=color;g.beginPath();g.arc(x(points.length-1),y(vs.at(-1)),2.2,0,Math.PI*2);g.fill();
+  return c;
+}
+
+export function startHome(doc=document,win=window){
+  const target=legacyLandingTarget(win.location.href);
+  if(target){win.location.replace(target);return;}
+  const $=id=>doc.getElementById(id);
+  const set=(id,text,t)=>{const n=$(id);n.textContent=text;if(t!==undefined)n.dataset.tone=t;};
+  const chart=mountLineChart($('h-equity-chart'),{tooltip:$('h-equity-tip'),format:v=>manwon(v),label:t=>kst(t)+' KST'});
+  let view=null,days=0;
+  function drawChart(){
+    if(!view)return;
+    const ai=lastSessions(view.history,days),base=lastSessions(view.baselineHistory,days);
+    const up=(ai.at(-1)?.v??0)>=(view.capital??0);
+    chart.set({series:[
+      {name:'단순 보유',points:base,color:chartColors.GREY,width:1.3,dash:[4,3]},
+      {name:'내 계좌',points:ai,color:chartColors.ORANGE,width:2,fill:up?'rgba(228,87,42,.16)':'rgba(47,98,217,.12)'},
+    ],ref:{v:view.capital,label:'원금 '+manwon(view.capital)},empty:view.valued?'평가 기록이 두 번 이상 쌓이면 그래프를 그려요':'평가액을 계산할 수 없는 기록이에요'});
+  }
+  for(const b of doc.querySelectorAll('[data-days]'))b.addEventListener('click',()=>{
+    days=Number(b.dataset.days);for(const o of doc.querySelectorAll('[data-days]'))o.setAttribute('aria-pressed',String(o===b));drawChart();
+  });
+  function render(next){
+    view=next;
+    set('h-total',signedWon(view.pnl),tone(view.pnl));
+    set('h-return',pct(view.returnPct),tone(view.returnPct));
+    set('h-total-path','원금 '+won(view.capital)+' → 평가액 '+won(view.equity));
+    set('h-asof',view.valuationAt?'평가 시각 '+kst(view.valuationAt)+' KST':'평가 시각 —');
+    set('k-equity',won(view.equity));set('k-equity-sub','원금 '+won(view.capital));
+    set('k-cash',won(view.cash));set('k-cash-sub','비중 '+(view.valued&&view.equity>0?plain(view.cash/view.equity*100,1)+'%':'—'));
+    set('k-edge',signedWon(view.aiDelta),tone(view.aiDelta));
+    set('k-edge-sub',Number.isFinite(view.aiDelta)?'단순 보유 '+signedWon(view.baseline.pnl)+' · AI 판단 '+view.appliedRounds+'회':'같은 조건 비교 기록 없음');
+    set('k-cost','−'+won(view.costs.total).replace(/^−/,''));
+    set('k-cost-sub','수수료 '+won(view.costs.fee)+' · 세금 '+won(view.costs.tax)+' · 슬리피지 '+won(view.costs.slippage));
+    set('k-split',signedWon(view.unrealized),tone(view.unrealized));
+    set('k-split-sub','매도 실현 '+signedWon(view.realized));
+    set('k-dd',view.drawdown===null?'—':(view.drawdown>0?'−':'')+plain(view.drawdown*100,2)+'%',view.drawdown>0?'-1':undefined);
+    drawChart();
+    const rows=$('h-rows');rows.replaceChildren();
+    $('h-holdings-count').textContent=String(view.holdings.length);
+    for(const h of view.holdings){
+      const tr=el('tr');tr.dataset.symbol=h.symbol;
+      const href='/detail.html?code='+encodeURIComponent(h.symbol);
+      const name=el('th');name.scope='row';const a=el('a','h-name');a.href=href;a.append(el('b',null,h.name),el('small',null,h.symbol+(h.sector?' · '+h.sector:'')));name.append(a);
+      const color=h.unrealized>0?chartColors.UP:h.unrealized<0?chartColors.DOWN:chartColors.INK;
+      const spark=el('td','c-spark');spark.append(sparkline(lastSessions(h.series,5),color));
+      const weight=el('td','c-weight');const bar=el('span','h-bar');const fill=el('i');fill.style.width=Math.min(100,(h.weight??0)*100/.3)+'%';bar.append(fill);
+      weight.append(bar,el('span',null,h.weight===null?'—':plain(h.weight*100,1)+'%'));
+      const pl=el('td','c-pl');pl.dataset.tone=tone(h.unrealized);pl.append(el('b',null,signedWon(h.unrealized)),el('small',null,pct(h.unrealizedPct)));
+      tr.append(name,spark,el('td',null,plain(h.units)+'주'),el('td',null,won(h.avgCost)),el('td',null,won(h.mark)),el('td',null,won(h.value)),weight,pl);
+      tr.addEventListener('click',e=>{if(!e.target.closest('a'))win.location.href=href;});
+      rows.append(tr);
+    }
+    if(!view.holdings.length){const tr=el('tr');const td=el('td','h-empty','보유 종목이 없어요.');td.colSpan=8;tr.append(td);rows.append(tr);}
+    set('h-cash-value',won(view.cash));
+    set('h-cash-weight',view.valued&&view.equity>0?plain(view.cash/view.equity*100,1)+'%':'—');
+    const tick=$('h-ticker');tick.replaceChildren();
+    for(let k=0;k<2;k++)for(const h of view.holdings){const s=el('span');s.append(el('b',null,h.name),' '+won(h.mark)+' ');const p=el('em',null,pct(h.unrealizedPct));p.dataset.tone=tone(h.unrealized);s.append(p);tick.append(s);}
+  }
+  startShell(doc,win,render);
+}
+
+if(typeof document!=='undefined'&&typeof window!=='undefined'&&document.getElementById('h-equity-chart'))startHome(document,window);

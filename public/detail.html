@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#efede9">
+<meta name="color-scheme" content="light">
+<meta name="description" content="Market Desk 상세항목. 종목별 가격 그래프와 평단, 체결과 비용 내역을 자세히 봅니다.">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<title>상세항목 · Market Desk</title>
+<link rel="stylesheet" href="/site.css">
+<link rel="stylesheet" href="/home.css">
+<script type="module" src="/detail.js"></script>
+</head>
+<body class="site-page">
+<a class="h-skip" href="#site-main">본문으로 건너뛰기</a>
+<header class="site-head">
+  <a class="site-brand" href="/"><span class="site-orb" aria-hidden="true"></span>MARKET DESK</a>
+  <nav class="site-nav" aria-label="사이트 메뉴">
+    <a href="/">대시보드</a>
+    <a href="/detail.html" aria-current="page">상세항목</a>
+    <a href="/upgrade.html">엔진</a>
+  </nav>
+  <div class="site-tools">
+    <span class="site-chip" id="site-chip" data-source="demo" role="status">예시 데이터</span>
+    <input class="site-file" id="site-file" type="file" accept=".json,application/json">
+    <label class="site-btn" for="site-file">결과 파일 불러오기</label>
+    <button class="site-btn is-ghost" id="site-reset" type="button" hidden>예시로 보기</button>
+  </div>
+</header>
+<p class="site-note" id="site-note" role="status" hidden></p>
+<main id="site-main" tabindex="-1">
+  <nav class="d-picks" id="d-picks" aria-label="종목 고르기"></nav>
+  <section class="h-card d-focus" aria-labelledby="d-name">
+    <header class="d-head">
+      <div><p class="h-eyebrow" id="d-code">—</p><h1 id="d-name">종목</h1></div>
+      <div class="d-price"><b id="d-mark">—</b><span id="d-change">—</span></div>
+    </header>
+    <div class="d-body">
+      <div class="h-plot d-plot"><canvas id="d-chart" role="img" aria-label="선택한 종목의 30분봉 종가 흐름"></canvas><output class="h-tip" id="d-tip" hidden></output></div>
+      <dl class="d-stats" id="d-stats"></dl>
+    </div>
+    <p class="d-legend"><span><i class="is-price"></i>30분봉 종가</span><span><i class="is-avg"></i>평단(비용 포함)</span><span><i class="is-buy"></i>매수</span><span><i class="is-sell"></i>매도</span></p>
+  </section>
+  <section class="h-card" aria-labelledby="d-fills-title">
+    <header class="h-card-head"><div><h2 id="d-fills-title">이 종목 체결</h2><p>비용환산 단가는 입력 시가에 슬리피지를 반영한 값이에요. 실제 체결가나 주문 가능 가격이 아닙니다.</p></div></header>
+    <div class="h-table-wrap"><table class="h-table d-fill-table"><thead><tr><th scope="col">시각</th><th scope="col">구분</th><th scope="col">수량</th><th scope="col">입력 시가</th><th scope="col">비용환산 단가</th><th scope="col">수수료</th><th scope="col">세금</th><th scope="col">슬리피지</th><th scope="col">사유</th></tr></thead><tbody id="d-fills"></tbody></table></div>
+  </section>
+  <section class="d-grid">
+    <div class="h-card" aria-labelledby="d-cost-title">
+      <header class="h-card-head"><div><h2 id="d-cost-title">계좌 비용 내역</h2><p>총 환산 수익에서 이미 뺀 금액이에요.</p></div></header>
+      <dl class="d-costs" id="d-costs"></dl>
+    </div>
+    <div class="h-card" aria-labelledby="d-recon-title">
+      <header class="h-card-head"><div><h2 id="d-recon-title">수익 맞춰 보기</h2><p>종목별 손익을 모두 더하면 총 환산 수익과 같아야 해요.</p></div></header>
+      <ol class="d-recon" id="d-recon"></ol>
+    </div>
+  </section>
+  <section class="h-card" aria-labelledby="d-all-title">
+    <header class="h-card-head"><div><h2 id="d-all-title">전체 체결 기록 <b id="d-all-count">0</b></h2><p>최근 것부터 보여 드려요.</p></div><button class="site-btn is-ghost" id="d-export" type="button">JSON으로 내보내기</button></header>
+    <div class="h-table-wrap"><table class="h-table d-fill-table"><thead><tr><th scope="col">시각</th><th scope="col">종목</th><th scope="col">구분</th><th scope="col">수량</th><th scope="col">비용환산 단가</th><th scope="col">체결 금액</th><th scope="col">비용 합계</th><th scope="col">사유</th></tr></thead><tbody id="d-all"></tbody></table></div>
+  </section>
+</main>
+<footer class="site-foot">
+  <span>원화 모의 운용 · 실제 주문을 내지 않습니다</span>
+  <span>기록은 이 탭에만 보관하고 서버로 보내지 않습니다</span>
+  <span class="site-foot-sep"></span>
+  <a href="/?view=overview">이전 운영 화면</a>
+  <a href="/?view=account">계정·패스키</a>
+</footer>
+</body>
+</html>
