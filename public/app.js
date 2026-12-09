@@ -10,6 +10,7 @@ import {paperPerformancePresentation,performanceAttribution} from './performance
 import {hurdleLedger} from './krx-hurdle.js';
 import {exposureHeadroom,krxCaps} from './krx-headroom.js';
 import {underwater,underwaterSentence} from './krx-underwater.js';
+import {dayGrid,dayGridSentence,dayChangeText} from './krx-day-grid.js';
 const get=id=>document.getElementById(id);
 const node=(tag,text,cls)=>{const result=document.createElement(tag);result.textContent=text;if(cls)result.className=cls;return result};
 const display=(n,d=2)=>Number.isFinite(n)?n.toLocaleString('en-US',{minimumFractionDigits:d,maximumFractionDigits:d}):'—';
@@ -54,6 +55,7 @@ function render() {
   waterView=underwater(chartData);
   get('underwater').closest('.underwater').hidden=!chartData.length;
   get('underwater-note').textContent=underwaterSentence(waterView,t=>shortDate.format(new Date(t))+' '+shortTime.format(new Date(t)));
+  renderDayGrid(dayGrid(history,cutoff));
   const hasEquity=paper.canShowValuation&&Number.isFinite(capital)&&capital>0;
   const pnl = hasEquity ? account.equity-capital : 0;
   get('valuation-label').textContent=paper.historical?'이전 모의 평가액':(hasEquity?'최근 모의 평가액':'모의 평가액');
@@ -470,6 +472,31 @@ function draw(){
     tooltip.hidden=false;tooltip.style.left=Math.max(0,Math.min(position+9,w-tooltip.offsetWidth))+'px';
   }
   drawUnderwater();
+}
+// 일별 손익 달력. 칸 하나가 한국시간 하루이고, 색은 한국 시세 관례(빨강 상승·파랑 하락)를 따른다.
+const dayLabel=day=>Number(day.slice(5,7))+'.'+Number(day.slice(8,10));
+function renderDayGrid(view){
+  const box=document.querySelector('.daygrid');
+  box.hidden=!view;
+  get('daygrid-note').textContent=dayGridSentence(view,dayLabel);
+  const body=get('daygrid').tBodies[0];
+  body.replaceChildren();
+  if(!view)return;
+  for(const week of view.weeks.slice(-6)){
+    const row=document.createElement('tr');
+    const head=node('th',dayLabel(week.monday)+'~');head.scope='row';row.append(head);
+    for(const cell of week.cells){
+      const td=document.createElement('td');
+      if(cell){
+        const change=dayChangeText(cell.changePct);
+        td.dataset.tone=cell.tone;td.dataset.level=String(cell.level);
+        td.append(node('span',dayLabel(cell.day),'daygrid-date'),node('b',cell.changePct==null?'·':change));
+        td.title=dayLabel(cell.day)+' · '+money.format(cell.close)+' · '+change;
+      }else td.dataset.tone='empty';
+      row.append(td);
+    }
+    body.append(row);
+  }
 }
 // 위 차트와 같은 가로 눈금을 써서 같은 시점이 세로로 맞도록 그린다.
 function drawUnderwater(){
