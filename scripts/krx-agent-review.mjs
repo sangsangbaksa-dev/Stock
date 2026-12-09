@@ -1,17 +1,20 @@
+import {readFile} from 'node:fs/promises';
 import {resolve} from 'node:path';
 import {getOperatorCommand} from '../lib/krx-operator-command.js';
 import {prepareKrxAgentReview} from '../lib/krx-agent-review.js';
 import {readKrxPaperWeekFile} from '../lib/krx-paper-week.js';
 
 try{
-  const [file,...extra]=process.argv.slice(2);
-  if(!file||file.startsWith('-')||extra.length)throw Error('usage');
+  const [file,auditFile,...extra]=process.argv.slice(2);
+  if(!file||file.startsWith('-')||auditFile?.startsWith('-')||extra.length)throw Error('usage');
+  // Optional: saved output of `npm run kr:audit -- 감사근거.json > 감사.json`.
+  const audit=auditFile?await readFile(resolve(auditFile),'utf8').then(JSON.parse).catch(()=>({})):null;
   const now=new Date();
   const root=resolve(process.env.MARKET_DESK_DIR||'.market-desk','kr');
   const packet=await readKrxPaperWeekFile(resolve(file));
   const command=await getOperatorCommand(root,now);
-  console.log(JSON.stringify(prepareKrxAgentReview(packet,command,now)));
+  console.log(JSON.stringify(prepareKrxAgentReview(packet,command,now,{audit})));
 }catch(e){
-  console.error(e.message==='usage'?'사용법: npm run kr:agent-review -- 점검파일.json':'점검 원본을 확인하지 못했습니다.');
+  console.error(e.message==='usage'?'사용법: npm run kr:agent-review -- 점검파일.json [kr-audit결과.json]':'점검 원본을 확인하지 못했습니다.');
   process.exitCode=1;
 }

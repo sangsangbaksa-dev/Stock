@@ -179,3 +179,27 @@ test('plan does not open an increase debate the event guard would reject',()=>{
   unknown.priceEvidenceIds=packet.priceEvidenceIds;unknown.independentEvidence=packet.independentEvidence;
   assert.ok(prepareKrxAgentReview(unknown,command,now).candidates.every(c=>c.scope==='reduce-only'&&c.postEvent==='unknown'));
 });
+
+test('three cost-adjusted losses in a row stop increase debates but keep reductions',()=>{
+  const packet=base();
+  packet.priceEvidenceIds=Object.fromEntries(ids.map(symbol=>[symbol,priceOrigin(symbol)]));
+  packet.independentEvidence=Object.fromEntries(ids.map((symbol,i)=>[symbol,[disclosure(symbol,'2026120400000'+(i+1),quote)]]));
+  packet.daily=ids.map(symbol=>quietDaily(symbol));
+  const scored=(day,netBps)=>({checkedAt:day+'T01:00:00.000Z',rows:[{symbol:ids[0],decision:'change',
+    nextSessionOpen:{state:'scored',netBps,entryDay:day,exitDay:day}}]});
+  const losing={rounds:[scored('2026-11-30',-12),scored('2026-12-01',-30),scored('2026-12-02',-5)]};
+  const safe=prepareKrxAgentReview(packet,command,now,{audit:losing});
+  assert.equal(safe.threeStrike.state,'safety');
+  assert.equal(safe.threeStrike.streak,3);
+  assert.ok(safe.candidates.every(c=>c.scope==='reduce-only'));
+  const recovered={rounds:[...losing.rounds,scored('2026-12-03',4)]};
+  const normal=prepareKrxAgentReview(packet,command,now,{audit:recovered});
+  assert.equal(normal.threeStrike.state,'normal');
+  assert.ok(normal.candidates.every(c=>c.scope==='paper-increase-review'));
+  // A supplied but unreadable record is not a clean record.
+  assert.ok(prepareKrxAgentReview(packet,command,now,{audit:{}}).candidates.every(c=>c.scope==='reduce-only'));
+  // Not supplying the audit keeps the earlier plan and says so.
+  const plain=prepareKrxAgentReview(packet,command,now);
+  assert.equal(plain.threeStrike.state,'not-provided');
+  assert.ok(plain.candidates.every(c=>c.scope==='paper-increase-review'));
+});
