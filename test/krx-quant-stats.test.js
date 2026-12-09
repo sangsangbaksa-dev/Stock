@@ -224,3 +224,20 @@ test('Q5−Q1 still uses a date when an unrelated middle bucket is incomplete',(
   assert.equal(summary.completeSpreadSnapshots,1);
   near(summary.spreadMean,.16,1e-12);
 });
+
+test('backtest overfitting (CSCV) is low for a persistent edge and near a coin flip for noise',async()=>{
+  const {backtestOverfitting}=await import('../public/krx-quant-stats.js');
+  let x=7;const noise=()=>{x=(x*1103515245+12345)%2147483648;return x/2147483648-.5;};
+  const noiseOnly=Array.from({length:8},()=>Array.from({length:1600},()=>noise()*.02));
+  const coin=backtestOverfitting(noiseOnly);
+  assert.equal(coin.available,true);
+  assert.equal(coin.splits,5000);
+  assert.ok(coin.probability>.2&&coin.probability<.8,'noise picks a random winner: '+coin.probability);
+  const withEdge=noiseOnly.map((s,i)=>i===3?s.map(r=>r+.004):s);
+  assert.ok(backtestOverfitting(withEdge).probability<.05);
+  assert.equal(backtestOverfitting([noiseOnly[0]]).available,false);
+  assert.equal(backtestOverfitting(noiseOnly,{blocks:5}).available,false);
+  assert.equal(backtestOverfitting(noiseOnly.map(s=>s.slice(0,60))).available,false);
+  assert.equal(backtestOverfitting([[...noiseOnly[0].slice(0,99),NaN,...noiseOnly[0].slice(100)],noiseOnly[1]]).available,false);
+  assert.equal(backtestOverfitting(noiseOnly.slice(0,3),{blocks:6}).splits,20,'all C(6,3) splits when small');
+});
