@@ -83,6 +83,19 @@ export function startHome(doc=document,win=window){
     for(let k=0;k<2;k++)for(const h of view.holdings){const s=el('span');s.append(el('b',null,h.name),' '+won(h.mark)+' ');const p=el('em',null,pct(h.unrealizedPct));p.dataset.tone=tone(h.unrealized);s.append(p);tick.append(s);}
   }
   startShell(doc,win,render);
+  spinEngine($('h-engine'),win);
+}
+
+// 엔진 화면과 같은 Blender 렌더(6×4 스프라이트)를 총 환산 수익 옆에서 돌린다.
+function spinEngine(canvas,win){
+  const g=canvas?.getContext('2d');if(!g)return;
+  const img=new Image(),still=win.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  img.onload=()=>{const fw=img.naturalWidth/6;let last=-1;
+    const tick=now=>{const n=still?0:Math.floor(now/1000*.55/(Math.PI*2)*24)%24;
+      if(n!==last){last=n;g.clearRect(0,0,canvas.width,canvas.height);g.drawImage(img,(n%6)*fw,Math.floor(n/6)*fw,fw,fw,0,0,canvas.width,canvas.height);}
+      if(!still)win.requestAnimationFrame(tick);};
+    win.requestAnimationFrame(tick);};
+  img.src='/assets/engine-sprite.webp';
 }
 
 if(typeof document!=='undefined'&&typeof window!=='undefined'&&document.getElementById('h-equity-chart'))startHome(document,window);
