@@ -41,6 +41,8 @@ main>*{min-width:0}.ag-stage>*{min-width:0}.ag-head{min-width:0}
 .ag-mode:hover{color:var(--ag-text);background:rgba(255,255,255,.04)}
 .ag-mode[aria-pressed=true]{color:#04221b;background:linear-gradient(180deg,#8ff0d6,#5fd8b9);box-shadow:0 8px 24px -10px rgba(110,231,200,.7)}
 .ag-status{margin:0;font-size:13px;color:var(--ag-muted);padding-left:14px;border-left:2px solid var(--ag-accent)}
+.ag-workbench-link{margin:0 0 10px;font-size:14px}
+.ag-workbench-link a{display:inline-flex;align-items:center;min-height:44px;color:#f6ad69;font-weight:600;text-underline-offset:.2em}
 .ag-status[data-error]{color:#ffb4ad;border-color:var(--ag-up)}
 
 .ag-kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
