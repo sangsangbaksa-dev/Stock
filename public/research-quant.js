@@ -6,7 +6,7 @@ import {FACTORS} from './krx-factor-check.js';
 const NS='http://www.w3.org/2000/svg';
 const labels={fixed:'첫 바스켓 보유',momentum:'모멘텀',matched:'편입 수 맞춘 모멘텀',filtered:'위험 필터 추가'};
 const verdictText={survived:['탈락 조건 통과','accent'],rejected:['탈락','up'],insufficient:['판단 보류','']};
-const factorVerdict={consistent:['확인 구간 재현','accent'],'not-confirmed':['재현 안 됨',''],insufficient:['자료 부족','']};
+const factorVerdict={consistent:['탐색적 방향 일치','accent'],'not-confirmed':['방향 미확인',''],insufficient:['자료 부족','']};
 const reasonText={'short-sample':'관측 40일 미만','missing-closes':'공통 종가 누락','unmeasured-check':'계산 불가 항목 있음','few-snapshots':'구간별 4회 미만'};
 
 function el(tag,cls,text){const n=document.createElement(tag);if(cls)n.className=cls;if(text!==undefined)n.textContent=text;return n;}
@@ -119,9 +119,10 @@ function quantileBars(means){
   });
   return box;
 }
+const formatCoverage=({observed,expected})=>expected?observed+' / '+expected+'건':'—';
 function renderFactors(fc){
   const s=section('rq-factor-h','Factor check','팩터 검증 (Alphalens 방식)',
-    '신호일 종가로 매긴 점수 순위와 다음 거래일 시가부터의 1·5·20거래일 수익률 순위가 얼마나 맞는지(순위 IC) 봅니다. 앞 절반에서 찾은 방향이 뒤 절반에서도 나와야 "재현"으로 표시합니다.');
+    '신호일 종가로 매긴 점수 순위와 다음 거래일 시가부터의 1·5·20거래일 수익률 순위가 얼마나 맞는지(순위 IC) 봅니다. 탐색과 확인이 같은 가격을 보지 않도록 경계의 겹친 기간을 제외합니다.');
   const layout=el('div','rq-factor');
   const grid=el('div','rq-heat');grid.setAttribute('role','grid');grid.setAttribute('aria-label','팩터별 순위 IC');
   const corner=el('div','rq-heat-h','팩터 \\ 기간');grid.append(corner);
@@ -138,7 +139,13 @@ function renderFactors(fc){
     for(const [k,v] of [
       ['IC 평균 (전체)',f(e.all.icMean,3)],['IC 표준편차',f(e.all.icStd,3)],['ICIR',f(e.all.icir)],
       ['적중률 (IC>0)',pct(e.all.hitRate,0)],['탐색 구간 IC',f(e.discovery.icMean,3)],['확인 구간 IC · t',f(e.confirmation.icMean,3)+' · '+f(e.confirmation.tStat)],
-      ['BH 보정 q',f(e.qValue,3)],['Q5−Q1 평균 (비용 전)',signedPct(e.all.spreadMean)],['왕복 수수료·슬리피지 차감',signedPct(e.netSpreadAfterCosts)],
+      ['첫 확인 신호일',e.split.firstConfirmationSignal??'—'],
+      ['마지막 탐색 수익일',e.split.lastDiscoveryExit??'—'],
+      ['경계에서 제외한 회차',String(e.split.excludedOverlapping)],
+      ['상위 분위 수익 확인',formatCoverage(e.all.quantileCoverage.at(-1))],
+      ['하위 분위 수익 확인',formatCoverage(e.all.quantileCoverage[0])],
+      ['상·하위 모두 확인한 회차',String(e.all.completeSpreadSnapshots)],
+      ['BH 보정 q (탐색용)',f(e.qValue,3)],['Q5−Q1 평균 (비용 전)',signedPct(e.all.spreadMean)],['Q5−Q1 · 단순 비용 차감',signedPct(e.netSpreadAfterCosts)],
       ['상위 분위 교체율',pct(e.all.topTurnover,0)],['관측 / 예정 / 대기',e.all.observed+' / '+e.all.scheduled+' / '+e.all.pending],
     ]){const d=el('div');d.append(el('dt',undefined,k),el('dd','ds-num',v));dl.append(d);}
     detail.append(quantileBars(e.all.quantileMeans),dl);
@@ -150,7 +157,7 @@ function renderFactors(fc){
     for(const h of fc.horizons){
       const e=fc.factors[factor][h];
       const cell=el('button','rq-heat-cell '+icFill(e.all.icMean));cell.type='button';cell.setAttribute('aria-pressed','false');
-      cell.append(el('strong','ds-num',f(e.all.icMean,2)),el('small',undefined,e.verdict==='consistent'?'재현':e.verdict==='insufficient'?'부족':'t '+f(e.confirmation.tStat,1)));
+      cell.append(el('strong','ds-num',f(e.all.icMean,2)),el('small',undefined,e.verdict==='consistent'?'방향 일치':e.verdict==='insufficient'?'부족':'t '+f(e.confirmation.tStat,1)));
       cell.title=`${FACTORS[factor]?.label} ${h}일 · IC ${f(e.all.icMean,3)} · q ${f(e.qValue,3)}`;
       cell.addEventListener('click',()=>select(factor,h,cell));
       cells.push(cell);grid.append(cell);
@@ -162,6 +169,20 @@ function renderFactors(fc){
   legend.append(el('span','rq-swatch rq-ic-n4'),' 역방향 ',el('span','rq-swatch rq-ic-0'),' 0 ',el('span','rq-swatch rq-ic-p4'),' 정방향 (셀 숫자 = 전체 IC 평균)');
   s.append(legend);
   const notes=el('ul','rq-foot-list');for(const n of fc.notes)notes.append(el('li',undefined,n));s.append(notes);
+  const evidence=el('details','rq-source');
+  evidence.append(el('summary',undefined,'검증 근거와 한계'),
+    el('p','rq-note','논문은 방법의 근거, X는 실험 아이디어입니다. 같은 확인 구간을 보고 규칙을 고쳤다면 그 기간은 새 검증에 쓰지 않습니다. 이 화면은 재사용 여부를 인증하지 않으며 자동 채택하지 않습니다.'));
+  const sources=el('ul','rq-foot-list');
+  for(const [label,href] of [
+    ['국내 고유변동성 연구의 설계 민감도 · 옥영경 외 (2018)','https://www.e-kjfs.org/upload/pdf/kjfs-2018-47-4-635.pdf'],
+    ['상장폐지 수익 누락 편향 · Shumway (1997)','https://doi.org/10.1111/j.1540-6261.1997.tb03818.x'],
+    ['백테스트 과최적화 · Bailey 외','https://doi.org/10.21314/jcf.2016.322'],
+    ['독립 비평과 전략 반복 탐색 아이디어 · Argona0x (X)','https://x.com/Argona0x/status/2129222602782601277'],
+  ]){
+    const li=el('li');const a=el('a',undefined,label);a.href=href;li.append(a);sources.append(li);
+  }
+  evidence.append(sources,el('p','rq-note',
+    'Q5−Q1은 두 그룹의 가격 수익률 차이입니다. 단순 비용 차감 값에는 매도세·공매도 비용·시장 충격이 빠져 있어 실행 가능한 매매 수익이 아닙니다.'));s.append(evidence);
   if(first)select(...first);
   return s;
 }

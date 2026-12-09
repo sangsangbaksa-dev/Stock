@@ -3,6 +3,9 @@ on:
   pull_request:
     paths:
       - 'public/*research*'
+      - 'public/krx-factor-check.js'
+      - 'public/krx-quant-stats.js'
+      - 'test/krx-quant-stats.test.js'
       - 'public/krx-paper-execution.js'
       - 'public/comparison.js'
       - 'public/performance-attribution.js'
@@ -18,6 +21,9 @@ on:
     branches: [main]
     paths:
       - 'public/*research*'
+      - 'public/krx-factor-check.js'
+      - 'public/krx-quant-stats.js'
+      - 'test/krx-quant-stats.test.js'
       - 'public/krx-paper-execution.js'
       - 'public/comparison.js'
       - 'public/performance-attribution.js'
@@ -45,4 +51,4 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-      - run: node --test test/krx-strategy-research.test.js test/krx-research-execution-sector.test.js test/krx-research-pair.test.js test/krx-research-rank-ic.test.js test/performance-attribution.test.js test/krx-ultra-paper-cash-decision-mark.test.js
+      - run: node --test test/krx-strategy-research.test.js test/krx-research-execution-sector.test.js test/krx-research-pair.test.js test/krx-research-rank-ic.test.js test/performance-attribution.test.js test/krx-ultra-paper-cash-decision-mark.test.js test/krx-quant-stats.test.js
