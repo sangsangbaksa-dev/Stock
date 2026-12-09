@@ -23,6 +23,43 @@ const script=[
 
 function el(doc,tag,cls,text){const n=doc.createElement(tag);if(cls)n.className=cls;if(text!=null)n.textContent=text;return n;}
 
+// The official Remote Control surface owns the Claude sign-in and live session.
+// This draft never sends data automatically or joins the demonstration log.
+export function mountOfficePrompt(doc,win){
+  const form=el(doc,'form','cw-compose');
+  form.setAttribute('aria-label','Claude 입력 초안');
+  const help=el(doc,'p','cw-compose-help','구독 원격 연결은 Claude에서 열립니다. 여기서는 초안을 복사할 수 있습니다.');
+  help.id='cw-prompt-help';
+  const row=el(doc,'label','cw-prompt');
+  const caret=el(doc,'span','cw-caret','>');caret.setAttribute('aria-hidden','true');
+  const draft=el(doc,'textarea','cw-input');
+  draft.setAttribute('aria-label','Claude에게 보낼 내용');
+  draft.setAttribute('aria-describedby',help.id);
+  draft.placeholder='Claude에게 보낼 내용';draft.rows=2;draft.maxLength=4000;
+  draft.spellcheck=false;draft.autocomplete='off';
+  row.append(caret,draft);
+  const actions=el(doc,'div','cw-compose-actions');
+  const copy=el(doc,'button','cw-compose-copy','복사');copy.type='submit';
+  const open=el(doc,'a','cw-compose-open','Claude 원격 세션 열기');
+  open.href='https://claude.ai/code';open.target='_blank';open.rel='noopener noreferrer';
+  const status=el(doc,'p','cw-compose-status');status.setAttribute('role','status');
+  form.append(help,row,actions,status);actions.append(copy,open);
+  draft.addEventListener('input',()=>{status.textContent='';});
+  form.addEventListener('submit',async event=>{
+    event.preventDefault();
+    const value=draft.value.trim();if(!value){draft.focus();return;}
+    copy.disabled=true;
+    try{
+      await win.navigator.clipboard.writeText(value);
+      status.textContent='복사했습니다. Claude 원격 세션에 붙여넣으세요. 아직 전송되지 않았습니다.';
+    }catch{
+      draft.focus();draft.select();
+      status.textContent='자동 복사를 할 수 없습니다. 선택한 초안을 직접 복사하세요.';
+    }finally{copy.disabled=false;}
+  });
+  return form;
+}
+
 export function mountOfficeCommandWall(host,{doc=host.ownerDocument,win=doc.defaultView}={}){
   if(!host)return ()=>{};
   const reduce=win.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
@@ -39,7 +76,7 @@ export function mountOfficeCommandWall(host,{doc=host.ownerDocument,win=doc.defa
   const mascot=el(doc,'img','cw-mascot');mascot.src=new URL('./assets/icons/clawd.webp',import.meta.url).href;mascot.alt='';mascot.width=mascot.height=28;
   welcome.append(mascot,el(doc,'span','cw-star','✻'),el(doc,'strong',null,'Claude Code'),el(doc,'span','cw-dim',' · Market Desk 본사'));
   const log=el(doc,'ol','cw-log');log.setAttribute('aria-live','off');
-  const prompt=el(doc,'div','cw-prompt');prompt.append(el(doc,'span','cw-caret','>'),el(doc,'span','cw-cursor'));
+  const prompt=mountOfficePrompt(doc,win);
   term.append(welcome,log,prompt);
 
   // 가운데: 에이전트 구체
