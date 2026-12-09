@@ -17,7 +17,7 @@ test('four Fable research roles share the same model across project definitions 
     const config=read('.claude/agents/'+role.name+'.md').split('---')[1];
     assert.equal(role.model,'Fable');
     assert.equal(role.effort,'high');
-    assert.match(config,/^model: claude-opus-5-5$/m); // 2026-12-10 하루 대체
+    assert.match(config,/^model: claude-fable-5-2$/m);
     assert.match(config,/^effort: high$/m);
     assert.match(config,/^maxTurns: 1$/m);
     assert.match(config,/^tools: TodoWrite$/m);

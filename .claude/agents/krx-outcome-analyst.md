@@ -2,7 +2,7 @@
 name: krx-outcome-analyst
 description: 운영자가 별도로 요청할 때만 실행하는 한국 현물 모의 성공·실패 요인 분석 에이전트
 tools: TodoWrite
-model: claude-opus-5-5
+model: claude-fable-5-2
 effort: high
 maxTurns: 1
 ---

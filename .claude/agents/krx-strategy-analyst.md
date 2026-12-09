@@ -2,7 +2,7 @@
 name: krx-strategy-analyst
 description: 별도 요청이 있을 때 검산된 한국 현물 모의 기록을 복기하고 다음 검증 가설만 제시하는 전략 분석 에이전트
 tools: TodoWrite
-model: claude-opus-5-5
+model: claude-fable-5-2
 effort: high
 maxTurns: 1
 ---
