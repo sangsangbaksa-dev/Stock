@@ -43,7 +43,7 @@ test('a happy HTTP status alone is not enough to replace the Pages fallback',asy
   const paths=Object.fromEntries(canonicalFiles);
   const fixture=async (href,opts)=>{
     assert.equal(new URL(href).origin,prod);
-    assert.equal(opts.redirect,'error');
+    assert.equal(opts.redirect,'manual');
     const file=paths[href.slice(prod.length)];
     return new Response(await readFile(new URL('../public/'+file,import.meta.url)));
   };
@@ -64,6 +64,11 @@ test('a production URL behind Vercel login is reported as protected, never as re
   const report=await inspectCanonical(login);
   assert.equal(report.ready,false);
   assert.equal(report.protected,true);
+  const sso=await inspectCanonical(async ()=>new Response(null,{status:307,headers:{location:'https://vercel.com/sso-api?url=x'}}));
+  assert.equal(sso.protected,true);
+  const elsewhere=await inspectCanonical(async ()=>new Response(null,{status:302,headers:{location:'https://evil.test/'}}));
+  assert.equal(elsewhere.protected,false);
+  assert.equal(elsewhere.checks[0].status,'redirect');
   const mixed=await inspectCanonical(async href=>href.endsWith('/office.html')?new Response('x',{status:404}):login());
   assert.equal(mixed.protected,false);
 });
