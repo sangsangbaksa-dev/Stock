@@ -18,7 +18,7 @@ import {buildSearchUniverse} from '../lib/krx-market-catalog.js';
 import {hasKrxFeedAccess} from '../lib/krx-feed-access.js';
 import {readKrxOperatingCalendar} from '../lib/krx-market-calendar.js';
 import {acquireKrxScanLock,acquireKrxUsageLock} from '../lib/krx-scan-lock.js';
-import {loadKrxDilutionStates,saveKrxShareSnapshot} from '../lib/krx-share-history.js';
+import {loadKrxDilutionStates,loadKrxDilutionWatch,saveKrxShareSnapshot} from '../lib/krx-share-history.js';
 import {krxPortfolioBaseline,planKrxPortfolio,validKrxPositions} from '../public/krx-sweep.js';
 
 const root=resolve(process.env.MARKET_DESK_DIR || '.market-desk','kr');
@@ -155,6 +155,8 @@ async function scan() {
     // 최근 120거래일 신주 상장이나 희석 공시가 확인된 종목은 kr:validate가 확대를 거부한다.
     packet.dilution=await loadKrxDilutionStates(root,timing.day,coverage.map(({symbol})=>symbol))
       .catch(()=>Object.fromEntries(coverage.map(({symbol})=>[symbol,{status:'unknown',reason:'기록 읽기 실패'}])));
+    // 공시 기록이 빈 날은 희석 차단이 볼 수 없는 날이다. 화면과 계획에 범위를 그대로 보여 준다.
+    packet.dilutionWatch=await loadKrxDilutionWatch(root,timing.day).catch(()=>({status:'unknown'}));
     packet.marketCapEok=Object.fromEntries(coverage.map(({symbol,marketCapEok})=>[symbol,Number.isFinite(marketCapEok)?marketCapEok:null]));
     packet.paperBasket=paperBasket(packet);
     if (packet.paperBasket.holdings.length) packet.paperReplaySnapshot={

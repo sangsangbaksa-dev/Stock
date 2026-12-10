@@ -14,9 +14,12 @@ export const KRX_DILUTION_GUARD=Object.freeze({
 
 // 희석을 예고하거나 확정하는 공식 공시 제목. 무상증자·감자·자기주식 소각은 포함하지 않는다.
 // 교환사채는 새 주식을 찍지 않지만 자기주식이 시장에 풀리는 공급이라 같이 본다.
-const dilutiveTitle=/(?<!무상)유상증자\s*결정|전환사채권?\s*발행\s*결정|신주인수권부\s*사채권?\s*발행\s*결정|교환사채권?\s*발행\s*결정|전환청구권\s*행사|신주인수권\s*행사|추가\s*상장/;
+// 유가증권시장 행사 공시는 '전환청구권ㆍ신주인수권ㆍ교환청구권행사'처럼 세 권리를 한 제목에 묶는다.
+// '신주인수권행사가액의조정' 같은 가격 조정 공시는 새 주식이 아니므로 뺀다.
+const exerciseTitle=/(?:전환청구권|신주인수권|교환청구권)(?:\s*[ㆍ·・,/]\s*(?:전환청구권|신주인수권|교환청구권))*\s*행사(?!\s*가)/;
+const dilutiveTitle=/(?<!무상)유상증자\s*결정|전환사채권?\s*발행\s*결정|신주인수권부\s*사채권?\s*발행\s*결정|교환사채권?\s*발행\s*결정|추가\s*상장/;
 const withdrawnTitle=/철회|취소/;
-export const krxDilutiveTitle=title=>typeof title==='string'&&dilutiveTitle.test(title)&&!withdrawnTitle.test(title);
+export const krxDilutiveTitle=title=>typeof title==='string'&&(dilutiveTitle.test(title)||exerciseTitle.test(title))&&!withdrawnTitle.test(title);
 
 const dayFormat=/^\d{4}-\d{2}-\d{2}$/;
 const sharesOk=n=>Number.isSafeInteger(n)&&n>0;

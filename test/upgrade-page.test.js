@@ -31,12 +31,12 @@ test('only a kr:agent-review plan is accepted, and its timestamps decide freshne
 test('drawdown, three-strike and post-event gates never count missing evidence as a pass',()=>{
   const flat=history([100,101,102,103]);
   const open=engineGates({history:flat,plan:readEnginePlan(plan(),{now})});
-  assert.deepEqual(open.list.map(g=>g.state),['ok','ok','ok']);
+  assert.deepEqual(open.list.map(g=>g.state),['ok','ok','ok','unknown'],'a plan without disclosure coverage is not a dilution pass');
   assert.equal(open.verdict.state,'open');
   assert.match(open.verdict.detail,/승인은 아니에요/);
 
   const none=engineGates({history:flat,plan:null});
-  assert.deepEqual(none.list.map(g=>g.state),['ok','unknown','unknown']);
+  assert.deepEqual(none.list.map(g=>g.state),['ok','unknown','unknown','unknown']);
   assert.equal(none.verdict.state,'unknown');
   assert.equal(engineGates({history:flat,plan:readEnginePlan(plan({threeStrike:{state:'not-provided'}}),{now})}).verdict.state,'unknown');
   assert.equal(engineGates({history:[],plan:readEnginePlan(plan(),{now})}).list[0].state,'unknown');
@@ -56,6 +56,26 @@ test('drawdown, three-strike and post-event gates never count missing evidence a
   assert.match(ev.list[2].detail,/005930 20261208 -6\.5%/);
   assert.match(ev.list[2].detail,/000660 일봉 미확인/);
   assert.equal(ev.verdict.state,'open');
+});
+
+test('dilution gate names blocked candidates and treats empty disclosure days as unseen, not clean',()=>{
+  const flat=history([100,101,102,103]);
+  const full={status:'full',from:'2026-06-13',to:'2026-12-10',missingWeekdays:0,sharesSessions:3,lookbackSessions:120,
+    backfill:{from:'2026-06-13',to:'2026-12-10',count:41}};
+  const ok=engineGates({history:flat,plan:readEnginePlan(plan({dilutionWatch:full}),{now})}).list[3];
+  assert.equal(ok.state,'ok');assert.match(ok.detail,/빈 날 없이/);assert.match(ok.detail,/3\/120거래일/);
+  const gap=engineGates({history:flat,plan:readEnginePlan(plan({dilutionWatch:{...full,status:'partial',missingWeekdays:7,
+    firstMissing:'2026-06-15',lastMissing:'2026-07-01'}}),{now})}).list[3];
+  assert.equal(gap.state,'unknown');assert.match(gap.detail,/빈 평일 7일 \(2026-06-15~2026-07-01\)/);assert.match(gap.detail,/--backfill/);
+  const none=engineGates({history:flat,plan:readEnginePlan(plan({dilutionWatch:{status:'none',missingWeekdays:129}}),{now})}).list[3];
+  assert.equal(none.headline,'공시 기록 없음');
+  const hit=engineGates({history:flat,plan:readEnginePlan(plan({dilutionWatch:full,candidates:[
+    {symbol:'005930',scope:'reduce-only',postEvent:'clear',dilution:{status:'dilution',source:'filing',date:'2026-11-20'}}]}),{now})});
+  assert.equal(hit.list[3].state,'pause');assert.match(hit.list[3].detail,/005930 2026-11-20 희석 공시/);
+  assert.equal(hit.verdict.state,'open','per-symbol block does not close the whole account');
+  const board=symbolBoard([],readEnginePlan(plan({candidates:[{symbol:'005930',scope:'reduce-only',postEvent:'clear',
+    dilution:{status:'dilution',source:'shares',date:'2026-11-20'}}]}),{now}));
+  assert.equal(board[0].dilution.source,'shares');
 });
 
 test('board puts plan candidates first and explains the next step for each',()=>{
