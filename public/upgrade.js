@@ -36,6 +36,19 @@ function postEvent(v){
     return {status:'event',date:v.date,moveBps:v.moveBps,volumeRatio:v.volumeRatio};
   return {status:'unknown'};
 }
+const dayIso=v=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v)?v:null;
+function dilutionOf(v){
+  if(v?.status==='dilution')return {status:'dilution',source:v.source==='filing'?'filing':'shares',date:dayIso(v.date)};
+  return {status:['clear','partial'].includes(v?.status)?v.status:'unknown'};
+}
+function watchOf(v){
+  if(!v||typeof v!=='object'||!['none','partial','full'].includes(v.status))return null;
+  const b=v.backfill;
+  return {status:v.status,from:dayIso(v.from),to:dayIso(v.to),missingWeekdays:int(v.missingWeekdays,0,400),
+    firstMissing:dayIso(v.firstMissing),lastMissing:dayIso(v.lastMissing),lastCheckedAt:iso(v.lastCheckedAt),
+    backfill:b&&typeof b==='object'?{from:dayIso(b.from),to:dayIso(b.to),count:int(b.count,0,1e5)}:null,
+    sharesSessions:int(v.sharesSessions,0,400),lookbackSessions:int(v.lookbackSessions,1,400)};
+}
 export function readEnginePlan(raw,{now=Date.now()}={}){
   if(raw?.kind!=='krx-agent-review-plan'||raw.market!=='KRX'||raw.mode!=='paper-only'||raw.noLiveOrders!==true)
     throw Error('kr:agent-review가 만든 한국장 검토 계획이 아니에요.');
@@ -44,7 +57,7 @@ export function readEnginePlan(raw,{now=Date.now()}={}){
   if(preparedAt&&Date.parse(preparedAt)>now+5*60000)throw Error('검토 계획의 작성 시각이 미래예요.');
   const candidates=(Array.isArray(raw.candidates)?raw.candidates:[]).slice(0,20).flatMap(c=>
     krxSymbol(c?.symbol)&&scopes.has(c.scope)?[{symbol:c.symbol,scope:c.scope,postEvent:postEvent(c.postEvent),
-      proof:proofs.has(c.paperChangeProof)?c.paperChangeProof:null}]:[]);
+      proof:proofs.has(c.paperChangeProof)?c.paperChangeProof:null,dilution:c.dilution?dilutionOf(c.dilution):null}]:[]);
   const s=raw.threeStrike;
   const strike=s&&strikes.has(s.state)?{state:s.state,streak:int(s.streak,0,999),scored:int(s.scored,0,1e6),limit:int(s.limit,1,99)}:null;
   const stages=(Array.isArray(raw.stages)?raw.stages:[]).slice(0,12).flatMap(r=>text(r?.label,60)?
@@ -54,7 +67,7 @@ export function readEnginePlan(raw,{now=Date.now()}={}){
     route:raw.route,reason:text(raw.reason)||null,preparedAt,checkedAt,
     stale:checkedAt?now-Date.parse(checkedAt)>=slotMs:null,
     checkedHoldings:int(raw.checkedHoldings,0,99),expectedHoldings:int(raw.expectedHoldings,0,99),
-    maxDebates:int(raw.maxDebates,0,5),candidates,strike,stages,
+    maxDebates:int(raw.maxDebates,0,5),candidates,strike,stages,dilutionWatch:watchOf(raw.dilutionWatch),
     urgentStart:raw.requiresExplicitUrgentStart===true,
     unverified:(Array.isArray(alerts?.unverified)?alerts.unverified:[]).filter(a=>krxSymbol(a?.symbol)).slice(0,10)
       .map(a=>({symbol:a.symbol,reason:text(a.reason,160)})),
@@ -69,8 +82,10 @@ export function demoPlan(now=Date.now()){
     candidates:[
       {symbol:'000660',scope:'paper-increase-review',postEvent:'clear',paperChangeProof:'pinned-pair'},
       {symbol:'035420',scope:'reduce-only',postEvent:{date:checkedAt.slice(0,10).replaceAll('-',''),moveBps:-640,volumeRatio:2.1},paperChangeProof:'pinned-pair'},
-      {symbol:'005380',scope:'reduce-only',postEvent:'clear',paperChangeProof:'missing-pinned-pair'},
+      {symbol:'005380',scope:'reduce-only',postEvent:'clear',paperChangeProof:'missing-pinned-pair',
+        dilution:{status:'dilution',source:'filing',date:checkedAt.slice(0,8)+'01'}},
     ],
+    dilutionWatch:{status:'partial',from:null,to:checkedAt.slice(0,10),missingWeekdays:3,backfill:null,sharesSessions:4,lookbackSessions:120},
     threeStrike:{state:'watch',streak:2,scored:9,limit:3},
     stages:['triage','pro','con','evidence','risk','counter','judge','validate'].map(k=>krxReviewRoles[k]),
   },{now:Date.parse(checkedAt)});
@@ -112,7 +127,22 @@ export function engineGates({history,plan,audit=null}){
         detail:[...hit.map(x=>`${x.symbol} ${krxPostEventLabel(x.postEvent)}`),...unknown.map(x=>`${x.symbol} 일봉 미확인`)].join(' · ')+'. 보유 중이면 축소만 검토해요.'}
       :{state:'ok',headline:'급변 없음',detail:`후보 ${cands.length}종목 모두 최근 5거래일 급변이 없어요.`})};
 
-  const list=[circuit,strike,event];
+  // 희석 차단은 확인된 공시·신주 상장만 막는다. 공시 기록이 빈 날은 '없음'이 아니라 '못 봄'이라 따로 알린다.
+  const w=plan?.dilutionWatch,diluted=cands.filter(x=>x.dilution?.status==='dilution');
+  const coverage=!w?null:w.status==='full'?'최근 180일 공시를 빈 날 없이 확인했어요.'
+    :w.status==='none'?'공시 기록이 없어 희석 공시를 못 봐요. npm run kr:events -- --backfill 을 한 번 실행하세요.'
+    :`공시 기록이 빈 평일 ${w.missingWeekdays}일${w.firstMissing?` (${w.firstMissing}~${w.lastMissing})`:''}. 그날 공시는 못 봤어요. npm run kr:events -- --backfill 로 채울 수 있어요.`;
+  const shares=w&&w.sharesSessions!==null?` 상장주식수 기록 ${w.sharesSessions}/${w.lookbackSessions??120}거래일.`:'';
+  const dilution={key:'dilution',title:'희석 120일 차단',rule:'최근 120거래일 상장주식수 +1% 이상이나 180일 안 유상증자·CB·BW·EB·행사·추가상장 공시가 있으면 확대 안 함',
+    figure:plan?`${diluted.length}/${cands.length}`:'—',figureNote:'막힌 후보 / 후보',
+    ...(!plan?{state:'unknown',headline:'계획 파일 없음',detail:'후보별 희석 판정은 검토 계획에 들어 있어요.'}
+      :diluted.length?{state:'pause',headline:`${diluted.length}종목 확대 차단`,
+        detail:diluted.map(x=>`${x.symbol} ${x.dilution.date??''} ${x.dilution.source==='filing'?'희석 공시':'신주 상장'}`).join(' · ')+'. 보유 중이면 축소만 검토해요. '+(coverage??'')}
+      :!w?{state:'unknown',headline:'공시 기록 범위 모름',detail:'이 계획에는 공시 감시 범위가 없어요. 새 점검으로 다시 만들면 보여요.'}
+      :w.status==='full'?{state:'ok',headline:'희석 없음',detail:(cands.length?`후보 ${cands.length}종목에 확인된 희석이 없어요. `:'')+coverage+shares}
+      :{state:'unknown',headline:w.status==='none'?'공시 기록 없음':'공시 기록 빈 날 있음',detail:coverage+shares})};
+
+  const list=[circuit,strike,event,dilution];
   const any=st=>[circuit,strike].some(g=>g.state===st);
   const verdict=any('stop')?{state:'stop',headline:'축소·유지만',
       detail:[circuit,strike].filter(g=>g.state==='stop').map(g=>g.title+' '+g.headline).join(' · ')+'. 새 편입과 확대는 하지 않아요.'}
@@ -133,7 +163,7 @@ export function symbolBoard(rows,plan){
     condition:r.conditions||'',stop:r.stop||null});
   for(const c of plan?.candidates||[]){
     const row=by.get(c.symbol)||{symbol:c.symbol,name:c.symbol,route:null,note:'',condition:'',stop:null};
-    by.set(c.symbol,{...row,scope:c.scope,postEvent:c.postEvent,proof:c.proof});
+    by.set(c.symbol,{...row,scope:c.scope,postEvent:c.postEvent,proof:c.proof,dilution:c.dilution});
   }
   for(const u of plan?.unverified||[]){const row=by.get(u.symbol);if(row)row.unverified=u.reason||'보유 확인 안 됨';}
   const list=[...by.values()].map(r=>({...r,next:nextStep(r,plan)}));
@@ -250,6 +280,7 @@ export function startEngine(doc=document,win=window){
       if(r.note)why.append(el('span',null,r.note));
       if(r.condition&&r.condition!==r.note)why.append(el('small',null,'뒤집는 조건: '+r.condition));
       if(r.unverified)why.append(el('small',null,r.unverified));
+      if(r.dilution?.status==='dilution')why.append(el('small',null,`희석 ${r.dilution.date??''} ${r.dilution.source==='filing'?'공시':'신주 상장'} · 120거래일 확대 안 함`));
       if(!why.childNodes.length)why.textContent='—';
       tr.append(name,el('td',null,resultRoute[r.route]||'—'),scope,ev,next,why);
       body.append(tr);

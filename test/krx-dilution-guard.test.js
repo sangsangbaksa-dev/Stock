@@ -13,9 +13,11 @@ const days=n=>Array.from({length:n},(_,i)=>new Date(Date.UTC(2026,5,1)+i*864e5).
 
 test('dilutive filing titles are recognised; bonus issues, withdrawals and buybacks are not',()=>{
   for (const title of ['주요사항보고서(유상증자결정)','주요사항보고서(전환사채권발행결정)','주요사항보고서 (신주인수권부사채권 발행결정)',
-    '전환청구권행사','신주인수권행사','추가상장(전환사채권 전환)','[기재정정]주요사항보고서(교환사채권발행결정)'])
+    '전환청구권행사','신주인수권행사','추가상장(전환사채권 전환)','[기재정정]주요사항보고서(교환사채권발행결정)',
+    '전환청구권ㆍ신주인수권ㆍ교환청구권행사(제3회차)','[기재정정]전환청구권ㆍ신주인수권ㆍ교환청구권행사','신주인수권 · 전환청구권 행사'])
     assert.ok(krxDilutiveTitle(title),title);
-  for (const title of ['주요사항보고서(무상증자결정)','주요사항보고서(자기주식소각결정)','유상증자결정 철회','감자결정',undefined])
+  for (const title of ['주요사항보고서(무상증자결정)','주요사항보고서(자기주식소각결정)','유상증자결정 철회','감자결정',
+    '신주인수권행사가액의조정','전환청구권 행사가액 조정','전환가액의조정',undefined])
     assert.equal(krxDilutiveTitle(title),false,String(title));
   assert.equal(classifyDisclosure('주요사항보고서(전환사채권발행결정)'),'dilution');
   assert.equal(classifyDisclosure('주요사항보고서(유상증자결정)'),'corporate-action','existing category is kept');

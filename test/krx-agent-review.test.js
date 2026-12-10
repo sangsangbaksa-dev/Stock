@@ -41,7 +41,7 @@ test('verified urgent reviews never enter ordinary debate and unknown exposure c
   packet.entryEligibility[ids[0]].block='거래소 위험 예고';
   const plan=prepareKrxAgentReview(packet,{mode:'urgent-only'},now);
   assert.deepEqual([plan.route,plan.requiresExplicitUrgentStart,plan.maxDebates],['urgent',true,0]);
-  assert.deepEqual(plan.candidates,[{symbol:ids[0],scope:'reduce-only',postEvent:'unknown'}]);
+  assert.deepEqual(plan.candidates,[{symbol:ids[0],scope:'reduce-only',postEvent:'unknown',dilution:{status:'unknown'}}]);
   assert.deepEqual(plan.stages.map(s=>s.name),['krx-urgent-risk','final-judge','kr:validate']);
   packet.entryEligibility[ids[0]].day='2026-12-03';
   assert.equal(prepareKrxAgentReview(packet,command,now).route,'hold');
@@ -202,4 +202,15 @@ test('three cost-adjusted losses in a row stop increase debates but keep reducti
   const plain=prepareKrxAgentReview(packet,command,now);
   assert.equal(plain.threeStrike.state,'not-provided');
   assert.ok(plain.candidates.every(c=>c.scope==='paper-increase-review'));
+});
+
+test('plan carries each candidate dilution state and the disclosure watch coverage',()=>{
+  const packet=base();
+  packet.draft.rows[0]={...packet.draft.rows[0],route:'urgent',trigger:'price'};
+  packet.entryEligibility[ids[0]].block='거래소 위험 예고';
+  packet.dilution={[ids[0]]:{status:'dilution',source:'filing',date:'2026-11-20',title:'전환청구권행사'}};
+  packet.dilutionWatch={status:'partial',from:'2026-06-06',to:'2026-12-03',missingWeekdays:12};
+  const plan=prepareKrxAgentReview(packet,{mode:'urgent-only'},now);
+  assert.deepEqual(plan.candidates[0].dilution,{status:'dilution',source:'filing',date:'2026-11-20'});
+  assert.equal(plan.dilutionWatch.missingWeekdays,12);
 });
