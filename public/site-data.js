@@ -10,8 +10,8 @@ const barMs=30*60*1000;
 // ── 예시 데이터 ─────────────────────────────────────────────
 // 파일이 없을 때 화면 모양을 보여 주는 가공 기록. 실제 시세가 아니고, 같은 검증기를 통과한다.
 const demoBook=[
-  {symbol:'005930',name:'삼성전자',sector:'전기·전자',price:61200,drift:.00018,vol:.0040,weight:2200},
-  {symbol:'000660',name:'SK하이닉스',sector:'전기·전자',price:187500,drift:.0003,vol:.0062,weight:1800},
+  {symbol:'005930',name:'삼성전자',sector:'전기·전자',price:61200,drift:.00018,vol:.0040,weight:1200},
+  {symbol:'000660',name:'SK하이닉스',sector:'전기·전자',price:187500,drift:.0003,vol:.0062,weight:1200},
   {symbol:'035420',name:'NAVER',sector:'서비스업',price:203000,drift:-.0003,vol:.0050,weight:1200},
   {symbol:'005380',name:'현대차',sector:'운수장비',price:241500,drift:.00005,vol:.0045,weight:1200},
   {symbol:'105560',name:'KB금융',sector:'금융업',price:79800,drift:.00012,vol:.0034,weight:800},
@@ -32,7 +32,8 @@ export function demoInput(now=Date.now(),days=18){
   const frames=[];
   const weights=Object.fromEntries(demoBook.map(s=>[s.symbol,s.weight]));
   // 두 번의 AI 판단: 7일째 NAVER 축소·하이닉스 확대, 13일째 현대차 일부 축소.
-  const plans={6:{...weights,'035420':600,'000660':2400},12:{...weights,'035420':600,'000660':2400,'005380':800,'105560':1200}};
+  // 운영 규칙(종목·업종 30%, 현금 20% 이상) 안에 들도록 잡았다.
+  const plans={6:{...weights,'035420':600,'000660':1400},12:{...weights,'035420':600,'000660':1400,'005380':800,'105560':1200}};
   dates.forEach((date,di)=>{
     for(let b=0;b<13;b++){
       const at=Date.parse(date+'T00:00:00Z')+b*barMs; // KST 09:00 + b*30분

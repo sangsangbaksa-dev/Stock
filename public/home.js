@@ -3,6 +3,7 @@ import {legacyLandingTarget} from './landing.js';
 import {kst,pct,plain,signedWon,tone,won} from './site-data.js';
 import {chartColors,mountLineChart} from './site-chart.js';
 import {el,startShell} from './site-shell.js';
+import {bestTestedMonthly,riskBoard} from './site-risk.js';
 
 const manwon=n=>!Number.isFinite(n)?'—':Math.abs(n)>=1e8?(n/1e8).toFixed(2)+'억':Math.round(n/1e4).toLocaleString('ko-KR')+'만';
 
@@ -60,6 +61,7 @@ export function startHome(doc=document,win=window){
     set('k-split',signedWon(view.unrealized),tone(view.unrealized));
     set('k-split-sub','매도 실현 '+signedWon(view.realized));
     set('k-dd',view.drawdown===null?'—':(view.drawdown>0?'−':'')+plain(view.drawdown*100,2)+'%',view.drawdown>0?'-1':undefined);
+    drawRisk(view);
     drawChart();
     const rows=$('h-rows');rows.replaceChildren();
     $('h-holdings-count').textContent=String(view.holdings.length);
@@ -81,6 +83,24 @@ export function startHome(doc=document,win=window){
     set('h-cash-weight',view.valued&&view.equity>0?plain(view.cash/view.equity*100,1)+'%':'—');
     const tick=$('h-ticker');tick.replaceChildren();
     for(let k=0;k<2;k++)for(const h of view.holdings){const s=el('span');s.append(el('b',null,h.name),' '+won(h.mark)+' ');const p=el('em',null,pct(h.unrealizedPct));p.dataset.tone=tone(h.unrealized);s.append(p);tick.append(s);}
+  }
+  function drawRisk(v){
+    const r=riskBoard(v),box=$('h-risk');box.replaceChildren();
+    const cell=(label,value,note,state,t)=>{
+      const d=el('div');d.dataset.state=state;
+      const dd=el('dd',null,value);if(t)dd.dataset.tone=t;
+      const dt=el('dt',null,label);if(state==='over')dt.append(el('em',null,'한도 밖'));else if(state==='unknown')dt.append(el('em',null,'미확인'));
+      d.append(dt,dd,el('small',null,note));box.append(d);
+    };
+    for(const l of r.limits)cell(l.label,l.text,l.note,l.state);
+    const p=r.pace;
+    cell('월 환산 수익',p.monthly===null?'—':pct(p.monthly),p.note,p.monthly===null?'unknown':p.state==='ok'?'ok':'warn',p.monthly===null?undefined:tone(p.monthly));
+    cell('가장 나빴던 하루',r.worstDay?pct(r.worstDay.r):'—',r.worstDay?r.worstDay.day+' · 하락한 날 '+r.downDays+'일':'평가 기록 부족','info',r.worstDay?tone(r.worstDay.r):undefined);
+    cell('하루 변동성',r.dailyVol===null?'—':plain(r.dailyVol*100,2)+'%',r.dailyVol===null?'거래일 5일 이상부터 계산':'일간 수익률 표준편차','info');
+    cell('비용 부담',r.cost.bps===null?'—':plain(r.cost.bps,0)+'bp',r.cost.shareOfGain!==null?'원금 대비 · 비용 전 수익의 '+plain(r.cost.shareOfGain*100,0)+'%'
+      :Number.isFinite(r.cost.preCostPnl)?'원금 대비 · 비용 전에도 수익 없음':'원금 대비','info');
+    $('h-risk-foot').textContent='참고: 레버리지 없이 13년(2013~2026) KRX 전 종목으로 검증한 규칙 중 가장 좋은 것이 연 11%, 월로 약 '
+      +plain(bestTestedMonthly*100,1)+'%였어요. 월 7~10%는 시장이 아주 좋은 몇 달에나 나오는 숫자라, 이 칸은 목표에 못 미쳐도 위험을 늘리라는 뜻이 아니에요.';
   }
   startShell(doc,win,render);
   spinEngine($('h-engine'),win);
