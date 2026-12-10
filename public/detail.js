@@ -3,6 +3,7 @@ import {krxPaperFillPriceBasis} from './krx-paper-execution.js';
 import {kst,pct,plain,signedWon,tone,won} from './site-data.js';
 import {chartColors,mountLineChart} from './site-chart.js';
 import {el,startShell} from './site-shell.js';
+import {KRX_PAPER_LIMITS} from './site-risk.js';
 
 const reasonLabel={initial:'초기 배분',decision:'AI 판단'};
 const sideLabel={buy:'매수',sell:'매도'};
@@ -59,11 +60,18 @@ export function startDetail(doc=document,win=window){
     const row=(k,v,t)=>{const d=el('div');const dd=el('dd',null,v);if(t)dd.dataset.tone=t;d.append(el('dt',null,k),dd);stats.append(d);};
     if(open){
       row('보유 수량',plain(h.units)+'주');row('평단 · 비용 포함',won(h.avgCost));row('평가액',won(h.value));
-      row('계좌 비중',h.weight===null?'—':plain(h.weight*100,1)+'%');
+      const over=h.weight!==null&&h.weight>KRX_PAPER_LIMITS.maxSymbolWeight+1e-9;
+      row('계좌 비중 · 한도 '+KRX_PAPER_LIMITS.maxSymbolWeight*100+'%',h.weight===null?'—':plain(h.weight*100,1)+'%'+(over?' 한도 밖':''),over?'up':undefined);
       row('평가손익',signedWon(h.unrealized)+' ('+pct(h.unrealizedPct)+')',tone(h.unrealized));
     }
     row('실현손익',signedWon(h.realized),tone(h.realized));
     row('이 종목 비용',won(h.fee+h.tax+h.slippage));
+    // 손익 기여: 이 종목 평가·실현 손익을 원금으로 나눈 값. 비용은 평단·실현에 이미 들어 있다.
+    const pl=(open&&Number.isFinite(h.unrealized)?h.unrealized:0)+(h.realized||0);
+    row('계좌 수익 기여',view.capital>0?pct(pl/view.capital):'—',tone(pl));
+    const peak=h.series.length?Math.max(...h.series.map(p=>p.v)):null;
+    const fromPeak=peak&&Number.isFinite(last)?last/peak-1:null;
+    row('기간 고점 대비',fromPeak===null?'—':pct(fromPeak),fromPeak<0?'down':undefined);
     row('마지막 평가',open&&h.markAt?kst(h.markAt)+' KST':'—');
     const body=$('d-fills');body.replaceChildren();
     for(const f of [...h.fills].reverse()){

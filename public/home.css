@@ -31,6 +31,19 @@ main:focus{outline:none}
 .h-keys dd{margin:0;font:600 clamp(16px,1.6vw,21px)/1.15 var(--s-mono);letter-spacing:-.01em;overflow-wrap:anywhere}
 .h-keys small{font-size:10px;color:var(--s-ink-2);overflow-wrap:anywhere}
 
+/* 한도와 위험 */
+.h-risk-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:1px;margin:0;background:var(--s-line-2)}
+.h-risk-grid div{display:grid;align-content:start;gap:5px;padding:12px 16px;background:var(--s-card);border-top:3px solid var(--st,transparent);min-width:0}
+.h-risk-grid div[data-state=ok]{--st:#2f7d4f}
+.h-risk-grid div[data-state=over]{--st:var(--s-up);background:#fdf1ec}
+.h-risk-grid div[data-state=warn]{--st:#c98a1b}
+.h-risk-grid div[data-state=unknown]{--st:#a7a29a}
+.h-risk-grid dt{display:flex;justify-content:space-between;gap:8px;font-size:10px;letter-spacing:.05em;color:var(--s-mute)}
+.h-risk-grid dt em{font-style:normal;font-weight:700;color:var(--st)}
+.h-risk-grid dd{margin:0;font:600 clamp(15px,1.4vw,19px)/1.15 var(--s-mono);letter-spacing:-.01em}
+.h-risk-grid small{font-size:10px;color:var(--s-ink-2);overflow-wrap:anywhere}
+.h-risk-foot{margin:0;padding:10px 16px 12px;font-size:10.5px;color:var(--s-mute);border-top:1px solid var(--s-line-2)}
+
 /* 카드 */
 .h-card{background:var(--s-card);border:1px solid var(--s-line);min-width:0}
 .h-card-head{display:flex;flex-wrap:wrap;align-items:flex-end;gap:10px 22px;padding:14px 16px 10px;border-bottom:1px solid var(--s-line-2)}
@@ -133,6 +146,8 @@ main:focus{outline:none}
 @media (max-width:720px){
   main{padding:10px 10px 14px;gap:10px}
   .h-keys{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .h-risk-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .h-risk-grid div{padding:10px 12px}
   .h-keys div{padding:12px}
   .h-total{padding:16px}
   .d-grid{grid-template-columns:1fr}
