@@ -18,6 +18,7 @@ import {buildSearchUniverse} from '../lib/krx-market-catalog.js';
 import {hasKrxFeedAccess} from '../lib/krx-feed-access.js';
 import {readKrxOperatingCalendar} from '../lib/krx-market-calendar.js';
 import {acquireKrxScanLock,acquireKrxUsageLock} from '../lib/krx-scan-lock.js';
+import {loadKrxDilutionStates,saveKrxShareSnapshot} from '../lib/krx-share-history.js';
 import {krxPortfolioBaseline,planKrxPortfolio,validKrxPositions} from '../public/krx-sweep.js';
 
 const root=resolve(process.env.MARKET_DESK_DIR || '.market-desk','kr');
@@ -66,6 +67,8 @@ async function scan() {
     const counts=Object.fromEntries(markets.map(m=>[m,listings.filter(row=>row.market===m).length]));
     const file=join(root,'universe.json');
     await save(file,{source:'한국투자증권 종목 마스터',dates,counts,listings});
+    // 희석 차단용 상장주식수 기록. 실패해도 목록 확인은 계속하고, 차단 판단은 기록이 있는 만큼만 한다.
+    await saveKrxShareSnapshot(root,dates,listings).catch(()=>null);
     return {dates,listings,universeCapturedAt,counts,file};
   };
   if(op==='universe'){
@@ -149,6 +152,9 @@ async function scan() {
       matched:packet.draft.rows.filter(row=>row.sectorSource==='KRX KIND').length,
       manual:packet.draft.rows.filter(row=>row.sectorSource==='사용자 지정').length,
       unmapped:packet.draft.rows.filter(row=>!row.sector).length};
+    // 최근 120거래일 신주 상장이나 희석 공시가 확인된 종목은 kr:validate가 확대를 거부한다.
+    packet.dilution=await loadKrxDilutionStates(root,timing.day,coverage.map(({symbol})=>symbol))
+      .catch(()=>Object.fromEntries(coverage.map(({symbol})=>[symbol,{status:'unknown',reason:'기록 읽기 실패'}])));
     packet.marketCapEok=Object.fromEntries(coverage.map(({symbol,marketCapEok})=>[symbol,Number.isFinite(marketCapEok)?marketCapEok:null]));
     packet.paperBasket=paperBasket(packet);
     if (packet.paperBasket.holdings.length) packet.paperReplaySnapshot={
