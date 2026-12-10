@@ -19,8 +19,8 @@ const assets=[
   'krx-research.js','krx-research-demo.js','krx-research-worker.js','krx-research-format.js','ds.css','favicon.svg','office-command-wall.js','office-command-wall.css','assets/og-image.jpg','mobile.css','mobile.js',
   'krx-hurdle.js','krx-headroom.js','krx-underwater.js','krx-day-grid.js','krx-xray.js','krx-circuit.js','xray-panel.js','xray.css','assets/headroom-level.webp','assets/underwater-tank.webp','assets/daygrid-tiles.webp','assets/hero-desk.webp','assets/hero-desk-sm.webp','assets/hurdle-scale.webp',
   ...['overview','search','records','research','agents','office','guide'].map(name=>`assets/icons/${name}.webp`),'assets/icons/clawd.webp',
-  'research-evidence.js','krx-ticker-window-coverage.js','krx-quant-stats.js','krx-factor-check.js','research-quant.js','research-quant.css','agents.html','agents.css','agents.js','agents-state.js','agents-scene.js','agents-map.js',
-  'upgrade.html','upgrade.css','upgrade.js','agent-upgrade-data.js','assets/engine-sprite.webp','site.css',
+  'research-evidence.js','krx-ticker-window-coverage.js','krx-quant-stats.js','krx-factor-check.js','research-quant.js','research-quant.css','agents-state.js',
+  'upgrade.html','upgrade.css','upgrade.js','engine-tools.js','agent-workbench-core.js','krx-three-strike.js','agent-upgrade-data.js','assets/engine-sprite.webp','site.css',
   'site-shell.js','site-data.js','krx-event-guard.js',
 ];
 const base='/Stock/',prod='https://stock-market-desk-phi.vercel.app/';

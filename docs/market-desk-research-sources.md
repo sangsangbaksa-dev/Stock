@@ -11,7 +11,7 @@
 | quantstats | 성과 지표표(CAGR·소르티노·칼마·VaR/CVaR·베타·정보비율 등), QuantStats 0.0.86과 수치 대조 테스트 | [krx-quant-stats.js](../public/krx-quant-stats.js) |
 | ai-trading-strategy-agents · MIT-trader-skill · machine-learning-for-trading | DSR·블록 부호 순열검정·워크포워드·BH 보정·비용 2배를 묶은 과최적화 탈락 검사 | [krx-quant-stats.js](../public/krx-quant-stats.js) |
 | alphalens-reloaded | 4개 팩터 × 1·5·20거래일 순위 IC, 5분위 수익률, Q5−Q1, 교체율, 탐색/확인 분할 | [krx-factor-check.js](../public/krx-factor-check.js) |
-| TradingAgents · ai-hedge-fund · FinRobot · Vibe-Trading | 분석→토론→위험→판단 흐름을 이 데스크 역할로 다시 그린 에이전트 관제(3D 궤도·2D 관제도·타임라인) | [agents.html](../public/agents.html) |
+| TradingAgents · ai-hedge-fund · FinRobot · Vibe-Trading | 분석→토론→위험→판단 흐름을 이 데스크 역할로 다시 그린 엔진 화면의 검토 흐름(단계 칸·이번 회차 역할·관측 기록) | [upgrade.html](../public/upgrade.html#flow) |
 | 나머지 (timesfm, edgartools, ta-lib, backtesting.py, AI Agent Lens, Mathematical Indicator, dexter, FinRL-X, QuantConnect MCP, hyperliquid, ib_async) | 기존 판단 유지. 예측 모델·미국 공시·주문 연결은 이번에도 붙이지 않음. 국내 공시는 OpenDART 경로 유지 | 아래 각 항목 |
 
 ### 이번 대조에서 확인한 점

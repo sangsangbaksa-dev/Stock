@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {demoPlan,engineGates,readEnginePlan,remainingChecks,symbolBoard} from '../public/upgrade.js';
 import {demoInput,readSiteFile} from '../public/site-data.js';
+import {auditStrike,flowColumns,isAudit,replaySummary} from '../public/engine-tools.js';
+import {demoAudit} from '../public/agent-workbench-core.js';
 
 const now=Date.parse('2026-12-10T02:10:00Z');
 const plan=(extra={})=>({version:1,kind:'krx-agent-review-plan',market:'KRX',mode:'paper-only',noLiveOrders:true,
@@ -85,6 +87,31 @@ test('example plan matches the example result file symbols',()=>{
   assert.ok(p.stages.length>3);
 });
 
+test('review flow marks only the roles this round uses, and urgent skips debate and jury',()=>{
+  const nodes=cols=>Object.fromEntries(cols.flatMap(c=>c.nodes).map(n=>[n.id,n.planned]));
+  assert.ok(Object.values(nodes(flowColumns(null))).every(v=>v===null));
+  const ordinary=nodes(flowColumns(demoPlan(now)));
+  assert.equal(ordinary['debate-triage'],true);assert.equal(ordinary['risk-juror'],true);assert.equal(ordinary['krx-urgent-risk'],false);
+  const urgent=nodes(flowColumns(readEnginePlan(plan({route:'urgent',stages:[{name:'krx-urgent-risk',label:'긴급 독립 위험'},{name:'final-judge',label:'모의 최종 판단'},{name:'kr:validate',label:'원장 기록 검산'}]}),{now})));
+  assert.equal(urgent['krx-urgent-risk'],true);assert.equal(urgent['debate-triage'],false);assert.equal(urgent['evidence-juror'],false);
+  const hold=nodes(flowColumns(readEnginePlan(plan({route:'hold',stages:[],candidates:[]}),{now})));
+  assert.ok(Object.values(hold).every(v=>v===false));
+  // 관측 기록은 정해진 형식만 받고, 대화 내용 없이 역할 상태만 남긴다
+  assert.equal(replaySummary({kind:'market-desk-office-replay',events:[]}),null);
+});
+
+test('a loaded kr:audit fills the three-strike gate only when the plan did not',()=>{
+  const audit=demoAudit();
+  assert.ok(isAudit(audit));assert.equal(isAudit({rows:[],rounds:[]}),false);
+  assert.equal(auditStrike(audit).state,'safety');
+  const flat=history([100,101,102,103]);
+  const g=engineGates({history:flat,plan:readEnginePlan(plan({threeStrike:{state:'not-provided'}}),{now}),audit});
+  assert.equal(g.list[1].state,'stop');assert.equal(g.verdict.state,'stop');
+  // 계획에 이미 상태가 있으면 계획을 따른다
+  assert.equal(engineGates({history:flat,plan:readEnginePlan(plan(),{now}),audit}).list[1].state,'ok');
+  assert.equal(engineGates({history:flat,plan:null,audit}).list[1].state,'stop');
+});
+
 const driver=process.env.MARKET_DESK_PLAYWRIGHT_MODULE;
 test('engine page shows route, gates, board and cost-adjusted record on desktop and phone',{skip:!driver,timeout:40_000},async t=>{
   const {chromium}=await import(driver);
@@ -107,7 +134,21 @@ test('engine page shows route, gates, board and cost-adjusted record on desktop 
     assert.equal(await page.locator('#up-board tr').count(),5);
     assert.equal(await page.locator('#up-board tr[data-candidate]').count(),3);
     assert.match(await page.locator('#p-delta').textContent(),/원/);
-    assert.ok(await page.locator('#up-steps li').count()>3);
+    assert.ok(await page.locator('#up-flow [data-planned=on]').count()>3);
+    assert.equal(await page.locator('#up-flow .up-flow-node').count(),13);
+    // 예시 버튼은 '가상'이라고 밝히고, 결과 파일이 없으면 점검을 지어내지 않는다
+    assert.match(await page.locator('#pf-out').textContent(),/결과 파일/);
+    await page.locator('[data-pf-demo=fail]').click();
+    assert.match(await page.locator('#pf-out .up-pf-overall').textContent(),/보류/);
+    assert.match(await page.locator('#pf-out').textContent(),/가상 결과/);
+    await page.locator('#mem-demo').click();
+    assert.match(await page.locator('#mem-out').textContent(),/안전 모드/);
+    assert.equal(await page.locator('#mem-chip').textContent(),'예시 기록');
+    await page.locator('#spec-demo').evaluate(b=>b.closest('details').open=true);
+    await page.locator('#spec-demo').click();
+    assert.equal(await page.locator('#spec-download').isDisabled(),false);
+    await page.setInputFiles('#site-file',{name:'audit.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(demoAudit()))});
+    await page.waitForFunction(()=>document.getElementById('mem-chip').dataset.source==='file');
 
     // 실제 계획 파일을 올리면 예시 계획 대신 그 파일로 바뀐다
     await page.setInputFiles('#site-file',{name:'plan.json',mimeType:'application/json',
@@ -115,7 +156,7 @@ test('engine page shows route, gates, board and cost-adjusted record on desktop 
     await page.waitForFunction(()=>document.getElementById('up-plan-chip').dataset.source==='file');
     assert.match(await page.locator('#up-route').textContent(),/유지/);
     assert.equal(await page.locator('#up-reason').textContent(),'적격 종목이 없어 유지합니다.');
-    assert.equal(await page.locator('#up-steps').isHidden(),true);
+    assert.equal(await page.locator('#up-flow [data-planned=on]').count(),0);
     await page.locator('#up-plan-forget').click();
     assert.equal(await page.locator('#up-plan-chip').textContent(),'예시 계획');
 

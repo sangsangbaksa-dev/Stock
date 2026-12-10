@@ -10,6 +10,7 @@ import {krxCircuit} from './krx-circuit.js';
 import {krxPostEventLabel} from './krx-event-guard.js';
 import {krxReviewRoles} from './krx-review-roles.js';
 import {krxSymbol} from './krx-result.js';
+import {auditKey,auditStrike,drop,isAudit,load,renderFlow,renderMemory,renderPreflight,replayKey,replayKind,replaySummary,startSpec,store} from './engine-tools.js';
 
 export const planKey='market-desk:engine-plan';
 const slotMs=30*60*1000;
@@ -77,7 +78,7 @@ export function demoPlan(now=Date.now()){
 
 // ── 확대를 막는 장치 ─────────────────────────────────────────
 // state: ok(통과) · pause(보류) · stop(축소·유지만) · unknown(확인 못 함 → 통과 아님)
-export function engineGates({history,plan}){
+export function engineGates({history,plan,audit=null}){
   const c=krxCircuit((history||[]).map(p=>({t:p.t,value:p.v})));
   const circuit={key:'circuit',title:'낙폭 차단기',
     rule:'고점 대비 −5% 쉬어 가기 · −10% 확대 중지 · 하루 −3% · 3거래일 연속 하락',
@@ -85,10 +86,12 @@ export function engineGates({history,plan}){
       figure:plain(c.drawdownPct,1)+'%',figureNote:'고점 대비',detail:c.detail}
       :{state:'unknown',headline:'평가 기록 부족',figure:'—',figureNote:'고점 대비',detail:'공통 평가 시점이 두 번 이상 있어야 계산돼요.'})};
 
-  const s=plan?.strike;
+  // 계획에 연속 손실 상태가 없으면 직접 불러온 kr:audit 파일로 계산한다.
+  const fromAudit=(!plan?.strike||plan.strike.state==='not-provided')?auditStrike(audit):null;
+  const s=fromAudit||plan?.strike;
   const streakFig=s&&s.streak!==null?`${s.streak}/${s.limit??3}`:'—';
   const strikeText={
-    none:['unknown','계획 파일 없음','검토 계획을 불러오면 kr:audit 성적으로 계산한 상태가 보여요.'],
+    none:['unknown','계획·감사 파일 없음','검토 계획이나 kr:audit 파일을 불러오면 비용 뺀 성적으로 계산한 상태가 보여요.'],
     'not-provided':['unknown','감사 결과 미제공','kr:agent-review 두 번째 인자로 kr:audit 결과를 주지 않아 연속 손실을 확인하지 않은 채 계획됐어요.'],
     unreadable:['stop','감사 파일 읽기 실패','읽지 못한 기록은 깨끗한 기록으로 치지 않아 확대 토론을 열지 않아요.'],
     'no-data':['ok','채점된 판단 없음','평가 기간이 끝난 판단이 아직 없어요. 성적이 없다는 뜻이지 잘했다는 뜻은 아니에요.'],
@@ -168,13 +171,27 @@ export function startEngine(doc=document,win=window){
     try{const t=storage?.getItem(planKey);return t?readEnginePlan(JSON.parse(t)):null;}
     catch{try{storage?.removeItem(planKey);}catch{}return null;}
   }
+  let memExample=false,pfExample=null;
   function claim(raw,storage){
+    if(raw?.kind===replayKind){
+      if(!replaySummary(raw))return '3D 사무실에서 저장한 관측 기록 JSON인지 확인해 주세요.';
+      if(!store(storage,replayKey,raw))return '브라우저가 탭 보관을 막아 관측 기록을 저장하지 못했어요.';
+      shell?.refresh();return true;
+    }
+    if(isAudit(raw)){
+      if(!store(storage,auditKey,raw))return '브라우저가 탭 보관을 막아 감사 파일을 저장하지 못했어요.';
+      memExample=false;shell?.refresh();return true;
+    }
     if(raw?.kind!=='krx-agent-review-plan')return false;
     try{readEnginePlan(raw);}catch(e){return e.message;}
     try{storage?.setItem(planKey,JSON.stringify(raw));}catch{return '브라우저가 탭 보관을 막아 계획을 저장하지 못했어요.';}
     shell?.refresh();return true;
   }
   $('up-plan-forget').addEventListener('click',()=>{try{shell?.storage?.removeItem(planKey);}catch{}shell?.refresh();});
+  $('up-live-forget').addEventListener('click',()=>{drop(shell?.storage,replayKey);shell?.refresh();});
+  $('mem-forget').addEventListener('click',()=>{drop(shell?.storage,auditKey);memExample=false;shell?.refresh();});
+  $('mem-demo').addEventListener('click',()=>{memExample=true;shell?.refresh();});
+  for(const b of doc.querySelectorAll('[data-pf-demo]'))b.addEventListener('click',()=>{pfExample=b.dataset.pfDemo;shell?.refresh();});
 
   function render(view,source,storage){
     const saved=savedPlan(storage);
@@ -185,8 +202,9 @@ export function startEngine(doc=document,win=window){
     $('up-plan-forget').hidden=planSource!=='file';
 
     // 결과 파일의 종목 경로(대시보드와 같은 파일, 같은 검증기)
-    let rows=[];
-    try{const raw=source==='demo'?demoInput():loadSaved(storage);rows=raw?parseFlowImport(raw).record.rows:[];}catch{rows=[];}
+    let rows=[];const resultRaw=source==='file'?loadSaved(storage):null;
+    try{const raw=source==='demo'?demoInput():resultRaw;rows=raw?parseFlowImport(raw).record.rows:[];}catch{rows=[];}
+    const audit=load(storage,auditKey);
 
     // 첫 줄: 경로와 확대 판정
     if(plan){
@@ -205,7 +223,7 @@ export function startEngine(doc=document,win=window){
       set('up-reason','터미널에서 npm run kr:agent-review -- 점검.json 감사.json > 계획.json 으로 만든 파일을 불러오면 이번 회차 경로가 보여요.');
       set('up-meta',view.checkedAt?'결과 파일 점검 '+kst(view.checkedAt)+' KST':'');
     }
-    const {list,verdict}=engineGates({history:view.history,plan});
+    const {list,verdict}=engineGates({history:view.history,plan,audit:isAudit(audit)?audit:null});
     $('up-verdict').dataset.state=verdict.state;
     set('up-verdict-head',verdict.headline);set('up-verdict-detail',verdict.detail);
 
@@ -238,19 +256,16 @@ export function startEngine(doc=document,win=window){
     }
     if(!board.length){const tr=el('tr');const td=el('td','up-empty','결과 파일이나 검토 계획을 불러오면 종목이 보여요.');td.colSpan=6;tr.append(td);body.append(tr);}
 
-    // 남은 단계
-    const steps=$('up-steps');steps.replaceChildren();
-    for(const [i,s] of (plan?.stages||[]).entries()){
-      const li=el('li');li.append(el('b',null,String(i+1).padStart(2,'0')),el('span',null,s.label),el('small',null,s.model==='local'?'로컬 검산':[s.model,s.effort].filter(Boolean).join(' · ')));
-      steps.append(li);
-    }
-    steps.hidden=!plan?.stages.length;
+    // 검토 흐름과 남은 확인
+    renderFlow(doc,{plan,storage});
     const checks=$('up-checks');checks.replaceChildren();
     for(const c of remainingChecks(plan))checks.append(el('li',null,c));
     checks.hidden=!checks.childNodes.length;
-    set('up-steps-note',!plan?'검토 계획을 불러오면 이번 회차에 거칠 역할과 남은 확인이 보여요.'
-      :!plan.stages.length?'이번 회차는 모델 검토 단계를 열지 않아요. 로컬 규칙 관찰만 남습니다.'
-      :'계획은 허가가 아니에요. 실행 여부는 이 파일로 확인되지 않고, 단계마다 사용량이 빠듯하면 유지로 끝납니다.');
+
+    // 판단 기억 · 출고 전 점검
+    renderMemory(doc,{storage,example:memExample});
+    if(source==='file'&&Array.isArray((resultRaw?.result??resultRaw)?.rows))pfExample=null;
+    renderPreflight(doc,{raw:resultRaw,source,example:pfExample});
 
     // 비용 뺀 성적
     const v=view.valued;
@@ -270,6 +285,7 @@ export function startEngine(doc=document,win=window){
   }
 
   shell=startShell(doc,win,render,{claim});
+  startSpec(doc,win);
   spinEngine($('up-engine'),win);
 }
 
