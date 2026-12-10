@@ -59,6 +59,15 @@ test('a happy HTTP status alone is not enough to replace the Pages fallback',asy
   ]);
 });
 
+test('a production URL behind Vercel login is reported as protected, never as ready',async ()=>{
+  const login=async ()=>new Response('Authentication Required',{status:401});
+  const report=await inspectCanonical(login);
+  assert.equal(report.ready,false);
+  assert.equal(report.protected,true);
+  const mixed=await inspectCanonical(async href=>href.endsWith('/office.html')?new Response('x',{status:404}):login());
+  assert.equal(mixed.protected,false);
+});
+
 test('Pages retains generated guide bookmarks, not unrelated data',()=>{
   const fragment='#'+encodeURIComponent('guide-section-일반-심층-검토-모델-구성');
   const origin='https://stock-market-desk-phi.vercel.app/';

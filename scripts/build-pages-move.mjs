@@ -1,4 +1,4 @@
-import {copyFile,mkdir,readFile,writeFile} from 'node:fs/promises';
+import {appendFile,copyFile,mkdir,readFile,writeFile} from 'node:fs/promises';
 import {join,resolve} from 'node:path';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 import {setTimeout as sleep} from 'node:timers/promises';
@@ -20,12 +20,14 @@ export async function inspectCanonical(fetcher=globalThis.fetch,publicDir=source
     try{expected=await readFile(join(publicDir,file));}catch{return {path,status:'local-missing'};}
     try{
       const response=await fetcher(origin+path,{cache:'no-store',redirect:'error',signal:AbortSignal.timeout(10000)});
+      // 401 = Vercel 로그인 보호(Deployment Protection)가 운영 주소까지 덮고 있는 상태.
+      if(response.status===401) return {path,status:'protected',httpStatus:401};
       if(!response.ok) return {path,status:'http-error',httpStatus:response.status};
       return {path,status:expected.equals(Buffer.from(await response.arrayBuffer()))?'match':'mismatch'};
     }catch{return {path,status:'unreachable'};}
   };
   const checks=await Promise.all(canonicalFiles.map(check));
-  return {ready:checks.every(row=>row.status==='match'),checks};
+  return {ready:checks.every(row=>row.status==='match'),protected:checks.every(row=>row.status==='protected'),checks};
 }
 
 export async function canonicalSiteReady(fetcher=globalThis.fetch,publicDir=source){
@@ -57,10 +59,26 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(resolve(process.argv[1])).hr
     const report=await inspectCanonical();
     console.log(JSON.stringify(report,null,2));
     if(!report.ready) process.exitCode=1;
-  }else for(let attempt=0;attempt<8;attempt++){
-    if(await canonicalSiteReady()){await buildPagesMove(output);break;}
+  }else await moveWhenServed(output);
+}
+
+async function setOutput(moved){
+  if(process.env.GITHUB_OUTPUT)await appendFile(process.env.GITHUB_OUTPUT,`moved=${moved}\n`);
+}
+
+async function moveWhenServed(output){
+  for(let attempt=0;attempt<8;attempt++){
+    const report=await inspectCanonical();
+    if(report.ready){await buildPagesMove(output);await setOutput(true);return;}
+    if(report.protected){
+      // 운영 주소가 로그인 뒤에 있으면 옛 북마크를 넘겨도 로그인 화면만 보인다. Pages는 그대로 두고 성공으로 끝낸다.
+      console.log('::warning::Vercel Authentication protects the production URL (HTTP 401). The existing Pages site was left unchanged.');
+      await setOutput(false);
+      return;
+    }
+    const off=report.checks.filter(row=>row.status!=='match');
+    console.log(`Waiting for the verified Vercel release… ${off.length} not matching: `+off.slice(0,6).map(row=>row.path+' '+row.status+(row.httpStatus?' '+row.httpStatus:'')).join(', '));
     if(attempt===7)throw Error('The checked source is not served by Vercel. The existing Pages site was not changed.');
-    console.log('Waiting for the verified Vercel release…');
     await sleep(30000);
   }
 }

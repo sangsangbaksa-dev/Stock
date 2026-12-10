@@ -71,7 +71,7 @@ jobs:
       contents: read
       pages: read
     outputs:
-      publish: ${{ steps.pages.outputs.ready }}
+      publish: ${{ steps.pages.outputs.ready == 'true' && (steps.move.outputs.moved == 'true' || inputs.restore_read_only == true) }}
     runs-on: ubuntu-latest
     timeout-minutes: 9
     steps:
@@ -87,11 +87,12 @@ jobs:
         env:
           MARKET_DESK_PAGES_TOKEN: ${{ github.token }}
         run: node scripts/market-desk-pages-status.mjs
-      - if: steps.pages.outputs.ready == 'true' && inputs.restore_read_only != true
+      - id: move
+        if: steps.pages.outputs.ready == 'true' && inputs.restore_read_only != true
         run: node scripts/build-pages-move.mjs _site
       - if: steps.pages.outputs.ready == 'true' && github.event_name == 'workflow_dispatch' && inputs.restore_read_only
         run: mv _mirror-check _site
-      - if: steps.pages.outputs.ready == 'true'
+      - if: steps.pages.outputs.ready == 'true' && (steps.move.outputs.moved == 'true' || inputs.restore_read_only == true)
         uses: actions/upload-pages-artifact@v3
         with:
           path: _site

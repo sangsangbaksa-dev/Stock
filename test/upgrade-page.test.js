@@ -148,7 +148,7 @@ test('engine page shows route, gates, board and cost-adjusted record on desktop 
     });
     await page.goto('https://desk.test/upgrade.html');
     await page.waitForSelector('#up-gates li');
-    assert.equal(await page.locator('#up-gates li').count(),3);
+    assert.equal(await page.locator('#up-gates li').count(),4);
     assert.match(await page.locator('#up-route').textContent(),/일반 심층 검토/);
     assert.equal(await page.locator('#up-plan-chip').textContent(),'예시 계획');
     assert.equal(await page.locator('#up-board tr').count(),5);
