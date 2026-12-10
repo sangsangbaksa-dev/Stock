@@ -1,283 +1,288 @@
-// STOCK → UPGRADED: 가운데에서 도는 Claude 엔진 주위로 리포 12개를 점 구름으로 배치하고
-// 하나씩 "설치"되는 과정을 연출한다. 외부 라이브러리·네트워크 요청 없이 캔버스 2D로 3D 투영한다.
-import {AGENT_UPGRADE_REPOS as REPOS,AGENT_UPGRADE_TABS as TABS,AGENT_UPGRADE_TRAITS as TRAITS,AGENT_TRADING_REPOS as TRADING} from './agent-upgrade-data.js';
+// 엔진 화면: 이번 회차에 엔진이 무엇을 하는지, 확대를 막는 장치의 상태, 비용 뺀 성적만 보여 준다.
+// 숫자는 전부 사용자가 불러온 두 파일에서 나온다.
+//  - 결과 파일(market-desk-result.json): 대시보드·상세항목과 같은 검증기를 거친다.
+//  - 검토 계획(npm run kr:agent-review 출력): 경로·후보 범위·급변 차단·3연속 손실 상태·단계.
+// 파일이 없으면 '예시'라고 밝힌 데이터만 쓰고, 확인하지 못한 항목은 통과로 표시하지 않는다.
+import {currentView,demoInput,kst,loadSaved,pct,plain,signedWon,tone,won} from './site-data.js';
+import {parseFlowImport} from './flow-observation.js';
+import {startShell,el} from './site-shell.js';
+import {krxCircuit} from './krx-circuit.js';
+import {krxPostEventLabel} from './krx-event-guard.js';
+import {krxReviewRoles} from './krx-review-roles.js';
+import {krxSymbol} from './krx-result.js';
 
-const STEP_MS=5200, HOLD_MS=4200;
-const ORANGE=[228,87,42], INK=[34,33,31], GREY=[150,146,140], PALE=[196,192,186];
-const fmtK=n=>n==null?'—':n>=1e6?(n/1e6).toFixed(3)+'M':(n/1e3).toFixed(1)+'K';
-const fmtInt=n=>Math.round(n).toLocaleString('en-US');
-const skipped=r=>r.status==='안 씀';
-const statusTag={'이번 추가':'이번에 붙임','기존 적용':'이미 있음','원리만':'원리만 차용','안 씀':'쓰지 않음'};
+export const planKey='market-desk:engine-plan';
+const slotMs=30*60*1000;
+const routes=new Set(['ordinary','urgent','hold','rules','status-only']);
+const scopes=new Set(['paper-increase-review','reduce-only']);
+const proofs=new Set(['pinned-pair','missing-pinned-pair']);
+const strikes=new Set(['not-provided','unreadable','no-data','normal','watch','safety']);
+const text=(v,n=300)=>typeof v==='string'?v.trim().slice(0,n):'';
+const int=(v,lo,hi)=>Number.isSafeInteger(v)&&v>=lo&&v<=hi?v:null;
+const iso=v=>typeof v==='string'&&Number.isFinite(Date.parse(v))?new Date(Date.parse(v)).toISOString():null;
 
-export function mulberry(seed){return()=>{seed|=0;seed=seed+0x6D2B79F5|0;let t=Math.imul(seed^seed>>>15,1|seed);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296;};}
+export const routeLabel={
+  ordinary:'일반 심층 검토',urgent:'긴급 독립 위험 검토',hold:'유지 · 검토 열지 않음',
+  rules:'규칙 관찰만',['status-only']:'상태 확인만',
+};
+export const scopeLabel={'paper-increase-review':'확대 검토 가능','reduce-only':'축소만'};
+const resultRoute={skip:'유지 관찰',debate:'일반 토론',urgent:'긴급 확인'};
 
-// 장면 데이터: 엔진(구), 엔진 궤도 고리, 리포 군집, 배경 먼지, 군집 내부 연결선.
-export function buildScene(repos,seed=154){
-  const rnd=mulberry(seed), gauss=()=>{let u=0,v=0;while(!u)u=rnd();while(!v)v=rnd();return Math.sqrt(-2*Math.log(u))*Math.cos(2*Math.PI*v);};
-  const engine=[], rings=[], clusters=[], dust=[], links=[];
-  const EN=640, ER=128;
-  for(let i=0;i<EN;i++){const y=1-2*(i+.5)/EN, r=Math.sqrt(1-y*y), a=i*2.399963;engine.push({x:Math.cos(a)*r*ER,y:y*ER,z:Math.sin(a)*r*ER,s:2.4+rnd()*2.8,hot:rnd()<.72});}
-  for(let k=0;k<3;k++){const tilt=[.35,-.55,1.1][k], R=ER*[1.45,1.75,2.1][k], pts=[];for(let i=0;i<90;i++){const a=i/90*Math.PI*2;pts.push({a,R,tilt,s:1.6+(i%9===0?2.4:0)});}rings.push(pts);}
-  const N=repos.length, shell=430;
-  repos.forEach((repo,i)=>{
-    const y=1-2*(i+.5)/N, r=Math.sqrt(1-y*y), a=i*2.399963+.6;
-    const cx=Math.cos(a)*r*shell*(1+rnd()*.25), cy=y*shell*.62, cz=Math.sin(a)*r*shell*(1+rnd()*.25);
-    const count=Math.round(70+(repo.starsPosted||0)/2200), sigma=30+Math.sqrt(repo.starsPosted||0)/12;
-    const pts=[];
-    for(let j=0;j<count;j++){const hub=j<6;const d=hub?.45:1;pts.push({x:cx+gauss()*sigma*d,y:cy+gauss()*sigma*.8*d,z:cz+gauss()*sigma*d,s:hub?8+rnd()*6:1.6+rnd()*rnd()*7,hub});}
-    const start=links.length;
-    for(let j=1;j<pts.length;j++){
-      let best=-1,bd=Infinity;
-      for(let t=0;t<4;t++){const k=Math.floor(rnd()*j);const p=pts[k],q=pts[j];const dd=(p.x-q.x)**2+(p.y-q.y)**2+(p.z-q.z)**2;if(dd<bd){bd=dd;best=k;}}
-      links.push([i,best,j]);if(rnd()<.35)links.push([i,Math.floor(rnd()*6),j]);
-    }
-    clusters.push({repo,center:{x:cx,y:cy,z:cz},pts,links:[start,links.length]});
-  });
-  for(let i=0;i<760;i++){const u=rnd(),v=rnd(),R=300+Math.cbrt(rnd())*620;const th=u*Math.PI*2,ph=Math.acos(2*v-1);dust.push({x:R*Math.sin(ph)*Math.cos(th),y:R*Math.cos(ph)*.7,z:R*Math.sin(ph)*Math.sin(th),s:1.2+rnd()*rnd()*6});}
-  const nodes=engine.length+rings.reduce((n,r)=>n+r.length,0)+clusters.reduce((n,c)=>n+c.pts.length,0)+dust.length;
-  return {engine,rings,clusters,dust,links,nodes,ER};
+// ── 검토 계획 읽기 ────────────────────────────────────────────
+function postEvent(v){
+  if(v==='clear'||v==='unknown')return {status:v};
+  if(v&&typeof v==='object'&&/^\d{8}$/.test(v.date??'')&&int(v.moveBps,-10000,10000)!==null&&Number.isFinite(v.volumeRatio)&&v.volumeRatio>=0)
+    return {status:'event',date:v.date,moveBps:v.moveBps,volumeRatio:v.volumeRatio};
+  return {status:'unknown'};
+}
+export function readEnginePlan(raw,{now=Date.now()}={}){
+  if(raw?.kind!=='krx-agent-review-plan'||raw.market!=='KRX'||raw.mode!=='paper-only'||raw.noLiveOrders!==true)
+    throw Error('kr:agent-review가 만든 한국장 검토 계획이 아니에요.');
+  if(!routes.has(raw.route))throw Error('검토 계획의 경로 값을 알 수 없어요.');
+  const preparedAt=iso(raw.preparedAt),checkedAt=iso(raw.checkedAt);
+  if(preparedAt&&Date.parse(preparedAt)>now+5*60000)throw Error('검토 계획의 작성 시각이 미래예요.');
+  const candidates=(Array.isArray(raw.candidates)?raw.candidates:[]).slice(0,20).flatMap(c=>
+    krxSymbol(c?.symbol)&&scopes.has(c.scope)?[{symbol:c.symbol,scope:c.scope,postEvent:postEvent(c.postEvent),
+      proof:proofs.has(c.paperChangeProof)?c.paperChangeProof:null}]:[]);
+  const s=raw.threeStrike;
+  const strike=s&&strikes.has(s.state)?{state:s.state,streak:int(s.streak,0,999),scored:int(s.scored,0,1e6),limit:int(s.limit,1,99)}:null;
+  const stages=(Array.isArray(raw.stages)?raw.stages:[]).slice(0,12).flatMap(r=>text(r?.label,60)?
+    [{name:text(r.name,60),label:text(r.label,60),model:text(r.model,20),effort:text(r.effort,20)}]:[]);
+  const alerts=raw.holdingAlerts;
+  return {
+    route:raw.route,reason:text(raw.reason)||null,preparedAt,checkedAt,
+    stale:checkedAt?now-Date.parse(checkedAt)>=slotMs:null,
+    checkedHoldings:int(raw.checkedHoldings,0,99),expectedHoldings:int(raw.expectedHoldings,0,99),
+    maxDebates:int(raw.maxDebates,0,5),candidates,strike,stages,
+    urgentStart:raw.requiresExplicitUrgentStart===true,
+    unverified:(Array.isArray(alerts?.unverified)?alerts.unverified:[]).filter(a=>krxSymbol(a?.symbol)).slice(0,10)
+      .map(a=>({symbol:a.symbol,reason:text(a.reason,160)})),
+  };
 }
 
-// 상태: 몇 번째 리포까지 끝났는지와 현재 진행률만 가진다.
-export function installState(elapsed,total){
-  const cycle=total*STEP_MS+HOLD_MS, t=elapsed%cycle;
-  if(t>=total*STEP_MS)return {done:total,current:-1,progress:1};
-  const current=Math.floor(t/STEP_MS);
-  return {done:current,current,progress:(t%STEP_MS)/STEP_MS};
+// 예시 데이터(대시보드와 같은 가상 5종목)에 맞춘 예시 계획. 결과 파일도 예시일 때만 쓴다.
+export function demoPlan(now=Date.now()){
+  const checkedAt=demoInput(now).checkedAt;
+  return readEnginePlan({version:1,kind:'krx-agent-review-plan',market:'KRX',mode:'paper-only',noLiveOrders:true,
+    route:'ordinary',reason:null,checkedAt,preparedAt:checkedAt,checkedHoldings:5,expectedHoldings:5,maxDebates:2,
+    candidates:[
+      {symbol:'000660',scope:'paper-increase-review',postEvent:'clear',paperChangeProof:'pinned-pair'},
+      {symbol:'035420',scope:'reduce-only',postEvent:{date:checkedAt.slice(0,10).replaceAll('-',''),moveBps:-640,volumeRatio:2.1},paperChangeProof:'pinned-pair'},
+      {symbol:'005380',scope:'reduce-only',postEvent:'clear',paperChangeProof:'missing-pinned-pair'},
+    ],
+    threeStrike:{state:'watch',streak:2,scored:9,limit:3},
+    stages:['triage','pro','con','evidence','risk','counter','judge','validate'].map(k=>krxReviewRoles[k]),
+  },{now:Date.parse(checkedAt)});
 }
 
-function sprite(rgb,size=64){
-  const c=document.createElement('canvas');c.width=c.height=size;const g=c.getContext('2d');
-  const h=size/2, gr=g.createRadialGradient(h*.7,h*.62,h*.08,h,h,h);
-  const lift=v=>Math.min(255,v+70), dim=v=>Math.max(0,v*.55);
-  gr.addColorStop(0,`rgb(${rgb.map(lift)})`);gr.addColorStop(.55,`rgb(${rgb})`);gr.addColorStop(1,`rgb(${rgb.map(dim)})`);
-  g.fillStyle=gr;g.beginPath();g.arc(h,h,h-.5,0,Math.PI*2);g.fill();return c;
+// ── 확대를 막는 장치 ─────────────────────────────────────────
+// state: ok(통과) · pause(보류) · stop(축소·유지만) · unknown(확인 못 함 → 통과 아님)
+export function engineGates({history,plan}){
+  const c=krxCircuit((history||[]).map(p=>({t:p.t,value:p.v})));
+  const circuit={key:'circuit',title:'낙폭 차단기',
+    rule:'고점 대비 −5% 쉬어 가기 · −10% 확대 중지 · 하루 −3% · 3거래일 연속 하락',
+    ...(c?{state:c.state==='halt'?'stop':c.state==='cooldown'?'pause':'ok',headline:c.headline,
+      figure:plain(c.drawdownPct,1)+'%',figureNote:'고점 대비',detail:c.detail}
+      :{state:'unknown',headline:'평가 기록 부족',figure:'—',figureNote:'고점 대비',detail:'공통 평가 시점이 두 번 이상 있어야 계산돼요.'})};
+
+  const s=plan?.strike;
+  const streakFig=s&&s.streak!==null?`${s.streak}/${s.limit??3}`:'—';
+  const strikeText={
+    none:['unknown','계획 파일 없음','검토 계획을 불러오면 kr:audit 성적으로 계산한 상태가 보여요.'],
+    'not-provided':['unknown','감사 결과 미제공','kr:agent-review 두 번째 인자로 kr:audit 결과를 주지 않아 연속 손실을 확인하지 않은 채 계획됐어요.'],
+    unreadable:['stop','감사 파일 읽기 실패','읽지 못한 기록은 깨끗한 기록으로 치지 않아 확대 토론을 열지 않아요.'],
+    'no-data':['ok','채점된 판단 없음','평가 기간이 끝난 판단이 아직 없어요. 성적이 없다는 뜻이지 잘했다는 뜻은 아니에요.'],
+    normal:['ok','정상',`채점 ${s?.scored??'—'}건, 마지막 연속 손실 ${s?.streak??'—'}건이에요.`],
+    watch:['pause','한 건 남음',`비용 차감 후 ${s?.streak}건 연속 손실이에요. 한 건 더 지면 확대 토론을 닫아요.`],
+    safety:['stop','안전 모드',`비용 차감 후 ${s?.streak}건 연속 손실이에요. 다음 채점이 0bp 이상일 때까지 확대 토론을 열지 않고 축소만 봐요.`],
+  }[s?.state??'none'];
+  const strike={key:'strike',title:'3연속 손실 안전 모드',rule:'kr:audit 채점 판단이 비용 차감 후 3건 연속 손실이면 확대 중지',
+    state:strikeText[0],headline:strikeText[1],figure:streakFig,figureNote:'연속 손실 / 기준',detail:strikeText[2]};
+
+  const cands=plan?.candidates||[];
+  const hit=cands.filter(x=>x.postEvent.status==='event'),unknown=cands.filter(x=>x.postEvent.status==='unknown');
+  const event={key:'event',title:'급변 5일 차단',rule:'최근 5거래일 ±4%·거래량 1.5배 또는 ±8% 하루가 있으면 그 종목은 확대 안 함',
+    figure:plan?`${hit.length+unknown.length}/${cands.length}`:'—',figureNote:'막힌 후보 / 후보',
+    ...(!plan?{state:'unknown',headline:'계획 파일 없음',detail:'후보별 일봉 판정은 검토 계획에 들어 있어요.'}
+      :!cands.length?{state:'ok',headline:'후보 없음',detail:'이번 회차에 검토할 후보가 없어요.'}
+      :hit.length||unknown.length?{state:'pause',headline:`${hit.length+unknown.length}종목 확대 차단`,
+        detail:[...hit.map(x=>`${x.symbol} ${krxPostEventLabel(x.postEvent)}`),...unknown.map(x=>`${x.symbol} 일봉 미확인`)].join(' · ')+'. 보유 중이면 축소만 검토해요.'}
+      :{state:'ok',headline:'급변 없음',detail:`후보 ${cands.length}종목 모두 최근 5거래일 급변이 없어요.`})};
+
+  const list=[circuit,strike,event];
+  const any=st=>[circuit,strike].some(g=>g.state===st);
+  const verdict=any('stop')?{state:'stop',headline:'축소·유지만',
+      detail:[circuit,strike].filter(g=>g.state==='stop').map(g=>g.title+' '+g.headline).join(' · ')+'. 새 편입과 확대는 하지 않아요.'}
+    :any('pause')?{state:'pause',headline:'확대 보류',
+      detail:[circuit,strike].filter(g=>g.state==='pause').map(g=>g.title+' '+g.headline).join(' · ')+'. 기존 보유 점검이 먼저예요.'}
+    :any('unknown')?{state:'unknown',headline:'확인 부족',
+      detail:[circuit,strike].filter(g=>g.state==='unknown').map(g=>g.title+' '+g.headline).join(' · ')+'. 확인 전에는 확대하지 않아요.'}
+    :{state:'open',headline:'검토 가능',detail:'가능할 뿐 승인은 아니에요. 위험 배심 동의, kr:approve-scale, 비용 검산을 모두 통과해야 모의 확대가 됩니다.'};
+  return {list,verdict};
 }
 
-function el(tag,cls,text){const n=document.createElement(tag);if(cls)n.className=cls;if(text!=null)n.textContent=text;return n;}
+// ── 종목별 판단 ──────────────────────────────────────────────
+const order={'paper-increase-review':0,'reduce-only':1};
+const routeOrder={urgent:2,debate:3,skip:4};
+export function symbolBoard(rows,plan){
+  const by=new Map();
+  for(const r of rows||[])by.set(r.symbol,{symbol:r.symbol,name:r.name||r.symbol,route:r.route,note:r.notes||'',
+    condition:r.conditions||'',stop:r.stop||null});
+  for(const c of plan?.candidates||[]){
+    const row=by.get(c.symbol)||{symbol:c.symbol,name:c.symbol,route:null,note:'',condition:'',stop:null};
+    by.set(c.symbol,{...row,scope:c.scope,postEvent:c.postEvent,proof:c.proof});
+  }
+  for(const u of plan?.unverified||[]){const row=by.get(u.symbol);if(row)row.unverified=u.reason||'보유 확인 안 됨';}
+  const list=[...by.values()].map(r=>({...r,next:nextStep(r,plan)}));
+  return list.sort((a,b)=>(order[a.scope]??routeOrder[a.route]??5)-(order[b.scope]??routeOrder[b.route]??5)||a.symbol.localeCompare(b.symbol));
+}
+function nextStep(r,plan){
+  if(r.stop)return {tone:'stop',text:r.stop};
+  if(r.unverified)return {tone:'stop',text:'보유 확인 안 됨 · 규칙 관찰만'};
+  if(r.scope&&r.proof==='missing-pinned-pair')return {tone:'stop',text:'공시 근거 없음 · 유지'};
+  if(r.scope==='paper-increase-review')return plan?.route==='urgent'?{tone:'go',text:'긴급 위험 검토'}:{tone:'go',text:'토론·배심 → 위험 배심 동의 + kr:approve-scale'};
+  if(r.scope==='reduce-only')return {tone:'warn',text:plan?.route==='urgent'?'긴급 위험 검토 · 축소만':'축소만 검토 · 비용 검산'};
+  if(r.route==='urgent')return {tone:'warn',text:'긴급 검토권 + kr:start 필요'};
+  if(r.route==='debate')return {tone:'warn',text:'검토 계획 확인 필요'};
+  return {tone:'idle',text:'유지'};
+}
 
-export function startUpgrade(doc=document,win=window){
-  const canvas=doc.getElementById('up-graph');if(!canvas)return;
-  const ctx=canvas.getContext('2d');
-  const scene=buildScene(REPOS);
-  const reduce=win.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-  // Blender로 렌더한 엔진(tools/blender/render_engine.py). 못 불러오면 점으로 그린 엔진을 그대로 쓴다.
-  const engineImg=new Image();let engineReady=false;
-  engineImg.decoding='async';engineImg.onload=()=>{engineReady=true;if(paused)draw(0);};
-  engineImg.src=new URL('./assets/engine-sprite.webp',import.meta.url).href;
-  const sprites={ink:sprite(INK),grey:sprite(GREY),pale:sprite(PALE),orange:sprite(ORANGE),ember:sprite([240,130,80])};
+// ── 남은 단계와 확인 ─────────────────────────────────────────
+export function remainingChecks(plan){
+  if(!plan||!['ordinary','urgent'].includes(plan.route))return [];
+  const out=['모델 부르기 직전 /usage 실제 수치 저장 (npm run kr:usage)',
+    plan.route==='urgent'?'긴급 검토권 claimed 확인 (npm run kr:claim-fable -- urgent)':'일반 검토권 claimed 확인 (npm run kr:claim-fable -- full)'];
+  if(plan.urgentStart)out.push('호출 직전 시작 기록 (npm run kr:start)');
+  if(plan.candidates.some(c=>c.scope==='paper-increase-review'&&c.proof!=='missing-pinned-pair'))out.push('모의 확대는 위험 배심 동의 + npm run kr:approve-scale');
+  out.push('kr:validate를 통과한 결과만 대시보드에 올리기');
+  return out;
+}
+
+// ── 화면 ────────────────────────────────────────────────────
+export function startEngine(doc=document,win=window){
   const $=id=>doc.getElementById(id);
-  const total=REPOS.length;
-  const adopted=REPOS.filter(r=>!skipped(r));
+  const set=(id,v)=>{const n=$(id);if(n)n.textContent=v;};
+  let shell=null;
 
-  // 정적 영역
-  $('up-total').textContent=String(total).padStart(2,'0');
-  $('up-meta').textContent=`SRC X 게시물 · ${total} REPOS · 2M+ STARS · ${fmtInt(scene.nodes)} NODES · ${fmtInt(scene.links.length)} LINKS`;
-  $('up-graph-meta').textContent=`GRAPH · ${fmtInt(scene.nodes)} RECORDS · ${fmtInt(scene.links.length)} LINKS`;
-  const seg=$('up-seg');REPOS.forEach(()=>seg.append(el('i')));
-
-  const tabs=$('up-tabs');
-  const tabButtons=TABS.map(tab=>{const b=el('button');b.type='button';b.dataset.tab=tab.id;b.title=tab.label;b.append(tab.id,' ',el('small'));
-    b.addEventListener('click',()=>jumpTo(REPOS.findIndex(r=>r.tab===tab.id)));tabs.append(b);return b;});
-  const add=el('a','up-add','> add');add.href='/agent-workbench.html';tabs.append(add);
-
-  const queue=$('up-queue');
-  const cells=REPOS.map((r,i)=>{const li=el('li');const b=el('button');b.type='button';
-    b.append(el('span','q-no',String(i+1).padStart(2,'0')),el('span','q-name',r.name),el('span','q-star',(skipped(r)?'skip · ':'★ ')+fmtK(r.starsPosted)),el('i','q-ring'));
-    b.setAttribute('aria-label',`${r.name}, ${statusTag[r.status]||r.status}. 이 리포로 이동`);
-    b.addEventListener('click',()=>jumpTo(i));li.append(b);if(skipped(r))li.classList.add('is-skip');queue.append(li);return li;});
-
-  const traits=$('up-traits');
-  TRAITS.forEach(t=>{const li=el('li');li.title=`${t.note}\n근거: ${t.evidence}`;
-    const bar=el('span','tr-bar');const stock=el('i','tr-stock');stock.style.width='0%';const now=el('i','tr-now');now.style.width=t.state==='on'?'100%':t.state==='partial'?'50%':'0%';
-    if(t.state==='partial')now.style.background='repeating-linear-gradient(135deg,#e4572a 0 4px,#f1a585 4px 7px)';
-    bar.append(stock,now);li.append(el('span',null,t.label),bar,el('b',null,t.state==='on'?'ON':t.state==='partial'?'일부':'OFF'));traits.append(li);});
-
-  const sorted=[...REPOS].map((r,i)=>({r,i})).sort((a,b)=>(b.r.starsPosted||0)-(a.r.starsPosted||0));
-  const max=sorted[0].r.starsPosted;
-  const bars=$('up-bars');
-  const barRows=new Map(sorted.map(({r,i})=>{const li=el('li');const track=el('span','b-track');const fill=el('i','b-fill');fill.style.width=(r.starsPosted/max*100)+'%';track.append(fill);
-    li.append(el('span',null,r.name),track,el('b',null,fmtK(r.starsPosted)));bars.append(li);return [i,li];}));
-  const sumAll=REPOS.reduce((n,r)=>n+(r.starsPosted||0),0);
-  $('up-bars-foot').textContent=`${fmtInt(sumAll)} total · ${total} repos · 글 표기 기준`;
-
-  const tick=$('up-ticker');
-  const tickItems=[...REPOS.map(r=>`${r.slug.toUpperCase()} ★${fmtK(r.starsPosted)}`),...TRADING.map(r=>`${r.slug.toUpperCase()} ${r.starsPosted?'★'+fmtK(r.starsPosted):''} · ${r.status}`)];
-  for(let k=0;k<2;k++)tickItems.forEach(t=>{const s=el('span');const [name,...rest]=t.split(' ');s.append(el('b',null,name),' '+rest.join(' '));tick.append(s);});
-
-  const labels=$('up-labels');
-  const labelEls=scene.clusters.map(c=>{const s=el('span',null,c.repo.name);labels.append(s);return s;});
-  const engineLabel=el('span','is-engine','CLAUDE ENGINE');labels.append(engineLabel);
-
-  // 터미널
-  const term=$('up-term');
-  const termLines=[];
-  const pushLine=(cls,text)=>{termLines.push([cls,text]);while(termLines.length>15)termLines.shift();};
-  const shortDesk=t=>{const s=t.split(/(?<=[.다요])\s/)[0];return s.length>58?s.slice(0,56)+'…':s;};
-  function resetTerm(){termLines.length=0;pushLine('t-cmd','claude   # stock');pushLine('t-no','<b>no</b> plan · no memory · no rules');}
-  function termFor(i){const r=REPOS[i];
-    if(skipped(r)){pushLine('t-cmd',`/skip ${r.slug}`);pushLine('t-skip',r.why);return;}
-    pushLine('t-cmd',`/install ${r.slug}`);
-    pushLine(r.status==='이번 추가'?'t-plan':'t-out',shortDesk(r.desk));
-    pushLine('t-ok',`${statusTag[r.status]} · ${r.tool||'tab '+r.tab.toLowerCase()}`);
+  function savedPlan(storage){
+    try{const t=storage?.getItem(planKey);return t?readEnginePlan(JSON.parse(t)):null;}
+    catch{try{storage?.removeItem(planKey);}catch{}return null;}
   }
-  function renderTerm(caret){term.replaceChildren(...termLines.map(([cls,text],k)=>{const li=el('li',cls);
-    if(cls==='t-no'){li.append(el('b',null,'no'),text.replace('<b>no</b>',''));}else li.textContent=text;
-    if(caret&&k===termLines.length-1)li.classList.add('t-caret');return li;}));}
+  function claim(raw,storage){
+    if(raw?.kind!=='krx-agent-review-plan')return false;
+    try{readEnginePlan(raw);}catch(e){return e.message;}
+    try{storage?.setItem(planKey,JSON.stringify(raw));}catch{return '브라우저가 탭 보관을 막아 계획을 저장하지 못했어요.';}
+    shell?.refresh();return true;
+  }
+  $('up-plan-forget').addEventListener('click',()=>{try{shell?.storage?.removeItem(planKey);}catch{}shell?.refresh();});
 
-  // 시간·상태
-  let paused=!!reduce, clock=reduce?STEP_MS*4.4:0, last=performance.now(), shown=-2, fps=60, fpsAcc=0, fpsN=0;
-  let yaw=.4, pitch=-.24, dragYaw=0, dragPitch=0, cam={x:0,y:0,z:0}, dist=980;
-  function jumpTo(i){if(i<0)return;clock=i*STEP_MS+STEP_MS*.02;shown=-2;draw(0);}
-  const pause=$('up-pause');
-  const setPaused=v=>{paused=v;pause.setAttribute('aria-pressed',String(v));pause.textContent=v?'재생':'일시정지';};
-  setPaused(paused);
-  pause.addEventListener('click',()=>setPaused(!paused));
+  function render(view,source,storage){
+    const saved=savedPlan(storage);
+    const plan=saved||(source==='demo'?demoPlan():null);
+    const planSource=saved?'file':plan?'demo':'none';
+    const chip=$('up-plan-chip');chip.dataset.source=planSource;
+    chip.textContent=planSource==='file'?'계획 · '+(saved.checkedAt?kst(saved.checkedAt):'시각 없음')+(saved.stale?' · 지남':''):planSource==='demo'?'예시 계획':'계획 없음';
+    $('up-plan-forget').hidden=planSource!=='file';
 
-  // 끌어서 돌리기
-  let drag=null;
-  canvas.addEventListener('pointerdown',e=>{drag={x:e.clientX,y:e.clientY,yaw:dragYaw,pitch:dragPitch};canvas.setPointerCapture(e.pointerId);});
-  canvas.addEventListener('pointermove',e=>{if(!drag)return;dragYaw=drag.yaw+(e.clientX-drag.x)*.005;dragPitch=Math.max(-.9,Math.min(.9,drag.pitch+(e.clientY-drag.y)*.004));if(paused)draw(0);});
-  const end=()=>{drag=null;};canvas.addEventListener('pointerup',end);canvas.addEventListener('pointercancel',end);
+    // 결과 파일의 종목 경로(대시보드와 같은 파일, 같은 검증기)
+    let rows=[];
+    try{const raw=source==='demo'?demoInput():loadSaved(storage);rows=raw?parseFlowImport(raw).record.rows:[];}catch{rows=[];}
 
-  let W=0,H=0,dpr=1;
-  function resize(){const r=canvas.getBoundingClientRect();dpr=Math.min(2,win.devicePixelRatio||1);W=r.width;H=r.height;canvas.width=Math.round(W*dpr);canvas.height=Math.round(H*dpr);if(paused)draw(0);}
-  win.addEventListener('resize',resize);
+    // 첫 줄: 경로와 확대 판정
+    if(plan){
+      set('up-route',routeLabel[plan.route]+(plan.route==='ordinary'&&plan.candidates.length?` · 후보 ${plan.candidates.length}종목`:plan.route==='urgent'?' · 1종목':''));
+      set('up-reason',plan.reason||(plan.route==='ordinary'?`공시 근거까지 갖춘 토론은 최대 ${plan.maxDebates??0}종목이에요.`:plan.route==='urgent'?'일반 토론·배심 없이 독립 위험 검토 한 번만 거쳐요.':''));
+      const bits=[];
+      if(plan.checkedAt)bits.push('점검 '+kst(plan.checkedAt)+' KST');
+      if(plan.preparedAt)bits.push('계획 '+kst(plan.preparedAt)+' KST');
+      if(plan.checkedHoldings!==null)bits.push(`보유 확인 ${plan.checkedHoldings}/${plan.expectedHoldings??'—'}`);
+      if(plan.stale)bits.push('30분 지난 계획 · 새 점검 전까지 참고만');
+      if(!plan.checkedAt)bits.push('작성 시각이 없는 옛 계획');
+      if(planSource==='file'&&source==='file'&&plan.checkedAt&&view.checkedAt&&plan.checkedAt!==view.checkedAt)bits.push('결과 파일과 점검 시각이 달라요');
+      set('up-meta',bits.join(' · '));
+    }else{
+      set('up-route','검토 계획 없음');
+      set('up-reason','터미널에서 npm run kr:agent-review -- 점검.json 감사.json > 계획.json 으로 만든 파일을 불러오면 이번 회차 경로가 보여요.');
+      set('up-meta',view.checkedAt?'결과 파일 점검 '+kst(view.checkedAt)+' KST':'');
+    }
+    const {list,verdict}=engineGates({history:view.history,plan});
+    $('up-verdict').dataset.state=verdict.state;
+    set('up-verdict-head',verdict.headline);set('up-verdict-detail',verdict.detail);
 
-  function updateUi(st){
-    const key=st.current+':'+st.done;
-    const {current,done}=st;
-    $('up-step').textContent=String(current<0?total:current+1).padStart(2,'0');
-    const doneSet=new Set(REPOS.map((_,i)=>i).filter(i=>i<done));
-    const installedStars=REPOS.reduce((n,r,i)=>n+(doneSet.has(i)&&!skipped(r)?r.starsPosted||0:0),0)+(current>=0&&!skipped(REPOS[current])?(REPOS[current].starsPosted||0)*st.progress:0);
-    $('up-stars').textContent=fmtK(installedStars);
-    $('up-stars-total').textContent=fmtInt(installedStars);
-    const pct=current<0?100:Math.round(st.progress*100);
-    const r=REPOS[current]||null;
-    $('up-progress-text').textContent=r?`${r.name} :: ${r.tab.toLowerCase()} → ${(r.tool||'desk').replace(/^\//,'')} } ${pct}%\\#`:`all ${total} processed · ${adopted.length} adopted · ${total-adopted.length} skipped`;
-    $('up-progress-time').textContent=((clock%STEP_MS)/1000).toFixed(2)+'s';
-    if(key===shown)return;
-    shown=key;
-    [...seg.children].forEach((s,i)=>{s.className=i===current?'is-now':i<done?'':'is-wait';});
-    cells.forEach((li,i)=>{li.classList.toggle('is-done',i<done);li.classList.toggle('is-now',i===current);});
-    barRows.forEach((li,i)=>{li.classList.toggle('is-done',i<done&&!skipped(REPOS[i]));li.classList.toggle('is-now',i===current);});
-    $('up-queue-count').textContent=`${Math.min(done+(current>=0?1:0),total)} / ${total}`;
-    $('up-term-count').textContent=`${REPOS.slice(0,done).filter(x=>!skipped(x)).length}/${total} plugins`;
-    tabButtons.forEach(b=>{const inTab=REPOS.map((x,i)=>[x,i]).filter(([x])=>x.tab===b.dataset.tab);
-      b.querySelector('small').textContent=`${inTab.filter(([,i])=>i<done).length}/${inTab.length}`;
-      b.setAttribute('aria-current',String(!!r&&r.tab===b.dataset.tab));});
-    resetTerm();for(let i=0;i<done;i++)termFor(i);if(current>=0)termFor(current);else pushLine('t-cmd','every 9am: kr:check');renderTerm(true);
-    const call=$('up-callout');call.replaceChildren();
-    const show=r||REPOS[total-1];
-    const h=el('h3');h.append(el('span',null,show.name),el('b',null,show.starsPosted?'★ '+fmtK(show.starsPosted):''));
-    const dl=el('dl');
-    const row=(k,v)=>{dl.append(el('dt',null,k));const dd=el('dd');if(typeof v==='string')dd.textContent=v;else dd.append(v);dl.append(dd);};
-    row('WHAT IT DOES',show.what);row('MARKET DESK',show.desk);
-    const src=el('span','up-src');const a=el('a',null,show.slug);a.href=show.url;a.rel='noopener noreferrer';a.target='_blank';
-    src.append(a,el('span','up-status',statusTag[show.status]||show.status));
-    if(show.tool){const t=el('a',null,'화면 열기 →');t.href=show.tool;src.append(t);}
-    row('SOURCE · '+show.license,src);
-    call.append(h,dl);
+    const gates=$('up-gates');gates.replaceChildren();
+    for(const g of list){
+      const li=el('li','up-gate');li.dataset.state=g.state;
+      const head=el('div','up-gate-head');head.append(el('h3',null,g.title),el('span','up-pill',{ok:'통과',pause:'보류',stop:'차단',unknown:'미확인'}[g.state]));
+      const fig=el('p','up-gate-fig');fig.append(el('b',null,g.figure),el('small',null,g.figureNote));
+      li.append(head,el('p','up-gate-headline',g.headline),fig,el('p','up-gate-detail',g.detail),el('p','up-gate-rule',g.rule));
+      gates.append(li);
+    }
+
+    // 종목별 판단
+    const board=symbolBoard(rows,plan),body=$('up-board');body.replaceChildren();
+    set('up-board-count',String(board.length));
+    for(const r of board){
+      const tr=el('tr');if(r.scope)tr.dataset.candidate='';
+      const name=el('th');name.scope='row';const a=el('a',null,r.name);a.href='/detail.html?code='+encodeURIComponent(r.symbol);name.append(a,el('small',null,r.symbol));
+      const scope=el('td');scope.append(r.scope?el('span','up-tag',scopeLabel[r.scope]):'—');if(r.scope)scope.firstChild.dataset.scope=r.scope;
+      const ev=el('td','c-event',r.postEvent?r.postEvent.status==='event'?krxPostEventLabel(r.postEvent):r.postEvent.status==='clear'?'없음':'미확인':'—');
+      if(r.postEvent)ev.dataset.state=r.postEvent.status;
+      const next=el('td');const n=el('span','up-next',r.next.text);n.dataset.tone=r.next.tone;next.append(n);
+      const why=el('td','c-why');
+      if(r.note)why.append(el('span',null,r.note));
+      if(r.condition&&r.condition!==r.note)why.append(el('small',null,'뒤집는 조건: '+r.condition));
+      if(r.unverified)why.append(el('small',null,r.unverified));
+      if(!why.childNodes.length)why.textContent='—';
+      tr.append(name,el('td',null,resultRoute[r.route]||'—'),scope,ev,next,why);
+      body.append(tr);
+    }
+    if(!board.length){const tr=el('tr');const td=el('td','up-empty','결과 파일이나 검토 계획을 불러오면 종목이 보여요.');td.colSpan=6;tr.append(td);body.append(tr);}
+
+    // 남은 단계
+    const steps=$('up-steps');steps.replaceChildren();
+    for(const [i,s] of (plan?.stages||[]).entries()){
+      const li=el('li');li.append(el('b',null,String(i+1).padStart(2,'0')),el('span',null,s.label),el('small',null,s.model==='local'?'로컬 검산':[s.model,s.effort].filter(Boolean).join(' · ')));
+      steps.append(li);
+    }
+    steps.hidden=!plan?.stages.length;
+    const checks=$('up-checks');checks.replaceChildren();
+    for(const c of remainingChecks(plan))checks.append(el('li',null,c));
+    checks.hidden=!checks.childNodes.length;
+    set('up-steps-note',!plan?'검토 계획을 불러오면 이번 회차에 거칠 역할과 남은 확인이 보여요.'
+      :!plan.stages.length?'이번 회차는 모델 검토 단계를 열지 않아요. 로컬 규칙 관찰만 남습니다.'
+      :'계획은 허가가 아니에요. 실행 여부는 이 파일로 확인되지 않고, 단계마다 사용량이 빠듯하면 유지로 끝납니다.');
+
+    // 비용 뺀 성적
+    const v=view.valued;
+    set('p-ai',v?signedWon(view.pnl):'—');$('p-ai').dataset.tone=tone(view.pnl);
+    set('p-ai-sub',v?pct(view.returnPct)+' · 원금 '+won(view.capital):'평가 불가');
+    set('p-base',v?signedWon(view.baseline.pnl):'—');$('p-base').dataset.tone=tone(view.baseline.pnl);
+    set('p-base-sub',v?pct(view.baseline.returnPct)+' · 처음 비중 유지':'평가 불가');
+    set('p-delta',v?signedWon(view.aiDelta):'—');$('p-delta').dataset.tone=tone(view.aiDelta);
+    set('p-delta-sub',v?`AI 판단 ${view.appliedRounds??0}회 반영`:'평가 불가');
+    set('p-cost',won(view.costs.total));
+    set('p-dd',view.drawdown===null?'—':pct(-Math.abs(view.drawdown)));
+    const n=view.appliedRounds??0;
+    set('up-perf-verdict',!v?'평가 시점이 맞지 않아 비교하지 않았어요.'
+      :!Number.isFinite(view.aiDelta)?'비교할 단순 보유 기록이 없어요.'
+      :(view.aiDelta>0?`AI 판단이 단순 보유보다 ${won(view.aiDelta)} 앞서요.`:view.aiDelta<0?`AI 판단이 단순 보유보다 ${won(-view.aiDelta)} 뒤져요. 안 바꿨으면 더 나았어요.`:'단순 보유와 같아요.')
+        +(n<20?` 반영한 판단이 ${n}회뿐이라 실력인지 우연인지 아직 가릴 수 없어요.`:''));
   }
 
-  function project(p){
-    // 카메라 기준 회전 후 원근 투영
-    const x=p.x-cam.x,y=p.y-cam.y,z=p.z-cam.z;
-    const cy=Math.cos(yaw),sy=Math.sin(yaw),cp=Math.cos(pitch),sp=Math.sin(pitch);
-    const x1=x*cy-z*sy,z1=x*sy+z*cy;
-    const y2=y*cp-z1*sp,z2=y*sp+z1*cp+dist;
-    const f=Math.min(W,H)*1.05/z2;
-    return {sx:W/2+x1*f,sy:H/2+y2*f,z:z2,f};
-  }
-
-  const buf=[];
-  function draw(dt){
-    if(!W)return;
-    const st=installState(clock,total);
-    const t=clock/1000;
-    // 카메라: 천천히 돌면서 활성 군집 쪽으로 조금 끌려간다
-    yaw=.4+t*.045+dragYaw;pitch=-.22+Math.sin(t*.13)*.06+dragPitch;
-    const target=st.current>=0?scene.clusters[st.current].center:{x:0,y:0,z:0};
-    const k=Math.min(1,dt*1.6);
-    cam.x+=(target.x*.08-cam.x)*(dt?k:1);cam.y+=(target.y*.08-cam.y)*(dt?k:1);cam.z+=(target.z*.08-cam.z)*(dt?k:1);
-    dist=W<700?1320:1120;
-    $('up-angle').textContent=`AZ ${((yaw*180/Math.PI)%360+360).toFixed(1)}° · Z ${Math.round(dist)}`;
-
-    ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,W,H);
-    buf.length=0;
-    const spin=t*.55;
-    // 엔진 구: 자체 축으로 회전
-    const cs=Math.cos(spin),ss=Math.sin(spin);
-    if(!engineReady)for(const p of scene.engine){const q={x:p.x*cs-p.z*ss,y:p.y,z:p.x*ss+p.z*cs};const pr=project(q);buf.push([pr,p.s,p.hot?(Math.sin(t*2.4+p.y*.05)>-.3?'orange':'ember'):'ink',1]);}
-    if(!engineReady)scene.rings.forEach((ring,ri)=>{const rs=t*(ri%2?-.8:.6);const ct=Math.cos(ring[0].tilt),st2=Math.sin(ring[0].tilt);
-      for(const d of ring){const a=d.a+rs;const x=Math.cos(a)*d.R,z0=Math.sin(a)*d.R;const q={x,y:z0*st2,z:z0*ct};buf.push([project(q),d.s,d.s>2?'orange':'grey',.85]);}});
-    scene.clusters.forEach((c,i)=>{const kind=i===st.current?'active':i<st.done?'done':'wait';
-      c.pts.forEach((p,j)=>{const pr=project(p);let col=kind==='done'?'ink':kind==='wait'?'pale':(j%3===0||p.hub?'orange':'ink');if(kind==='active'&&j/c.pts.length>st.progress)col=j%2?'grey':'pale';buf.push([pr,p.s,col,1]);});});
-    for(const p of scene.dust)buf.push([project(p),p.s,'grey',.55]);
-    buf.sort((a,b)=>b[0].z-a[0].z);
-
-    // 연결선: 끝난 군집은 옅게, 진행 중 군집은 주황
-    ctx.lineWidth=.6;
-    scene.clusters.forEach((c,i)=>{if(i>st.current&&i>=st.done)return;const active=i===st.current;
-      ctx.strokeStyle=active?'rgba(228,87,42,.35)':'rgba(40,38,35,.09)';ctx.beginPath();
-      const [a,b]=c.links;const lim=active?a+Math.floor((b-a)*st.progress):b;
-      for(let n=a;n<lim;n++){const [,u,v]=scene.links[n];const p=project(c.pts[u]),q=project(c.pts[v]);ctx.moveTo(p.sx,p.sy);ctx.lineTo(q.sx,q.sy);}ctx.stroke();});
-    // 엔진에서 군집으로 가는 선
-    const o=project({x:0,y:0,z:0});
-    scene.clusters.forEach((c,i)=>{if(i>=st.done&&i!==st.current)return;const p=project(c.center);
-      ctx.strokeStyle=i===st.current?'rgba(228,87,42,.85)':'rgba(40,38,35,.16)';ctx.lineWidth=i===st.current?1.1:.6;ctx.beginPath();ctx.moveTo(o.sx,o.sy);ctx.lineTo(p.sx,p.sy);ctx.stroke();});
-
-    // 엔진 코어 빛
-    const coreR=scene.ER*o.f;
-    const glow=ctx.createRadialGradient(o.sx,o.sy,0,o.sx,o.sy,coreR*1.9);
-    glow.addColorStop(0,'rgba(255,170,120,.55)');glow.addColorStop(.35,'rgba(228,87,42,.18)');glow.addColorStop(1,'rgba(228,87,42,0)');
-    ctx.fillStyle=glow;ctx.beginPath();ctx.arc(o.sx,o.sy,coreR*1.9,0,Math.PI*2);ctx.fill();
-
-    // 엔진 궤도 고리: 점 사이를 얇은 주황 선으로 이어 회전하는 기관처럼 보이게 한다
-    if(!engineReady)scene.rings.forEach((ring,ri)=>{const rs=t*(ri%2?-.8:.6);const ct=Math.cos(ring[0].tilt),st2=Math.sin(ring[0].tilt);
-      ctx.strokeStyle=`rgba(228,87,42,${.22+ri*.06})`;ctx.lineWidth=ri===1?1.2:.8;ctx.beginPath();
-      ring.forEach((d,n)=>{const a=d.a+rs;const x=Math.cos(a)*d.R,z0=Math.sin(a)*d.R;const pr=project({x,y:z0*st2,z:z0*ct});n?ctx.lineTo(pr.sx,pr.sy):ctx.moveTo(pr.sx,pr.sy);});
-      ctx.closePath();ctx.stroke();});
-    let engineDrawn=false;
-    const drawEngine=()=>{engineDrawn=true;if(!engineReady)return;const size=coreR*2.45,n=Math.floor(t*.55/(Math.PI*2)*24)%24,fw=engineImg.naturalWidth/6;
-      ctx.globalAlpha=1;ctx.drawImage(engineImg,(n%6)*fw,Math.floor(n/6)*fw,fw,fw,o.sx-size,o.sy-size,size*2,size*2);};
-    for(const [pr,s,col,alpha] of buf){if(pr.z<120)continue;if(!engineDrawn&&pr.z<o.z)drawEngine();const r=Math.min(11,Math.max(.6,s*pr.f));const fog=Math.max(.25,Math.min(1,1.55-pr.z/1700));
-      ctx.globalAlpha=alpha*fog;ctx.drawImage(sprites[col],pr.sx-r,pr.sy-r,r*2,r*2);}
-    if(!engineDrawn)drawEngine();
-    ctx.globalAlpha=1;
-
-    // 엔진 중심의 회전하는 별 모양(8갈래): 렌더 이미지가 없을 때만
-    if(!engineReady){ctx.save();ctx.translate(o.sx,o.sy);ctx.rotate(t*.9);ctx.fillStyle='#e4572a';
-    const R=coreR*.34;for(let n=0;n<8;n++){ctx.rotate(Math.PI/4);ctx.beginPath();ctx.moveTo(0,-R*.12);ctx.quadraticCurveTo(R*.16,-R*.55,0,-R*(n%2?.78:1));ctx.quadraticCurveTo(-R*.16,-R*.55,0,-R*.12);ctx.fill();}
-    ctx.beginPath();ctx.arc(0,0,R*.16,0,Math.PI*2);ctx.fill();ctx.restore();}
-
-    // 활성 군집 표시: 가로 기준선, 원, 모서리 괄호
-    if(st.current>=0){const p=project(scene.clusters[st.current].center);const rr=Math.max(46,150*p.f);
-      ctx.strokeStyle='rgba(22,22,22,.55)';ctx.lineWidth=.8;ctx.beginPath();ctx.moveTo(0,p.sy);ctx.lineTo(W,p.sy);ctx.stroke();
-      ctx.strokeStyle='rgba(22,22,22,.28)';ctx.beginPath();ctx.arc(p.sx,p.sy,rr*1.25,0,Math.PI*2);ctx.stroke();
-      ctx.strokeStyle='rgba(22,22,22,.45)';const b=rr*.9,l=14;ctx.beginPath();
-      for(const [dx,dy] of [[-1,-1],[1,-1],[1,1],[-1,1]]){ctx.moveTo(p.sx+dx*b,p.sy+dy*b+(-dy)*l);ctx.lineTo(p.sx+dx*b,p.sy+dy*b);ctx.lineTo(p.sx+dx*b+(-dx)*l,p.sy+dy*b);}ctx.stroke();
-      ctx.fillStyle='#161616';ctx.beginPath();ctx.arc(p.sx,p.sy,3,0,Math.PI*2);ctx.fill();}
-
-    // 라벨
-    scene.clusters.forEach((c,i)=>{const s=labelEls[i];const p=project(c.center);const active=i===st.current;
-      const show=active||i<st.done||i===st.current+1;s.style.opacity=show?'1':'0';s.className=active?'is-active':'';
-      s.textContent=active?`${c.repo.name} / ${skipped(c.repo)?'SKIPPING':'INSTALLING'}`:c.repo.name;
-      s.style.left=p.sx+'px';s.style.top=p.sy+'px';});
-    engineLabel.style.left=o.sx+'px';engineLabel.style.top=(o.sy-coreR*(engineReady?2.35:1.5))+'px';
-    updateUi(st);
-  }
-
-  function frame(now){
-    const dt=Math.min(.1,(now-last)/1000);last=now;
-    if(!paused){clock+=dt*1000;draw(dt);
-      fpsAcc+=dt;fpsN++;if(fpsAcc>.5){fps=Math.round(fpsN/fpsAcc);fpsAcc=0;fpsN=0;$('up-fps').textContent=fps+'FPS';}
-      const ms=clock/1000;$('up-clock').textContent=`${String(Math.floor(ms/60)).padStart(2,'0')}:${(ms%60).toFixed(2).padStart(5,'0')}`;
-      $('up-term-stat').textContent=`nodes ${fmtInt(scene.nodes)} · links ${fmtInt(scene.links.length)} · ${fps}fps`;}
-    win.requestAnimationFrame(frame);
-  }
-  resize();draw(0);
-  win.requestAnimationFrame(frame);
+  shell=startShell(doc,win,render,{claim});
+  spinEngine($('up-engine'),win);
 }
 
-if(typeof document!=='undefined'&&typeof window!=='undefined')startUpgrade(document,window);
+// tools/blender/render_engine.py로 렌더한 엔진(6×4 스프라이트). 장식이라 작게, 느리게 돈다.
+function spinEngine(canvas,win){
+  const g=canvas?.getContext('2d');if(!g)return;
+  const img=new Image(),still=win.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  img.onload=()=>{const fw=img.naturalWidth/6;let last=-1;
+    const tick=now=>{const n=still?0:Math.floor(now/1000*.4/(Math.PI*2)*24)%24;
+      if(n!==last){last=n;g.clearRect(0,0,canvas.width,canvas.height);g.drawImage(img,(n%6)*fw,Math.floor(n/6)*fw,fw,fw,0,0,canvas.width,canvas.height);}
+      if(!still)win.requestAnimationFrame(tick);};
+    win.requestAnimationFrame(tick);};
+  img.src=new URL('./assets/engine-sprite.webp',import.meta.url).href;
+}
+
+if(typeof document!=='undefined'&&typeof window!=='undefined'&&document.getElementById('up-engine'))startEngine(document,window);
