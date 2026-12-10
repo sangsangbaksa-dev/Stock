@@ -19,12 +19,17 @@ export async function inspectCanonical(fetcher=globalThis.fetch,publicDir=source
     let expected;
     try{expected=await readFile(join(publicDir,file));}catch{return {path,status:'local-missing'};}
     try{
-      const response=await fetcher(origin+path,{cache:'no-store',redirect:'error',signal:AbortSignal.timeout(10000)});
-      // 401 = Vercel 로그인 보호(Deployment Protection)가 운영 주소까지 덮고 있는 상태.
+      const response=await fetcher(origin+path,{cache:'no-store',redirect:'manual',signal:AbortSignal.timeout(10000)});
+      // Vercel 로그인 보호(Deployment Protection)가 운영 주소를 덮으면 401이나 vercel.com 로그인으로 보내는 3xx가 온다.
       if(response.status===401) return {path,status:'protected',httpStatus:401};
+      if(response.status>=300&&response.status<400){
+        let host='';try{host=new URL(response.headers.get('location')||'',origin+path).hostname;}catch{}
+        if(host==='vercel.com'||host.endsWith('.vercel.com'))return {path,status:'protected',httpStatus:response.status};
+        return {path,status:'redirect',httpStatus:response.status};
+      }
       if(!response.ok) return {path,status:'http-error',httpStatus:response.status};
       return {path,status:expected.equals(Buffer.from(await response.arrayBuffer()))?'match':'mismatch'};
-    }catch{return {path,status:'unreachable'};}
+    }catch(error){return {path,status:'unreachable',reason:String(error?.cause?.code||error?.name||'error').slice(0,40)};}
   };
   const checks=await Promise.all(canonicalFiles.map(check));
   return {ready:checks.every(row=>row.status==='match'),protected:checks.every(row=>row.status==='protected'),checks};
@@ -77,7 +82,7 @@ async function moveWhenServed(output){
       return;
     }
     const off=report.checks.filter(row=>row.status!=='match');
-    console.log(`Waiting for the verified Vercel release… ${off.length} not matching: `+off.slice(0,6).map(row=>row.path+' '+row.status+(row.httpStatus?' '+row.httpStatus:'')).join(', '));
+    console.log(`Waiting for the verified Vercel release… ${off.length} not matching: `+off.slice(0,6).map(row=>row.path+' '+row.status+(row.httpStatus?' '+row.httpStatus:'')+(row.reason?' '+row.reason:'')).join(', '));
     if(attempt===7)throw Error('The checked source is not served by Vercel. The existing Pages site was not changed.');
     await sleep(30000);
   }
