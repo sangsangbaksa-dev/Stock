@@ -142,7 +142,7 @@ export function portfolioView(state,body,{now=Date.now(),demo=false}={}){
 }
 
 // ── 탭 보관 ─────────────────────────────────────────────────
-// 대시보드 ↔ 상세항목 ↔ 엔진 화면을 오가도 같은 탭에서는 기록을 유지한다(sessionStorage).
+// 대시보드 ↔ 상세항목 ↔ 엔진 화면을 오가도 같은 탭에서는 기록을 유지한다(탭 보관소).
 // 탭을 닫으면 사라지고 다른 탭과 공유하지 않는다. 서버로는 아무것도 보내지 않는다.
 export function loadSaved(storage){
   try{const text=storage?.getItem(storageKey);return text?JSON.parse(text):null;}catch{return null;}

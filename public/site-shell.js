@@ -3,7 +3,8 @@ import {currentView,forget,kst,readSiteFile,save} from './site-data.js';
 
 const maxBytes=4*1024*1024;
 
-export function startShell(doc,win,render){
+// claim(raw): 이 화면만 따로 읽는 파일(엔진 화면의 검토 계획 등)이면 true를 돌려 결과 파일 검사를 건너뛴다.
+export function startShell(doc,win,render,{claim=null}={}){
   const $=id=>doc.getElementById(id);
   const input=$('site-file'),reset=$('site-reset'),chip=$('site-chip'),note=$('site-note');
   const storage=(()=>{try{return win.sessionStorage;}catch{return null;}})();
@@ -18,13 +19,14 @@ export function startShell(doc,win,render){
     else if(!view.valued)say('공통 평가 시점이 맞지 않아 평가액과 수익은 비워 뒀어요. 보유 수량과 체결 기록은 그대로 보여 드립니다.','error');
     else if(view.historical)say('마지막 평가 '+kst(view.valuationAt)+' KST 기준이에요. 이 탭에만 보관되고 탭을 닫으면 사라집니다.');
     else say('');
-    render(view,source);
+    render(view,source,storage);
   }
   async function take(file){
     if(!file)return;
     if(file.size>maxBytes)return say('4MB 이하의 결과 파일을 골라 주세요.','error');
     let raw;
     try{raw=JSON.parse(await file.text());}catch{return say('JSON 파일이 아니거나 읽을 수 없어요.','error');}
+    if(claim){const taken=claim(raw,storage);if(taken){if(typeof taken==='string')say(taken,'error');return;}}
     try{readSiteFile(raw);}catch(error){return say(error?.message?.length<120?error.message:'한국장 결과 파일의 형식과 점검 시각을 확인해 주세요.','error');}
     if(!save(storage,raw))say('브라우저가 탭 보관을 막아서 이 화면에서만 보여 드려요.','error');
     show();
@@ -36,7 +38,7 @@ export function startShell(doc,win,render){
   doc.addEventListener('drop',e=>{if(!e.dataTransfer?.files?.length)return;e.preventDefault();delete doc.body.dataset.drop;take(e.dataTransfer.files[0]);});
   win.addEventListener('storage',show);
   show();
-  return {refresh:show};
+  return {refresh:show,storage};
 }
 
 export function el(tag,cls,text){const n=document.createElement(tag);if(cls)n.className=cls;if(text!=null)n.textContent=text;return n;}

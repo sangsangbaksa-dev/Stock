@@ -21,6 +21,7 @@ const assets=[
   ...['overview','search','records','research','agents','office','guide'].map(name=>`assets/icons/${name}.webp`),'assets/icons/clawd.webp',
   'research-evidence.js','krx-ticker-window-coverage.js','krx-quant-stats.js','krx-factor-check.js','research-quant.js','research-quant.css','agents.html','agents.css','agents.js','agents-state.js','agents-scene.js','agents-map.js',
   'upgrade.html','upgrade.css','upgrade.js','agent-upgrade-data.js','assets/engine-sprite.webp','site.css',
+  'site-shell.js','site-data.js','krx-event-guard.js',
 ];
 const base='/Stock/',prod='https://stock-market-desk-phi.vercel.app/';
 const status='GitHub Pages 미러 · 정적 읽기 전용';
@@ -94,6 +95,10 @@ function transform(file,value){
     value=between(value,"  win.addEventListener?.('storage',event=>{","  dayFilter?.addEventListener('change',render);",'');
     value=unique(value,'파일 기록을 이 브라우저에 불러왔습니다. PC 실시간 상태는 확인하지 않습니다.',
       '파일 기록을 이 탭에만 불러왔습니다. 새로고침하거나 탭을 닫으면 사라집니다.');
+  }else if(file==='site-shell.js'){
+    // Pages project paths share an origin: keep loaded files in this page's memory only.
+    value=unique(value,'try{return win.sessionStorage;}catch{return null;}',
+      'const m=new Map();return {getItem:k=>m.get(k)??null,setItem:(k,v)=>{m.set(k,v);},removeItem:k=>{m.delete(k);}};');
   }else if(file==='universe.js'){
     value=between(value,'  async function load() {','  retry.onclick=',
       "  async function load() {\n    state='unavailable'; search.disabled=true; retry.hidden=true;\n    status.textContent='정적 미러에서는 종목 조회를 하지 않습니다. 아래 공식 자료를 이용하세요.';\n    drawScope();show();count.textContent='검증된 종목 목록을 불러오지 않았습니다.';\n  }");
