@@ -81,7 +81,7 @@ export function demoPlan(now=Date.now()){
 export function engineGates({history,plan,audit=null}){
   const c=krxCircuit((history||[]).map(p=>({t:p.t,value:p.v})));
   const circuit={key:'circuit',title:'낙폭 차단기',
-    rule:'고점 대비 −5% 쉬어 가기 · −10% 확대 중지 · 하루 −3% · 3거래일 연속 하락',
+    rule:'하루 −3% · 3거래일 연속 하락이면 쉬어 가기 · 고점 대비 낙폭은 표시만(검산상 멈추면 손해)',
     ...(c?{state:c.state==='halt'?'stop':c.state==='cooldown'?'pause':'ok',headline:c.headline,
       figure:plain(c.drawdownPct,1)+'%',figureNote:'고점 대비',detail:c.detail}
       :{state:'unknown',headline:'평가 기록 부족',figure:'—',figureNote:'고점 대비',detail:'공통 평가 시점이 두 번 이상 있어야 계산돼요.'})};
