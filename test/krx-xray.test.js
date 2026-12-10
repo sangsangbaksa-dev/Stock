@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {portfolioXray} from '../public/krx-xray.js';
-import {krxCircuit} from '../public/krx-circuit.js';
+import {circuitRules,krxCircuit} from '../public/krx-circuit.js';
 
 const fill=(symbol,side,units,price,extra={})=>({symbol,side,units,price,gross:units*price,fee:Math.ceil(units*price*8/10000),
   tax:side==='sell'?Math.ceil(units*price*15/10000):0,slippage:units*10,at:'2026-12-01T00:00:00.000Z',...extra});
@@ -66,7 +66,7 @@ test('X-ray stays empty without a valued account and calm when everything has ro
 
 const day=(d,value,hour='06:30')=>({t:`2026-12-${d}T${hour}:00.000Z`,value});
 
-test('circuit breaker stays normal, cools down, then halts as losses deepen',()=>{
+test('circuit breaker stays normal, cools down, and halts only when a drawdown rule is configured',()=>{
   assert.equal(krxCircuit([day('01',100)]),null);
   const calm=krxCircuit([day('01',100),day('02',101),day('03',100.5)]);
   assert.equal(calm.state,'normal');
@@ -77,10 +77,21 @@ test('circuit breaker stays normal, cools down, then halts as losses deepen',()=
   assert.match(streak.detail,/3거래일 연속 하락/);
   const oneDay=krxCircuit([day('01',100),day('02',96.5)]);
   assert.equal(oneDay.state,'cooldown');
-  const halt=krxCircuit([day('01',100),day('02',110),day('03',98)]);
+  const halt=krxCircuit([day('01',100),day('02',110),day('03',98)],{...circuitRules,haltDrawdownPct:10,cooldownDrawdownPct:5});
   assert.equal(halt.state,'halt');
   assert.ok(halt.drawdownPct<-10);
   assert.match(halt.detail,/축소·유지만/);
+});
+
+test('default circuit shows a deep drawdown without a lasting halt (replay: lasting halts cost return)',()=>{
+  // 고점 110에서 98까지 내려간 뒤 이틀 반등: 낙폭 -9% 근처지만 하루 하락·연속 하락이 아니면 정상
+  const view=krxCircuit([day('01',100),day('02',110),day('03',90),day('04',95),day('07',98)]);
+  assert.ok(view.drawdownPct<-10);
+  assert.equal(view.state,'normal');
+  assert.equal(view.toHalt,null);
+  assert.match(view.detail,/낙폭만으로는 멈추지 않고/);
+  assert.equal(circuitRules.haltDrawdownPct,null);
+  assert.equal(circuitRules.dayLossPct,3);
 });
 
 test('circuit breaker ignores weekend marks for the day count',()=>{

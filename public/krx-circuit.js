@@ -2,14 +2,19 @@
 // X에서 공유되던 Claude 트레이딩 스킬 묶음의 Drawdown Circuit Breaker 발상을 모의 장부에 맞췄다.
 // 평가 기록만 보고 정상 / 쉬어 가기 / 확대 중지 셋 중 하나를 고른다.
 // 손실이 커질 때 신규 편입·확대를 멈추고 축소·유지만 검토하게 하는 운용 습관 규칙이다.
-// 기준 숫자는 수익을 검증한 값이 아니고, 화면 안내일 뿐 비중 변경을 막거나 만들지 않는다.
-
+// 화면 안내일 뿐 비중 변경을 막거나 만들지 않는다.
+//
+// 2013~2026 KRX 재현(docs/krx-season-edge.md 3절): 고점 대비 -5%·-10% 아래에 있는 동안 계속 확대를 멈추면
+// 시총 상위 50·200 바스켓이 연 0.6~1.0%p 덜 벌었고 최대낙폭은 1~2%p만 줄었다. 새 종목만 막아도 0.5%p 손해였다.
+// 하루 -3%나 3거래일 연속 하락 뒤 며칠만 쉬는 것은 수익 차이가 없었다(+0.2%p, 유의하지 않음).
+// 그래서 고점 대비 낙폭은 표시만 하고, 짧은 쉬어 가기만 남긴다. 낙폭 기준을 다시 쓰려면 숫자를 넣으면 된다.
 export const circuitRules=Object.freeze({
-  haltDrawdownPct:10,      // 고점 대비 -10% 이하면 확대 중지
-  cooldownDrawdownPct:5,   // 고점 대비 -5% 이하면 쉬어 가기
+  haltDrawdownPct:null,    // 지속형 확대 중지는 쓰지 않음(검산상 손해)
+  cooldownDrawdownPct:null,// 지속형 쉬어 가기도 쓰지 않음
   dayLossPct:3,            // 마지막 거래일 하루 -3% 이하면 쉬어 가기
   losingStreak:3,          // 3거래일 연속 하락이면 쉬어 가기
 });
+const on=n=>Number.isFinite(n)&&n>0;
 
 const kstDay=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Seoul',year:'numeric',month:'2-digit',day:'2-digit'});
 const valid=point=>point&&Number.isFinite(Date.parse(point.t))&&Number.isFinite(point.value)&&point.value>0;
@@ -37,11 +42,11 @@ export function krxCircuit(history,rules=circuitRules) {
 
   const reasons=[];
   let state='normal';
-  if (drawdownPct<=-rules.haltDrawdownPct) {
+  if (on(rules.haltDrawdownPct)&&drawdownPct<=-rules.haltDrawdownPct) {
     state='halt';
     reasons.push(`고점 대비 ${drawdownPct.toFixed(1)}%로 -${rules.haltDrawdownPct}% 선을 넘었어요`);
   } else {
-    if (drawdownPct<=-rules.cooldownDrawdownPct) reasons.push(`고점 대비 ${drawdownPct.toFixed(1)}%`);
+    if (on(rules.cooldownDrawdownPct)&&drawdownPct<=-rules.cooldownDrawdownPct) reasons.push(`고점 대비 ${drawdownPct.toFixed(1)}%`);
     if (lastDayPct!==null&&lastDayPct<=-rules.dayLossPct) reasons.push(`마지막 거래일 ${lastDayPct.toFixed(1)}%`);
     if (streak>=rules.losingStreak) reasons.push(`${streak}거래일 연속 하락`);
     if (reasons.length) state='cooldown';
@@ -49,7 +54,7 @@ export function krxCircuit(history,rules=circuitRules) {
   const headline=state==='halt'?'확대 중지':state==='cooldown'?'쉬어 가기':'정상';
   const detail=state==='halt'?reasons[0]+'. 회복 전까지 새 편입·확대는 하지 않고 축소·유지만 검토해요.':
     state==='cooldown'?reasons.join(' · ')+'. 다음 거래일까지 확대는 미루고 기존 보유 점검이 먼저예요.':
-    `고점 대비 ${drawdownPct.toFixed(1)}% · 연속 하락 ${streak}일. 평소 규칙대로 검토해요.`;
+    `고점 대비 ${drawdownPct.toFixed(1)}% · 연속 하락 ${streak}일. 낙폭만으로는 멈추지 않고 평소 규칙대로 검토해요.`;
   return {state,headline,detail,drawdownPct,lastDayPct,streak,peakAt,at:last.t,
-    toHalt:drawdownPct>-rules.haltDrawdownPct?drawdownPct+rules.haltDrawdownPct:0};
+    toHalt:!on(rules.haltDrawdownPct)?null:drawdownPct>-rules.haltDrawdownPct?drawdownPct+rules.haltDrawdownPct:0};
 }

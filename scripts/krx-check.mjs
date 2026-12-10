@@ -17,6 +17,7 @@ import {krxCoverage} from '../lib/krx-coverage.js';
 import {buildSearchUniverse} from '../lib/krx-market-catalog.js';
 import {hasKrxFeedAccess} from '../lib/krx-feed-access.js';
 import {readKrxOperatingCalendar} from '../lib/krx-market-calendar.js';
+import {krxCapRanks,krxSeasonPacket} from '../public/krx-season.js';
 import {acquireKrxScanLock,acquireKrxUsageLock} from '../lib/krx-scan-lock.js';
 import {loadKrxDilutionStates,loadKrxDilutionWatch,saveKrxShareSnapshot} from '../lib/krx-share-history.js';
 import {krxPortfolioBaseline,planKrxPortfolio,validKrxPositions} from '../public/krx-sweep.js';
@@ -158,6 +159,9 @@ async function scan() {
     // 공시 기록이 빈 날은 희석 차단이 볼 수 없는 날이다. 화면과 계획에 범위를 그대로 보여 준다.
     packet.dilutionWatch=await loadKrxDilutionWatch(root,timing.day).catch(()=>({status:'unknown'}));
     packet.marketCapEok=Object.fromEntries(coverage.map(({symbol,marketCapEok})=>[symbol,Number.isFinite(marketCapEok)?marketCapEok:null]));
+    // 연말 배당락 뒤 소형주 반등 창(docs/krx-season-edge.md). 창 밖이면 남기지 않는다. 검토 맥락일 뿐 승인이 아니다.
+    const season=krxSeasonPacket(timing.day,{closed:calendar,ranks:krxCapRanks(listings),symbols:coverage.map(({symbol})=>symbol)});
+    if (season) packet.season=season;
     packet.paperBasket=paperBasket(packet);
     if (packet.paperBasket.holdings.length) packet.paperReplaySnapshot={
       observedAt:new Date().toISOString(),universeAsOf:universeCapturedAt,

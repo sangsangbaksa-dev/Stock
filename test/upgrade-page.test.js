@@ -41,8 +41,8 @@ test('drawdown, three-strike and post-event gates never count missing evidence a
   assert.equal(engineGates({history:flat,plan:readEnginePlan(plan({threeStrike:{state:'not-provided'}}),{now})}).verdict.state,'unknown');
   assert.equal(engineGates({history:[],plan:readEnginePlan(plan(),{now})}).list[0].state,'unknown');
 
-  // −11%면 확대 중지, 3연속 손실이면 안전 모드
-  assert.equal(engineGates({history:history([100,95,92,89]),plan:null}).verdict.state,'stop');
+  // −11% 낙폭만으로는 멈추지 않지만(검산상 손해, docs/krx-season-edge.md 3절) 연속 하락이라 쉬어 가기, 3연속 손실이면 안전 모드
+  assert.equal(engineGates({history:history([100,95,92,89]),plan:null}).verdict.state,'pause');
   const safety=engineGates({history:flat,plan:readEnginePlan(plan({threeStrike:{state:'safety',streak:3,scored:7,limit:3}}),{now})});
   assert.equal(safety.list[1].state,'stop');assert.equal(safety.verdict.headline,'축소·유지만');
   assert.equal(engineGates({history:flat,plan:readEnginePlan(plan({threeStrike:{state:'unreadable'}}),{now})}).verdict.state,'stop');
