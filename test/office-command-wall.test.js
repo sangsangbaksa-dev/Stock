@@ -22,7 +22,7 @@ test('the old office URL is rewritten before filesystem and the standalone wall 
   assert.match(html,/<script type="module" src="\.\/office-command-wall\.js"/);
   assert.doesNotMatch(html,/office\.js|office-scene|office-blender|office-makehuman/);
   assert.match(html,/id="office-command-wall"/);
-  for(const name of ['index','landing','agents','research','edge-lab','guide']){
+  for(const name of ['index','landing','research','edge-lab','guide']){
     const source=await read('public/'+name+'.html');
     assert.match(source,/href="\/office\.html">사장실 관제/);
     assert.doesNotMatch(source,/view=stack|>3D 사무실/);

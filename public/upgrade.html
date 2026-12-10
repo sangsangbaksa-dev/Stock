@@ -25,7 +25,7 @@
     <span class="site-chip" id="site-chip" data-source="demo" role="status">예시 데이터</span>
     <span class="site-chip" id="up-plan-chip" data-source="none">계획 없음</span>
     <input class="site-file" id="site-file" type="file" accept=".json,application/json">
-    <label class="site-btn" for="site-file">결과·계획 파일 불러오기</label>
+    <label class="site-btn" for="site-file" title="결과(market-desk-result.json) · 검토 계획(kr:agent-review) · 감사(kr:audit) · 관측 기록 파일">파일 불러오기</label>
     <button class="site-btn is-ghost" id="site-reset" type="button" hidden>예시로 보기</button>
     <button class="site-btn is-ghost" id="up-plan-forget" type="button" hidden>계획 지우기</button>
   </div>
@@ -55,7 +55,7 @@
   <section class="up-card" aria-labelledby="up-board-title">
     <header class="up-card-head"><div><h2 id="up-board-title">종목별 판단 <b id="up-board-count">0</b></h2><p>결과 파일의 경로·사유와 검토 계획의 범위를 종목별로 합쳤어요. 검토 후보가 위에 옵니다.</p></div></header>
     <div class="up-table-wrap">
-      <table class="up-table">
+      <table class="up-table up-board-table">
         <thead><tr><th scope="col">종목</th><th scope="col">엔진 경로</th><th scope="col">검토 범위</th><th scope="col">급변 5일</th><th scope="col">다음 할 일</th><th scope="col" class="c-why">사유 · 뒤집는 조건</th></tr></thead>
         <tbody id="up-board"></tbody>
       </table>
@@ -63,12 +63,6 @@
   </section>
 
   <div class="up-split">
-    <section class="up-card" aria-labelledby="up-steps-title">
-      <header class="up-card-head"><div><h2 id="up-steps-title">남은 단계와 확인</h2><p id="up-steps-note">계획은 허가가 아니에요. 실행 여부는 이 파일로 확인되지 않습니다.</p></div></header>
-      <ol class="up-steps" id="up-steps"></ol>
-      <ul class="up-checks" id="up-checks"></ul>
-    </section>
-
     <section class="up-card" aria-labelledby="up-perf-title">
       <header class="up-card-head"><div><h2 id="up-perf-title">비용 뺀 성적</h2><p>AI 판단을 반영한 계좌와 처음 비중을 그대로 둔 계좌를 같은 비용으로 비교해요.</p></div></header>
       <dl class="up-perf">
@@ -80,13 +74,53 @@
       </dl>
       <p class="up-perf-verdict" id="up-perf-verdict"></p>
     </section>
+
+    <section class="up-card" id="memory" aria-labelledby="mem-title">
+      <header class="up-card-head up-card-head-row"><div><h2 id="mem-title">판단 기억</h2><p>지난 판단을 평가 기간이 끝난 뒤 비용 빼고 채점한 기록이에요. 3건 연속 손실이면 안전 모드로 확대를 닫아요.</p></div>
+        <div class="up-card-tools"><span class="site-chip" id="mem-chip" data-source="none">감사 파일 없음</span><button class="site-btn is-ghost" id="mem-demo" type="button">예시 보기</button><button class="site-btn is-ghost" id="mem-forget" type="button" hidden>지우기</button></div></header>
+      <div class="up-card-body" id="mem-out"></div>
+    </section>
   </div>
+
+  <section class="up-card" id="flow" aria-labelledby="up-flow-title">
+    <header class="up-card-head up-card-head-row"><div><h2 id="up-flow-title">검토 흐름</h2><p>총괄 → 선별 → 찬반 토론 → 배심 3명 → 최종 → 로컬 검산. 긴급은 일반 토론·배심을 건너뛰고 독립 위험 한 번만 거쳐요. 계획은 허가가 아니고, 단계마다 사용량이 빠듯하면 유지로 끝나요.</p></div>
+      <div class="up-card-tools"><button class="site-btn is-ghost" id="up-live-forget" type="button" hidden>관측 기록 지우기</button></div></header>
+    <ol class="up-flow" id="up-flow"></ol>
+    <p class="up-flow-detail" id="up-flow-detail" role="status"></p>
+    <div class="up-flow-foot">
+      <ul class="up-checks" id="up-checks"></ul>
+      <div class="up-live" id="up-live"></div>
+    </div>
+  </section>
+
+  <section class="up-card" id="preflight" aria-labelledby="pf-title">
+    <header class="up-card-head up-card-head-row"><div><h2 id="pf-title">출고 전 점검</h2><p>결과 파일을 대시보드에 올리기 전에 운용 규칙과 같은 검산 함수로 먼저 봐요. 주문·계좌·키처럼 모의 결과에 있으면 안 되는 필드는 여기서 막아요. 이 표시가 kr:validate를 대신하진 않아요.</p></div>
+      <div class="up-card-tools"><button class="site-btn is-ghost" type="button" data-pf-demo="pass">통과 예시</button><button class="site-btn is-ghost" type="button" data-pf-demo="fail">막히는 예시</button></div></header>
+    <div class="up-card-body" id="pf-out"></div>
+  </section>
+
+  <details class="up-card up-spec" id="spec">
+    <summary><h2>전략 명세서</h2><span>돌려 보기 전에 무엇을 언제 어떻게 판정할지 먼저 적어요. 예상 이점이 비용과 안전 여유를 못 넘으면 여기서 탈락이에요.</span></summary>
+    <form id="spec-form" class="up-spec-form" novalidate>
+      <label>전략 이름<input name="name" maxlength="60" required placeholder="예: 거래량 급증 다음 날 기관 순매수"></label>
+      <label class="wide">가설<textarea name="hypothesis" maxlength="400" rows="2" required placeholder="무엇이 왜 비용보다 더 벌 거라고 보는지"></textarea></label>
+      <label>대상<input name="universe" maxlength="120" required placeholder="예: 연결된 국내 상장주 중 유동성 상위"></label>
+      <label>진입 조건<input name="entry" maxlength="160" required placeholder="예: 다음 거래일 시가"></label>
+      <label>평가 기간 (거래일)<input name="horizon" type="number" inputmode="numeric" min="1" max="20" step="1" required value="5"></label>
+      <label>왕복 비용 (bp)<input name="cost" type="number" inputmode="numeric" min="1" max="1000" step="1" required placeholder="costs.json 값"></label>
+      <label>예상 이점 (bp)<input name="edge" type="number" inputmode="numeric" min="-10000" max="10000" step="1" required placeholder="보수적으로"></label>
+      <label>함께 보는 변형 수<input name="variants" type="number" inputmode="numeric" min="1" max="500" step="1" required value="1"></label>
+      <label class="wide">이점 추정 근거<textarea name="basis" maxlength="600" rows="2" required placeholder="원자료, 관측 시각, 계산식, 비용 가정"></textarea></label>
+      <label class="wide">폐기 조건<input name="kill" maxlength="200" required placeholder="예: 평가 구간 비용 차감 후 평균이 0 이하"></label>
+    </form>
+    <div class="up-spec-verdict" id="spec-verdict" role="status" aria-live="polite"></div>
+    <div class="up-spec-actions"><button class="site-btn is-ghost" id="spec-demo" type="button">예시 채우기</button><button class="site-btn" id="spec-download" type="button" disabled>명세 JSON 받기</button></div>
+  </details>
 </main>
 <footer class="site-foot">
   <span>원화 모의 운용 · 실제 주문을 내지 않습니다</span>
   <span>파일은 이 탭에만 보관하고 서버로 보내지 않습니다</span>
   <span class="site-foot-sep"></span>
-  <a href="/agent-workbench.html">에이전트 작업대</a>
   <a href="/?view=overview">이전 운영 화면</a>
 </footer>
 </body>

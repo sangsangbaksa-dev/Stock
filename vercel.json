@@ -37,6 +37,16 @@
       "dest": "/home.html"
     },
     {
+      "src": "^/agents(?:\\.html)?/?$",
+      "status": 308,
+      "headers": {"Location": "/upgrade.html#flow"}
+    },
+    {
+      "src": "^/agent-workbench(?:\\.html)?/?$",
+      "status": 308,
+      "headers": {"Location": "/upgrade.html#preflight"}
+    },
+    {
       "src": "^/office(?:\\.html)?/?$",
       "dest": "/command-center.html"
     },
