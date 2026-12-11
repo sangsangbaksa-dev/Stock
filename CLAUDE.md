@@ -28,7 +28,7 @@ Node.js 24에서 `npm run kr:universe`로 연결된 국내 상장주 목록, 총
 
 ## 일반 회차의 거래비용과 사후 평가
 
-일반 심층 검토권과 사용량 여유가 있을 때만 토론 후보 선별에 `debate-triage` 에이전트(Opus, High)를 한 번 실행한다. `kr:claim-fable` 응답의 `screening` 요약만 전달하고, 거래량 근거를 포함한 전체 검증 후보에서 0~5종목을 고른다. 만료 시각이 지났거나 사용량 여유가 없으면 선별을 생략한다. 증거·위험·반론 배심은 Opus High, 찬반 토론과 긴급 독립 심층 검토는 Fable 5.2 High를 쓴다. 모델 지정은 하위 세션마다 역할 설정을 따른다. 각 심층 호출 전에 실제 /usage를 읽고 여유가 불명확하면 유지한다. 예약 관찰에는 Fable을 쓰지 않는다. screening의 scope를 토론·배심에도 전달한다. observation-only 또는 미확인은 유지, reduce-only는 기존 보유 축소만 검토, paper-increase-review는 확대를 검토할 수 있을 뿐 승인되지 않은 상태다. 최신 kr:budget의 fableStage.allowed가 true이고 변경 근거가 남았을 때만 최종 Fable을 한 번 부른다. Fable의 별도 한도 때문에 일반 자동 관찰이나 긴급 Opus를 중지하지 않는다.
+일반 심층 검토권과 사용량 여유가 있을 때만 토론 후보 선별에 `debate-triage` 에이전트(Opus, High)를 한 번 실행한다. `kr:claim-fable` 응답의 `screening` 요약만 전달하고, 거래량 근거를 포함한 전체 검증 후보에서 0~5종목을 고른다. 만료 시각이 지났거나 사용량 여유가 없으면 선별을 생략한다. 증거·위험·반론 배심은 Opus High, 찬반 토론과 긴급 독립 심층 검토는 Fable 5.2 High를 쓴다. 선별 뒤 토론 후보가 남고 Fable 허가가 있으면 `krx-midterm-analyst`(Fable 5.2 High)를 한 번 불러 뉴스·공시와 검산된 전략 기록으로 중기 의견을 받는다. 이 의견은 표가 아니며 scope를 넓히거나 확대를 승인하지 못한다. 모델 지정은 하위 세션마다 역할 설정을 따른다. 각 심층 호출 전에 실제 /usage를 읽고 여유가 불명확하면 유지한다. 예약 관찰에는 Fable을 쓰지 않는다. screening의 scope를 토론·배심에도 전달한다. observation-only 또는 미확인은 유지, reduce-only는 기존 보유 축소만 검토, paper-increase-review는 확대를 검토할 수 있을 뿐 승인되지 않은 상태다. 최신 kr:budget의 fableStage.allowed가 true이고 변경 근거가 남았을 때만 최종 Fable을 한 번 부른다. Fable의 별도 한도 때문에 일반 자동 관찰이나 긴급 Opus를 중지하지 않는다.
 
 거래대금 순위는 조사 순서에만 사용한다. 직전 판단 이후 새 근거가 없거나 기존 보유를 유지하는 편이 유리하면 선별에서 끝낸다. 한 기사나 공시의 재인용은 같은 근거다. 일반 토론과 배심은 아래 검산을 통과할 수 있는 후보에만 사용한다.
 

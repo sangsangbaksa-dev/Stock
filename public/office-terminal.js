@@ -2,7 +2,7 @@ import {eventLabels,officeRole,statusLabels} from './office-state.js';
 
 const stages=Object.freeze([
   ['watch','관찰팀',['session','scheduled-normal','scheduled-urgent']],
-  ['research','리서치팀',['krx-review-coordinator','debate-triage']],
+  ['research','리서치팀',['krx-review-coordinator','debate-triage','krx-midterm-analyst']],
   ['debate','일반 토론팀',['krx-debate-pro','krx-debate-con']],
   ['risk','위험 검토팀',['evidence-juror','risk-juror','countercase-juror','krx-urgent-risk']],
   ['portfolio','모의 판단·복기·보고',['final-judge','closing-reporter']],

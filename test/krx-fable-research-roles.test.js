@@ -36,3 +36,23 @@ test('research station shows only allowlisted hook metadata, never raw prompt co
   const received=readOfficeSnapshot({version:1,mode:'live',source:'claude-code-hooks',events});
   assert.deepEqual(received.events,events.map(({prompt,order,...safe})=>safe));
 });
+
+test('midterm Fable opinion sits in the ordinary flow but never votes or reaches urgent reviews',async()=>{
+  const role=krxReviewRoles.midterm;
+  const config=read('.claude/agents/'+role.name+'.md').split('---')[1];
+  assert.equal(role.name,'krx-midterm-analyst');
+  assert.equal(role.model,'Fable');
+  assert.match(config,/^model: claude-fable-5-2$/m);
+  assert.match(config,/^effort: high$/m);
+  assert.match(config,/^maxTurns: 1$/m);
+  assert.match(config,/^tools: TodoWrite$/m);
+  const coordinator=read('.claude/agents/krx-review-coordinator.md');
+  assert.ok(coordinator.match(/^tools: Agent\(([^)]+)\)/m)[1].split(', ').includes(role.name));
+  assert.ok(read('public/market-desk-guide.md').includes(role.name));
+  assert.ok(krxReviewTeamGroups.find(g=>g.label.startsWith('일반 심층')).roles.includes(role));
+  assert.equal(stationById.get(role.name).model,'Fable');
+  const {juryRoles}=await import('../public/trade-case.js');
+  assert.ok(!juryRoles.includes('중기'));
+  const {FLOW}=await import('../public/engine-tools.js');
+  assert.ok(FLOW.find(c=>c.stage==='선별').ids.includes(role.name));
+});

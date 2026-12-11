@@ -17,7 +17,7 @@ export const replayKey='market-desk:engine-replay';
 export const FLOW=Object.freeze([
   {stage:'입력',ids:['session','scheduled-normal','scheduled-urgent']},
   {stage:'총괄',ids:['krx-review-coordinator']},
-  {stage:'선별',ids:['debate-triage']},
+  {stage:'선별',ids:['debate-triage','krx-midterm-analyst']},
   {stage:'토론',ids:['krx-debate-pro','krx-debate-con']},
   {stage:'배심',ids:['evidence-juror','risk-juror','countercase-juror']},
   {stage:'긴급',ids:['krx-urgent-risk']},

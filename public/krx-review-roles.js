@@ -2,6 +2,7 @@ const role=(name,label,model,effort,task)=>Object.freeze({name,label,model,effor
 export const krxReviewRoles=Object.freeze({
   coordinator:role('krx-review-coordinator','심층 검토 총괄','Sonnet','low','확인한 보유 전체와 로컬 운용 명령을 대조하고, 적격 검토권과 역할을 연결합니다.'),
   triage:role('debate-triage','일반 토론 선별','Opus','high','검토권에 담긴 보유 전체와 후보를 확인하고 일반 토론 대상을 0~5개로 줄입니다.'),
+  midterm:role('krx-midterm-analyst','중기 매매 의견','Fable','high','선별된 종목의 뉴스·공시와 검산된 전략 기록으로 수 주~수 개월 의견을 냅니다. 표가 아니며 미검증 의견으로 확대를 승인하지 않습니다.'),
   pro:role('krx-debate-pro','변경안 찬성','Fable','high','동일 시점의 확인된 자료로 변경안의 근거, 비용과 무효화 조건을 작성합니다.'),
   con:role('krx-debate-con','반대 토론 · 유지안','Fable','high','별도 세션에서 유지안의 가장 강한 반론과 다른 설명을 검토합니다.'),
   evidence:role('evidence-juror','증거 배심','Opus','high','출처, 관측 시점, 재현 가능성을 판단합니다. 같은 원출처를 독립 근거로 중복 계산하지 않습니다.'),
@@ -22,7 +23,7 @@ const planned=[
     role('scheduled-urgent','긴급 자동 관찰','Opus',null,'적격 긴급 신호 최대 한 종목의 위험만 관찰합니다. 같은 신호를 일반으로 보내지 않습니다.'),
     role('scheduled-rules','로컬 규칙 대체','local','deterministic','권한이나 예산이 없을 때는 유효한 로컬 원본이 있는 범위에서만 규칙으로 관찰합니다.'),
   ]},
-  {label:'일반 심층 · 토론과 배심',tone:'#8fcaec',roles:['coordinator','triage','pro','con','evidence','risk','counter'].map(k=>krxReviewRoles[k])},
+  {label:'일반 심층 · 토론과 배심',tone:'#8fcaec',roles:['coordinator','triage','midterm','pro','con','evidence','risk','counter'].map(k=>krxReviewRoles[k])},
   {label:'긴급 · 판정과 검산',tone:'#d3b7f1',roles:['emergency','judge','validate'].map(k=>krxReviewRoles[k])},
   {label:'선택 · 페이블 연구와 보고',tone:'#b9b5e2',roles:['scenario','news','outcome','strategy','report'].map(k=>krxReviewRoles[k])},
 ];
