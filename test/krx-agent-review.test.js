@@ -29,7 +29,7 @@ test('coordinator planning is not a claim, model run, or trading decision',()=>{
   assert.equal(result.claimReserved,false);
   assert.equal(result.noLiveOrders,true);
   assert.deepEqual(result.stages.map(s=>s.name),
-    ['debate-triage','krx-debate-pro','krx-debate-con','evidence-juror','risk-juror','countercase-juror','final-judge','kr:validate']);
+    ['debate-triage','krx-midterm-analyst','krx-debate-pro','krx-debate-con','evidence-juror','risk-juror','countercase-juror','final-judge','kr:validate']);
   assert.equal(result.optionalAfterValidation.name,'closing-reporter');
   assert.equal(result.optionalStrategyAfterValidation.name,'krx-strategy-analyst');
   assert.equal(result.optionalStrategyAfterValidation.model,'Fable');
