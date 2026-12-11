@@ -42,7 +42,8 @@
     "kr:flow-events": "node scripts/krx-flow-events.mjs",
     "kr:news-study": "node scripts/krx-news-study.mjs",
     "kr:alpha-decay": "node scripts/krx-alpha-decay.mjs",
-    "kr:edge-lab": "node scripts/krx-edge-lab.mjs"
+    "kr:edge-lab": "node scripts/krx-edge-lab.mjs",
+    "kr:season": "node scripts/krx-season.mjs"
   },
   "dependencies": {
     "@simplewebauthn/server": "13.3.3",

@@ -94,3 +94,62 @@ export function krxSeasonTag(packet,symbol) {
   if (!s||!Array.isArray(s.smallCaps)||!s.smallCaps.includes(symbol)) return null;
   return {phase:s.phase,exDate:s.exDate,exitDate:s.exitDate};
 }
+
+// 창을 실제 모의 계좌로 옮길 때의 종목 수. 2012~2025년 무작위 바구니 2,000번씩(비용 포함, 10거래일):
+// 10종목은 하위 5%가 14년 중 8년 손실, 30종목은 6년, 50종목은 3년(급변 종목 제외 시 30종목도 3년).
+// 고르는 규칙은 어느 것도 무작위보다 낫지 않아(t<2.5) 순서는 정해진 씨앗의 무작위로 둔다.
+// 전일 거래대금(기준가×전일 거래량) 4억 이상으로 적격을 거르면 20일 중앙값 기준과 평균 차이 20bp 이내였다.
+export const KRX_SEASON_PLAN=Object.freeze({
+  minCount:30,defaultCount:50,reserve:20,minTurnoverKrw:4e8,
+  // 50종목 하위 5%의 최악 해(2015) −245bp, 하위 5% 평균 +164bp, 전체 동일가중 평균 +420bp.
+  evidence:Object.freeze({p5WorstBps:-245,p5MeanBps:164,p5LossYears:'3/14',allMeanBps:420,
+    doc:'docs/krx-season-edge.md',script:'tools/research/krx-edge-2026-12b/exdiv_size.py'}),
+});
+
+// 32비트 FNV-1a. 같은 배당락일이면 누구 PC에서나 같은 순서가 나온다.
+function fnv(text) {
+  let h=0x811c9dc5;
+  for (const ch of text) { h^=ch.codePointAt(0); h=Math.imul(h,0x01000193)>>>0; }
+  return h;
+}
+
+// 상장주 목록(kr:universe)으로 연말 창 모의 바구니를 만든다. 주문이 아니라 계획표다.
+// amountKrw: 이 창에 쓸 원화(현금 20% 이상을 남긴 범위 안에서 운영자가 정함). 레버리지·신용은 쓰지 않는다.
+export function krxSeasonPlan(listings,{year,closed=[],amountKrw,count=KRX_SEASON_PLAN.defaultCount}={}) {
+  const window=krxYearEndWindow(year,closed);
+  if (!window) return {ok:false,reason:'연도를 확인하지 못했습니다.'};
+  if (!Number.isSafeInteger(count)||count<KRX_SEASON_PLAN.minCount||count>200)
+    return {ok:false,reason:`종목 수는 ${KRX_SEASON_PLAN.minCount}~200개입니다. 더 적으면 과거에 하위 5%가 손실인 해가 많았습니다.`};
+  if (!Number.isSafeInteger(amountKrw)||amountKrw<=0) return {ok:false,reason:'금액(원)을 양의 정수로 주세요.'};
+  const ranks=krxCapRanks(listings);
+  const eligible=(Array.isArray(listings)?listings:[]).filter(row=>
+    (row.market==='KOSPI'||row.market==='KOSDAQ')&&row.group==='ST'&&!row.blocked&&row.entryBlock===null&&
+    ranks.get(row.symbol)>KRX_YEAR_END_SEASON.smallCapRank&&
+    Number.isFinite(row.basePrice)&&row.basePrice>0&&row.basePrice*row.previousVolume>=KRX_SEASON_PLAN.minTurnoverKrw);
+  const seed=window.exDate;
+  const ordered=eligible.map(row=>({row,key:fnv(seed+':'+row.symbol)}))
+    .sort((a,b)=>a.key-b.key||a.row.symbol.localeCompare(b.row.symbol)).map(x=>x.row);
+  const perStockKrw=Math.floor(amountKrw/count);
+  const picks=[],skipped=[];
+  let i=0;
+  for (;i<ordered.length&&picks.length<count;i++) {
+    const row=ordered[i],shares=Math.floor(perStockKrw/row.basePrice);
+    if (shares<1) { skipped.push(row.symbol); continue; }
+    picks.push({symbol:row.symbol,name:row.name,market:row.market,basePrice:row.basePrice,shares,krw:shares*row.basePrice});
+  }
+  const reserve=ordered.slice(i,i+KRX_SEASON_PLAN.reserve).map(row=>row.symbol);
+  const investedKrw=picks.reduce((s,p)=>s+p.krw,0);
+  return {ok:picks.length===count,kind:'year-end-small-cap-plan',...window,seed,
+    eligible:eligible.length,count,picked:picks.length,amountKrw,perStockKrw,investedKrw,
+    picks,reserve,skippedTooPricey:skipped,
+    entry:`${window.exDate} 시가(하루 늦으면 과거 평균 약 100bp 손해)`,exit:`${window.exitDate} 종가`,
+    stressKrw:Math.round(investedKrw*KRX_SEASON_PLAN.evidence.p5WorstBps/1e4),
+    guard:'unchecked',
+    notes:[
+      '모의 계획표입니다. 실제 주문은 내지 않으며 원장·검토권·kr:validate와 별개입니다.',
+      '배당락일 아침 kr:check 일봉으로 최근 5일 급변(±8%, ±4%+거래량 1.5배)·희석 차단 종목을 빼고 reserve 순서대로 채우세요.',
+      '종목을 골라 바꾸지 마세요. 과거에 어떤 선택 규칙도 무작위보다 낫지 않았습니다.',
+      '레버리지·신용·미수는 쓰지 않습니다. 현금 20% 이상은 이 금액 밖에 남겨 두세요.',
+      '대주주 양도세 같은 제도가 바뀌면 효과가 줄 수 있습니다. 창이 끝나면 결과를 기록해 다음 해 판단에 씁니다.',
+    ]};
+}

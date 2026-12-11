@@ -19,4 +19,6 @@ python3 -I exdiv_trade.py     # 소형주 동일가중 거래, 다른 달 같은
 python3 -I exdiv_pick.py      # 열 종목 선택 규칙·무작위 열 종목·슬리피지·하루 늦은 진입
 python3 -I exdiv_pre.py       # 배당락 전 5·10일
 python3 -I exdiv_index.py     # 코스닥·코스닥150·코스피200 지수
+python3 -I exdiv_size.py      # 무작위 N종목(10~100) 하위 5%, 급변 종목 제외 비교
+python3 -I exdiv_proxy.py     # 전일 거래대금으로 적격을 골라도 같은지
 ```
