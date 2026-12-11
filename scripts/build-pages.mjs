@@ -15,7 +15,7 @@ const assets=[
   'landing.js','desk-menu.css','desk-menu.js','desktop-legacy.js','market-desk-guide.md','market-scope.js','navigation.js','command-center.html','office-state.js','office-orbit.css','office-orbit.js',
   'ops-budget-receipt-panel.js',
   'ops-observation-policy.js','performance-attribution.js','style.css','teams.js','trade-case.js',
-  'universe.css','universe.js','research.html','research.css','research.js',
+  'us-equities.js','universe.css','universe.js','research.html','research.css','research.js',
   'krx-research.js','krx-research-demo.js','krx-research-worker.js','krx-research-format.js','ds.css','favicon.svg','office-command-wall.js','office-command-wall.css','assets/og-image.jpg','mobile.css','mobile.js',
   'krx-hurdle.js','krx-headroom.js','krx-underwater.js','krx-day-grid.js','krx-xray.js','krx-circuit.js','xray-panel.js','xray.css','assets/headroom-level.webp','assets/underwater-tank.webp','assets/daygrid-tiles.webp','assets/hero-desk.webp','assets/hero-desk-sm.webp','assets/hurdle-scale.webp',
   ...['overview','search','records','research','agents','office','guide'].map(name=>`assets/icons/${name}.webp`),'assets/icons/clawd.webp',

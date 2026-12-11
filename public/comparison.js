@@ -1,3 +1,4 @@
+import {isUsEquity} from './us-equities.js';
 import {krxPaperTime,krxPaperPrice,krxPaperRate,krxPaperObject,krxOrderWindow,krxReplaySession,krxCanTry,
   krxPaperCanMark,rebalanceKrxPaper,reconcileKrxPaper} from './krx-paper-execution.js';
 import {krxSubintervalTracker} from './krx-subinterval-drawdown.js';
@@ -183,6 +184,7 @@ export function runComparison(input,expectedSymbols,korean=false) {
     || !symbols.every(symbol=>expectedSymbols.includes(symbol)) || !Array.isArray(frames) || frames.length>700) {
     throw Error('비교 기록에는 동일한 10종목과 최대 700개 시세 구간이 필요합니다.');
   }
+  if (!symbols.every(isUsEquity)) throw Error('미국장 모의 비교에는 등록된 현물 주식만 사용할 수 있습니다.');
   const capital=comparisonCapital;
   const apply=(book,prices,weights)=>setWeights(book,book.units,prices,weights);
   const records = frames.map((frame,index)=>{

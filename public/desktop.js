@@ -1,3 +1,4 @@
+import {isUsEquity} from './us-equities.js';
 import {jurySummary,runComparison,time} from './comparison.js';
 
 import {krxSymbol,validateKrxTargets} from './krx-result.js';
@@ -44,6 +45,7 @@ export function desktopState(input) {
     const targetBps=hasTarget?row.targetBps:currentBps;
     const verdict = hasTarget && currentBps!==null && targetBps!==currentBps
       ? {action:targetBps>currentBps?'buy':'sell',bps:targetBps,note:str(row.reason),invalidate:str(row.invalidate)} : null;
+    if (!korean && verdict?.action==='buy' && !isUsEquity(symbol)) throw Error('등록된 현물 주식만 확대할 수 있습니다.');
     const volume=row.volume;
     const volumeRatio=typeof volume?.scope==='string' && /^\d\d:\d\d$/.test(volume.slot)
       && Number.isInteger(volume.samples) && volume.samples>=3 && Number.isFinite(volume.percent)

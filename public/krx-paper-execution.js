@@ -52,6 +52,14 @@ export const krxPaperCanMark=(book,quotes)=>[...book.positions.keys()].every(sym
   krxPaperPrice(quotes[symbol]?.close)&&quotes[symbol]?.halted===false&&quotes[symbol]?.corporateAction===false);
 
 export function rebalanceKrxPaper(book,weights,frame,config,{reason='decision',decisionAt=null}={}) {
+  if (!Number.isSafeInteger(book.cash) || book.cash<0 ||
+      [...book.positions.values()].some(n=>!Number.isSafeInteger(n) || n<0)) {
+    throw Error('모의 계좌 현금과 보유 수량은 0 이상의 정수여야 합니다.');
+  }
+  const allocation=[...weights.values()];
+  if (allocation.some(bps=>!Number.isInteger(bps) || bps<0 || bps>3000) || sum(allocation)>8000) {
+    throw Error('현물 모의 비중은 종목당 30% 이하, 합계 80% 이하여야 합니다.');
+  }
   const {quotes,open}=frame;
   const relevant=[...new Set([...book.positions.keys(),...[...weights].filter(([,bps])=>bps>0).map(([s])=>s)])];
   if(relevant.some(s=>quotes[s]?.corporateAction)) return 'action';
@@ -81,11 +89,15 @@ export function rebalanceKrxPaper(book,weights,frame,config,{reason='decision',d
     if(!n) return;
     const {fillPrice,gross,fee,tax,slippage,cost}=perFill(s,n);
     const side=n>0?'buy':'sell';
-    book.cash+=(n<0?gross:-gross)-fee-tax;
+    const cash=book.cash+(n<0?gross:-gross)-fee-tax;
+    const units=(book.positions.get(s)||0)+n;
+    if (!Number.isSafeInteger(cash) || cash<0 || !Number.isSafeInteger(units) || units<0) {
+      throw Error('모의 체결은 보유 현금과 수량 범위에서만 가능합니다.');
+    }
+    book.cash=cash;
     book.cost+=cost;
     book.notional+=gross;
     if(![book.cash,book.cost,book.notional].every(Number.isSafeInteger)) throw Error('모의 체결 합계가 정수 원화 계산 범위를 벗어났습니다.');
-    const units=(book.positions.get(s)||0)+n;
     if(units) book.positions.set(s,units);
     else book.positions.delete(s);
     book.marks.set(s,quotes[s].open);
@@ -120,9 +132,12 @@ export function reconcileKrxPaper(book,capital) {
   let cash=BigInt(capital);
   const positions=new Map();
   for(const {symbol,side,units,gross,fee,tax} of book.fills){
+    if (!['buy','sell'].includes(side) || !Number.isSafeInteger(units) || units<=0 ||
+        ![gross,fee,tax].every(v=>Number.isSafeInteger(v) && v>=0)) return false;
     const direction=side==='buy'?1:-1;
     cash-=BigInt(direction)*BigInt(gross)+BigInt(fee)+BigInt(tax);
     const shares=(positions.get(symbol)||0)+direction*units;
+    if(cash<0n || shares<0) return false;
     if(shares) positions.set(symbol,shares); else positions.delete(symbol);
   }
   return cash===BigInt(book.cash)&&positions.size===book.positions.size&&

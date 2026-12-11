@@ -1,3 +1,4 @@
+import {basketPacket} from './fixtures/krx-basket-packet.js';
 import {krxEntryPolicy} from '../lib/krx-universe.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -325,11 +326,11 @@ test('paper basket holds near ten without inventing unknown sectors or forcing c
   const daily=rows.map(row=>({symbol:row.symbol,bars:Array.from({length:20},(_,i)=>({
     date:'202611'+String(i+1).padStart(2,'0'),c:100+i,v:4_000_000
   }))}));
-  const full=paperBasket({draft:{rows},daily});
+  const full=paperBasket(basketPacket(rows,daily));
   assert.equal(full.holdings.length,10);
   assert.equal(full.cashBps,2000);
   assert.equal(full.holdings.filter(r=>r.sector==='업종a').length,3);
-  const tight=paperBasket({draft:{rows:rows.slice(0,8)},daily});
+  const tight=paperBasket(basketPacket(rows.slice(0,8),daily));
   assert.equal(tight.holdings.length,3);
   assert.equal(tight.cashBps,7600);
 });
@@ -344,7 +345,7 @@ test('thin paper names remain observable but cannot consume the fixed 8% allocat
   const daily=setup.map(([symbol,c,v])=>({symbol,bars:Array.from({length:20},(_,i)=>({
     date:'202611'+String(i+1).padStart(2,'0'),c,v
   }))}));
-  const result=paperBasket({draft:{rows},daily});
+  const result=paperBasket(basketPacket(rows,daily));
   assert.deepEqual(result.holdings.map(row=>row.symbol),['444444','333333']);
   assert.equal(result.capacity.minimumDailyTurnoverKrw,400_000_000);
   assert.equal(result.capacity.liquidityExcluded,2);

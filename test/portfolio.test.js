@@ -61,3 +61,28 @@ test('paper changes require a sourced risk direction and two distinct supporting
   assert.equal(allowed('urgent',opinion('buy',[])),'hold');
   assert.equal(allowed('urgent',opinion('sell')),'sell');
 });
+
+test('ineligible buys and malformed persisted actions cannot fill, existing longs can be reduced',()=>{
+  const positions={TQQQ:{units:2,mark:100}};
+  const orders=[order('TQQQ'),order('AAPL','hold'),order('SOXL'),order('TQQQ','sell',0)];
+  const before={...newAccount(),positions,pending:{at:time('00'),orders}};
+  const after=settleAndMark(before,[{symbol:'TQQQ',bars:data}],new Date(time('55')));
+  assert.deepEqual(after.fills.map(f=>[f.symbol,f.side,f.units]),[['TQQQ','sell',2]]);
+  assert.deepEqual(after.positions,{});
+  assert.equal(parseOrders([order('SOXL')],{SOXL:'buy'},[],1000)[0].action,'hold');
+  assert.throws(()=>settleAndMark({...before,cash:-1},[],new Date()));
+});
+
+test('KRX fill checks reject negative or overinvested plans before mutation and reconcile every prefix',async()=>{
+  const {rebalanceKrxPaper,reconcileKrxPaper}=await import('../public/krx-paper-execution.js');
+  for (const weights of [new Map([['A',-1]]),new Map([['A',3000],['B',3000],['C',3000]])]) {
+    const book={cash:100,positions:new Map(),fills:[]};
+    assert.throws(()=>rebalanceKrxPaper(book,weights,{quotes:{}},{}),/현물 모의 비중/);
+    assert.deepEqual(book,{cash:100,positions:new Map(),fills:[]});
+  }
+  const fill={symbol:'A',units:1,gross:110,fee:0,tax:0};
+  for (const sides of [['buy','sell'],['sell','buy']]){
+    const book={cash:100,positions:new Map(),fills:sides.map(side=>({...fill,side}))};
+    assert.equal(reconcileKrxPaper(book,100),false);
+  }
+});

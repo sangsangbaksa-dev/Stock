@@ -57,6 +57,8 @@ def pick(var,i):
     if var=='V5_marcap_lowvol':
         big=MC.loc[s,u].nlargest(50).index; return vol60.loc[s,big].nsmallest(10).index
 def run(var,slip=10,comm=1.5,w=0.08):
+    if not 0 <= w <= 0.08 or not (slip >= 0 and comm >= 0):
+        raise ValueError("현물 바스켓의 종목 비중과 비용을 확인하세요.")
     hold={}  # code-> value
     cash=1.0; nav=[]; turnover=0; picks=[]
     ri=set(dates.get_loc(d) for d in reb)
@@ -75,11 +77,19 @@ def run(var,slip=10,comm=1.5,w=0.08):
             new=list(pick(var,i)); picks.append([d.strftime('%Y-%m-%d')]+new)
             target={c:w*navo for c in new if traded.iat[i,C.columns.get_loc(c)] and O.iat[i,C.columns.get_loc(c)]>0}
             tax=sell_tax(d)
-            for c in set(hold)|set(target):
+            # Process disposals first; a halted holding cannot finance replacement buys.
+            symbols = sorted(set(hold) | set(target), key=lambda c: (target.get(c, 0) > hold.get(c, 0), c))
+            for c in symbols:
                 cur=hold.get(c,0.0); tgt=target.get(c,0.0)
                 if c in hold and not traded.iat[i,C.columns.get_loc(c)]: continue  # halted: can't trade
                 dv=tgt-cur
                 if abs(dv)<0.005*navo and tgt>0 and cur>0: continue  # no-trade band 0.5%
+                if dv > 0:
+                    available = max(0.0, cash - 0.20 * navo)
+                    dv = min(dv, available / (1 + (slip + comm) / 1e4))
+                    if dv == 0:
+                        continue
+                    tgt = cur + dv
                 cost=abs(dv)*(slip+comm)/1e4 + (max(-dv,0)*tax/1e4)
                 cash-=dv+cost; turnover+=abs(dv)/navo
                 if tgt>0: hold[c]=tgt

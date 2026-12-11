@@ -153,6 +153,11 @@ async function validate(file,packetFile,symbolCap) {
       }
     });
   }
+  if (symbolCap!==undefined) {
+    // The executor consumes only the rows from this exact validation pass.
+    return {mode:'valid',file,packetMode:packet.mode,checkedAt:result.checkedAt,state:result.state,
+      rows:result.rows.map(({symbol,currentBps,targetBps})=>({symbol,currentBps,targetBps}))};
+  }
   return {mode:'valid',file,...(ledger?{ledger}:{})};
 }
 
