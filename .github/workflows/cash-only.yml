@@ -1,0 +1,21 @@
+name: Cash-only trading policy
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  cash-only:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci --ignore-scripts
+      - name: Check paper fills, basket eligibility and mocked broker submissions
+        run: node --test test/portfolio.test.js test/krx-basket.test.js test/alpaca-cash-only.test.js
