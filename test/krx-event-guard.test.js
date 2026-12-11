@@ -1,3 +1,4 @@
+import {basketPacket} from './fixtures/krx-basket-packet.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {KRX_EVENT_GUARD,krxPostEventLabel,krxPostEventStatus} from '../public/krx-event-guard.js';
@@ -66,9 +67,9 @@ test('coverage and the paper basket rank by market cap, with turnover as the fal
   const daily=names.map(n=>({symbol:n.symbol,bars:Array.from({length:20},(_,i)=>({
     date:'202611'+String(i+1).padStart(2,'0'),c:n.basePrice,v:n.previousVolume}))}));
   const marketCapEok=Object.fromEntries(names.map(n=>[n.symbol,n.marketCapEok]));
-  const basket=paperBasket({draft:{rows},daily,marketCapEok});
+  const basket=paperBasket({...basketPacket(rows,daily),marketCapEok});
   assert.equal(basket.ranking,'market-cap-then-turnover');
   assert.deepEqual(basket.holdings.map(r=>r.symbol),['222222','333333','111111','444444']);
-  assert.deepEqual(paperBasket({draft:{rows},daily}).holdings.map(r=>r.symbol),['444444','111111','222222','333333'],
+  assert.deepEqual(paperBasket(basketPacket(rows,daily)).holdings.map(r=>r.symbol),['444444','111111','222222','333333'],
     'without caps the old turnover order is kept');
 });

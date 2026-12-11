@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
+import {defaultSymbols} from '../lib/performance.js';
 import {desktopState} from '../public/desktop.js';
 import {parseFlowImport} from '../public/flow-observation.js';
 
@@ -35,7 +36,7 @@ test('exact bar-end evidence is admissible, without promoting a stale cash mark 
 });
 
 test('legacy US reports keep their existing end-of-frame cutoff',()=>{
-  const symbols=[...'ABCDEFGHIJ'],checkedAt=stamp('01:30');
+  const symbols=defaultSymbols,checkedAt=stamp('01:30');
   const prices=Object.fromEntries(symbols.map(s=>[s,100]));
   const input={version:1,market:'US',state:'complete',checkedAt,rows:symbols.map(symbol=>({symbol,route:'skip'})),
     comparison:{symbols,frames:[{at:stamp('01:00'),open:prices,close:prices}]}};

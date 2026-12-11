@@ -14,6 +14,8 @@ def reb_days(freq):
     if freq=='Q': return [dates.get_loc(d) for d in mstart if d.month in (1,4,7,10) or d==mstart[0]]
     if freq=='H': return [dates.get_loc(d) for d in mstart if d.month in (1,7) or d==mstart[0]]
 def run(N=50,freq='M',inv=0.8,trend=None,circuit=False,slip=10,comm=1.5,cap=0.30):
+    if not 0 <= inv <= 0.8 or not (0 < cap <= 1) or not (slip >= 0 and comm >= 0):
+        raise ValueError("현물 투자 비중과 비용을 확인하세요.")
     rs=reb_days(freq); rset=set(rs); start=rs[0]
     monthly=set(reb_days('M'))
     h=np.zeros(C.shape[1]); cash=1.0; nav=[]; turn=0; peak=1.0; hist=[]
@@ -53,6 +55,8 @@ def run(N=50,freq='M',inv=0.8,trend=None,circuit=False,slip=10,comm=1.5,cap=0.30
                     dv=np.minimum(dv,0)  # 확대 금지: 매도(축소)만
             cost=np.abs(dv).sum()*(slip+comm)/1e4+np.clip(-dv,0,None).sum()*tax(d)/1e4
             h=h+dv; cash=tot-h.sum()-cost; turn+=np.abs(dv).sum()/tot
+            if not np.isfinite(cash) or cash < 0 or not np.all(h >= 0):
+                raise ValueError("현금 또는 보유 수량을 초과한 모의 배분입니다.")
             h*=1+INv[i]
         else:
             h*=1+Rv[i]

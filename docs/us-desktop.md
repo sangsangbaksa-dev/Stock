@@ -2,7 +2,7 @@
 
 ## 시세 확인
 
-이 저장소에서 Node.js 24와 Alpaca 계정 키를 사용한다. 로컬 `.env`에 `ALPACA_KEY`와 `ALPACA_SECRET`을 저장한다. Paper 계정이 기본이며 live 계정 키라면 `ALPACA_ACCOUNT=live`를 지정한다. 관심 종목을 바꾸려면 `WATCH_SYMBOLS`에 서로 다른 10개를 쉼표로 입력한다.
+이 저장소에서 Node.js 24와 Alpaca 계정 키를 사용한다. 로컬 `.env`에 `ALPACA_KEY`와 `ALPACA_SECRET`을 저장한다. Paper 계정이 기본이며 live 계정 키라면 `ALPACA_ACCOUNT=live`를 지정한다. 미국장 모의 매수와 비교에는 `public/us-equities.js`에 등록된 현물 주식만 사용할 수 있다. 관심 종목을 바꾸려면 `WATCH_SYMBOLS`에 서로 다른 10개를 쉼표로 입력한다.
 
 ```sh
 node --env-file-if-exists=.env scripts/desktop-check.mjs

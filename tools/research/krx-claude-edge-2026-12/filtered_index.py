@@ -15,6 +15,8 @@ Rv=np.nan_to_num(ret.values); ONv=np.nan_to_num(on.values); INv=np.nan_to_num(in
 months=pd.Series(dates,index=dates).groupby([dates.year,dates.month]).first().values
 reb_idx=[dates.get_loc(d) for d in months if d>=pd.Timestamp('2017-03-01')]
 def run(var,N=200,slip=10,comm=1.5,inv=0.8,cap=0.30):
+    if not 0 <= inv <= 0.8 or not (0 < cap <= 1) or not (slip >= 0 and comm >= 0):
+        raise ValueError("현물 투자 비중과 비용을 확인하세요.")
     start=reb_idx[0]; h=np.zeros(C.shape[1]); cash=1.0; nav=[]; turn=0
     rs=set(reb_idx)
     for i in range(start,len(dates)):
@@ -33,6 +35,8 @@ def run(var,N=200,slip=10,comm=1.5,inv=0.8,cap=0.30):
             dv[np.abs(dv)<0.002*tot]=0
             cost=np.abs(dv).sum()*(slip+comm)/1e4+np.clip(-dv,0,None).sum()*tax(dates[i])/1e4
             h=h+dv; cash=tot-h.sum()-cost; turn+=np.abs(dv).sum()/tot
+            if not np.isfinite(cash) or cash < 0 or not np.all(h >= 0):
+                raise ValueError("현금 또는 보유 수량을 초과한 모의 배분입니다.")
             h*=1+INv[i]
         else:
             h*=1+Rv[i]

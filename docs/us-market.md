@@ -36,7 +36,7 @@ Vercel 프로젝트의 Production 환경 변수에 아래 이름을 등록하고
 | UPSTASH_REDIS_REST_URL, UPSTASH_REDIS_REST_TOKEN | 파이프라인 전용 Redis |
 | CRON_SECRET | Vercel Cron 인증용 무작위 비밀값 |
 | MONTHLY_MODEL_BUDGET_USD | 한국시간 기준 월간 모델 예약 한도. 예시 65 |
-| WATCH_SYMBOLS | 서로 다른 미국 종목 정확히 10개를 쉼표로 구분. 생략 시 내장 10종목 |
+| WATCH_SYMBOLS | 등록된 미국 현물 주식 중 서로 다른 10개를 쉼표로 구분. 생략 시 내장 10종목 |
 | CLAUDE_SONNET, CLAUDE_OPUS, CLAUDE_FABLE | 선택 모델 ID. 변경 시 lib/teams.js 가격도 갱신 |
 
 Vercel Hobby 기본 배포에는 Cron이 비활성화됩니다. Pro에서는 `vercel.cron.json`을 `vercel.json`으로 복사해 재배포하면 매시 00분과 30분 UTC에 실행합니다. Hobby에서 외부 스케줄러를 쓰려면 `*/30 * * * *`에 `GET https://<배포주소>/api/scan`을 호출하고 `Authorization: Bearer <CRON_SECRET>` 헤더를 등록합니다. GitHub Actions 예시는 `.github/workflows/market-scan.yml`에 있습니다. GitHub 예약 실행은 밀리거나 누락될 수 있습니다. 연결 전에 대시보드의 종목, 뉴스, 성과는 비어 있습니다. 운영 시 공개 상태 API에 모의 운용 성과와 모델 판정 요약이 표시되므로 개인 계좌 정보는 입력하지 마세요.
@@ -80,7 +80,7 @@ Claude가 생성한 결과 JSON과 시세 점검 JSON을 로컬 주문 실행기
 node --env-file=.env scripts/alpaca-execute.mjs 결과.json 점검.json
 ```
 
-초기 설정으로 Alpaca paper 계좌를 조회하고 주문 후보만 표시합니다. 전용 계좌에 감시 목록과 동일한 현물 10종목이 들어 있어야 합니다. 실제 계좌 키와 실행 설정은 로컬 PC의 무시된 `.env`에 보관합니다.
+초기 설정으로 Alpaca paper 계좌를 조회하고 주문 후보만 표시합니다. 전용 계좌에 감시 목록과 동일한 현물 10종목이 들어 있어야 합니다. 주문마다 증권사의 적용 배수와 설정 상한이 모두 1배이고 공매도 금지가 켜져 있는지 확인합니다. 매수 예산은 현금 20%를 남긴 잔액과 비마진 주문 가능 금액 중 더 작은 값으로 제한합니다. 같은 실행에서 매도한 금액은 매수 예산에 더하지 않습니다. 실제 계좌 키와 실행 설정은 로컬 PC의 무시된 `.env`에 보관합니다.
 
 | 변수 | 의미 |
 | --- | --- |
