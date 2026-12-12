@@ -1,0 +1,88 @@
+// 그래프 예측 구간. 방향은 맞히려 하지 않는다.
+// 2013~2026 KRX 재현에서 모멘텀·반전·LightGBM 5일 예측이 모두 비용 뒤 이득이 없었으므로
+// 중앙선은 마지막 값(변화 없음)이고, 폭만 최근 변동성으로 정한다.
+// 폭: EWMA(λ=0.94) 변동성 × 과거 표준화 수익률의 경험 분위수(표본 40개 미만이면 정규 분위수) × √h.
+// 예측 시각은 KRX 정규장(09:00~15:30 KST, 평일)만 이어 붙인다. 공휴일은 모른다.
+
+const KST=9*3600000, DAY=86400000, OPEN=9*60, CLOSE=15*60+30;
+const finite=Number.isFinite;
+
+// 표준정규 분위수(Acklam 근사, 오차 1e-9 수준)
+export function normalQuantile(p){
+  if(!(p>0&&p<1))return NaN;
+  const a=[-39.69683028665376,220.9460984245205,-275.9285104469687,138.357751867269,-30.66479806614716,2.506628277459239];
+  const b=[-54.47609879822406,161.5858368580409,-155.6989798598866,66.80131188771972,-13.28068155288572];
+  const c=[-0.007784894002430293,-0.3223964580411365,-2.400758277161838,-2.549732539343734,4.374664141464968,2.938163982698783];
+  const d=[0.007784695709041462,0.3224671290700398,2.445134137142996,3.754408661907416];
+  const lo=.02425;
+  if(p<lo){const q=Math.sqrt(-2*Math.log(p));return (((((c[0]*q+c[1])*q+c[2])*q+c[3])*q+c[4])*q+c[5])/((((d[0]*q+d[1])*q+d[2])*q+d[3])*q+1);}
+  if(p>1-lo)return -normalQuantile(1-p);
+  const q=p-.5,r=q*q;
+  return (((((a[0]*r+a[1])*r+a[2])*r+a[3])*r+a[4])*r+a[5])*q/(((((b[0]*r+b[1])*r+b[2])*r+b[3])*r+b[4])*r+1);
+}
+
+function quantile(sorted,p){
+  const i=(sorted.length-1)*p,lo=Math.floor(i),hi=Math.ceil(i);
+  return sorted[lo]+(sorted[hi]-sorted[lo])*(i-lo);
+}
+
+// 값 목록 → 한 걸음 로그수익률의 변동성과 꼬리 분위수
+export function volatilityModel(values,{lookback=120,lambda=.94,level=.8}={}){
+  const v=values.filter(x=>finite(x)&&x>0).slice(-(lookback+1));
+  const r=[];for(let i=1;i<v.length;i++)r.push(Math.log(v[i]/v[i-1]));
+  if(r.length<10)return null;
+  // 첫 10개 표본분산으로 시작하는 EWMA. 표준화는 그 시점 이전 분산으로만 한다(미래 누수 없음).
+  let s2=r.slice(0,10).reduce((n,x)=>n+x*x,0)/10;
+  const z=[];
+  for(let i=10;i<r.length;i++){const sd=Math.sqrt(s2);if(sd>0)z.push(r[i]/sd);s2=lambda*s2+(1-lambda)*r[i]*r[i];}
+  const sigma=Math.sqrt(s2);
+  const tail=(1-level)/2;
+  let zLo=normalQuantile(tail),zHi=normalQuantile(1-tail),method='normal';
+  if(z.length>=40){const s=[...z].sort((a,b)=>a-b);zLo=Math.min(zLo,quantile(s,tail));zHi=Math.max(zHi,quantile(s,1-tail));method='empirical';}
+  return {sigma,zLo,zHi,samples:r.length,method,level};
+}
+
+function minutesKst(t){const d=new Date(t+KST);return d.getUTCHours()*60+d.getUTCMinutes();}
+function weekday(t){const g=new Date(t+KST).getUTCDay();return g!==0&&g!==6;}
+function kstMidnight(t){return Math.floor((t+KST)/DAY)*DAY-KST;}
+
+// 마지막 시각 뒤로 같은 간격의 정규장 시각 n개
+export function futureTimes(times,n){
+  const ms=times.map(t=>typeof t==='number'?t:Date.parse(t)).filter(finite).sort((a,b)=>a-b);
+  if(ms.length<2||!(n>0))return [];
+  const gaps=[];for(let i=1;i<ms.length;i++){const g=ms[i]-ms[i-1];if(g>0)gaps.push(g);}
+  gaps.sort((a,b)=>a-b);
+  const step=gaps[Math.floor(gaps.length/2)];
+  const out=[];let t=ms.at(-1);
+  if(step>=DAY*.9){
+    while(out.length<n){t+=DAY;if(weekday(t))out.push(t);}
+  }else{
+    const first=OPEN+step/60000; // 첫 봉의 표시 시각(봉 끝 기준)과 맞춘다
+    while(out.length<n){
+      let next=t+step;
+      if(minutesKst(next)>CLOSE||minutesKst(next)<OPEN||kstMidnight(next)!==kstMidnight(t)){
+        let day=kstMidnight(t)+DAY;while(!weekday(day+12*3600000))day+=DAY;
+        next=day+Math.min(first,CLOSE)*60000;
+      }
+      t=next;out.push(t);
+    }
+  }
+  return out.map(x=>new Date(x).toISOString());
+}
+
+// points: [{t,v}] → {center:[{t,v}], band:[{t,lo,hi}], sigma, method} | null
+export function forecastBand(points,{horizon=13,level=.8,lookback=120,lambda=.94}={}){
+  const clean=(points||[]).filter(p=>p&&finite(p.v)&&p.v>0&&finite(Date.parse(p.t)));
+  const model=volatilityModel(clean.map(p=>p.v),{lookback,lambda,level});
+  if(!model||!(model.sigma>0))return null;
+  const times=futureTimes(clean.map(p=>p.t),horizon);
+  if(!times.length)return null;
+  const last=clean.at(-1);
+  const center=[{t:last.t,v:last.v}],band=[{t:last.t,lo:last.v,hi:last.v}];
+  times.forEach((t,i)=>{
+    const s=model.sigma*Math.sqrt(i+1);
+    center.push({t,v:last.v});
+    band.push({t,lo:last.v*Math.exp(model.zLo*s),hi:last.v*Math.exp(model.zHi*s)});
+  });
+  return {center,band,sigma:model.sigma,method:model.method,level,horizon:times.length,samples:model.samples};
+}
