@@ -2,6 +2,7 @@
 import {krxPaperFillPriceBasis} from './krx-paper-execution.js';
 import {kst,pct,plain,signedWon,tone,won} from './site-data.js';
 import {chartColors,mountLineChart} from './site-chart.js';
+import {forecastBand} from './site-forecast.js';
 import {el,startShell} from './site-shell.js';
 import {KRX_PAPER_LIMITS} from './site-risk.js';
 
@@ -53,7 +54,11 @@ export function startDetail(doc=document,win=window){
     const change=Number.isFinite(first)&&Number.isFinite(last)?last/first-1:null;
     const c=$('d-change');c.textContent='기간 '+pct(change);c.dataset.tone=tone(change);
     const markers=h.fills.map(f=>{const t=new Date(Date.parse(f.at)+30*60*1000).toISOString();return {t,v:f.referencePrice??f.price,side:f.side};});
-    chart.set({series:[{name:'종가',points:h.series,color:chartColors.INK,width:1.5,fill:'rgba(22,22,22,.06)'}],
+    // 다음 정규장 한 번(30분봉 13개) 예측 범위. 중앙선은 '변화 없음'.
+    const fc=open?forecastBand(h.series,{horizon:13}):null;
+    chart.set({series:[{name:'종가',points:h.series,color:chartColors.INK,width:1.5,fill:'rgba(22,22,22,.06)'},
+      ...(fc?[{name:'예측 중앙(변화 없음)',points:fc.center,color:chartColors.MUTE,width:1,dash:[3,3]}]:[])],
+      band:fc?{points:fc.band,name:'예측 80%',color:'rgba(228,87,42,.13)'}:null,
       ref:open&&Number.isFinite(h.avgCost)?{v:h.avgCost,label:'평단 '+plain(h.avgCost)}:null,markers,
       empty:'이 파일에는 이 종목의 시세 흐름이 없어요'});
     const stats=$('d-stats');stats.replaceChildren();
@@ -73,6 +78,8 @@ export function startDetail(doc=document,win=window){
     const fromPeak=peak&&Number.isFinite(last)?last/peak-1:null;
     row('기간 고점 대비',fromPeak===null?'—':pct(fromPeak),fromPeak<0?'down':undefined);
     row('마지막 평가',open&&h.markAt?kst(h.markAt)+' KST':'—');
+    const end=fc?.band.at(-1);
+    row('다음 장 예측 범위 80%',end?plain(end.lo)+' ~ '+plain(end.hi)+' ('+pct(end.lo/last-1)+' ~ '+pct(end.hi/last-1)+')':'—');
     const body=$('d-fills');body.replaceChildren();
     for(const f of [...h.fills].reverse()){
       const tr=el('tr');const side=el('td',null,sideLabel[f.side]||f.side);side.dataset.tone=f.side==='buy'?'up':'down';

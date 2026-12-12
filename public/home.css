@@ -124,6 +124,7 @@ main:focus{outline:none}
 .d-legend i{display:inline-block;width:14px;margin-right:6px;vertical-align:middle}
 .d-legend .is-price{border-top:2px solid var(--s-ink)}
 .d-legend .is-avg{border-top:1px dashed var(--s-ink)}
+.d-legend .is-band,.h-legend .is-band{height:8px;border-top:0;background:rgba(228,87,42,.22);border-radius:2px}
 .d-legend .is-buy,.d-legend .is-sell{width:0;height:0;border:5px solid transparent}
 .d-legend .is-buy{border-bottom:8px solid var(--s-up);border-top:0}
 .d-legend .is-sell{border-top:8px solid var(--s-down);border-bottom:0}

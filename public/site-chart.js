@@ -1,6 +1,7 @@
 // 크림 판형용 선 그래프. 외부 라이브러리 없이 캔버스 2D로 그린다.
 // series: [{points:[{t,v}], color, width, dash, fill}], ref: {v,label}, markers: [{t,v,side}]
-const INK='#161616', MUTE='#8d8983', LINE='#d9d5ce', UP='#d6352b', DOWN='#2f62d9';
+// band: {points:[{t,lo,hi}], color, name} 예측 구간(선 아래에 칠한다)
+const INK='#161616', MUTE='#8d8983', LINE='#d9d5ce', UP='#d6352b', DOWN='#2f62d9', ORANGE='#e4572a';
 
 export function niceTicks(min,max,count=4){
   if(!(max>min)){const pad=Math.abs(min)*.01||1;min-=pad;max+=pad;}
@@ -17,7 +18,8 @@ export function mountLineChart(canvas,{tooltip=null,format=v=>String(v),label=t=
     if(!W||!H)return;
     canvas.width=Math.round(W*dpr);canvas.height=Math.round(H*dpr);
     ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,W,H);
-    const all=(model?.series||[]).flatMap(s=>s.points);
+    const bandPts=(model?.band?.points||[]).filter(p=>Number.isFinite(p.lo)&&Number.isFinite(p.hi));
+    const all=[...(model?.series||[]).flatMap(s=>s.points),...bandPts.flatMap(p=>[{t:p.t,v:p.lo},{t:p.t,v:p.hi}])];
     ctx.font='10px "JetBrains Mono","IBM Plex Mono",ui-monospace,monospace';
     if(all.length<2){ctx.fillStyle=MUTE;ctx.textAlign='center';ctx.fillText(model?.empty||'기록이 두 번 이상 쌓이면 그래프를 그려요',W/2,H/2);geom=null;return;}
     const ts=[...new Set(all.map(p=>Date.parse(p.t)))].sort((a,b)=>a-b);
@@ -42,6 +44,14 @@ export function mountLineChart(canvas,{tooltip=null,format=v=>String(v),label=t=
       const yy=Math.round(y(model.ref.v))+.5;ctx.strokeStyle=INK;ctx.setLineDash([3,4]);ctx.lineWidth=1;
       ctx.beginPath();ctx.moveTo(padL,yy);ctx.lineTo(W-padR,yy);ctx.stroke();ctx.setLineDash([]);
       if(model.ref.label&&!model.compact){ctx.fillStyle=INK;ctx.textAlign='right';ctx.fillText(model.ref.label,W-padR-6,yy-5);}
+    }
+    if(bandPts.length>1){
+      ctx.fillStyle=model.band.color||'rgba(228,87,42,.14)';ctx.beginPath();
+      bandPts.forEach((p,i)=>i?ctx.lineTo(x(p.t),y(p.hi)):ctx.moveTo(x(p.t),y(p.hi)));
+      for(const p of [...bandPts].reverse())ctx.lineTo(x(p.t),y(p.lo));
+      ctx.closePath();ctx.fill();
+      const xx=Math.round(x(bandPts[0].t))+.5;ctx.strokeStyle=LINE;ctx.setLineDash([2,3]);
+      ctx.beginPath();ctx.moveTo(xx,padT);ctx.lineTo(xx,H-padB);ctx.stroke();ctx.setLineDash([]);
     }
     for(const s of model.series){
       if(s.points.length<2)continue;
@@ -69,6 +79,8 @@ export function mountLineChart(canvas,{tooltip=null,format=v=>String(v),label=t=
         tooltip.hidden=false;tooltip.replaceChildren();
         const head=document.createElement('b');head.textContent=label(t);tooltip.append(head);
         for(const {s,p} of rows){const line=document.createElement('span');line.textContent=(s.name?s.name+' ':'')+format(p.v);line.style.setProperty('--c',s.color);tooltip.append(line);}
+        const b=bandPts.find(p=>Date.parse(p.t)===ts[hover]);
+        if(b&&b.hi>b.lo){const line=document.createElement('span');line.textContent=(model.band.name||'예측 범위')+' '+format(b.lo)+' ~ '+format(b.hi);line.style.setProperty('--c',model.band.line||ORANGE);tooltip.append(line);}
         const left=Math.min(W-tooltip.offsetWidth-4,Math.max(4,xx+12));tooltip.style.transform=`translate(${left}px,8px)`;
       }
     }else if(tooltip)tooltip.hidden=true;
@@ -87,4 +99,4 @@ export function mountLineChart(canvas,{tooltip=null,format=v=>String(v),label=t=
   return {set(next){model=next;hover=-1;draw();},draw};
 }
 
-export const chartColors={INK,MUTE,UP,DOWN,ORANGE:'#e4572a',GREY:'#a7a29a'};
+export const chartColors={INK,MUTE,UP,DOWN,ORANGE,GREY:'#a7a29a'};

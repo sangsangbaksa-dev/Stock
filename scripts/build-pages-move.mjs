@@ -11,7 +11,7 @@ export const canonicalFiles=Object.freeze([
   ['/', 'home.html'], ['/landing.html','landing.html'], ['/?view=overview','index.html'], ['/office.html','command-center.html'],
   ...['ds.css','office-command-wall.js','office-command-wall.css','office-device-panel.css','office-device-panel.js','office-device-schema.js','desk-menu.css','desk-menu.js','navigation.js','comparison.js','member.js','commands.css','market-desk-guide.md','guide.html','guide.js','guide.css',
     'krx-health.js','krx-watch-status.js','flow-observation.js','office-orbit.css','office-orbit.js','office-state.js','krx-review-roles.js','research.html','research.css','research.js',
-    'krx-research-worker.js','krx-research.js','krx-research-format.js','krx-research-demo.js','krx-paper-execution.js','krx-quant-stats.js','krx-factor-check.js','research-quant.js','research-quant.css','agents-state.js','upgrade.html','upgrade.css','upgrade.js','engine-tools.js','agent-upgrade-data.js','site.css','site-data.js','site-chart.js','site-shell.js','home.css','home.js','detail.html','detail.js'].map(file=>['/'+file,file]),
+    'krx-research-worker.js','krx-research.js','krx-research-format.js','krx-research-demo.js','krx-paper-execution.js','krx-quant-stats.js','krx-factor-check.js','research-quant.js','research-quant.css','agents-state.js','upgrade.html','upgrade.css','upgrade.js','engine-tools.js','agent-upgrade-data.js','site.css','site-data.js','site-chart.js','site-forecast.js','site-shell.js','home.css','home.js','detail.html','detail.js'].map(file=>['/'+file,file]),
 ].map(Object.freeze));
 
 export async function inspectCanonical(fetcher=globalThis.fetch,publicDir=source){
