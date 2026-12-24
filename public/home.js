@@ -5,6 +5,7 @@ import {chartColors,mountLineChart} from './site-chart.js';
 import {forecastBand} from './site-forecast.js';
 import {el,startShell} from './site-shell.js';
 import {krxCircuit} from './krx-circuit.js';
+import {loadMarket,marketReason,marketTime} from './market-live.js';
 import {KRX_PAPER_LIMITS,bestTestedMonthly,dayChange,drawdownNow,holdingRows,holdingSorts,kstDay,limitSummary,periodReturn,riskBoard} from './site-risk.js';
 
 const manwon=n=>!Number.isFinite(n)?'—':Math.abs(n)>=1e8?(n/1e8).toFixed(2)+'억':Math.round(n/1e4).toLocaleString('ko-KR')+'만';
@@ -46,6 +47,59 @@ function whileSeen(node,doc,win,on){
   doc.addEventListener('visibilitychange',tell);
   if(win.IntersectionObserver)new win.IntersectionObserver(rows=>{near=rows.at(-1).isIntersecting;tell();}).observe(node);
   tell();
+}
+
+// 맨 위 지수 띠. 결과 파일의 보유 종목 값은 모의 운용 기록이라 여기서 받은 시세로 바꾸지 않는다.
+export const marketEveryMs=60_000;
+const indexNames=[['0001','코스피'],['1001','코스닥'],['2001','코스피200']];
+export function indexRows(data){
+  const all=Array.isArray(data?.indices)?data.indices:[];
+  return indexNames.flatMap(([code,name])=>{
+    const q=all.find(i=>i?.code===code);
+    return q&&q.price>0&&[q.price,q.change,q.rate].every(Number.isFinite)?[{...q,name}]:[];
+  });
+}
+const signed2=n=>{const c=Math.round(n*100);return (c>0?'+':c<0?'−':'')+plain(Math.abs(n),2);};
+
+export function startMarketStrip(doc,win,{load=loadMarket,clock=Date.now}={}){
+  const box=doc.getElementById('h-market'),list=doc.getElementById('h-market-list'),note=doc.getElementById('h-market-note');
+  let shown='',live=false,busy=false,asked=-Infinity,timer=null;
+  const visible=()=>doc.visibilityState==='visible';
+  function draw(data){
+    const rows=['ok','partial'].includes(data?.state)?indexRows(data):[];
+    if(rows.length){
+      list.replaceChildren(...rows.map(q=>{
+        const li=el('li'),move=[el('span',null,signed2(q.change)),el('span',null,pct(q.rate/100))];
+        for(const m of move)m.dataset.tone=tone(Math.round(q.change*100));
+        li.append(el('b',null,q.name),' ',el('span','m-price',plain(q.price,2)),' ',move[0],' ',move[1]);
+        if(Number.isInteger(q.up)&&Number.isInteger(q.down))li.append(' ',el('span','m-count','상승 '+plain(q.up)+' 하락 '+plain(q.down)));
+        return li;
+      }));
+      shown='한국투자증권 · '+(marketTime(data)||'조회 시각 미확인');
+      note.textContent=[shown,marketReason(data)].filter(Boolean).join(' · ');
+    }
+    // 새로 받지 못하면 앞서 받은 값과 그 조회 시각을 그대로 둔다.
+    else if(shown)note.textContent=shown+' · 새로 받지 못해 앞서 받은 값이에요';
+    else if(data)note.textContent=marketReason(data.state==='ok'||data.state==='partial'?{state:'error'}:data);
+    else return;
+    list.hidden=!shown;box.hidden=false;
+  }
+  // 장중이고 탭이 보일 때만 다음 조회를 잡는다.
+  function plan(){
+    if(timer!==null){win.clearTimeout(timer);timer=null;}
+    if(live&&!busy&&visible())timer=win.setTimeout(()=>{timer=null;refresh();},Math.min(marketEveryMs,Math.max(0,asked+marketEveryMs-clock())));
+  }
+  async function refresh(){
+    if(busy||!visible())return;
+    busy=true;asked=clock();
+    try{
+      const data=await load();
+      if(data)live=data.session==='open'&&data.state!=='off';
+      draw(data);
+    }finally{busy=false;plan();}
+  }
+  doc.addEventListener('visibilitychange',()=>{if(visible()&&clock()-asked>=marketEveryMs)refresh();else plan();});
+  return refresh();
 }
 
 function sparkline(points,color){
@@ -199,6 +253,7 @@ export function startHome(doc=document,win=window){
       +plain(bestTestedMonthly*100,1)+'%였어요. 월 7~10%는 시장이 아주 좋은 몇 달에나 나오는 숫자라, 이 칸은 목표에 못 미쳐도 위험을 늘리라는 뜻이 아니에요.';
   }
   startShell(doc,win,render);
+  startMarketStrip(doc,win);
   spinEngine($('h-engine'),doc,win);
 }
 
