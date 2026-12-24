@@ -1,6 +1,5 @@
-import {readFile} from 'node:fs/promises';
 import {resolve} from 'node:path';
-import {krxCliMessage} from '../lib/krx-cli-message.js';
+import {krxCliMessage,readKrxSavedOutput} from '../lib/krx-cli-message.js';
 import {getOperatorCommand} from '../lib/krx-operator-command.js';
 import {prepareKrxAgentReview} from '../lib/krx-agent-review.js';
 import {readKrxPaperWeekFile} from '../lib/krx-paper-week.js';
@@ -9,7 +8,7 @@ try{
   const [file,auditFile,...extra]=process.argv.slice(2);
   if(!file||file.startsWith('-')||auditFile?.startsWith('-')||extra.length)throw Error('usage');
   // Optional: saved output of `npm run kr:audit -- 감사근거.json > 감사.json`.
-  const audit=auditFile?await readFile(resolve(auditFile),'utf8').then(JSON.parse).catch(()=>({})):null;
+  const audit=auditFile?await readKrxSavedOutput(resolve(auditFile)).catch(()=>({})):null;
   const now=new Date();
   const root=resolve(process.env.MARKET_DESK_DIR||'.market-desk','kr');
   const packet=await readKrxPaperWeekFile(resolve(file));

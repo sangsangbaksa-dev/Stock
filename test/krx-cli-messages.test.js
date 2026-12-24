@@ -6,7 +6,7 @@ import {createHash} from 'node:crypto';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {krxCostsHelp,krxPositionsHelp} from '../lib/krx-cli-message.js';
+import {krxCostsHelp,krxPositionsHelp,readKrxSavedOutput} from '../lib/krx-cli-message.js';
 
 const root=fileURLToPath(new URL('..',import.meta.url));
 async function fixture(t) {
@@ -87,4 +87,18 @@ test('local weight and cost files point at the wrong key or value',()=>{
   assert.equal(krxCostsHelp({default:35,'005930':40}),null);
   assert.equal(krxCostsHelp({}),null);
   assert.match(krxCostsHelp([35]),/default/);
+});
+
+test('a kr:audit result saved with a plain redirect is read, including the npm banner and Windows UTF-16',async t=>{
+  const {dir,file}=await fixture(t);
+  const saved='\n> kr:audit\n> node scripts/krx-audit.mjs\n\n'+JSON.stringify({version:2,market:'KRX',rounds:[]},null,2)+'\n';
+  const files=[await file('utf8.json',saved),await file('utf16.json',Buffer.concat([Buffer.from([0xff,0xfe]),Buffer.from(saved,'utf16le')])),
+    await file('bom.json','\uFEFF'+saved)];
+  for(const path of files) {
+    assert.deepEqual((await readKrxSavedOutput(path)).rounds,[]);
+    const child=spawnSync(process.execPath,[join(root,'scripts','krx-alpha-decay.mjs'),path,'2026-12-01'],{encoding:'utf8',env:{...process.env,MARKET_DESK_DIR:dir}});
+    assert.equal(child.status,0,child.stderr);
+  }
+  // 앞의 실행 표시만 건너뛴다. 내용이 깨진 파일은 계속 거부한다.
+  await assert.rejects(readKrxSavedOutput(await file('bad.json','> kr:audit\nerror {"rounds":[]}')),/JSON 형식이 아니에요: bad\.json/);
 });
