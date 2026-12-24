@@ -6,6 +6,7 @@ import {createHash} from 'node:crypto';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
+import {krxCostsHelp,krxPositionsHelp} from '../lib/krx-cli-message.js';
 
 const root=fileURLToPath(new URL('..',import.meta.url));
 async function fixture(t) {
@@ -74,4 +75,16 @@ test('paper-week commands say whether the plan is missing, malformed or lacks a 
     days:['2026-12-28','2026-12-29','2026-12-30'].map(day=>({day,state:'open',...session,refs:['cal']}))}));
   const message=run('krx-paper-week-calendar.mjs',dossier,join(dir,'docs'),join(dir,'out'),'run-01','inbox','--fixture-as-of=2026-12-27T20:00:00.000Z');
   assert.match(message,/2026-12-31.*휴장일도.*calendar-gap:2026-12-31/);
+});
+
+test('local weight and cost files point at the wrong key or value',()=>{
+  assert.match(krxPositionsHelp({5930:800}),/"5930".*005930/);
+  assert.match(krxPositionsHelp({'005930':'8%'}),/"005930".*800/);
+  assert.match(krxPositionsHelp({'005930':8000,'000660':8000}),/10000/);
+  assert.match(krxPositionsHelp([]),/005930/);
+  assert.match(krxCostsHelp({default:35,5930:40}),/"5930".*005930/);
+  assert.match(krxCostsHelp({default:'0.35%'}),/"default".*35/);
+  assert.equal(krxCostsHelp({default:35,'005930':40}),null);
+  assert.equal(krxCostsHelp({}),null);
+  assert.match(krxCostsHelp([35]),/default/);
 });

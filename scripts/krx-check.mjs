@@ -5,8 +5,7 @@ import {candidateRotation,fetchUniverse,krxEntryPolicy,markets,seoulDay,selectCo
 import {krxSessionBounds,krxSessionWindow,loadStock,sessionTiming,ordinarySlots,verifyStockHistory} from '../lib/krx-feed.js';
 import {buildDesktopCheck} from '../lib/desktop-check.js';
 import {loadKrxIndependentEvidence} from '../lib/krx-manual-proof.js';
-import {krxSymbol} from '../public/krx-result.js';
-import {krxBarMs,krxReviewPolicy,priceOrigin,validKrxCost} from '../public/trade-case.js';
+import {krxBarMs,krxReviewPolicy,priceOrigin} from '../public/trade-case.js';
 import {krxBudgetId,observedUsage} from '../public/krx-budget.js';
 import {paperBasket} from '../lib/krx-basket.js';
 import {loadPriorHypotheses} from '../lib/krx-hypothesis.js';
@@ -17,7 +16,7 @@ import {krxCoverage} from '../lib/krx-coverage.js';
 import {buildSearchUniverse} from '../lib/krx-market-catalog.js';
 import {hasKrxFeedAccess,krxFeedAccessNotice} from '../lib/krx-feed-access.js';
 import {krxCalendarNotices,nextKrxTradingDay,readKrxOperatingCalendar} from '../lib/krx-market-calendar.js';
-import {krxCliMessage,readKrxJson} from '../lib/krx-cli-message.js';
+import {krxCliMessage,krxCostsHelp,krxPositionsHelp,readKrxJson} from '../lib/krx-cli-message.js';
 import {krxCapRanks,krxSeasonPacket} from '../public/krx-season.js';
 import {acquireKrxScanLock,acquireKrxUsageLock} from '../lib/krx-scan-lock.js';
 import {loadKrxDilutionStates,loadKrxDilutionWatch,saveKrxShareSnapshot} from '../lib/krx-share-history.js';
@@ -39,11 +38,6 @@ function closedReason(now,calendar) {
   const day=seoulDay(now),bounds=krxSessionBounds(day,calendar);
   if(bounds)return +now>=bounds.start&&+now<bounds.start+krxBarMs?'첫 30분봉이 끝나기 전':'정규장 시간이 아님';
   return [0,6].includes(new Date(day+'T00:00:00Z').getUTCDay())?'주말':'휴장일';
-}
-function positionsHelp(positions) {
-  const wrong=positions&&typeof positions==='object'&&!Array.isArray(positions)?Object.keys(positions).find(symbol=>!krxSymbol(symbol)):undefined;
-  return 'positions.json 보유 비중 오류. '+(wrong!==undefined?'"'+wrong+'"은 종목코드가 아니에요. 005930처럼 앞의 0까지 6자리로 적으세요.':
-    '{"005930":800}처럼 종목별 비중을 bp 정수로(8%는 800), 합계 10000 이하·보유 10종목 이하로 적으세요.');
 }
 async function scan() {
   const now=new Date();
@@ -111,7 +105,7 @@ async function scan() {
     if (Object.values(dates).some(date=>date!==timing.day)) throw Error('연결된 국내 상장주 목록의 거래일이 모두 오늘이어야 합니다.');
     const seen=await claimedKrxSignals(root,timing.day);
     const savedPositions=await optional('positions.json',undefined);
-    if (savedPositions!==undefined&&!validKrxPositions(savedPositions)) throw Error(positionsHelp(savedPositions));
+    if (savedPositions!==undefined&&!validKrxPositions(savedPositions)) throw Error(krxPositionsHelp(savedPositions));
     const positions=savedPositions??null, sectors=await optional('sectors.json',{});
     let industries=await optional('kind-industries.json',null), industryIssue=null;
     if (industries?.day!==timing.day) {
@@ -149,10 +143,8 @@ async function scan() {
     packet.reviewPolicy=krxReviewPolicy;
     packet.draft.reviewPolicy=krxReviewPolicy;
     const costs=await optional('costs.json',{});
-    if (!costs || typeof costs!=='object' || Array.isArray(costs) ||
-        Object.entries(costs).some(([key,value])=>(key!=='default' && !krxSymbol(key)) || !validKrxCost(value))) {
-      throw Error('costs.json의 종목별 왕복 비용은 정수 1~1000bp로 설정하세요.');
-    }
+    const costIssue=krxCostsHelp(costs);
+    if (costIssue) throw Error(costIssue);
     packet.roundTripCostBps=Object.fromEntries(coverage.map(({symbol})=>[symbol,costs[symbol]??costs.default??null]));
     packet.priceEvidenceIds=Object.fromEntries(packet.facts.filter(f=>f.fresh).map(f=>[f.symbol,priceOrigin(f.symbol)]));
     packet.independentEvidence=await loadKrxIndependentEvidence(root,packet.draft.rows,packet.draft.checkedAt);
