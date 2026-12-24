@@ -55,6 +55,20 @@
     <p class="d-range" id="d-range"></p>
     <p class="d-legend"><span><i class="is-price"></i>30분봉 종가</span><span id="d-key-avg"><i class="is-avg"></i>평단(비용 포함)</span><span id="d-key-buy"><i class="is-buy"></i>매수</span><span id="d-key-sell"><i class="is-sell"></i>매도</span><span id="d-key-band"><i class="is-band"></i>다음 장<b id="d-key-day"></b> 예측 범위 80% · 중앙선은 변화 없음(방향은 예측하지 않아요)</span></p>
   </section>
+  <section class="h-card d-market" id="d-market" aria-labelledby="d-market-title" hidden>
+    <header class="h-card-head">
+      <div><h2 id="d-market-title">시장 시세</h2><p id="d-market-note"></p></div>
+      <div class="d-price"><b id="d-market-price">—</b><span id="d-market-change">—</span></div>
+    </header>
+    <dl class="d-quote" id="d-quote"></dl>
+    <div id="d-daily-box" hidden>
+      <h3 class="d-daily-head">종가 일봉 <small id="d-daily-count"></small></h3>
+      <div class="h-plot d-daily"><canvas id="d-daily" role="img" aria-label="종가 일봉 흐름"></canvas><output class="h-tip" id="d-daily-tip" hidden></output></div>
+      <p class="d-range" id="d-daily-sum"></p>
+      <p class="d-daily-open" id="d-daily-open" hidden></p>
+    </div>
+    <p class="d-market-source" id="d-market-source"></p>
+  </section>
   <section class="h-card" aria-labelledby="d-fills-title">
     <header class="h-card-head"><div><h2 id="d-fills-title">이 종목 체결</h2><p>비용환산 단가는 입력 시가에 슬리피지를 반영한 값이에요. 실제 체결가나 주문 가능 가격이 아닙니다. 시각은 한국 시간이에요.</p></div></header>
     <div class="h-table-wrap" tabindex="0" role="region" aria-labelledby="d-fills-title"><table class="h-table d-fill-table is-one"><thead><tr><th scope="col" class="is-text">시각</th><th scope="col" class="is-text">구분</th><th scope="col">수량</th><th scope="col">입력 시가</th><th scope="col">비용환산 단가</th><th scope="col">수수료</th><th scope="col">세금</th><th scope="col">슬리피지</th><th scope="col" class="is-text">사유</th></tr></thead><tbody id="d-fills"></tbody></table></div>
