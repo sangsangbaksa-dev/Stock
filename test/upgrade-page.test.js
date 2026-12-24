@@ -199,6 +199,24 @@ test('an old or closed plan never reads as open for increases',()=>{
   assert.equal(rules.list[1].headline,'계획에 연속 손실 없음');
 });
 
+test('a loss-streak warning never hides an unverified account guard or an old plan',()=>{
+  const watch={state:'watch',streak:2,scored:5,limit:3},flat=history([100,101,102,103]);
+  const fresh=readEnginePlan(plan({threeStrike:watch}),{now});
+  // 결과 파일이 없으면 낙폭 차단기를 못 봤다. '지금 닫힌 건 아니에요'라고 하면 안 된다
+  const unseen=engineGates({history:null,plan:fresh}).verdict;
+  assert.equal(unseen.state,'unknown');assert.match(unseen.detail,/낙폭 차단기/);
+  assert.ok(unseen.blocks.some(b=>b.warn),'경고는 목록에 그대로 남는다');
+  const old=engineGates({history:flat,plan:readEnginePlan(plan({threeStrike:watch}),{now:now+40*60000})}).verdict;
+  assert.equal(old.headline,'새 점검 필요');
+  assert.equal(engineGates({history:flat,plan:fresh}).verdict.headline,'확대 주의');
+  // 확인 못 한 계좌 장치가 있으면 종목 표도 확대를 초록으로 권하지 않는다
+  for(const q of [fresh,readEnginePlan(plan(),{now})]){
+    const row=symbolBoard([],q,{verdict:engineGates({history:null,plan:q}).verdict})[0];
+    assert.equal(row.result.text,'확대 보류');assert.equal(row.next.text,'확인 안 된 계좌 장치를 확인한 뒤 검토');
+  }
+  assert.equal(symbolBoard([],fresh,{verdict:engineGates({history:flat,plan:fresh}).verdict})[0].result.text,'확대 검토 가능');
+});
+
 test('one conclusion per symbol: proof, account blocks and plan age all override the plan scope',()=>{
   const p=readEnginePlan(plan({candidates:[
     {symbol:'005930',scope:'paper-increase-review',postEvent:'clear',paperChangeProof:'pinned-pair'},

@@ -206,17 +206,18 @@ function verdictOf(list,plan){
   const join=gs=>gs.map(g=>`${g.title}(${g.headline})`).join(' · ');
   const blocks=list.flatMap(g=>g.blocks.map(b=>({...b,gate:g.title,scope:g.scope})));
   const onlyWatch=at('pause').length===1&&at('pause')[0].key==='strike';
+  // 연속 손실 경고만 있을 때는 아직 닫힌 게 아니다. 다만 못 본 장치나 지난 계획이 있으면 그쪽을 먼저 알린다.
   const base=at('stop').length?{state:'stop',headline:'축소·유지만',detail:'새 편입과 확대는 하지 않아요. 아래 장치가 풀려야 다시 볼 수 있어요.'}
-    :at('pause').length?onlyWatch
-      ?{state:'pause',headline:'확대 주의',detail:'지금 닫힌 건 아니에요. 다음 채점도 손실이면 확대를 닫아요.'}
-      :{state:'pause',headline:'확대 보류',detail:'아래 장치가 풀릴 때까지 기존 보유만 점검해요.'}
+    :at('pause').length&&!onlyWatch?{state:'pause',headline:'확대 보류',detail:'아래 장치가 풀릴 때까지 기존 보유만 점검해요.'}
     :at('unknown').length?{state:'unknown',headline:'확인 부족',detail:'아직 확인하지 못했어요: '+join(at('unknown'))+'. 확인 전에는 확대하지 않아요.'}
     :plan&&plan.stale!==false?{state:'unknown',headline:'새 점검 필요',detail:'점검한 지 30분이 지났거나 시각을 모르는 계획이에요. 새 점검 전에는 확대하지 않아요.'}
     :plan&&!['ordinary','urgent'].includes(plan.route)?{state:'unknown',headline:'이번 회차엔 없음',detail:'막는 장치는 없지만 계획이 검토를 열지 않았어요. 비중을 유지해요.'}
+    :onlyWatch?{state:'pause',headline:'확대 주의',detail:'지금 닫힌 건 아니에요. 다음 채점도 손실이면 확대를 닫아요.'}
     :plan&&!plan.candidates.some(c=>c.scope==='paper-increase-review'&&c.proof!=='missing-pinned-pair')
       ?{state:'open',headline:'확대할 후보 없음',detail:'계좌를 막는 장치는 없어요. 다만 이번 후보는 축소나 유지만 볼 수 있어요. 여기 표시는 승인은 아니에요.'}
     :{state:'open',headline:'검토 가능',detail:'가능할 뿐 승인은 아니에요. 위험 배심 동의, 운영자 확인, 비용 검산을 모두 통과해야 모의 확대가 돼요.'};
-  return {...base,blocks,accountOpen:!at('stop').length&&(!at('pause').length||onlyWatch)};
+  return {...base,blocks,accountOpen:!at('stop').length&&(!at('pause').length||onlyWatch)&&!at('unknown').length,
+    accountUnseen:!at('stop').length&&(!at('pause').length||onlyWatch)&&at('unknown').length>0};
 }
 
 // ── 종목별 판단 ──────────────────────────────────────────────
@@ -255,7 +256,7 @@ function nextStep(r,plan,verdict){
   if(r.unverified)return {tone:'stop',text:'보유 확인 안 됨 · 규칙 관찰만'};
   if(r.scope&&plan?.stale!==false)return {tone:'idle',text:'점검과 계획을 새로 만들어 확인'};
   if(r.scope&&r.proof==='missing-pinned-pair')return {tone:'stop',text:'공시 근거가 없어 이번엔 못 바꿔요'};
-  if(r.scope==='paper-increase-review')return verdict&&!verdict.accountOpen?{tone:'warn',text:'계좌 전체 차단이 풀린 뒤 검토'}
+  if(r.scope==='paper-increase-review')return verdict&&!verdict.accountOpen?{tone:'warn',text:verdict.accountUnseen?'확인 안 된 계좌 장치를 확인한 뒤 검토':'계좌 전체 차단이 풀린 뒤 검토'}
     :plan.route==='urgent'?{tone:'go',text:'긴급 위험 검토'}:{tone:'go',text:'토론·배심 뒤 위험 배심 동의와 운영자 확인(kr:approve-scale)'};
   if(r.scope==='reduce-only')return {tone:'warn',text:plan.route==='urgent'?'긴급 위험 검토 뒤 비용 검산':'줄이는 쪽만 토론한 뒤 비용 검산'};
   if(r.route==='urgent')return {tone:'warn',text:'긴급 검토권과 시작 기록(kr:start) 필요'};
