@@ -39,7 +39,7 @@ export function flowColumns(plan,live=null){
   })}));
 }
 
-// 3D 사무실에서 저장한 관측 기록(역할·종류·시각만). 대화 내용은 들어 있지 않다.
+// 사장실 관제에서 저장한 관측 기록(역할·종류·시각만). 대화 내용은 들어 있지 않다.
 export function replaySummary(raw){
   const data=readOfficeReplay(raw);
   if(!data)return null;
@@ -121,7 +121,7 @@ export function renderFlow(doc,{plan,storage}){
     const ol=el('ol','up-live-feed');
     for(const r of replay.recent)ol.append(el('li',null,`${hm(r.at)} ${r.who} ${r.what}`));
     live.append(ol,el('p','up-live-note','올린 파일 기준의 마지막 상태예요. 실시간이 아니고 대화 내용은 없어요.'));
-  }else live.append(el('p','up-live-note','실제로 누가 일했는지는 내 PC의 사장실 관제에서 ‘관측 기록 저장’으로 받은 파일을 올리면 칸마다 표시돼요. 공개 사이트는 PC 기록을 직접 읽지 않아요.'),commandRow('npm run kr:office'));
+  }else live.append(el('p','up-live-note','실제로 누가 일했는지는 내 PC 사장실 관제의 "관측 기록 저장"으로 받은 파일을 올리면 칸마다 표시돼요. 공개 사이트는 PC 기록을 직접 읽지 않아요.'),commandRow('npm run kr:office'));
 }
 
 export function renderMemory(doc,{storage,example=false,offerExample=true,names=new Map(),auditCommand='npm run --silent kr:audit -- 감사근거.json > 감사.json'}){

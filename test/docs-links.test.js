@@ -10,7 +10,7 @@ const read=path=>readFile(resolve(root,path),'utf8');
 const exists=path=>access(resolve(root,path)).then(()=>true,()=>false);
 const site='https://stock-market-desk-phi.vercel.app';
 // 다른 작업에서 함께 들어오는 화면. 합친 뒤에는 비워도 통과해야 한다.
-const arriving=new Set(['stocks.html']);
+const arriving=new Set();
 
 const plain=text=>text.replace(/`([^`]*)`/g,'$1').replace(/\[([^\]]*)\]\([^)]*\)/g,'$1').replace(/\*{1,2}([^*]+)\*{1,2}/g,'$1');
 const slug=text=>plain(text).trim().toLowerCase().replace(/[^\p{L}\p{N}\p{M}\s_-]/gu,'').replace(/\s/g,'-');

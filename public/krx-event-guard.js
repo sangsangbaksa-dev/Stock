@@ -6,6 +6,8 @@
 // 두 구간(2013~2019, 2020~2026) 모두 t ≤ -3이었고 사건 뒤 10거래일이 지나도 음수가 남았다.
 // 시총 상위 200개에서는 차이가 0 근처였지만 왕복 비용을 빼면 확대가 이긴 칸이 없었다.
 // 자세한 수치는 docs/krx-event-guard.md에 있다. 이 규칙은 매매 신호가 아니며 확대만 막는다.
+import {isKrxSession,krxKnown} from './krx-sessions.js';
+
 export const KRX_EVENT_GUARD=Object.freeze({
   lookbackSessions:5,
   volumeWindow:20,
@@ -55,19 +57,16 @@ export function krxPostEventLabel(state) {
   return state?.status==='clear'?'최근 '+KRX_EVENT_GUARD.lookbackSessions+'거래일 급변 없음':'급변 여부 미확인';
 }
 
-// 휴장일을 확인해 둔 기간. 이 밖의 날짜는 계산하지 않고 null을 돌려준다(설 연휴 등은 확인 뒤에 넓힌다).
-// 운영 달력 lib/krx-market-calendar.js의 휴장일과 같아야 한다.
-const calendar=Object.freeze({from:'2026-12-01',to:'2027-01-31',closed:['2026-12-25','2026-12-31','2027-01-01']});
+// 휴장일을 확인해 둔 기간 밖은 계산하지 않고 null을 돌려준다.
 export function krxSessionAfter(day,n) {
   const m=/^(\d{4})-?(\d{2})-?(\d{2})$/.exec(day??'');
   if (!m||!Number.isSafeInteger(n)||n<1) return null;
   let at=m.slice(1).join('-'),left=n;
-  if (at<calendar.from) return null;
+  if (at<krxKnown.from) return null;
   while (left>0) {
     at=new Date(Date.parse(at+'T00:00:00Z')+864e5).toISOString().slice(0,10);
-    if (at>calendar.to) return null;
-    const weekday=new Date(at+'T00:00:00Z').getUTCDay();
-    if (weekday!==0&&weekday!==6&&!calendar.closed.includes(at)) left--;
+    if (at>krxKnown.to) return null;
+    if (isKrxSession(at)) left--;
   }
   return at;
 }

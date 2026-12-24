@@ -2,6 +2,7 @@ import {basketPacket} from './fixtures/krx-basket-packet.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
+import {readKrxOperatingCalendar} from '../lib/krx-market-calendar.js';
 import {KRX_EVENT_GUARD,koDay,krxPostEventLabel,krxPostEventRelease,krxPostEventStatus,krxSessionAfter} from '../public/krx-event-guard.js';
 import {krxEntryPolicy,selectCoverage,validateKrxEntryEligibility} from '../lib/krx-universe.js';
 import {paperBasket} from '../lib/krx-basket.js';
@@ -95,17 +96,18 @@ test('release day is the first check at which the same bars read clear, across t
 });
 
 test('days outside the confirmed closure calendar are left blank, not guessed',()=>{
-  assert.equal(krxSessionAfter('2027-01-28',6),null);
-  assert.equal(krxSessionAfter('2026-09-22',1),null);
-  assert.equal(krxPostEventRelease({status:'event',date:'20270127'}),null);
+  assert.equal(krxSessionAfter('2027-12-28',6),null);
+  assert.equal(krxSessionAfter('2025-12-22',1),null);
+  assert.equal(krxPostEventRelease({status:'event',date:'20271227'}),null);
+  // 설 연휴(2/8·9)를 끼면 그만큼 늦게 풀린다: 2/4·5·10·11·12일 봉이 쌓인 다음 거래일
+  assert.equal(krxPostEventRelease({status:'event',date:'20270203'}),'2027-02-15');
   assert.equal(krxPostEventRelease({status:'clear'}),null);
   assert.equal(koDay('20261223'),'12월 23일');assert.equal(koDay('2027-01-05',2026),'2027년 1월 5일');assert.equal(koDay('x'),'');
 });
 
 test('the browser closure list matches the operating calendar',async()=>{
-  const source=await readFile(new URL('../lib/krx-market-calendar.js',import.meta.url),'utf8');
-  const closed=[.../const holidays=Object\.freeze\(\{([^}]*)\}/.exec(source)[1].matchAll(/'(\d{4}-\d{2}-\d{2})':null/g)].map(m=>m[1]);
-  assert.ok(closed.length>=3);
-  for(const d of closed.filter(d=>d>='2026-12-01'&&d<='2027-01-31'))
+  const closed=Object.entries(await readKrxOperatingCalendar('/nonexistent-market-desk')).filter(([,v])=>v===null).map(([d])=>d);
+  assert.ok(closed.length>=17);
+  for(const d of closed)
     assert.notEqual(krxSessionAfter(new Date(Date.parse(d+'T00:00:00Z')-864e5).toISOString().slice(0,10),1),d);
 });

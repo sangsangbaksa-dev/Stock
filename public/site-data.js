@@ -2,6 +2,7 @@
 // 터미널 결과 파일은 기존 대시보드와 같은 검증기(parseFlowImport)를 그대로 통과해야 하고,
 // 여기서는 그 결과로 보유 종목·평단·비용·가격 흐름만 다시 계산한다. 화면 코드는 DOM만 만진다.
 import {parseFlowImport} from './flow-observation.js';
+import {isKrxSession} from './krx-sessions.js';
 import {paperPerformancePresentation,performanceAttribution} from './performance-attribution.js';
 
 export const storageKey='market-desk:site-file';
@@ -24,22 +25,7 @@ const kstDay=ms=>new Date(ms+9*3600000).toISOString().slice(0,10);
 const shiftDay=(day,n)=>new Date(Date.parse(day+'T00:00:00Z')+n*dayMs).toISOString().slice(0,10);
 
 // ── 거래일 ─────────────────────────────────────────────────
-// 평일인데 쉬는 날. 기준은 유가증권시장 업무규정 제5조(공휴일·대체공휴일, 노동절, 12/31. 12/31이 쉬는 날이면 직전 거래일).
-// 2026년: 거래소 공지로 확인된 날(6/3 지방선거, 7/17 제헌절, 연말 포함).
-// 2027년: 1/1은 거래소 공지, 나머지는 우주항공청 2027년 월력요항의 공휴일에 위 규정을 적용한 날. 임시공휴일이 생기면 더한다.
-const krxClosed=new Set([
-  '2026-01-01','2026-02-16','2026-02-17','2026-02-18','2026-03-02','2026-05-01','2026-05-05','2026-05-25','2026-06-03',
-  '2026-07-17','2026-08-17','2026-09-24','2026-09-25','2026-10-05','2026-10-09','2026-12-25','2026-12-31',
-  '2027-01-01','2027-02-08','2027-02-09','2027-03-01','2027-05-03','2027-05-05','2027-05-13','2027-07-19','2027-08-16',
-  '2027-09-14','2027-09-15','2027-09-16','2027-10-04','2027-10-11','2027-12-27','2027-12-31',
-]);
-// day: 한국 날짜 'YYYY-MM-DD'. 목록이 없는 해(2026·2027년 밖)는 주말만 거른다.
-export function isKrxSession(day){
-  if(typeof day!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(day))return false;
-  const t=Date.parse(day+'T00:00:00Z');
-  if(!Number.isFinite(t)||new Date(t).toISOString().slice(0,10)!==day)return false;
-  return ![0,6].includes(new Date(t).getUTCDay())&&!krxClosed.has(day);
-}
+export {isKrxSession};
 // 장이 끝난(15:30 이후) 가장 최근 거래일.
 export function lastKrxSession(now=Date.now()){
   let day=kstDay(now);
@@ -93,7 +79,7 @@ export function demoInput(now=Date.now(),days=18){
     rows:demoBook.map(s=>({symbol:s.symbol,name:s.name,sector:s.sector,route:'skip',currentBps:finalWeights[s.symbol],
       quoteAt:checkedAt,reason:'예시 데이터 · 유지',invalidate:'예시 데이터'})),
     comparison:{symbols:demoBook.map(s=>s.symbol),initialWeights:weights,initialKrw:50000000,
-      feeBps:2,slippageBps:10,sellTaxBps:Object.fromEntries(demoBook.map(s=>[s.symbol,15])),participationBps:100,frames},
+      feeBps:2,slippageBps:10,sellTaxBps:Object.fromEntries(demoBook.map(s=>[s.symbol,20])),participationBps:100,frames},
   };
 }
 

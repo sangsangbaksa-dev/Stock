@@ -287,7 +287,7 @@ export function startEngine(doc=document,win=window){
   let memExample=false,pfExample=null,expiry=null;
   function claim(raw,storage){
     if(raw?.kind===replayKind){
-      if(!replaySummary(raw))return '3D 사무실에서 저장한 관측 기록 JSON인지 확인해 주세요.';
+      if(!replaySummary(raw))return '사장실 관제에서 저장한 관측 기록 JSON인지 확인해 주세요.';
       if(!store(storage,replayKey,raw))return '브라우저가 탭 보관을 막아 관측 기록을 저장하지 못했어요.';
       shell?.refresh();return true;
     }

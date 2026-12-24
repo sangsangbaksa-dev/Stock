@@ -3,7 +3,9 @@
 // 중앙선은 마지막 값(변화 없음)이고, 폭만 최근 변동성으로 정한다.
 // 폭: EWMA(λ=0.94) 변동성 × 과거 표준화 수익률의 경험 분위수(표본 40개 미만이면 정규 분위수) × √h.
 // 예측 시각은 KRX 정규장(09:00~15:30 KST)만 이어 붙인다. 주말, 날짜가 정해진 공휴일,
-// 근로자의 날, 연말 휴장일은 건너뛴다. 설·추석·대체공휴일처럼 해마다 바뀌는 휴장은 모른다.
+// 근로자의 날, 연말 휴장일은 건너뛴다. 설·추석·대체공휴일은 휴장일 목록이 있는 해(krx-sessions.js)만 안다.
+
+import {isKrxSession} from './krx-sessions.js';
 
 const KST=9*3600000, DAY=86400000, OPEN=9*60, CLOSE=15*60+30;
 const finite=Number.isFinite;
@@ -47,8 +49,7 @@ function minutesKst(t){const d=new Date(t+KST);return d.getUTCHours()*60+d.getUT
 // 날짜가 고정된 휴장일. 연말 휴장은 12/31이고 주말이면 직전 평일(krx-season.js와 같은 규칙).
 const fixedHoliday=/-(01-01|03-01|05-01|05-05|06-06|08-15|10-03|10-09|12-25)$/;
 export function krxOpenDay(day){
-  const weekend=d=>[0,6].includes(new Date(d+'T00:00:00Z').getUTCDay());
-  if(weekend(day)||fixedHoliday.test(day))return false;
+  if(!isKrxSession(day)||fixedHoliday.test(day))return false;
   let end=Date.parse(day.slice(0,4)+'-12-31T00:00:00Z');
   while([0,6].includes(new Date(end).getUTCDay()))end-=DAY;
   return day!==new Date(end).toISOString().slice(0,10);
