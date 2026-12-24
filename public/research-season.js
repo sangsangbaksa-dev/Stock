@@ -5,7 +5,7 @@ import {krxYearEndCountdown} from './krx-season.js';
 const SHOW_BEFORE_DAYS=30;
 const kst=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Seoul',year:'numeric',month:'2-digit',day:'2-digit'});
 const WEEK='일월화수목금토';
-const names={lastBuy:'기준일이 12월 31일인 회사의 배당을 받는 마지막 매수일',ex:'배당락일 · 소형주 관찰 시작',lastSession:'올해 마지막 거래일',
+const names={lastBuy:'기준일이 12월 31일인 회사의 배당을 받는 마지막 매수일',ex:'배당락일 · 소형주 관찰 시작',lastSession:'연말 마지막 거래일',
   nextOpen:'새해 첫 거래일',exit:'소형주 관찰 끝(종가)'};
 // 거래소가 새해 첫날 개장을 늦춘다고 알린 해만 적는다. 2027년: 한국거래소 2026-12-17 안내.
 const lateOpen={'2027-01-04':'오전 10시 개장'};

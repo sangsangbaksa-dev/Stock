@@ -58,6 +58,8 @@ test('closed calendar and shifted opening require actual benchmark bar',async t=
   assert.equal(mock.mock.calls.length,0);
   assert.equal((await sessionTiming(now,{'2026-12-03':{open:'10:00',close:'16:30'}})).full,true);
   await assert.rejects(sessionTiming(now),/예정 개장/);
+  // 수능일은 10:00~16:30이라 기본 마감 15:30을 그대로 적으라고 하면 마지막 한 시간을 놓친다.
+  await assert.rejects(sessionTiming(now),/"open":"10:00","close":"15:30".*수능일.*close/);
 });
 const stamp='2026-12-03T09:32:00+09:00';
 const base={symbol:'0061P0',route:'debate',currentBps:0,quoteAt:'2026-12-03T09:30:00+09:00',

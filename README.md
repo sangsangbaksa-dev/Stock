@@ -16,7 +16,7 @@ cd Stock
 npm run kr:paper-week-demo
 ```
 
-**내 기록 보기.** 터미널에서 검토를 마치면 `market-desk-result.json`이 생깁니다. 대시보드의 **결과 파일 불러오기**로 열면 예시가 내 모의 기록으로 바뀝니다. 파일은 그 탭에만 보관하고 서버로 보내지 않습니다. 만드는 순서는 [터미널에서 실행](#터미널에서-실행)에 있습니다.
+**내 기록 보기.** 터미널에서 검토를 마치면 `market-desk-result.json`이 생깁니다. 대시보드의 **결과 파일 불러오기**로 열면 예시가 내 모의 기록으로 바뀝니다. 파일은 서버로 보내지 않고 그 탭에만 보관합니다. **이 기기에 계속 보관**을 켜면 탭을 닫아도 남습니다. 만드는 순서는 [터미널에서 실행](#터미널에서-실행)에 있습니다.
 
 ## 화면 구성
 
@@ -79,7 +79,7 @@ npm run kr:check
 npm run kr:validate -- market-desk-result.json 점검파일.json
 ```
 
-[대시보드](https://stock-market-desk-phi.vercel.app/)의 **결과 파일 불러오기**에서 검증한 JSON을 엽니다. 결과는 그 탭에만 보관되고 탭을 닫으면 사라집니다. 종목별 판단 사유는 엔진 화면에서, 예전 형식의 기록은 [최근 판단](https://stock-market-desk-phi.vercel.app/?view=latest-decision)의 **터미널 기록 불러오기**에서 봅니다. 이름·코드 검색은 터미널 실행 전에도 사용할 수 있습니다.
+[대시보드](https://stock-market-desk-phi.vercel.app/)의 **결과 파일 불러오기**에서 검증한 JSON을 엽니다. 결과는 탭을 닫으면 사라지고, **이 기기에 계속 보관**을 켜면 이 브라우저에 남습니다. 종목별 판단 사유는 엔진 화면에서, 예전 형식의 기록은 [최근 판단](https://stock-market-desk-phi.vercel.app/?view=latest-decision)의 **터미널 기록 불러오기**에서 봅니다. 이름·코드 검색은 터미널 실행 전에도 사용할 수 있습니다.
 
 ## 전체 종목과 점검 시각
 

@@ -28,6 +28,13 @@ test('the season strip shows KRX dates and days left in Korean time',()=>{
   assert.ok(seasonView(at('2026-12-01T03:00:00Z')));
 });
 
+test('after New Year the strip does not call last December the last session of this year',()=>{
+  const view=seasonView(at('2027-01-05T03:00:00Z'));
+  assert.equal(view.rows[2].day,'12월 30일(수)');
+  assert.equal(view.rows[2].name,'연말 마지막 거래일');
+  for (const row of view.rows) assert.doesNotMatch(row.name,/올해/);
+});
+
 test('the strip renders with text nodes only and hides itself outside the season',()=>{
   const doc=fakeDocument(['season-window','season-headline','season-dates']);
   renderSeason(doc,at('2026-12-28T00:00:00Z'));
