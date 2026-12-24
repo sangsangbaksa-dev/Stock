@@ -277,6 +277,14 @@ test('example numbers appear only when no file of mine is loaded',async()=>{
   assert.match(mine.text('up-gates'),/낙폭 차단기미확인결과 파일 없음/);
   for(const id of ['p-ai','p-base','p-delta','p-cost','p-dd'])assert.equal(mine.text(id),'—',id);
 
+  // 결과와 계획의 회차가 다르거나 감사 파일이 계획과 다르면 숨기지 않고 알린다. 같은 시각을 다르게 적은 것은 같은 회차다.
+  const same=result.checkedAt.replace('.000Z','Z');
+  const pair=async checkedAt=>(await fakePage({[storageKey]:result,[planKey]:plan({checkedAt,preparedAt:checkedAt})})).text('up-warn');
+  assert.doesNotMatch(await pair(same),/서로 다른 회차/);
+  assert.match(await pair(new Date(Date.parse(same)-3600000).toISOString()),/서로 다른 회차/);
+  const clash=await fakePage({[planKey]:plan({checkedAt:at,preparedAt:at}),[auditKey]:demoAudit()});
+  assert.match(clash.text('up-warn'),/감사 파일은 3건 연속 손실인데 계획은 0건/);
+
   // 감사만: 예시 계획의 '2/3'이 아니라 내 감사 파일의 연속 손실이 보인다
   const audited=await fakePage({[auditKey]:demoAudit()});
   assert.equal(audited.text('up-plan-chip'),'계획 없음');assert.match(audited.text('up-gates'),/안전 모드차단/);

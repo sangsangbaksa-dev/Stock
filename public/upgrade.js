@@ -6,7 +6,7 @@
 import {currentView,demoInput,kst,loadSaved,pct,plain,signedWon,tone,won} from './site-data.js';
 import {parseFlowImport} from './flow-observation.js';
 import {startShell,el} from './site-shell.js';
-import {krxCircuit} from './krx-circuit.js';
+import {circuitRules,krxCircuit} from './krx-circuit.js';
 import {koDay,krxPostEventLabel,krxPostEventRelease,krxSessionAfter} from './krx-event-guard.js';
 import {krxReviewRoles} from './krx-review-roles.js';
 import {krxSymbol} from './krx-result.js';
@@ -122,7 +122,7 @@ export function engineGates({history,plan,audit=null,names=new Map(),now=Date.no
     rule:'하루 −3% · 3거래일 연속 하락이면 쉬어 가기 · 고점 대비 낙폭은 표시만(검산상 멈추면 손해)',
     ...(c?{state:c.state==='halt'?'stop':c.state==='cooldown'?'pause':'ok',headline:c.headline,
       figure:drawText(c.drawdownPct),figureNote:'고점 대비',detail:asOf+c.detail,release:back,
-      blocks:c.state==='normal'?[]:[{who:'계좌 전체',what:c.headline+(c.state==='cooldown'?` (${[c.lastDayPct<=-3?'하루 '+drawText(c.lastDayPct):'',c.streak>=3?c.streak+'거래일 연속 하락':''].filter(Boolean).join(' · ')})`:''),release:back}]}
+      blocks:c.state==='normal'?[]:[{who:'계좌 전체',what:c.headline+(c.state==='cooldown'?` (${[c.lastDayPct<=-circuitRules.dayLossPct?'하루 '+drawText(c.lastDayPct):'',c.streak>=circuitRules.losingStreak?c.streak+'거래일 연속 하락':''].filter(Boolean).join(' · ')})`:''),release:back}]}
       :{state:'unknown',headline:history?'평가 기록 부족':'결과 파일 없음',figure:'—',figureNote:'고점 대비',release:null,blocks:[],
         detail:history?'공통 평가 시점이 두 번 이상 있어야 계산돼요.':'평가 기록이 든 결과 파일을 불러오면 계산해요.'})};
 
@@ -139,12 +139,12 @@ export function engineGates({history,plan,audit=null,names=new Map(),now=Date.no
     unreadable:['stop','감사 파일 읽기 실패','읽지 못한 기록은 깨끗한 기록으로 치지 않아 확대 토론을 열지 않아요.','감사 파일을 다시 만들고 그 파일로 계획을 새로 만들면 풀려요.','차단'],
     'no-data':['ok','채점된 판단 없음','평가 기간이 끝난 판단이 아직 없어요. 성적이 없다는 뜻이지 잘했다는 뜻은 아니에요.',null,'해당 없음'],
     normal:['ok','정상',`채점 ${s?.scored??'—'}건, 마지막 연속 손실 ${s?.streak??'—'}건이에요.`,null,'통과'],
-    watch:['pause','한 건 더 지면 닫힘',`비용 빼고 ${s?.streak}건 연속 손실이에요. 아직 닫히진 않았고, 다음 채점도 손실이면 확대 토론을 닫아요.`,'다음 채점이 0bp 이상이면 연속 손실이 0건으로 돌아가요.','주의'],
-    safety:['stop','안전 모드',`비용 빼고 ${s?.streak}건 연속 손실이에요. 확대 토론을 열지 않고 축소만 봐요.`,'다음 채점이 0bp 이상이면 풀려요.','차단'],
+    watch:['pause','한 건 더 지면 닫힘',`비용 빼고 ${s?.streak??'—'}건 연속 손실이에요. 아직 닫히진 않았고, 다음 채점도 손실이면 확대 토론을 닫아요.`,'다음 채점이 0bp 이상이면 연속 손실이 0건으로 돌아가요.','주의'],
+    safety:['stop','안전 모드',`비용 빼고 ${s?.streak??'—'}건 연속 손실이에요. 확대 토론을 열지 않고 축소만 봐요.`,'다음 채점이 0bp 이상이면 풀려요.','차단'],
   }[strikeState];
   const strike={key:'strike',title:'3연속 손실 안전 모드',scope:'account',rule:'채점한 판단이 비용 빼고 3건 연속 손실이면 확대 중지',
     state:strikeText[0],headline:strikeText[1],figure:streakFig,figureNote:'연속 손실 / 기준',detail:strikeText[2],release:strikeText[3],pill:strikeText[4],
-    blocks:strikeText[3]?[{who:'계좌 전체',what:strikeState==='unreadable'?strikeText[1]:`${s.streak}건 연속 손실, ${strikeState==='watch'?'한 건 더 지면 확대 중지':'안전 모드'}`,release:strikeText[3],...(strikeState==='watch'?{warn:true}:{})}]:[],
+    blocks:strikeText[3]?[{who:'계좌 전체',what:strikeState==='unreadable'?strikeText[1]:`${s.streak??'—'}건 연속 손실, ${strikeState==='watch'?'한 건 더 지면 확대 중지':'안전 모드'}`,release:strikeText[3],...(strikeState==='watch'?{warn:true}:{})}]:[],
     commands:['none','plan-without','not-provided','unreadable'].includes(strikeState)?[commands.audit]:[]};
 
   const cands=plan?.candidates||[];
@@ -345,8 +345,11 @@ export function startEngine(doc=document,win=window){
       set('up-meta',bits.join(' · '));
       if(plan.stale)warns.push('점검한 지 30분이 지난 계획이에요. 새 점검 전까지 참고만 하세요.');
       if(!plan.checkedAt)warns.push('점검 시각이 없는 옛 계획이에요. 새로 만든 계획으로 확인하세요.');
-      if(planSource==='file'&&source==='file'&&plan.checkedAt&&view.checkedAt&&plan.checkedAt!==view.checkedAt)
+      if(planSource==='file'&&source==='file'&&plan.checkedAt&&view.checkedAt&&Date.parse(plan.checkedAt)!==Date.parse(view.checkedAt))
         warns.push(`결과 파일(${kst(view.checkedAt)})과 계획(${kst(plan.checkedAt)})은 서로 다른 회차예요. 아래 표에서 경로는 결과, 결론은 계획 기준이에요.`);
+      // 계획에 담긴 연속 손실과 따로 불러온 감사 파일이 다르면 어느 쪽도 조용히 고르지 않는다.
+      const other=plan.strike&&plan.strike.state!=='not-provided'?auditStrike(audit):null;
+      if(other&&other.state!==plan.strike.state)warns.push(`감사 파일은 ${other.streak}건 연속 손실인데 계획은 ${plan.strike.streak??'—'}건으로 만들어졌어요. 이 감사 파일로 계획을 새로 만들어 확인하세요.`);
     }else{
       set('up-route','검토 계획 없음');
       set('up-reason','이번 회차 경로와 후보는 검토 계획 파일에 들어 있어요. 터미널에서 만들어 불러오세요. 파일 이름은 내 것으로 바꿔요.');
@@ -402,7 +405,7 @@ export function startEngine(doc=document,win=window){
       tr.append(name,cell('td','c-result',tag),cell('td','c-next',next),blocked,why);
       body.append(tr);
     }
-    if(!board.length){const tr=el('tr');const td=el('td','up-empty',mine?'불러온 파일에 종목이 없어요. 결과 파일이나 검토 계획을 불러오면 보여요.':'결과 파일이나 검토 계획을 불러오면 종목이 보여요.');td.colSpan=5;tr.append(td);body.append(tr);}
+    if(!board.length){const tr=el('tr');tr.setAttribute('role','row');const td=el('td','up-empty',mine?'불러온 파일에 종목이 없어요. 결과 파일이나 검토 계획을 불러오면 보여요.':'결과 파일이나 검토 계획을 불러오면 종목이 보여요.');td.colSpan=5;td.setAttribute('role','cell');tr.append(td);body.append(tr);}
 
     // 검토 흐름과 남은 확인
     renderFlow(doc,{plan,storage});

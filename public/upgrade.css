@@ -15,10 +15,10 @@ main{--s-mute:#6d6963} /* 작은 글씨도 읽히게(카드 바탕 대비 4.5:1 
 .up-eyebrow{margin:0;font-size:12px;color:var(--s-mute)}
 
 /* 상태 색: 통과·보류·차단·미확인 */
-[data-state=ok],[data-state=open]{--st:#2f7d4f;--st-bg:#e3efe6}
+[data-state=ok],[data-state=open]{--st:#27693f;--st-bg:#e3efe6}
 [data-state=pause]{--st:#97530f;--st-bg:#f7e9d6}
 [data-state=stop]{--st:#b3261e;--st-bg:#f6dcd8}
-[data-state=unknown]{--st:#6d6963;--st-bg:#e4e1dc}
+[data-state=unknown]{--st:#5f5b55;--st-bg:#e4e1dc}
 
 /* 첫 줄 */
 .site-chip[data-source=none]{color:var(--s-mute)}
