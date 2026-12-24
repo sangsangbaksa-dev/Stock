@@ -109,11 +109,14 @@ export function runEdgeLab(input,options={}) {
       ...stats,stressedMeanBps:r2(mean(stressed)),trimmedMeanBps:r2(mean(trimmed)),crashOverlapN:hit.length,
       crashOverlapMeanBps:r2(mean(hit)),eventsPerMonth:r2(perMonth)};
   });
+  const now=options.now??new Date();
   const survived=results.filter(r=>r.state==='survived');
   const killedByRound={};
   for (const r of results) if (r.state==='killed') killedByRound[r.round]=(killedByRound[r.round]||0)+1;
   return {
-    lab:'krx-edge-lab',generatedAt:(options.now??new Date()).toISOString(),holdoutStart:input.holdoutStart,holdoutEnd:input.sessions.at(-1).date,holdoutSessions:holdoutDays,
+    lab:'krx-edge-lab',generatedAt:now.toISOString(),
+    // 아침 9시 전에는 UTC 날짜가 하루 전이라 보고서 날짜는 한국시간으로 적는다.
+    reportDay:new Date(now.getTime()+9*3600e3).toISOString().slice(0,10),holdoutStart:input.holdoutStart,holdoutEnd:input.sessions.at(-1).date,holdoutSessions:holdoutDays,
     variantsTested:results.length,survived:survived.length,killedByRound,tHurdle:r2(tHurdle),rules,
     crashSessionsInHoldout:crash.size,results,
     caveats:[
@@ -127,7 +130,7 @@ export function runEdgeLab(input,options={}) {
 const ROUND_NAMES={0:'표본',1:'탐색 구간 비용',2:'평가 구간·다중검정',3:'비용 2배',4:'상위 사건 의존',5:'폭락 주간',6:'회전율'};
 
 export function edgeLabReport(lab) {
-  const lines=[`# 아침 폐기 보고서 (${lab.generatedAt.slice(0,10)})`,'',
+  const lines=[`# 아침 폐기 보고서 (${lab.reportDay})`,'',
     `변형 ${lab.variantsTested}개 중 ${lab.survived}개 생존. 평가 ${lab.holdoutStart}~${lab.holdoutEnd}(${lab.holdoutSessions}거래일), 비용 차감·배당 제외, 다중검정 t 문턱 ${lab.tHurdle}(사건일이 적으면 더 높음), 평가 구간 폭락 거래일 ${lab.crashSessionsInHoldout}일.`,''];
   const dropped=Object.entries(lab.killedByRound).map(([k,n])=>`${ROUND_NAMES[k]} ${n}`).join(', ');
   if (dropped) lines.push(`폐기 라운드: ${dropped}`,'');

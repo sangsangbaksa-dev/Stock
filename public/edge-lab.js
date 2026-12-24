@@ -121,5 +121,5 @@ $('lab-file').addEventListener('change',event=>{
   },'불러온 파일로 이 탭에서만 계산했습니다. 자료의 출처·시점·이용 권한은 이 도구가 확인하지 않습니다.');
 });
 
-$('lab-report').addEventListener('click',()=>last&&download(`edge-lab-${last.generatedAt.slice(0,10)}.md`,edgeLabReport(last),'text/markdown'));
-$('lab-json').addEventListener('click',()=>last&&download(`edge-lab-${last.generatedAt.slice(0,10)}.json`,JSON.stringify(last,null,2),'application/json'));
+$('lab-report').addEventListener('click',()=>last&&download(`edge-lab-${last.reportDay}.md`,edgeLabReport(last),'text/markdown'));
+$('lab-json').addEventListener('click',()=>last&&download(`edge-lab-${last.reportDay}.json`,JSON.stringify(last,null,2),'application/json'));

@@ -108,3 +108,9 @@ test('negative numbers in reasons use the same minus sign as the rest of the scr
   const lab=runEdgeLab({sessions:build({drift:()=>-3}),holdoutStart:day(220),costBps:30,minEvents:10},{now:new Date('2026-12-09T00:00:00Z')});
   assert.ok(lab.results.every(r=>!/-\d/.test(r.reason)),lab.results.map(r=>r.reason).join('|'));
 });
+
+test('the morning report is dated in Korean time, not the previous UTC day',()=>{
+  const lab=runEdgeLab({sessions:build({days:120,names:5}),holdoutStart:day(80),costBps:30,variants},{now:new Date('2026-12-08T22:30:00Z')});
+  assert.equal(lab.reportDay,'2026-12-09');
+  assert.match(edgeLabReport(lab),/아침 폐기 보고서 \(2026-12-09\)/);
+});
