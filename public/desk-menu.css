@@ -11,6 +11,12 @@
 .desk-page .desk-mast{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:var(--sp-5,20px)}
 .desk-page .desk-nav{justify-content:center}
 
+/* 새 사이트로 돌아가는 길은 어느 화면에서나 상단 오른쪽에 둔다. */
+.desk-mast-end{display:flex;align-items:center;justify-content:flex-end;gap:10px;min-width:0}
+.desk-home{flex:none;display:inline-flex;align-items:center;min-height:36px;padding:0 14px;border:1px solid var(--ds-accent);border-radius:10px;color:var(--ds-accent);background:var(--ds-accent-soft);font-size:13px;font-weight:700;white-space:nowrap}
+.desk-home:hover{background:var(--ds-accent);color:var(--ds-accent-ink)}
+.desk-home:focus-visible{outline:2px solid var(--ds-text);outline-offset:2px}
+
 /* 보조 메뉴: 화면 상단의 작은 세그먼트 */
 .desk-subnav{display:flex;padding-top:20px}
 .desk-subnav:not(:has(.desk-section-nav:not([hidden]))){display:none}
@@ -22,10 +28,10 @@
 .desk-section-nav a[aria-current]{color:var(--ds-text);background:var(--ds-surface-3);box-shadow:inset 0 0 0 1px var(--ds-line-strong)}
 .desk-section-nav a[href="/research.html"]::after{content:'↗';margin-left:5px;font-size:11px;color:var(--ds-muted)}
 
-@media(max-width:1100px){
+@media(max-width:1200px){
   .desk-page .desk-mast{height:auto;grid-template-columns:minmax(0,1fr) auto;gap:0 12px;padding-top:8px}
   .desk-page .desk-nav{grid-column:1/-1;grid-row:2;justify-content:flex-start;overflow-x:auto;scrollbar-width:none;margin:2px -8px 0}
-  .desk-page .desk-mast .brand,.desk-page .desk-mast #mode{min-height:44px}
+  .desk-page .desk-mast :is(.brand,.desk-home){min-height:44px}
 }
 @media(max-width:650px){
   .product-nav{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:0;padding-block:3px}
@@ -38,10 +44,20 @@
   .desk-page .desk-nav a[aria-current]::after{top:0;bottom:auto;width:20px;margin-left:-10px}
   .desk-page{padding-bottom:calc(64px + env(safe-area-inset-bottom))}
   .desk-subnav{padding-top:14px}
+  .desk-mast-end{gap:8px}
+  .desk-home{padding:0 11px;font-size:12.5px}
   .desk-section-nav a{min-height:40px;padding:0 12px}
+}
+
+@media(max-width:430px){
+  .desk-page .brand{gap:8px;font-size:12px;letter-spacing:.02em}
 }
 
 @media(max-width:650px){
   html:has(.desk-page){scroll-padding-block-end:calc(64px + env(safe-area-inset-bottom))}
+  .desk-page .desk-mast{position:relative}
+}
+/* 가로로 눕힌 휴대폰: 두 줄 상단 바가 화면을 가리지 않게 고정을 푼다. */
+@media(max-height:500px){
   .desk-page .desk-mast{position:relative}
 }

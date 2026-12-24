@@ -3,6 +3,31 @@ import {parseFlowImport} from './flow-observation.js';
 import {cleanupNotice,removeLegacy} from './desktop-legacy.js';
 
 const maxFileBytes=4*1024*1024;
+// 새 사이트(site-data.js)가 같은 탭에 보관하는 결과 파일의 키.
+export const sharedFileKey='market-desk:site-file';
+
+// 새 사이트에서 연 파일을 읽기만 한다. 직접 고른 파일과 같은 검증기를 통과해야 한다.
+// 없거나 예시면 null, 검증에 실패하면 {parsed:null}.
+export function readSharedFile(getSession,{now=Date.now()}={}) {
+  let content;
+  try {content=getSession()?.getItem(sharedFileKey);} catch {return null;}
+  if(!content) return null;
+  if(content.length>maxFileBytes) return {parsed:null};
+  try {
+    const value=JSON.parse(content);
+    if(value?.demo===true||value?.result?.demo===true) return null;
+    const parsed=parseFlowImport(value,{now});
+    return parsed.state?{parsed}:null;
+  } catch {return {parsed:null};}
+}
+export function forgetSharedFile(getSession) {
+  try {
+    const session=getSession();
+    if(!session?.getItem(sharedFileKey)) return false;
+    session.removeItem(sharedFileKey);
+    return true;
+  } catch {return false;}
+}
 
 export function startDesktopFileImport({input,clear,getStorage,feedback,apply,reset}) {
   let revision=0;
@@ -35,8 +60,8 @@ export function startDesktopFileImport({input,clear,getStorage,feedback,apply,re
   clear.addEventListener('click',()=>{
     revision++;
     input.value='';
-    reset();
+    const note=reset();
     input.focus();
-    feedback(removeLegacy(getStorage)?'이 탭의 터미널 기록을 지웠습니다.':cleanupNotice);
+    feedback(removeLegacy(getStorage)?['이 탭의 터미널 기록을 지웠습니다.',note].filter(Boolean).join(' '):cleanupNotice);
   });
 }
