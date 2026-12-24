@@ -9,7 +9,7 @@
 // is a price a paper order could have used. A halt, corporate action, missing
 // quote or roster exit inside the window makes that name's outcome missing;
 // it is counted, never filled with 0%.
-import {benjaminiHochberg,normalCdf} from './krx-quant-stats.js';
+import {benjaminiHochberg,studentTCdf} from './krx-quant-stats.js';
 
 export const FACTOR_HORIZONS=Object.freeze([1,5,20]);
 export const FACTOR_QUANTILES=5;
@@ -164,7 +164,8 @@ export function krxFactorCheck(config){
   const tests=[];
   for(const f of Object.keys(results))for(const h of FACTOR_HORIZONS){
     const c=results[f][h].confirmation;
-    tests.push([f,h,c.tStat===null?null:2*(1-normalCdf(Math.abs(c.tStat)))]);
+    // 확인 회차가 몇 번뿐이면 정규분포 p값은 지나치게 작다. 회차 수에 맞는 t분포를 쓴다.
+    tests.push([f,h,c.tStat===null?null:2*(1-studentTCdf(Math.abs(c.tStat),c.observed-1))]);
   }
   const q=benjaminiHochberg(tests.map(t=>t[2]));
   const roundTripBps=2*(feeBps+slippageBps);

@@ -51,6 +51,49 @@ export function normalInv(p){
   return (((((a[0]*r+a[1])*r+a[2])*r+a[3])*r+a[4])*r+a[5])*q/(((((b[0]*r+b[1])*r+b[2])*r+b[3])*r+b[4])*r+1);
 }
 
+function logGamma(x){
+  const c=[76.18009172947146,-86.50532032941677,24.01409824083091,-1.231739572450155,0.001208650973866179,-0.000005395239384953];
+  let y=x,sum=1.000000000190015;
+  const t=x+5.5-(x+0.5)*Math.log(x+5.5);
+  for(const v of c)sum+=v/++y;
+  return -t+Math.log(2.5066282746310005*sum/x);
+}
+// Regularized incomplete beta by the standard continued fraction (modified Lentz).
+function incompleteBeta(a,b,x){
+  if(x<=0)return 0;
+  if(x>=1)return 1;
+  if(x>(a+1)/(a+b+2))return 1-incompleteBeta(b,a,1-x);
+  const front=Math.exp(logGamma(a+b)-logGamma(a)-logGamma(b)+a*Math.log(x)+b*Math.log(1-x))/a,tiny=1e-300;
+  let c=1,d=1-(a+b)*x/(a+1);d=1/(Math.abs(d)<tiny?tiny:d);
+  let h=d;
+  for(let m=1;m<=500;m++){
+    let k=m*(b-m)*x/((a+2*m-1)*(a+2*m));
+    d=1+k*d;d=1/(Math.abs(d)<tiny?tiny:d);c=1+k/c;if(Math.abs(c)<tiny)c=tiny;h*=d*c;
+    k=-(a+m)*(a+b+m)*x/((a+2*m)*(a+2*m+1));
+    d=1+k*d;d=1/(Math.abs(d)<tiny?tiny:d);c=1+k/c;if(Math.abs(c)<tiny)c=tiny;
+    const step=d*c;h*=step;
+    if(Math.abs(step-1)<1e-14)break;
+  }
+  return front*h;
+}
+// Student t: a t statistic from a handful of samples has fatter tails than the
+// normal curve, so small samples must clear a higher bar.
+export function studentTCdf(t,df){
+  if(!(df>0)||Number.isNaN(t))return NaN;
+  if(t===0)return 0.5;
+  if(!finite(t))return t>0?1:0;
+  const tail=incompleteBeta(df/2,0.5,df/(df+t*t))/2;
+  return t>0?1-tail:tail;
+}
+export function studentTInv(p,df){
+  if(!(p>0&&p<1)||!(df>0))return NaN;
+  if(p<0.5)return -studentTInv(1-p,df);
+  let lo=0,hi=1;
+  while(studentTCdf(hi,df)<p&&hi<1e12)hi*=2;
+  for(let i=0;i<200&&hi-lo>1e-12*Math.max(1,hi);i++){const mid=(lo+hi)/2;if(studentTCdf(mid,df)<p)lo=mid;else hi=mid;}
+  return (lo+hi)/2;
+}
+
 // Daily simple returns between consecutive common closes. The first close is
 // compared with the initial capital. A null mark breaks the chain.
 export function returnsFromMarks(marks,key,initial){

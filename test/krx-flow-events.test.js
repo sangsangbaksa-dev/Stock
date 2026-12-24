@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {dominantFlow,runFlowEventStudy} from '../public/krx-flow-events.js';
+import {collectFlowEvents,dominantFlow,runFlowEventStudy} from '../public/krx-flow-events.js';
 
 const day=i=>new Date(Date.UTC(2023,0,2+i)).toISOString().slice(0,10);
 
@@ -80,4 +80,21 @@ test('overlapping events for the same name inside the longest horizon are droppe
 test('the holdout date must be fixed before running',()=>{
   assert.throws(()=>runFlowEventStudy({sessions:build({days:40,names:1})}),/holdoutStart/);
   assert.throws(()=>runFlowEventStudy({sessions:build({days:40,names:1}),holdoutStart:day(30),horizons:[0]}),/horizons/);
+});
+
+test('discovery outcomes that end inside the holdout are purged, so holdout prices cannot leak back',()=>{
+  const sessions=build({drift:(type,x)=>type==='institution'&&x>0.004?15:0});
+  const input={sessions,holdoutStart:day(250),costBps:30};
+  const base=collectFlowEvents(input,{volumeRatio:5,horizon:20});
+  const discovery=base.events.filter(e=>e.period==='discovery');
+  assert.ok(discovery.length&&discovery.every(e=>sessions[e.exitIndex].date<input.holdoutStart));
+  assert.ok(base.purged>0);
+  // 평가 구간 가격을 바꿔도 탐색 결과는 한 건도 달라지지 않는다.
+  const changed=structuredClone(sessions);
+  for (const s of changed.slice(250)) for (const row of Object.values(s.symbols)) {row.open*=2;row.close*=3;}
+  const again=collectFlowEvents({...input,sessions:changed},{volumeRatio:5,horizon:20});
+  assert.deepEqual(again.events.filter(e=>e.period==='discovery').map(e=>e.netBps),discovery.map(e=>e.netBps));
+  const cell=x=>runFlowEventStudy({...input,sessions:x,horizons:[20],minEvents:10}).cells.filter(c=>c.period==='discovery');
+  assert.deepEqual(cell(changed),cell(sessions));
+  assert.ok(cell(sessions).some(c=>c.purged>0));
 });
