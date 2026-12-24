@@ -15,7 +15,7 @@ import {fetchKindIndustries,listingIndustry} from '../lib/krx-industries.js';
 import {claimedKrxSignals,readKrxBudgetStatus} from '../lib/krx-budget-store.js';
 import {krxCoverage} from '../lib/krx-coverage.js';
 import {buildSearchUniverse} from '../lib/krx-market-catalog.js';
-import {hasKrxFeedAccess} from '../lib/krx-feed-access.js';
+import {hasKrxFeedAccess,krxFeedAccessNotice} from '../lib/krx-feed-access.js';
 import {krxCalendarNotices,nextKrxTradingDay,readKrxOperatingCalendar} from '../lib/krx-market-calendar.js';
 import {krxCliMessage,readKrxJson} from '../lib/krx-cli-message.js';
 import {krxCapRanks,krxSeasonPacket} from '../public/krx-season.js';
@@ -34,6 +34,11 @@ async function save(file,value,{pin=false}={}) {
     await rename(tmp,file);
     return pin?createHash('sha256').update(bytes).digest('hex'):undefined;
   } finally { await rm(tmp,{force:true}); }
+}
+function closedReason(now,calendar) {
+  const day=seoulDay(now),bounds=krxSessionBounds(day,calendar);
+  if(bounds)return +now>=bounds.start&&+now<bounds.start+krxBarMs?'첫 30분봉이 끝나기 전':'정규장 시간이 아님';
+  return [0,6].includes(new Date(day+'T00:00:00Z').getUTCDay())?'주말':'휴장일';
 }
 function positionsHelp(positions) {
   const wrong=positions&&typeof positions==='object'&&!Array.isArray(positions)?Object.keys(positions).find(symbol=>!krxSymbol(symbol)):undefined;
@@ -88,8 +93,7 @@ async function scan() {
   }
   const calendar=await readKrxOperatingCalendar(root);
   const session=krxSessionWindow(now,calendar);
-  if(!session)return {mode:'closed',nextAt:null,reason:krxSessionBounds(seoulDay(now),calendar)?'정규장 시간이 아님':
-    [0,6].includes(new Date(seoulDay(now)+'T00:00:00Z').getUTCDay())?'주말':'휴장일',nextTradingDay:nextKrxTradingDay(now,calendar)};
+  if(!session)return {mode:'closed',nextAt:null,reason:closedReason(now,calendar),nextTradingDay:nextKrxTradingDay(now,calendar)};
   const nextModelSlotAt=session.slot+krxBarMs<session.end
     ? new Date(session.slot+krxBarMs).toISOString():null;
   const folder=join(root,session.day),slotFile=join(folder,new Date(session.slot).toISOString().slice(11,16).replace(':','')+'Z.json');
@@ -101,7 +105,7 @@ async function scan() {
     // has become unavailable in the meantime. Recovery revalidates its contents.
     const entries=await readdir(folder);
     if(entries.includes(basename(slotFile)))return {mode:'duplicate',file:slotFile,nextModelSlotAt};
-    if(!await hasKrxFeedAccess(root,now))return {mode:'feed-blocked',nextModelSlotAt};
+    if(!await hasKrxFeedAccess(root,now))return {mode:'feed-blocked',reason:(await krxFeedAccessNotice(root,now))?.message??null,nextModelSlotAt};
     const timing=await sessionTiming(now,calendar);
     const {dates,listings,counts,universeCapturedAt}=await loadUniverse();
     if (Object.values(dates).some(date=>date!==timing.day)) throw Error('연결된 국내 상장주 목록의 거래일이 모두 오늘이어야 합니다.');
@@ -196,7 +200,11 @@ async function scan() {
   } finally { release(); }
 }
 // 휴장·특별 개장처럼 사람이 확인할 일정은 시세 점검 결과와 오류 양쪽에 함께 남긴다.
-const notices=async()=>(process.argv[2]??'check')==='check'?krxCalendarNotices(root).catch(()=>[]):[];
-const withNotices=async value=>{const list=await notices();return JSON.stringify(list.length?{...value,notices:list}:value);};
+const withNotices=async value=>{
+  if((process.argv[2]??'check')!=='check')return JSON.stringify(value);
+  const list=await krxCalendarNotices(root).catch(()=>[]),access=await krxFeedAccessNotice(root).catch(()=>null);
+  if(value.mode!=='feed-blocked'&&['ending','expired'].includes(access?.state))list.push(access.message);
+  return JSON.stringify(list.length?{...value,notices:list}:value);
+};
 try { console.log(await withNotices(await scan())); }
 catch(e) { console.error(await withNotices({mode:'error',message:krxCliMessage(e)})); process.exitCode=1; }

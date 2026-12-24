@@ -66,6 +66,8 @@ test('the first session of a year is flagged until the user records its opening 
   assert.deepEqual(await krxCalendarNotices(bare,at('2026-12-04')),[]);
   assert.deepEqual(await krxCalendarNotices(bare,at('2027-01-05')),[]);
   assert.deepEqual(await krxCalendarNotices(await folder(t,{'2027-01-04':opening}),at('2026-12-31')),[]);
+  // 1월 1일을 휴장으로 직접 적었다고 첫 거래일 알림까지 사라지면 안 된다.
+  assert.match((await krxCalendarNotices(await folder(t,{'2027-01-01':null}),at('2026-12-31'))).join('\n'),/2027-01-04/);
   assert.match((await krxCalendarNotices(bare,at('2027-12-20'))).join('\n'),/2027-12-31/);
 });
 
@@ -114,6 +116,10 @@ test('kr:check on a holiday says why it is closed and when the market opens next
   const night=JSON.parse((await clock(t,'2026-12-28T20:00:00+09:00')).run('krx-check.mjs','check').stdout);
   assert.equal(night.reason,'정규장 시간이 아님');
   assert.equal(night.nextTradingDay,'2026-12-29');
+  const opening=JSON.parse((await clock(t,'2026-12-28T09:10:00+09:00')).run('krx-check.mjs','check').stdout);
+  assert.equal(opening.mode,'closed');
+  assert.equal(opening.reason,'첫 30분봉이 끝나기 전');
+  assert.equal(opening.nextTradingDay,'2026-12-28');
 });
 
 test('kr:schedule --day explains a bad date and a broken calendar in Korean',async t=>{
@@ -143,4 +149,26 @@ test('kr:season keeps planning the open year-end window after New Year',async t=
   assert.equal((await plan('2027-01-15T10:00:00+09:00')).exDate.slice(0,4),'2027');
   assert.equal((await plan('2027-01-04T10:00:00+09:00','--year','2027')).exDate.slice(0,4),'2027');
   assert.match((await plan('2026-12-28T10:00:00+09:00','--year=2026')).reason,/사용법/);
+});
+
+test('an expired or missing quote-source record says what stopped the check without exposing its reference',async t=>{
+  const record=validThrough=>JSON.stringify({version:1,provider:'naver-stock',scope:'automated-quotes-and-news-analysis',
+    authorizationRef:'synthetic-private-ref',validThrough,claudeUseApproved:false});
+  const check=async(iso,body)=>{
+    const cli=await clock(t,iso);
+    if(body)await writeFile(join(cli.base,'kr','feed-access.json'),body);
+    const run=cli.run('krx-check.mjs','check');
+    assert.doesNotMatch(run.stdout+run.stderr,/synthetic-private-ref/);
+    return {run,data:JSON.parse(run.stdout||run.stderr.split('\n').find(line=>line.startsWith('{')))};
+  };
+  const missing=await check('2026-12-28T10:02:00+09:00');
+  assert.equal(missing.data.mode,'feed-blocked');
+  assert.match(missing.data.reason,/feed-access\.json/);
+  const expired=await check('2027-01-05T10:02:00+09:00',record('2026-12-31'));
+  assert.equal(expired.data.mode,'feed-blocked');
+  assert.match(expired.data.reason,/2026-12-31에 끝나/);
+  assert.match((await check('2026-12-28T10:02:00+09:00','{"version":1}')).data.reason,/형식/);
+  const soon=await check('2026-12-28T10:02:00+09:00',record('2026-12-31'));
+  assert.equal(soon.run.status,1); // 가짜 네트워크라 시세 점검은 실패한다.
+  assert.match(soon.data.notices.join('\n'),/2026-12-31.*끝나요/);
 });
