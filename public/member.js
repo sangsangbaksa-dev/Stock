@@ -4,6 +4,7 @@ const reservedId=/^(waldo|admin|administrator|operator|root)$/i;
 export const humanGuideMarkdown=text=>'# Made by human\n\n'+text+(text.endsWith('\n')?'':'\n');
 const messages={
   unavailable:'동기화 저장소를 연결하지 못했습니다. 잠시 후 다시 확인하세요.',
+  'not-configured':'동기화 저장소가 아직 설정되지 않았습니다. Vercel 프로젝트에 Blob 저장소와 MARKET_DESK_SESSION_SECRET을 넣고 다시 배포하면 로그인할 수 있습니다.',
   origin:'이 주소에서는 로그인할 수 없습니다. 먼저 https://stock-market-desk-phi.vercel.app/ 을 열어 주세요.',
   'id-taken':'이미 사용 중인 아이디입니다. 로그인하거나 다른 아이디를 입력하세요.',
   'credentials-input':'아이디는 영문·숫자 3–32자(점·밑줄·하이픈 포함), 비밀번호는 12자 이상입니다. 운영자 아이디는 별도입니다.',
@@ -16,6 +17,8 @@ const messages={
 };
 async function request(body,fetcher,signal){
   try{
+    // Without a limit a stalled save or login leaves every button locked.
+    signal??=globalThis.AbortSignal?.timeout?.(30000);
     const r=await fetcher(endpoint,{method:body?'POST':'GET',cache:'no-store',credentials:'same-origin',...(signal?{signal}:{}),
       ...(body?{headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{})});
     const value=await r.json();

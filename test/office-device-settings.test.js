@@ -53,3 +53,12 @@ test('concurrent devices cannot silently replace an updated revision',async()=>{
   assert.deepEqual((await f.call('POST',{revision:winner.revision,settings:winner.settings})).body,winner);
   assert.equal(f.ops.writes,2);
 });
+test('malformed JSON is the caller\'s 400, not a storage outage',async()=>{
+  // Vercel의 req.body는 읽는 순간 JSON을 해석하고, 형식이 틀리면 던진다.
+  const handler=officeDeviceHandler({store:{read(){throw Error('must not read');}},config:()=>secret,clock:()=>fixtureDate});
+  const out={};
+  const res={status(i){out.status=i;return this;},json(x){out.body=x;return this;},setHeader(){}};
+  await handler({method:'POST',get body(){throw Error('Invalid JSON');},headers:{origin:officeDeviceOrigin,cookie:fixtureOwner,
+    'content-type':'application/json'}},res);
+  assert.deepEqual(out,{status:400,body:{error:'invalid'}});
+});

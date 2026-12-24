@@ -1,4 +1,4 @@
-import {confirmPasskeyTransition,passkeyError,requestOwner,runOwnerPasskey,supportsPasskeys} from './owner-passkey-client.js';
+import {confirmPasskeyTransition,passkeyError,requestOwner,runOwnerPasskey,setupNeeded,supportsPasskeys} from './owner-passkey-client.js';
 
 const seoulTime=new Intl.DateTimeFormat('ko-KR',{timeZone:'Asia/Seoul',dateStyle:'medium',timeStyle:'short'});
 export function startAccountPage(doc,win){
@@ -27,14 +27,14 @@ export function startAccountPage(doc,win){
     paint();
     try{
       data=await requestOwner(win,'GET');
-      if(!data?.enabled)mark('이 배포에는 운영자 계정이 아직 설정되지 않았습니다.',true);
-      else if(data.account)mark('운영자로 로그인했습니다. 복구용 패스키를 추가할 수 있습니다.');
+      if(!data?.enabled)mark(setupNeeded);
+      else if(data.account)mark('운영자로 로그인했습니다. '+(data.canRegister?'복구용 패스키를 추가할 수 있습니다.':'패스키를 최대 5개까지 모두 등록했습니다.'));
       else if(!supportsPasskeys(win))mark('최신 Chrome, Edge, Safari 등 패스키를 지원하는 브라우저로 다시 열어 주세요.',true);
       else if(data.pending)mark('등록한 패스키로 로그인하면 기존 관리 코드가 꺼집니다. 로그인 전에는 기존 코드가 유지됩니다.');
       else if(data.active)mark('등록한 패스키로 로그인하세요.');
       else if(data.canRegister)mark('첫 패스키를 등록한 뒤 새 패스키 로그인까지 확인하면 계정 전환이 끝납니다.');
       else mark('처음 한 번만 운용 명령에서 기존 운영자 권한을 확인하고, 이 화면으로 돌아오세요.');
-    }catch{data=null;mark('계정 상태를 확인하지 못했습니다. 잠시 후 다시 시도하세요.',true);}
+    }catch(error){data=null;mark('계정 상태를 확인하지 못했습니다. '+passkeyError(error),true);}
     finally{busy=false;paint();}
   }
   async function ceremony(registering){
@@ -44,15 +44,18 @@ export function startAccountPage(doc,win){
     busy=true;
     paint();
     mark(registering?'패스키 등록 중':'패스키 로그인 중');
-    const action=registering?'register':'login';
     try{
-      await runOwnerPasskey(win,action);
-      if(!registering){win.location.replace('/?view=account');return;}
-      busy=false;
-      await refresh();
+      await runOwnerPasskey(win,registering?'register':'login');
     }catch(error){
       mark(passkeyError(error),true);
-    }finally{busy=false;paint();}
+      busy=false;
+      paint();
+      return;
+    }
+    // Keep the buttons locked until the signed-in page replaces this one.
+    if(!registering){mark('로그인했습니다. 화면을 다시 여는 중입니다.');win.location.replace('/?view=account');return;}
+    busy=false;
+    await refresh();
   }
   register.addEventListener('click',()=>ceremony(true));
   login.addEventListener('click',()=>ceremony(false));
@@ -67,6 +70,9 @@ export function startAccountPage(doc,win){
   });
   if(win.MutationObserver)new win.MutationObserver(refresh).observe(panel,{attributes:true,attributeFilter:['hidden']});
   doc.addEventListener('visibilitychange',()=>{if(doc.visibilityState==='visible')refresh();});
+  // A failed check has no button of its own, and a 12-hour session can end while this page stays open.
+  const outdated=()=>!data||data.account&&Date.parse(data.account.expiresAt)<=Date.now();
+  win.setInterval?.(()=>{if(doc.visibilityState!=='hidden'&&outdated())refresh();},30000);
   refresh();
 }
 if(typeof document!=='undefined'&&typeof window!=='undefined')startAccountPage(document,window);
