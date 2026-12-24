@@ -19,14 +19,50 @@ const demoBook=[
 function rng(seed){return()=>{seed|=0;seed=seed+0x6D2B79F5|0;let t=Math.imul(seed^seed>>>15,1|seed);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296;};}
 export function krxTick(p){return p<2000?1:p<5000?5:p<20000?10:p<50000?50:p<200000?100:p<500000?500:1000;}
 const toTick=p=>{const t=krxTick(p);return Math.max(t,Math.round(p/t)*t);};
+const dayMs=86400000;
 const kstDay=ms=>new Date(ms+9*3600000).toISOString().slice(0,10);
+const shiftDay=(day,n)=>new Date(Date.parse(day+'T00:00:00Z')+n*dayMs).toISOString().slice(0,10);
 
-// 오늘(한국 시간) 이전 평일 days일 치 30분봉. 개장 09:00~15:00 시작 봉 13개.
+// ── 거래일 ─────────────────────────────────────────────────
+// 평일인데 쉬는 날. 기준은 유가증권시장 업무규정 제5조(공휴일·대체공휴일, 노동절, 12/31. 12/31이 쉬는 날이면 직전 거래일).
+// 2026년: 거래소 공지로 확인된 날(6/3 지방선거, 7/17 제헌절, 연말 포함).
+// 2027년: 1/1은 거래소 공지, 나머지는 우주항공청 2027년 월력요항의 공휴일에 위 규정을 적용한 날. 임시공휴일이 생기면 더한다.
+const krxClosed=new Set([
+  '2026-01-01','2026-02-16','2026-02-17','2026-02-18','2026-03-02','2026-05-01','2026-05-05','2026-05-25','2026-06-03',
+  '2026-07-17','2026-08-17','2026-09-24','2026-09-25','2026-10-05','2026-10-09','2026-12-25','2026-12-31',
+  '2027-01-01','2027-02-08','2027-02-09','2027-03-01','2027-05-03','2027-05-05','2027-05-13','2027-07-19','2027-08-16',
+  '2027-09-14','2027-09-15','2027-09-16','2027-10-04','2027-10-11','2027-12-27','2027-12-31',
+]);
+// day: 한국 날짜 'YYYY-MM-DD'. 목록이 없는 해(2026·2027년 밖)는 주말만 거른다.
+export function isKrxSession(day){
+  if(typeof day!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(day))return false;
+  const t=Date.parse(day+'T00:00:00Z');
+  if(!Number.isFinite(t)||new Date(t).toISOString().slice(0,10)!==day)return false;
+  return ![0,6].includes(new Date(t).getUTCDay())&&!krxClosed.has(day);
+}
+// 장이 끝난(15:30 이후) 가장 최근 거래일.
+export function lastKrxSession(now=Date.now()){
+  let day=kstDay(now);
+  if(now<Date.parse(day+'T15:30:00+09:00'))day=shiftDay(day,-1);
+  while(!isKrxSession(day))day=shiftDay(day,-1);
+  return day;
+}
+// from 다음 날부터 to까지의 거래일 수.
+export function krxSessionsAfter(from,to){
+  let n=0;for(let day=shiftDay(from,1);day<=to;day=shiftDay(day,1))if(isKrxSession(day))n++;
+  return n;
+}
+// 기록이 며칠 전 것인지. stale: 마지막 평가 뒤로 끝난 거래일이 있다.
+export function recordAge(view,now=Date.now()){
+  const at=Date.parse(view?.valuationAt||view?.checkedAt);if(!Number.isFinite(at))return null;
+  const day=kstDay(at),last=lastKrxSession(now),stale=day<last;
+  return {day,days:Math.max(0,(Date.parse(kstDay(now))-Date.parse(day))/dayMs),sessions:stale?krxSessionsAfter(day,last):0,stale};
+}
+
+// 오늘(한국 시간) 이전 거래일 days일 치 30분봉. 개장 09:00~15:00 시작 봉 13개.
 export function demoInput(now=Date.now(),days=18){
   const dates=[];
-  for(let d=Date.parse(kstDay(now)+'T00:00:00Z')-86400000;dates.length<days;d-=86400000){
-    const w=new Date(d).getUTCDay();if(w!==0&&w!==6)dates.unshift(new Date(d).toISOString().slice(0,10));
-  }
+  for(let day=shiftDay(kstDay(now),-1);dates.length<days;day=shiftDay(day,-1))if(isKrxSession(day))dates.unshift(day);
   const r=rng(20261209), gauss=()=>{let u=0,v=0;while(!u)u=r();while(!v)v=r();return Math.sqrt(-2*Math.log(u))*Math.cos(2*Math.PI*v);};
   const last=Object.fromEntries(demoBook.map(s=>[s.symbol,s.price]));
   const frames=[];
@@ -127,14 +163,18 @@ export function portfolioView(state,body,{now=Date.now(),demo=false}={}){
   const sum=k=>fills.reduce((n,f)=>n+(Number.isFinite(f[k])?f[k]:0),0);
   const costs={fee:sum('fee'),tax:sum('tax'),slippage:sum('slippage')};costs.total=costs.fee+costs.tax+costs.slippage;
   const pnl=valued?equity-capital:null;
+  // 마지막 공통 평가 뒤의 체결은 평가액에 아직 없다. 그 비용까지 더하면 '비용 빼기 전 수익'이 부풀려진다.
+  const after=valued?fills.filter(f=>Date.parse(f.at)>=Date.parse(paper.at)):[];
+  const costAfter=after.reduce((n,f)=>n+(f.fee||0)+(f.tax||0)+(f.slippage||0),0);
   return {
     demo,checkedAt:state.check?.checkedAt||null,valuationAt:paper.at,historical:paper.historical,
     openingUnverified:paper.openingUnverified,valued,capital,equity,cash:ai?.cash??null,
-    pnl,returnPct:pnl===null?null:pnl/capital,preCostPnl:pnl===null?null:pnl+costs.total,
+    pnl,returnPct:pnl===null?null:pnl/capital,preCostPnl:pnl===null?null:pnl+costs.total-costAfter,fillsAfterMark:after.length,
     drawdown:valued&&Number.isFinite(ai.drawdown)?ai.drawdown:null,
     costs,fills,holdings,closed,
-    realized:[...basis.values()].reduce((n,b)=>n+b.realized,0),
-    unrealized:holdings.every(h=>h.unrealized!==null)?holdings.reduce((n,h)=>n+h.unrealized,0):null,
+    // 모의 계좌가 없는 파일은 0원이 아니라 빈칸이다.
+    realized:ai?[...basis.values()].reduce((n,b)=>n+b.realized,0):null,
+    unrealized:ai&&holdings.every(h=>h.unrealized!==null)?holdings.reduce((n,h)=>n+h.unrealized,0):null,
     baseline:{pnl:attribution.baselinePnl,returnPct:attribution.baselineReturn},
     aiDelta:attribution.aiDeltaPnl,aiDeltaPct:attribution.aiDelta,appliedRounds:attribution.appliedRounds,
     history:valued?ai.history.map(p=>({t:p.t,v:p.value})):[],
@@ -142,32 +182,85 @@ export function portfolioView(state,body,{now=Date.now(),demo=false}={}){
   };
 }
 
-// ── 탭 보관 ─────────────────────────────────────────────────
+// ── 기록 보관 ───────────────────────────────────────────────
 // 대시보드 ↔ 상세항목 ↔ 엔진 화면을 오가도 같은 탭에서는 기록을 유지한다(탭 보관소).
-// 탭을 닫으면 사라지고 다른 탭과 공유하지 않는다. 서버로는 아무것도 보내지 않는다.
+// 기본은 탭을 닫으면 사라지고, 직접 켰을 때만 이 기기에 남긴다. 서버로는 아무것도 보내지 않는다.
 export function loadSaved(storage){
   try{const text=storage?.getItem(storageKey);return text?JSON.parse(text):null;}catch{return null;}
 }
 export function save(storage,raw){
-  try{storage?.setItem(storageKey,JSON.stringify(raw));return true;}catch{return false;}
+  if(!storage)return false;
+  try{storage.setItem(storageKey,JSON.stringify(raw));return true;}catch{return false;}
 }
 export function forget(storage){try{storage?.removeItem(storageKey);}catch{}}
 
-// 저장본이 있으면 그것, 없거나 깨졌으면 예시 데이터.
+// 결과 기록을 한 곳에만 둔다: 이 탭(tab), 사용자가 켠 이 기기(device), 둘 다 막히면 이 화면(memory).
+// 저장소와 같은 모양(getItem·setItem·removeItem)이라 화면 코드는 그대로 쓴다. 다른 키(계획·감사)는 늘 탭에만 둔다.
+export function recordStore(tab,device=null){
+  let memory=null;
+  const read=s=>{try{return s?.getItem(storageKey)??null;}catch{return null;}};
+  const drop=s=>{try{s?.removeItem(storageKey);}catch{}};
+  // 새 기록을 못 넣으면 옛 기록도 지운다. 남겨 두면 다음에 열 때 옛 숫자가 새 기록처럼 보인다.
+  const put=(s,text)=>{if(!s)return false;try{s.setItem(storageKey,text);return true;}catch{drop(s);return false;}};
+  const place=()=>memory!==null?'memory':read(device)!==null?'device':read(tab)!==null?'tab':null;
+  const inTab=text=>{if(put(tab,text))memory=null;else memory=text;};
+  const store={
+    place,
+    canKeep:!!device,
+    getItem:key=>key===storageKey?memory??read(device)??read(tab):tab?tab.getItem(key):null,
+    setItem(key,value){
+      if(key!==storageKey){if(!tab)throw Error('탭 보관소를 쓸 수 없어요.');tab.setItem(key,value);return;}
+      const text=String(value);
+      if(place()==='device'&&put(device,text)){drop(tab);return;}
+      inTab(text);
+    },
+    removeItem(key){
+      if(key!==storageKey){tab?.removeItem(key);return;}
+      memory=null;drop(device);drop(tab);
+    },
+    // 지금 보이는 한 벌만 버린다(깨진 저장값). 뒤에 멀쩡한 탭 기록이 있으면 그것이 다시 보인다.
+    discard(){const at=place();if(at==='memory')memory=null;else drop(at==='device'?device:tab);},
+    // 켜면 이 기기로 옮기고, 끄면 기기에서 바로 지우고 이 탭에만 남긴다. 되면 true.
+    keep(on){
+      const text=store.getItem(storageKey);if(text===null)return false;
+      if(on){if(!put(device,text))return false;memory=null;drop(tab);return true;}
+      drop(device);inTab(text);return read(device)===null;
+    },
+  };
+  return store;
+}
+
+// 저장본이 있으면 그것, 없거나 깨졌으면 예시 데이터. dropped: 읽을 수 없는 저장본을 지웠다.
 export function currentView(storage,{now=Date.now()}={}){
-  const raw=loadSaved(storage);
-  if(raw){try{return {view:readSiteFile(raw,{now}),source:'file'};}catch{forget(storage);}}
-  return {view:readSiteFile(demoInput(now),{now}),source:'demo'};
+  let dropped=false;
+  for(let i=0;i<3;i++){
+    let text=null;try{text=storage?.getItem(storageKey)??null;}catch{}
+    if(!text)break;
+    try{return {view:readSiteFile(JSON.parse(text),{now}),source:'file',dropped};}
+    catch{dropped=true;if(storage.discard)storage.discard();else forget(storage);}
+  }
+  return {view:readSiteFile(demoInput(now),{now}),source:'demo',dropped};
 }
 
 // ── 표시 형식 ───────────────────────────────────────────────
 const wonFmt=new Intl.NumberFormat('ko-KR');
-export const won=n=>Number.isFinite(n)?wonFmt.format(Math.round(n))+'원':'—';
+// 음수 부호는 −(U+2212) 하나로 쓰고, 반올림해서 0이 되면 부호를 떼어 "−0"이 나오지 않게 한다.
+const minus=text=>/[1-9]/.test(text)?text.replace('-','−'):text.replace('-','');
+export const won=n=>Number.isFinite(n)?minus(wonFmt.format(Math.round(n)))+'원':'—';
 export const signedWon=n=>!Number.isFinite(n)?'—':(Math.round(n)>0?'+':Math.round(n)<0?'−':'')+wonFmt.format(Math.abs(Math.round(n)))+'원';
-export const pct=(n,d=2)=>!Number.isFinite(n)?'—':(n>0?'+':n<0?'−':'')+Math.abs(n*100).toFixed(d)+'%';
-export const plain=(n,d=0)=>Number.isFinite(n)?n.toLocaleString('ko-KR',{maximumFractionDigits:d,minimumFractionDigits:d}):'—';
+export const pct=(n,d=2)=>{
+  if(!Number.isFinite(n))return '—';
+  const text=Math.abs(n*100).toFixed(d);
+  return (Number(text)===0?'':n>0?'+':'−')+text+'%';
+};
+export const plain=(n,d=0)=>Number.isFinite(n)?minus(n.toLocaleString('ko-KR',{maximumFractionDigits:d,minimumFractionDigits:d})):'—';
 export const tone=n=>!Number.isFinite(n)||Math.round(n*1e6)===0?'flat':n>0?'up':'down';
-export const kst=(iso,{date=true,time=true}={})=>{
+const clocks=new Map();
+// 올해(한국 시간)가 아닌 날짜에는 연도를 붙인다.
+export const kst=(iso,{date=true,time=true,now=Date.now()}={})=>{
   const t=Date.parse(iso);if(!Number.isFinite(t))return '—';
-  return new Intl.DateTimeFormat('ko-KR',{timeZone:'Asia/Seoul',...(date?{month:'numeric',day:'numeric'}:{}),...(time?{hour:'2-digit',minute:'2-digit',hourCycle:'h23'}:{})}).format(new Date(t));
+  const year=date&&kstDay(t).slice(0,4)!==kstDay(now).slice(0,4),key=[date,time,year].join();
+  if(!clocks.has(key))clocks.set(key,new Intl.DateTimeFormat('ko-KR',{timeZone:'Asia/Seoul',...(year?{year:'numeric'}:{}),
+    ...(date?{month:'numeric',day:'numeric'}:{}),...(time?{hour:'2-digit',minute:'2-digit',hourCycle:'h23'}:{})}));
+  return clocks.get(key).format(new Date(t));
 };

@@ -1,55 +1,84 @@
 /* 새 사이트 공통 판형: 크림 종이, 주황 강조. 상승 빨강·하락 파랑.
-   글꼴: 한글 문장·제목은 산세리프(--s-sans), 숫자·코드·표는 모노(--s-mono). */
+   글꼴: 한글 문장·제목은 산세리프(--s-sans), 숫자·코드·표는 모노(--s-mono).
+   글자색은 종이색 세 가지(paper·paper-2·card) 위에서 모두 4.5:1 이상이다. --s-orange는 선·점·면에만 쓰고 글자는 --s-orange-ink를 쓴다. */
 :root{
-  --s-paper:#efede9;--s-paper-2:#e7e4df;--s-card:#f7f5f1;--s-ink:#161616;--s-ink-2:#4a4743;--s-mute:#8d8983;
-  --s-line:#cfcbc4;--s-line-2:#dcd8d1;--s-orange:#e4572a;--s-orange-soft:#f6dfd4;--s-up:#d6352b;--s-down:#2f62d9;
+  --s-paper:#efede9;--s-paper-2:#e7e4df;--s-card:#f7f5f1;--s-ink:#161616;--s-ink-2:#4a4743;--s-mute:#66625d;
+  --s-line:#cfcbc4;--s-line-2:#dcd8d1;--s-orange:#e4572a;--s-orange-ink:#ad3c14;--s-orange-soft:#f6dfd4;--s-up:#c3281f;--s-down:#2a59c9;
   --s-mono:'JetBrains Mono','IBM Plex Mono',ui-monospace,SFMono-Regular,Consolas,'Apple SD Gothic Neo','Malgun Gothic',monospace;
   --s-sans:'Pretendard','Pretendard Variable','Apple SD Gothic Neo','Malgun Gothic','Noto Sans KR',system-ui,-apple-system,'Segoe UI',sans-serif;
   --s-pad:clamp(14px,2.4vw,32px);
   color-scheme:light;
 }
 [hidden]{display:none!important}
-.site-head{position:sticky;top:0;z-index:30;display:flex;align-items:center;gap:clamp(12px,3vw,40px);min-height:52px;padding:0 var(--s-pad);
+/* 건너뛰기 링크로 옮긴 자리가 위에 붙은 머리에 가리지 않게 */
+html{scroll-padding-top:64px}
+body :focus-visible{outline:2px solid var(--s-orange-ink);outline-offset:2px}
+.site-head{position:sticky;top:0;z-index:30;display:flex;flex-wrap:wrap;align-items:center;gap:0 clamp(12px,3vw,40px);min-height:52px;padding:0 var(--s-pad);
   background:#efede9f2;border-bottom:1px solid var(--s-line);font-family:var(--s-mono);backdrop-filter:blur(6px)}
 .site-brand{display:inline-flex;align-items:center;gap:10px;color:var(--s-ink);text-decoration:none;font:700 12px/1 var(--s-mono);letter-spacing:.16em;white-space:nowrap}
 .site-orb{position:relative;width:18px;height:18px;border-radius:50%;background:radial-gradient(circle at 38% 35%,#ffb48f,#e4572a 55%,#9c3417);box-shadow:0 0 0 3px #e4572a26}
 .site-orb::after{content:'';position:absolute;inset:-5px;border-radius:50%;border:1px solid #e4572a99;border-left-color:transparent;border-right-color:transparent;animation:site-spin 3.2s linear infinite}
 @keyframes site-spin{to{transform:rotate(360deg)}}
-@media (prefers-reduced-motion:reduce){.site-orb::after{animation:none}}
 .site-nav{display:flex;gap:2px;align-self:stretch}
-.site-nav a{display:inline-flex;align-items:center;gap:8px;padding:0 14px;color:var(--s-ink-2);text-decoration:none;font:600 13.5px/1 var(--s-sans);border-bottom:2px solid transparent;white-space:nowrap}
+.site-nav a{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:0 14px;color:var(--s-ink-2);text-decoration:none;font:600 13.5px/1 var(--s-sans);border-bottom:2px solid transparent;white-space:nowrap}
 .site-nav a::before{content:'';width:5px;height:5px;border-radius:50%;background:var(--s-line)}
 .site-nav a:hover{color:var(--s-ink)}
-.site-nav a[aria-current=page]{color:var(--s-orange);border-bottom-color:var(--s-orange)}
+.site-nav a:focus-visible{outline-offset:-3px}
+.site-nav a[aria-current=page]{color:var(--s-orange-ink);border-bottom-color:var(--s-orange)}
 .site-nav a[aria-current=page]::before{background:var(--s-orange)}
-.site-tools{margin-left:auto;display:flex;align-items:center;gap:8px;font:500 12px/1.2 var(--s-sans)}
+.site-tools{margin-left:auto;display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:8px;min-width:0;padding:8px 0;font:500 12px/1.2 var(--s-sans)}
 .site-chip{display:inline-flex;align-items:center;gap:7px;min-height:32px;padding:0 10px;border:1px solid var(--s-line);background:var(--s-card);color:var(--s-ink-2);white-space:nowrap}
 .site-chip::before{content:'';width:6px;height:6px;border-radius:50%;background:var(--s-ink)}
-.site-chip[data-source=demo]{border-color:var(--s-orange);color:var(--s-orange);background:#fbefe9}
+.site-chip[data-source=demo]{border-color:var(--s-orange);color:var(--s-orange-ink);background:#fbefe9}
 .site-chip[data-source=demo]::before{background:var(--s-orange);animation:site-blink 1.6s steps(2) infinite}
 @keyframes site-blink{50%{opacity:.2}}
-.site-btn{appearance:none;display:inline-flex;align-items:center;justify-content:center;min-height:32px;padding:0 14px;border:1px solid var(--s-ink);background:var(--s-ink);color:var(--s-paper);
+.site-btn{appearance:none;box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;min-height:32px;padding:0 14px;border:1px solid var(--s-ink);background:var(--s-ink);color:var(--s-paper);
   font:600 12.5px/1 var(--s-sans);cursor:pointer;white-space:nowrap;text-decoration:none}
-.site-btn:hover{background:var(--s-orange);border-color:var(--s-orange)}
+.site-btn:hover{background:var(--s-orange-ink);border-color:var(--s-orange-ink)}
 .site-btn.is-ghost{background:transparent;color:var(--s-ink);border-color:var(--s-line)}
 .site-btn.is-ghost:hover{border-color:var(--s-ink);background:transparent;color:var(--s-ink)}
 .site-file{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}
-.site-file:focus-visible+.site-btn{outline:2px solid var(--s-orange);outline-offset:2px}
+.site-file:focus-visible+.site-btn{outline:2px solid var(--s-orange-ink);outline-offset:2px}
+.site-keep{display:inline-flex;align-items:center;gap:7px;min-height:32px;color:var(--s-ink-2);white-space:nowrap;cursor:pointer}
+.site-keep input{width:16px;height:16px;margin:0;accent-color:var(--s-ink);cursor:pointer}
 .site-note{margin:0;padding:9px var(--s-pad);word-break:keep-all;border-bottom:1px solid var(--s-line);font:13px/1.55 var(--s-sans);color:var(--s-ink-2);background:var(--s-paper-2)}
-.site-note[data-tone=demo]{color:#8a3315;background:#f8e6dd}
+.site-note[data-tone=demo],.site-note[data-tone=stale]{color:#8a3315;background:#f8e6dd}
 .site-note[data-tone=error]{color:#8a1f19;background:#f6dcd8}
 .site-foot{display:flex;flex-wrap:wrap;gap:6px 18px;padding:14px var(--s-pad) 22px;border-top:1px solid var(--s-line);font:12px/1.55 var(--s-sans);color:var(--s-mute)}
 .site-foot a{color:var(--s-ink-2)}
-.site-foot a:hover{color:var(--s-orange)}
+.site-foot a:hover{color:var(--s-orange-ink)}
 .site-foot .site-foot-sep{flex:1}
 .up,.is-up{color:var(--s-up)}.down,.is-down{color:var(--s-down)}
+/* 좁은 화면: 첫 줄은 이름과 기록 상태, 다음 줄은 버튼, 마지막 줄은 메뉴.
+   내려 읽는 동안에는 메뉴 줄만 위에 남는다(--s-head-hide는 site-shell.js가 메뉴 위 높이로 채운다). */
 @media (max-width:720px){
-  .site-head{flex-wrap:wrap;gap:0 12px;padding-top:8px}
-  .site-nav{order:3;width:100%;overflow-x:auto;min-height:40px;margin:0 calc(-1*var(--s-pad));padding:0 calc(var(--s-pad) - 14px)}
-  .site-tools{order:2;width:100%;gap:6px;margin:8px 0 2px;flex-wrap:nowrap}
-  .site-tools .site-chip{flex:1 1 0;min-width:0;padding:0 8px;overflow:hidden;text-overflow:ellipsis}
-  .site-tools .site-btn{flex:0 0 auto;padding:0 12px;min-height:36px}
-  .site-tools .site-chip{min-height:36px}
-  .site-nav a{min-height:44px;font-size:14px}
+  .site-head{top:var(--s-head-hide,0px);gap:8px;padding-top:8px}
+  .site-tools{display:contents}
+  .site-head .site-tools .site-chip[data-source]{flex:0 1 auto;min-width:0;min-height:36px;padding:0 9px;overflow:hidden}
+  .site-tools .site-chip:first-child{margin-left:auto}
+  .site-tools .site-btn{flex:1 1 auto;min-height:44px;padding:0 12px;order:1}
+  .site-keep{flex:0 0 auto;min-height:44px;order:2}
+  .site-keep input{width:20px;height:20px}
+  .site-nav{order:3;flex:0 0 100%;gap:0;margin:0;overflow-x:auto}
+  .site-nav a{flex:1 1 auto;justify-content:center;padding:0 6px;font-size:14px}
+  .site-nav a::before{display:none}
   .site-note{font-size:12.5px;padding:8px var(--s-pad)}
+  .site-foot a{display:inline-flex;align-items:center;min-height:44px}
+}
+@media (prefers-reduced-motion:reduce){.site-orb::after,.site-chip[data-source=demo]::before{animation:none}}
+
+/* 인쇄: 흰 종이에 숫자와 출처(예시인지 내 기록인지)만 남긴다. */
+@media print{
+  :root{--s-paper:#fff;--s-paper-2:#fff;--s-card:#fff}
+  @page{margin:14mm}
+  .site-head{position:static;min-height:0;padding:0 0 8px;background:none;backdrop-filter:none}
+  .site-nav,.site-orb,.site-btn,.site-keep,.site-file,.h-skip,.up-skip,.h-ticker,.h-engine,.up-engine,.h-range,.site-foot a{display:none!important}
+  .site-chip::before{animation:none}
+  .site-note{padding:8px 0}
+  main{display:block!important;max-width:none!important;padding:0!important}
+  main>*{margin:0 0 10px!important}
+  .h-table-wrap,.up-table-wrap{overflow:visible!important}
+  tr,.h-hero,.h-plot,.d-focus,.up-hero{break-inside:avoid}
+  thead{display:table-header-group}
+  a{color:inherit;text-decoration:none}
 }
