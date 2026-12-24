@@ -44,6 +44,13 @@ test('KRX closures of 2026 and 2027 are not trading days, and the demo never tra
   assert.equal(readSiteFile(demoInput(Date.parse('2027-01-06T00:00:00Z')),{now:Date.parse('2027-01-06T00:00:00Z')}).valued,true);
 });
 
+test('the page calendar agrees with the closures the local engine already confirmed',async()=>{
+  const {readKrxOperatingCalendar}=await import('../lib/krx-market-calendar.js');
+  const closed=Object.entries(await readKrxOperatingCalendar('/no-such-folder')).filter(([,v])=>v===null).map(([d])=>d);
+  assert.ok(closed.length>=3);
+  for(const day of closed)assert.equal(isKrxSession(day),false,day);
+});
+
 test('the last finished session and the age of a record skip closures',()=>{
   assert.equal(lastKrxSession(Date.parse('2026-12-24T06:29:00Z')),'2026-12-23','15:30 전에는 전 거래일');
   assert.equal(lastKrxSession(Date.parse('2026-12-24T06:30:00Z')),'2026-12-24');
@@ -203,6 +210,11 @@ test('an old record says how many days and sessions behind it is',async()=>{
   assert.equal(p.ui['site-note'].dataset.tone,'stale');
   await p.load(record('어제'));
   assert.doesNotMatch(p.note(),/일 전 기록/);
+});
+
+test('a file stamped later than this device clock points at the clock, not at the record',async()=>{
+  const p=page();await p.load(record('미래',{at:now+3*86400000}));
+  assert.match(p.note(),/지금보다 뒤.*날짜와 시각/);assert.equal(p.ui['site-note'].dataset.tone,'error');
 });
 
 test('of two files picked in a row the last pick wins, and the same file can be picked again',async()=>{

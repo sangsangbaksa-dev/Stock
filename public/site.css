@@ -65,6 +65,8 @@ body :focus-visible{outline:2px solid var(--s-orange-ink);outline-offset:2px}
   .site-note{font-size:12.5px;padding:8px var(--s-pad)}
   .site-foot a{display:inline-flex;align-items:center;min-height:44px}
 }
+/* 가로로 눕힌 휴대폰은 높이가 모자라 머리를 붙이지 않는다 */
+@media (max-height:500px){.site-head{position:static}html{scroll-padding-top:0}}
 @media (prefers-reduced-motion:reduce){.site-orb::after,.site-chip[data-source=demo]::before{animation:none}}
 
 /* 인쇄: 흰 종이에 숫자와 출처(예시인지 내 기록인지)만 남긴다. */

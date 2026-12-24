@@ -51,6 +51,7 @@ export function startShell(doc,win,render,{claim=null,clock=Date.now}={}){
     else{
       const lines=[];
       if(view.capital===null){lines.push('이 결과 파일에는 모의 계좌 기록이 없어 평가액과 수익이 비어 있어요.');tone='error';}
+      else if(Date.parse(view.checkedAt)>now){lines.push('파일의 점검 시각('+kst(view.checkedAt,{now})+' KST)이 지금보다 뒤예요. 이 기기의 날짜와 시각을 확인해 주세요.');tone='error';}
       else if(view.openingUnverified){lines.push('초기 편입 체결이 확인되지 않아 평가액과 수익을 계산하지 않았어요.');tone='error';}
       else if(!view.valued){lines.push('공통 평가 시점이 맞지 않아 평가액과 수익은 비워 뒀어요. 보유 수량과 체결 기록은 그대로 보여 드립니다.');tone='error';}
       else if(view.historical)lines.push('마지막 평가 '+kst(view.valuationAt,{now})+' KST 기준이에요.');
@@ -95,8 +96,8 @@ export function startShell(doc,win,render,{claim=null,clock=Date.now}={}){
     const files=e.dataTransfer?.files;
     if(![...e.dataTransfer?.types||[]].includes('Files')&&!files?.length)return;
     e.preventDefault();
-    if(files.length>1){turn++;return say('파일은 하나씩 놓아 주세요.','error');}
-    return take(files[0]);
+    if(files?.length>1){turn++;return say('파일은 하나씩 놓아 주세요.','error');}
+    return take(files?.[0]);
   });
   // 다른 탭에서 기기 보관을 켜거나 끄거나 새 파일을 넣으면 따라간다.
   win.addEventListener('storage',e=>{if(!e||e.key==null||e.key===storageKey)show();});
