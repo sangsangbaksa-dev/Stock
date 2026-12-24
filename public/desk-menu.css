@@ -57,3 +57,7 @@
   html:has(.desk-page){scroll-padding-block-end:calc(64px + env(safe-area-inset-bottom))}
   .desk-page .desk-mast{position:relative}
 }
+/* 가로로 눕힌 휴대폰: 두 줄 상단 바가 화면을 가리지 않게 고정을 푼다. */
+@media(max-height:500px){
+  .desk-page .desk-mast{position:relative}
+}

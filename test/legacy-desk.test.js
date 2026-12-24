@@ -92,6 +92,20 @@ test('a file opened on the new site carries over in the same tab through the sam
   assert.match(page.text('import-feedback'),/지웠습니다\. 새 대시보드도 예시 데이터로/);
 });
 
+test('coming back with the browser Back button follows what the new site holds, but keeps a file picked here',async t=>{
+  const page=await desk(t),back=()=>page.win.events.pageshow.forEach(fn=>fn({persisted:true}));
+  assert.equal(page.at('performance').dataset.empty,'true');
+  page.session.map.set(storageKey,JSON.stringify(record()));
+  page.win.events.pageshow.forEach(fn=>fn({persisted:false}));
+  assert.equal(page.at('performance').dataset.empty,'true');
+  back();assert.equal(page.at('performance').dataset.empty,'false');
+  page.session.map.delete(storageKey);
+  back();assert.equal(page.at('performance').dataset.empty,'true');
+  await page.choose(record());
+  back();assert.equal(page.at('performance').dataset.empty,'false');
+  assert.match(page.text('desktop-file-scope'),/새로고침하거나 닫으면/);
+});
+
 test('examples, rejected records and blocked storage never appear as my record',()=>{
   const from=text=>()=>memory({[storageKey]:text});
   assert.equal(readSharedFile(()=>memory()),null);
