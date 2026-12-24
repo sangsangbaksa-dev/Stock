@@ -9,7 +9,9 @@ import {loadMarket,marketReason,marketTime} from './market-live.js';
 import {nextQuoteAt} from './krx-sessions.js';
 import {KRX_PAPER_LIMITS,bestTestedMonthly,dayChange,drawdownNow,holdingRows,holdingSorts,kstDay,limitSummary,periodReturn,riskBoard} from './site-risk.js';
 
-const manwon=n=>!Number.isFinite(n)?'—':Math.abs(n)>=1e8?(n/1e8).toFixed(2)+'억':Math.round(n/1e4).toLocaleString('ko-KR')+'만';
+// 원금이 작거나 클 때도 이웃한 눈금이 같은 글자로 보이지 않게 자릿수를 맞춘다(101.5만, 3.025억).
+const short=(n,min,max)=>n.toLocaleString('ko-KR',{minimumFractionDigits:min,maximumFractionDigits:max});
+export const manwon=n=>!Number.isFinite(n)?'—':Math.abs(n)>=1e8?short(n/1e8,2,3)+'억':short(n/1e4,0,Math.abs(n)<1e7?2:0)+'만';
 
 // 일봉 단위가 아니라 거래일 기준으로 자른다(마지막 기록일에서 n거래일).
 export function lastSessions(points,days){

@@ -202,3 +202,12 @@ test('the phone layout keeps name, profit, day change, value and weight, and sen
   assert.match(html,/수량·평단·체결 기록까지 볼 수 있어요/);
   assert.match(phone,/\.h-range button\{min-height:44px\}/);
 });
+test('자산 추이 눈금은 원금이 작거나 커도 서로 다른 글자로 보인다',async()=>{
+  const {manwon}=await import('../public/home.js');
+  const {niceTicks}=await import('../public/site-chart.js');
+  for(const capital of [1e6,3e6,1e7,5e7,1e8,3e8]){
+    const labels=niceTicks(capital*.995,capital*1.02,4).map(manwon);
+    assert.equal(new Set(labels).size,labels.length,capital+': '+labels.join(' '));
+  }
+  assert.equal(manwon(5e7),'5,000만');assert.equal(manwon(1015000),'101.5만');assert.equal(manwon(3.025e8),'3.025억');assert.equal(manwon(NaN),'—');
+});
