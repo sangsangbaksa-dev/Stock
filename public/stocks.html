@@ -26,7 +26,7 @@
 </header>
 <main id="site-main" class="s-main" tabindex="-1">
   <section class="h-card" aria-labelledby="s-title">
-    <header class="h-card-head"><div><h1 id="s-title">종목 검색</h1><p>국내 상장 주식을 이름, 초성(ㅅㅅㅈㅈ), 종목코드로 찾아요. 시세는 보여 주지 않아요.</p></div></header>
+    <header class="h-card-head"><div><h1 id="s-title">종목 검색</h1><p>국내 상장 주식을 이름, 초성(ㅅㅅㅈㅈ), 종목코드로 찾아요.</p></div></header>
     <form class="s-form" id="s-form" role="search">
       <label for="s-q">종목명 또는 코드</label>
       <div class="s-field">
@@ -35,7 +35,10 @@
       </div>
     </form>
     <div class="s-filters" id="s-filters" role="group" aria-label="보여 줄 종목"></div>
-    <p class="s-count" id="s-count" role="status">종목 목록을 불러오는 중이에요.</p>
+    <div class="s-bar">
+      <p class="s-count" id="s-count" role="status">종목 목록을 불러오는 중이에요.</p>
+      <p class="s-source" id="s-source" hidden></p>
+    </div>
     <div class="s-state" id="s-state" role="alert" hidden><p id="s-state-text"></p><button class="site-btn" id="s-retry" type="button">다시 시도</button></div>
     <p class="s-hint" id="s-hint" hidden></p>
     <ul class="s-list" id="s-list" role="list" aria-label="찾은 종목"></ul>
@@ -46,6 +49,7 @@
     <dl class="s-info" id="s-info"></dl>
     <ul class="s-notes">
       <li>거래정지·관리종목 같은 표시는 목록 기준일의 상태이고, 여러 개면 앞선 것 하나만 나와요. 표시가 없다고 안전하다는 뜻은 아니에요. 리츠·외국주식·스팩은 일부 경보를 확인하지 못해요.</li>
+      <li id="s-quote-note" hidden>현재가와 등락률은 한국투자증권에서 조회한 때의 값이고 실시간이 아니에요. 장외 종목이나 받지 못한 종목은 —로 나와요.</li>
       <li id="s-watch-note">관심 종목은 이 기기의 이 브라우저에만 저장돼요. 서버로 보내지 않아요.</li>
       <li>보유 표시는 대시보드에서 결과 파일을 불러온 탭에서만 나와요.</li>
     </ul>

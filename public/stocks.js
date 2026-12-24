@@ -1,10 +1,14 @@
-// 종목 검색: 상장 목록을 한 번 받아 이 화면 안에서 이름·초성·코드로 찾는다. 시세는 다루지 않는다.
+// 종목 검색: 상장 목록을 한 번 받아 이 화면 안에서 이름·초성·코드로 찾는다.
+// 현재가는 한국투자증권 연결이 있을 때만 보이는 줄에 덧붙이고, 없으면 목록만 그대로 둔다.
 import {currentView} from './site-data.js';
 import {exchangeBoards} from './market-scope.js';
+import {loadMarket,marketQuery,marketTime,maxCodes,quoteOf} from './market-live.js';
 
 export const watchKey='market-desk:watchlist';
 const listUrl='/api/universe?format=compact';
-const pageSize=40, maxWatch=300;
+// 한 쪽이 시세 한 번에 받을 수 있는 묶음과 같아서, 보이는 줄에 가격이 반만 붙는 일이 없다.
+const pageSize=maxCodes, maxWatch=300;
+const quoteWait=600, quoteFresh=60000;
 const boardNames={KOSPI:'코스피',KOSDAQ:'코스닥',KONEX:'코넥스'};
 const collator=new Intl.Collator('ko',{numeric:true});
 const number=new Intl.NumberFormat('ko-KR');
@@ -152,14 +156,16 @@ export function heldStocks(win){
 }
 
 // ── 화면 ────────────────────────────────────────────────────
-export function startStocks(doc,win,get=win.fetch.bind(win)){
+export function startStocks(doc,win,get=win.fetch.bind(win),{now=Date.now}={}){
   const $=id=>doc.getElementById(id);
   const node=(tag,cls,text)=>{const n=doc.createElement(tag);if(cls)n.className=cls;if(text!=null)n.textContent=text;return n;};
   const input=$('s-q'),clear=$('s-clear'),filters=$('s-filters'),count=$('s-count'),list=$('s-list'),more=$('s-more');
-  const stateBox=$('s-state'),stateText=$('s-state-text'),retry=$('s-retry'),hint=$('s-hint');
+  const stateBox=$('s-state'),stateText=$('s-state-text'),retry=$('s-retry'),hint=$('s-hint'),source=$('s-source');
   const watch=watchStore(()=>win.localStorage);
   const held=heldStocks(win),heldSet=new Set(held.map(row=>row.symbol));
   let universe=null,phase='loading',filter='all',limit=pageSize,matches=[],drawTimer=0,urlTimer=0,chips=new Map(),busy=false;
+  let slots=new Map(),quoteTimer=0,asking=false,connected=false,noKeys=false,restUntil=0;
+  const quotes=new Map();
 
   const params=()=>new URL(win.location.href).searchParams;
   function readUrl(){input.value=(params().get('q')??'').slice(0,40);filter=params().get('show')||'all';}
@@ -233,6 +239,9 @@ export function startStocks(doc,win,get=win.fetch.bind(win)){
       link.setAttribute('aria-label',row.name+' 상세항목');
       item.append(link);
     }
+    // 상세항목 링크가 있는 줄도 가격 세로줄이 맞도록 별 바로 앞에 둔다.
+    const slot=node('div','s-quote');
+    slots.set(row.symbol,slot);item.append(slot);
     const star=node('button','s-star'),paint=on=>{star.textContent=on?'★':'☆';star.setAttribute('aria-pressed',String(on));};
     star.type='button';star.setAttribute('aria-label',row.name+' 관심 종목');
     paint(starred.has(row.symbol));
@@ -244,6 +253,58 @@ export function startStocks(doc,win,get=win.fetch.bind(win)){
     });
     item.append(star);
     return item;
+  }
+
+  // ── 현재가: 줄은 다시 그리지 않고 가격 자리만 채운다 ──
+  const shownRows=()=>matches.slice(0,limit);
+  const resting=()=>noKeys||now()<restUntil;
+  const canQuote=row=>!row.reference&&marketQuery({codes:[row.symbol]})!==null;
+  function fillQuote(row){
+    const slot=slots.get(row.symbol),known=quotes.get(row.symbol);
+    if(!slot)return;
+    if(!canQuote(row)||(known?!known.quote:resting())){slot.replaceChildren(node('span','s-quote-none','—'));return;}
+    if(!known){slot.replaceChildren();return;}
+    const {price,change,rate}=known.quote,moved=node('span','s-quote-rate',(change>0?'+':change<0?'−':'')+Math.abs(rate).toFixed(2)+'%');
+    moved.dataset.tone=change>0?'up':change<0?'down':'flat';
+    slot.replaceChildren(node('span','s-quote-price',number.format(price)),moved);
+  }
+  function drawQuotes(){
+    const rows=shownRows(),on=connected&&rows.some(row=>canQuote(row)&&(quotes.has(row.symbol)||!resting()));
+    if(on)list.dataset.quotes='on';else delete list.dataset.quotes;
+    if(on)rows.forEach(fillQuote);
+    // 묶음마다 받은 때가 다르면 가장 오래된 시각을 적는다.
+    const taken=on?rows.map(row=>quotes.get(row.symbol)).filter(known=>known?.quote).map(known=>known.data):[];
+    const oldest=taken.reduce((a,b)=>a&&Date.parse(a.fetchedAt)<=Date.parse(b.fetchedAt)?a:b,null);
+    source.textContent=oldest?'한국투자증권 · '+marketTime(oldest):'';
+    source.hidden=!oldest;
+    $('s-quote-note').hidden=!connected;
+  }
+  function planQuotes(){
+    win.clearTimeout(quoteTimer);
+    quoteTimer=noKeys?0:win.setTimeout(askQuotes,quoteWait);
+  }
+  async function askQuotes(){
+    win.clearTimeout(quoteTimer);quoteTimer=0;
+    if(asking||resting())return;
+    const start=now(),need=shownRows().filter(row=>canQuote(row)&&!(start-quotes.get(row.symbol)?.at<quoteFresh));
+    // 아직 가격이 없는 줄을 먼저, 오래된 값은 그다음에 받는다.
+    const codes=need.sort((a,b)=>quotes.has(a.symbol)-quotes.has(b.symbol)).slice(0,maxCodes).map(row=>row.symbol);
+    if(!codes.length)return;
+    asking=true;
+    const data=await loadMarket({codes},{fetcher:get});
+    asking=false;
+    if(!['ok','partial'].includes(data?.state)||!marketTime(data)){
+      noKeys=data?.state==='off';restUntil=now()+quoteFresh;
+      drawQuotes();return;
+    }
+    for(const code of codes){
+      const quote=quoteOf(data,code);
+      quotes.set(code,{quote,data,at:now()});
+      if(quote)connected=true;
+    }
+    drawQuotes();
+    // 그사이 목록이 바뀌었거나 다음 묶음이 남았으면 이어서 한 번 더. 입력 중이면 멈출 때까지 기다린다.
+    if(!quoteTimer)askQuotes();
   }
   function drawWatchNote(){
     $('s-watch-note').textContent=watch.isBlocked()
@@ -275,21 +336,22 @@ export function startStocks(doc,win,get=win.fetch.bind(win)){
     drawFilters();
     matches=searchStocks(pool(),input.value);
     const starred=new Set(watch.read().map(row=>row.symbol));
-    list.replaceChildren(...matches.slice(0,limit).map(row=>stockItem(row,starred)));
-    drawCount();drawWatchNote();
+    slots=new Map();
+    list.replaceChildren(...shownRows().map(row=>stockItem(row,starred)));
+    drawCount();drawWatchNote();drawQuotes();planQuotes();
   }
   more.addEventListener('click',()=>{
     const from=limit,starred=new Set(watch.read().map(row=>row.symbol));
     limit+=pageSize;
     const added=matches.slice(from,limit).map(row=>stockItem(row,starred));
-    list.append(...added);drawCount();
+    list.append(...added);drawCount();drawQuotes();planQuotes();
     added[0]?.focus({preventScroll:true});
   });
 
   // 한글을 조합하는 동안에도 결과는 따라가고, 주소는 글자가 정해진 뒤에만 바꾼다.
   const typed=composing=>{
     limit=pageSize;clear.hidden=!input.value;
-    win.clearTimeout(drawTimer);drawTimer=win.setTimeout(draw,120);
+    win.clearTimeout(drawTimer);drawTimer=win.setTimeout(draw,120);planQuotes();
     win.clearTimeout(urlTimer);if(!composing)urlTimer=win.setTimeout(writeUrl,500);
   };
   input.addEventListener('input',event=>typed(event.isComposing===true));
@@ -338,7 +400,7 @@ export function startStocks(doc,win,get=win.fetch.bind(win)){
     drawState();drawInfo();draw();
   }
   retry.addEventListener('click',load);
-  win.addEventListener('online',()=>{if(phase==='failed'||universe?.state!=='complete')load();});
+  win.addEventListener('online',()=>{restUntil=0;planQuotes();if(phase==='failed'||universe?.state!=='complete')load();});
   win.addEventListener('offline',()=>drawState());
 
   readUrl();
