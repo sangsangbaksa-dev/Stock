@@ -1,5 +1,6 @@
 /* 엔진 화면: 판단에 쓰는 정보 위주. 공통 머리·색은 site.css. 상승 빨강·하락 파랑. */
 *{box-sizing:border-box}
+html{scroll-padding-top:64px} /* 고정 머리에 제목과 초점이 가리지 않게 */
 html,body{margin:0;background:var(--s-paper);color:var(--s-ink)}
 body{font:13px/1.55 var(--s-sans);word-break:keep-all;overflow-wrap:break-word;-webkit-font-smoothing:antialiased;font-variant-numeric:tabular-nums}
 body[data-drop=on]{outline:3px dashed var(--s-orange);outline-offset:-8px}
@@ -35,6 +36,7 @@ main{--s-mute:#6d6963} /* 작은 글씨도 읽히게(카드 바탕 대비 4.5:1 
 .up-verdict-count{margin:12px 0 0;font-weight:700;color:var(--s-ink)}
 .up-verdict-count:empty{display:none}
 .up-verdict .up-blocks{margin-top:6px}
+.up-verdict .up-blocks li{border-left-color:var(--st)}
 .up-warn{margin:10px 0 0;padding:7px 10px;color:#8a4a10;background:#f7e9d6;border-left:3px solid #b5671b}
 
 /* 걸린 것 하나하나: 무엇이 · 언제 풀리는지 */
@@ -230,6 +232,7 @@ main{--s-mute:#6d6963} /* 작은 글씨도 읽히게(카드 바탕 대비 4.5:1 
   .up-split{grid-template-columns:minmax(0,1fr)}
 }
 @media (max-width:720px){
+  html{scroll-padding-top:150px}
   .up-hero{grid-template-columns:minmax(0,1fr)}
   .up-engine{position:absolute;top:4px;right:6px;width:64px;height:64px;margin:0;z-index:1}
   .up-hero{position:relative}
@@ -260,6 +263,7 @@ main{--s-mute:#6d6963} /* 작은 글씨도 읽히게(카드 바탕 대비 4.5:1 
 @media (min-width:561px) and (max-width:900px){
   .up-board-table tr{grid-template-columns:minmax(0,1fr) minmax(0,1.3fr)}
   .up-board-table .c-result{justify-self:end}
+  .up-board-table .c-why{grid-column:1/-1}
 }
 @media (max-width:1080px) and (min-width:721px){.up-hero .up-engine{grid-row:1}}
 @media (max-width:720px){.up-page .site-tools .site-chip{flex:1 1 0}}

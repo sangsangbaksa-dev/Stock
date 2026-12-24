@@ -1,10 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
-import {commands,demoPlan,engineGates,planKey,readEnginePlan,remainingChecks,startEngine,symbolBoard} from '../public/upgrade.js';
+import {commands,demoPlan,dilutionRelease,engineGates,planKey,readEnginePlan,remainingChecks,startEngine,symbolBoard} from '../public/upgrade.js';
 import {demoInput,readSiteFile,storageKey} from '../public/site-data.js';
 import {auditKey,auditStrike,flowColumns,isAudit,replaySummary} from '../public/engine-tools.js';
 import {demoAudit} from '../public/agent-workbench-core.js';
+import {krxDilutionStatus} from '../public/krx-dilution-guard.js';
 
 const now=Date.parse('2026-12-10T02:10:00Z');
 const plan=(extra={})=>({version:1,kind:'krx-agent-review-plan',market:'KRX',mode:'paper-only',noLiveOrders:true,
@@ -39,7 +40,12 @@ test('drawdown, three-strike and post-event gates never count missing evidence a
   assert.deepEqual(none.list.map(g=>g.state),['ok','unknown','unknown','unknown']);
   assert.equal(none.verdict.state,'unknown');
   assert.equal(engineGates({history:flat,plan:readEnginePlan(plan({threeStrike:{state:'not-provided'}}),{now})}).verdict.state,'unknown');
+  assert.equal(engineGates({history:[],plan:readEnginePlan(plan(),{now})}).list[0].headline,'평가 기록 부족');
+  assert.equal(engineGates({history:null,plan:readEnginePlan(plan(),{now})}).list[0].headline,'결과 파일 없음');
   assert.equal(engineGates({history:[],plan:readEnginePlan(plan(),{now})}).list[0].state,'unknown');
+  // 12/4까지 평가한 기록을 12/10에 보면 그 사이 평가가 없다고 알린다
+  assert.match(engineGates({history:flat,plan:null,now}).list[0].detail,/12월 4일 평가 기준이에요\. 그 뒤 거래일 평가가 없어/);
+  assert.doesNotMatch(engineGates({history:flat,plan:null,now:Date.parse('2026-12-07T02:00:00Z')}).list[0].detail,/평가가 없어/);
 
   // −11% 낙폭만으로는 멈추지 않지만(검산상 손해, docs/krx-season-edge.md 3절) 연속 하락이라 쉬어 가기, 3연속 손실이면 안전 모드
   assert.equal(engineGates({history:history([100,95,92,89]),plan:null}).verdict.state,'pause');
@@ -67,7 +73,7 @@ test('dilution gate names blocked candidates and treats empty disclosure days as
   assert.equal(ok.state,'ok');assert.match(ok.detail,/빈 날 없이/);assert.match(ok.detail,/3\/120거래일/);
   const gap=engineGates({history:flat,plan:readEnginePlan(plan({dilutionWatch:{...full,status:'partial',missingWeekdays:7,
     firstMissing:'2026-06-15',lastMissing:'2026-07-01'}}),{now})}).list[3];
-  assert.equal(gap.state,'unknown');assert.match(gap.detail,/빈 평일 7일 \(6월 15일~7월 1일\)/);
+  assert.equal(gap.state,'unknown');assert.match(gap.detail,/없는 평일이 7일 \(6월 15일~7월 1일\)/);
   assert.ok(gap.commands.some(c=>/--backfill/.test(c)));assert.doesNotMatch(gap.detail,/npm run/,'명령은 문장에 섞지 않는다');
   const none=engineGates({history:flat,plan:readEnginePlan(plan({dilutionWatch:{status:'none',missingWeekdays:129}}),{now})}).list[3];
   assert.equal(none.headline,'공시 기록 없음');
@@ -92,9 +98,9 @@ test('board puts plan candidates first and explains the next step for each',()=>
     {symbol:'000660',name:'SK하이닉스',route:'debate',notes:'거래량 증가',conditions:'20일선 이탈'}];
   const board=symbolBoard(rows,p);
   assert.deepEqual(board.map(r=>r.symbol),['005930','035420','000660','005380','105560']);
-  assert.equal(board[0].next.text,'공시 근거 없음 · 유지');
+  assert.equal(board[0].result.text,'유지');assert.equal(board[0].next.text,'공시 근거가 없어 이번엔 못 바꿔요');
   assert.match(board[1].next.text,/kr:approve-scale/);
-  assert.match(board[2].next.text,/축소만/);
+  assert.equal(board[2].result.text,'축소만 검토');assert.match(board[2].next.text,/줄이는 쪽만/);
   assert.equal(board[2].name,'SK하이닉스');
   assert.match(board[3].next.text,/kr:start/);
   assert.match(board[4].next.text,/보유 확인 안 됨/);
@@ -171,6 +177,16 @@ test('the cooldown release level is exactly where the circuit turns normal again
   assert.equal(read([100,101]).release,null);
 });
 
+test('a dilutive filing lifts on the first day the guard itself stops counting it',()=>{
+  const filings=[{publishedDate:'2026-12-01',title:'주요사항보고서(유상증자결정)'}];
+  const on=day=>krxDilutionStatus({filings,day}).status;
+  const release=dilutionRelease({status:'dilution',source:'filing',date:'2026-12-01'});
+  assert.equal(release,'2027-05-31');
+  assert.equal(on('2027-05-30'),'dilution');assert.notEqual(on(release),'dilution');
+  assert.equal(dilutionRelease({status:'dilution',source:'shares',date:'2026-12-01'}),null);
+  assert.equal(dilutionRelease({status:'clear'}),null);
+});
+
 test('an old or closed plan never reads as open for increases',()=>{
   const flat=history([100,101,102,103]);
   const stale=engineGates({history:flat,plan:readEnginePlan(plan(),{now:now+40*60000})}).verdict;
@@ -192,6 +208,8 @@ test('one conclusion per symbol: proof, account blocks and plan age all override
   const verdictOf=(values,audit=null)=>engineGates({history:history(values),plan:p,audit}).verdict;
   assert.deepEqual(read(p,{verdict:verdictOf([100,101,102,103])}),{'005930':'확대 검토 가능','000660':'유지','035420':'축소만 검토'});
   assert.equal(read(p,{verdict:verdictOf([100,99,98,97])})['005930'],'확대 보류');
+  const held=symbolBoard([],p,{verdict:verdictOf([100,99,98,97])}).find(r=>r.symbol==='005930');
+  assert.equal(held.next.tone,'warn','막힌 동안 초록 할 일로 토론을 권하지 않는다');
   assert.equal(read(readEnginePlan(plan(),{now:now+40*60000}))['005930'],'새 점검 뒤 판단');
   // 보유 확인이 안 된 종목은 결과 파일이 없어도 표에서 빠지지 않는다
   const q=readEnginePlan(plan({candidates:[],holdingAlerts:{unverified:[{symbol:'105560',reason:'시세 누락'}]}}),{now});
@@ -226,14 +244,14 @@ async function fakePage(files={}){
   }
   const html=await readFile(new URL('../public/upgrade.html',import.meta.url),'utf8');
   const nodes=new Map([...html.matchAll(/ id="([\w-]+)"/g)].filter(m=>m[1]!=='spec-form').map(m=>[m[1],new Node('div')]));
+  const timers=[];
   const saved=new Map(Object.entries(files).map(([k,v])=>[k,JSON.stringify(v)]));
   const storage={getItem:k=>saved.get(k)??null,setItem:(k,v)=>saved.set(k,v),removeItem:k=>saved.delete(k)};
   const doc={getElementById:id=>nodes.get(id)??null,querySelectorAll:()=>[],createElement:t=>new Node(t),addEventListener(){},body:new Node('body')};
   const before=globalThis.document;globalThis.document=doc;
-  try{startEngine(doc,{sessionStorage:storage,addEventListener(){}});}finally{if(before===undefined)delete globalThis.document;else globalThis.document=before;}
+  try{startEngine(doc,{sessionStorage:storage,addEventListener(){},setTimeout(f,ms){timers.push(ms);return timers.length;},clearTimeout(){}});}finally{if(before===undefined)delete globalThis.document;else globalThis.document=before;}
   const text=id=>nodes.get(id).textContent;
-  const refire=async(id,kind)=>{globalThis.document=doc;try{await nodes.get(id).fire(kind);}finally{delete globalThis.document;}};
-  return {nodes,text,refire,all:()=>[...nodes.values()].map(n=>n.textContent).join('\n')};
+  return {nodes,text,timers};
 }
 
 test('example numbers appear only when no file of mine is loaded',async()=>{
@@ -253,6 +271,7 @@ test('example numbers appear only when no file of mine is loaded',async()=>{
   // 계획만: 예시 보유 종목·평가액·성적이 섞이지 않는다
   const at=new Date().toISOString();
   const mine=await fakePage({[planKey]:plan({checkedAt:at,preparedAt:at})});
+  assert.ok(mine.timers.length===1&&mine.timers[0]>29*60000&&mine.timers[0]<=30*60000+500,'계획이 낡는 순간 다시 그린다');
   assert.equal(mine.text('site-chip'),'결과 파일 없음');assert.equal(mine.text('up-board-count'),'1');
   assert.doesNotMatch(mine.text('up-board'),/NAVER|현대차|KB금융/);
   assert.match(mine.text('up-gates'),/낙폭 차단기미확인결과 파일 없음/);
@@ -314,8 +333,8 @@ test('engine page shows route, gates, board and cost-adjusted record on desktop 
       await route.fulfill({body:await readFile(new URL('../public'+path,import.meta.url)),contentType:type});
     });
     await page.goto('https://desk.test/upgrade.html');
-    await page.waitForSelector('#up-gates li');
-    assert.equal(await page.locator('#up-gates li').count(),4);
+    await page.waitForSelector('#up-gates > li');
+    assert.equal(await page.locator('#up-gates > li').count(),4);
     assert.match(await page.locator('#up-route').textContent(),/일반 심층 검토/);
     assert.equal(await page.locator('#up-plan-chip').textContent(),'예시 계획');
     assert.equal(await page.locator('#up-board tr').count(),5);

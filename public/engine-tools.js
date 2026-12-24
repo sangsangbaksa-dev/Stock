@@ -214,7 +214,7 @@ export function startSpec(doc,win){
     const v=specVerdict(data);box.replaceChildren();box.dataset.state=v.stage==='incomplete'?'unknown':v.ok?'ok':'stop';
     if(v.stage==='incomplete')box.append(el('b',null,'아직 판정 전'),el('span',null,v.problems.join(' · ')));
     else box.append(el('b',null,v.ok?'비용 문턱 통과 · 실험해 볼 만함':'비용 문턱 미달 · 여기서 탈락'),
-      el('span',null,`예상 이점 ${bp(v.edge)} vs 문턱 ${v.threshold}bp (비용 ${v.cost} + 여유 ${v.buffer}) → 차이 ${bp(v.margin)}`),
+      el('span',null,`예상 이점 ${bp(v.edge)} · 문턱 ${v.threshold}bp (비용 ${v.cost} + 여유 ${v.buffer}) · 차이 ${bp(v.margin)}`),
       el('span',null,`변형 ${v.variants}개를 함께 보면 t 문턱 ${v.tHurdle}. 통과해도 매매 승인이 아니라 배심 대상이에요.`));
     spec=v.stage==='incomplete'?null:{version:1,kind:'krx-strategy-spec',writtenAt:new Date().toISOString(),
       name:data.name.trim(),hypothesis:data.hypothesis.trim(),universe:data.universe.trim(),entry:data.entry.trim(),
