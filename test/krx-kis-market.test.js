@@ -1,0 +1,178 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import {createKisMarket,krxSession,kisQuoteConfig,openToken,readDays,readIndex,readPrice,reuseSeconds,routes,sealToken} from '../lib/krx-kis-market.js';
+import {createMarketHandler} from '../api/market.js';
+import {loadMarket,marketQuery,marketReason,marketTime,quoteOf} from '../public/market-live.js';
+
+const env={KIS_APP_KEY:'demo-key',KIS_APP_SECRET:'demo-secret',KIS_MODE:'real'};
+const at=s=>Date.parse(s+'+09:00');
+const open=at('2026-12-24T10:00:00');
+const index=(price='2700.50',change='-13.50',rate='-0.50',sign='5')=>({bstp_nmix_prpr:price,bstp_nmix_prdy_vrss:change,bstp_nmix_prdy_ctrt:rate,
+  prdy_vrss_sign:sign,ascn_issu_cnt:'300',down_issu_cnt:'500',stnr_issu_cnt:'80'});
+const many=(code,price='71000',change='1000',rate='1.43',sign='2')=>({inter_shrn_iscd:code,inter2_prpr:price,inter2_prdy_vrss:change,prdy_ctrt:rate,
+  prdy_vrss_sign:sign,inter2_oprc:'70100',inter2_hgpr:'71500',inter2_lwpr:'70000',acml_vol:'1234567'});
+const auth=(value='test-token')=>({access_token:value,token_type:'Bearer',expires_in:86400});
+
+function rig({answer,mode='real',start=open,store=null,vars=null}={}){
+  const calls=[],logs=[];let clock=start;
+  const market=createKisMarket({env:()=>vars??{...env,KIS_MODE:mode},store,now:()=>clock,pause:async ms=>{clock+=ms;},log:m=>logs.push(m),
+    fetcher:async(url,options)=>{
+      const u=new URL(url);calls.push({url:u,options,at:clock});
+      const out=answer(u,options,calls.length);
+      return out instanceof Response?out:Response.json(out);
+    }});
+  return {market,calls,logs,tick:ms=>{clock+=ms;},now:()=>clock};
+}
+const usual=(u)=>u.pathname==='/oauth2/tokenP'?auth():u.pathname===routes.index.path?{rt_cd:'0',output:index()}
+  :u.pathname===routes.many.path?{rt_cd:'0',output:[many('000660'),many('005930')]}
+  :{rt_cd:'0',output2:[{stck_bsop_date:'20261224',stck_oprc:'70100',stck_hgpr:'71500',stck_lwpr:'70000',stck_clpr:'71000',acml_vol:'10'},
+    {stck_bsop_date:'20261223',stck_oprc:'70000',stck_hgpr:'70500',stck_lwpr:'69000',stck_clpr:'70000',acml_vol:'9'}]};
+
+test('only four read-only quotation routes exist, and none is an order, balance or account route',async()=>{
+  assert.deepEqual(Object.values(routes).map(r=>r.path.split('/').at(-1)),['inquire-index-price','inquire-price','intstock-multprice','inquire-daily-itemchartprice']);
+  assert.ok(Object.values(routes).every(r=>r.path.startsWith('/uapi/domestic-stock/v1/quotations/')&&/^FHP?[A-Z]+\d+$/.test(r.tr)));
+  for(const file of ['../lib/krx-kis-market.js','../api/market.js','../public/market-live.js'])
+    assert.doesNotMatch(await readFile(new URL(file,import.meta.url),'utf8'),/\/trading\/|order-cash|inquire-balance|KIS_ACCOUNT|CANO/);
+  // 키 이름도 화면 쪽 파일에서는 안내 문구의 KIS_MODE만 나온다.
+  assert.doesNotMatch(await readFile(new URL('../public/market-live.js',import.meta.url),'utf8'),/KIS_APP|appsecret|koreainvestment/i);
+});
+test('without keys nothing is called and the screen is told why',async()=>{
+  const r=rig({answer:()=>assert.fail('no request expected'),vars:{}});
+  const data=await r.market();
+  assert.equal(data.state,'off');assert.equal(data.reason,'keys');
+  assert.match(marketReason(data),/키를 넣으면/);
+  assert.equal(kisQuoteConfig({...env,KIS_MODE:'live'}).reason,'mode');
+  assert.equal(kisQuoteConfig({KIS_APP_KEY:'a',KIS_APP_SECRET:'b'}).mode,'real');
+  assert.equal(kisQuoteConfig({...env,KIS_APP_SECRET:'two words'}).ready,false);
+});
+test('indices use one token, fixed hosts, spaced calls and never return credentials',async()=>{
+  const r=rig({answer:usual});
+  const data=await r.market();
+  assert.equal(data.state,'ok');assert.equal(data.session,'open');
+  assert.deepEqual(data.indices.map(i=>i.name),['코스피','코스닥','코스피200']);
+  assert.deepEqual(data.indices[0],{code:'0001',name:'코스피',price:2700.5,change:-13.5,rate:-.5,up:300,down:500,flat:80});
+  assert.deepEqual(r.calls.map(c=>[c.url.origin,c.options.method,c.options.redirect]),
+    [['https://openapi.koreainvestment.com:9443','POST','error'],...Array(3).fill(['https://openapi.koreainvestment.com:9443','GET','error'])]);
+  assert.ok(r.calls.slice(1).every((c,i)=>c.at-r.calls[i].at>=350));
+  assert.doesNotMatch(JSON.stringify(data)+r.logs.join(),/demo-key|demo-secret|test-token/);
+  await r.market();
+  assert.equal(r.calls.length,4,'20초 안에는 다시 부르지 않는다');
+  r.tick(21_000);await r.market();
+  assert.equal(r.calls.length,7);assert.equal(r.calls.filter(c=>c.url.pathname==='/oauth2/tokenP').length,1);
+});
+test('simultaneous requests share one token and one set of calls',async()=>{
+  const r=rig({answer:usual});
+  await Promise.all([r.market(),r.market(),r.market()]);
+  assert.equal(r.calls.length,4);
+});
+test('quotes come in one call, contradictory rows are dropped and missing codes are listed',async()=>{
+  const r=rig({answer:u=>u.pathname===routes.many.path?{rt_cd:'0',output:[many('005930'),many('000660','71000','1000','9.99'),many('035420','71000','-1000','1.43','2'),many('999999')]}:usual(u)});
+  const data=await r.market({codes:['000660','005930','035420']});
+  assert.deepEqual(Object.keys(data.quotes),['005930']);assert.deepEqual(data.missing,['000660','035420']);
+  assert.deepEqual(quoteOf(data,'005930'),{price:71000,change:1000,rate:1.43,prevClose:70000,open:70100,high:71500,low:70000,volume:1234567});
+  assert.equal(r.calls.length,2);
+  assert.equal(r.calls[1].url.searchParams.get('FID_INPUT_ISCD_2'),'005930');
+  assert.equal(quoteOf(data,'000660'),null);
+});
+test('daily chart is ordered, adjusted and limited to valid rows',async()=>{
+  const r=rig({answer:usual});
+  const data=await r.market({chart:'005930'});
+  assert.deepEqual(data.days.map(d=>[d.day,d.close]),[['2026-12-23',70000],['2026-12-24',71000]]);
+  assert.equal(r.calls[1].url.searchParams.get('FID_ORG_ADJ_PRC'),'0');
+  assert.deepEqual(readDays([{stck_bsop_date:'20261224',stck_oprc:'0',stck_hgpr:'0',stck_lwpr:'0',stck_clpr:'100',acml_vol:'0'},null]),[]);
+});
+test('paper keys use the paper host one stock at a time and say that indices need a real key',async()=>{
+  const r=rig({mode:'paper',answer:u=>u.pathname===routes.price.path?{rt_cd:'0',output:{stck_prpr:'71000',prdy_vrss:'0',prdy_ctrt:'0.00',prdy_vrss_sign:'3',
+    stck_oprc:'71000',stck_hgpr:'71000',stck_lwpr:'71000',acml_vol:'1'}}:auth()});
+  const none=await r.market();
+  assert.equal(none.reason,'paper');assert.match(marketReason(none),/실전투자 키/);assert.equal(r.calls.length,0);
+  const data=await r.market({codes:['000660','005930']});
+  assert.deepEqual(Object.keys(data.quotes),['000660','005930']);assert.equal(data.quotes['005930'].change,0);
+  assert.ok(r.calls.every((c,i)=>c.url.origin==='https://openapivts.koreainvestment.com:29443'&&(i===0||c.at-r.calls[i-1].at>=1100)));
+});
+test('a refused token is not hammered and an expired token is renewed once',async()=>{
+  const bad=rig({answer:()=>new Response(JSON.stringify({error_code:'EGW00103',error_description:'secret text'}),{status:403})});
+  const first=await bad.market();
+  assert.equal(first.state,'error');assert.equal(first.reason,'auth');assert.equal(first.indices,undefined);
+  await bad.market();await bad.market({codes:['005930']});
+  assert.equal(bad.calls.length,1);assert.deepEqual(bad.logs,['kis-market token EGW00103']);
+  let issued=0;
+  const old=rig({answer:(u,o)=>u.pathname==='/oauth2/tokenP'?auth('token-'+(++issued)):
+    o.headers.authorization==='Bearer token-1'?new Response(JSON.stringify({rt_cd:'1',msg_cd:'EGW00123'}),{status:500}):usual(u)});
+  assert.equal((await old.market()).state,'ok');assert.equal(issued,2);
+  const loop=rig({answer:u=>u.pathname==='/oauth2/tokenP'?auth('t'+Math.random()):new Response(JSON.stringify({rt_cd:'1',msg_cd:'EGW00123'}),{status:500})});
+  assert.equal((await loop.market()).reason,'auth');assert.ok(loop.calls.length<=4);
+});
+test('the call limit stops the rest of the round and keeps what already arrived',async()=>{
+  let n=0;
+  const r=rig({answer:u=>u.pathname===routes.index.path&&++n>1?new Response(JSON.stringify({rt_cd:'1',msg_cd:'EGW00201'}),{status:500}):usual(u)});
+  const data=await r.market();
+  assert.equal(data.state,'partial');assert.equal(data.reason,'limit');assert.equal(data.indices.length,1);assert.equal(n,2);
+  const down=rig({answer:()=>{throw TypeError('fetch failed');}});
+  const failed=await down.market();
+  assert.equal(failed.reason,'provider');assert.equal(failed.indices,undefined);
+});
+test('the saved token is encrypted, shared between servers and useless after the key changes',async()=>{
+  const files=new Map();let version=0;
+  const store={read:async name=>files.has(name)?structuredClone(files.get(name)):null,
+    write:async(name,value,etag)=>{if((files.get(name)?.etag??null)!==etag)return null;files.set(name,{value,etag:'v'+(++version)});return 'v'+version;}};
+  const a=rig({answer:usual,store}),b=rig({answer:usual,store});
+  await a.market();await b.market();
+  assert.equal(b.calls.filter(c=>c.url.pathname==='/oauth2/tokenP').length,0);
+  const [[,{value}]]=files;
+  assert.doesNotMatch(JSON.stringify(value),/test-token|demo/);
+  const config=kisQuoteConfig(env);
+  assert.equal(openToken(value,config).value,'test-token');
+  for(const other of [{...config,appSecret:'other'},{...config,appKey:'other'},{...config,mode:'paper'}])assert.equal(openToken(value,other),null);
+  assert.equal(openToken({...sealToken({value:'x',expiresAt:1},config),tag:'AAAA'},config),null);
+  // 저장소가 고장 나도 시세는 나온다.
+  const broken=rig({answer:usual,store:{read:async()=>{throw Error('blob');},write:async()=>{throw Error('blob');}}});
+  assert.equal((await broken.market()).state,'ok');
+});
+test('values with a wrong sign, zero price or broken arithmetic are not shown',()=>{
+  const pair=['0001','코스피'];
+  assert.equal(readIndex(index('2700.50','-13.50','-0.50','2'),pair),null);
+  assert.equal(readIndex(index('0','0','0','3'),pair),null);
+  assert.equal(readIndex(index('2700.50','13.50','0.50','9'),pair),null);
+  assert.equal(readIndex(undefined,pair),undefined);
+  assert.equal(readIndex(index('2713.50','13.50','0.50','2'),pair).change,13.5);
+  // 하락 부호와 함께 절댓값으로 오는 경우도 같은 값으로 읽는다.
+  assert.equal(readPrice({stck_prpr:'69000',prdy_vrss:'1000',prdy_ctrt:'1.43',prdy_vrss_sign:'5'}).change,-1000);
+});
+test('sessions follow the Korean calendar and cached values never cross the open or the close',async()=>{
+  assert.deepEqual(['2026-12-24T08:59:59','2026-12-24T09:00:00','2026-12-24T15:29:59','2026-12-24T15:30:00','2026-12-25T10:00:00','2026-12-31T10:00:00','2027-01-02T10:00:00']
+    .map(s=>krxSession(at(s))),['before','open','open','after','closed','closed','closed']);
+  assert.deepEqual(['2026-12-24T08:00:00','2026-12-24T08:59:50','2026-12-24T10:00:00','2026-12-24T15:40:00','2026-12-24T20:00:00','2026-12-25T00:30:00'].map(s=>reuseSeconds(at(s))),[300,10,20,20,300,300]);
+  const r=rig({answer:usual,start:at('2026-12-24T15:29:58')});
+  assert.equal((await r.market()).session,'open');
+  r.tick(3000);
+  const after=await r.market();
+  assert.equal(after.session,'after');assert.ok(Date.parse(after.fetchedAt)>=at('2026-12-24T15:30:00'));
+});
+test('the route takes only clean lists and lets the edge keep an answer briefly',async()=>{
+  const seen=[];
+  const handler=createMarketHandler({now:()=>open,market:async ask=>{seen.push(ask);return {state:'ok',session:'open'};}});
+  const run=async(query,method='GET')=>{
+    const res={headers:{},setHeader(k,v){this.headers[k]=v;},status(c){this.code=c;return this;},json(b){this.body=b;return this;},end(){return this;}};
+    await handler({method,query},res);return res;
+  };
+  assert.equal((await run({})).headers['Cache-Control'],'public, max-age=0, s-maxage=20');
+  assert.equal((await run({codes:'000660,005930'})).code,200);
+  for(const q of [{codes:'005930,000660'},{codes:'005930,005930'},{codes:''},{codes:'abc'},{codes:['005930']},{chart:'../x'},{chart:'005930',codes:'005930'},{x:'1'},
+    {codes:Array.from({length:31},(_,i)=>String(i).padStart(6,'0')).join(',')}])assert.equal((await run(q)).code,400);
+  assert.equal((await run({},'POST')).code,405);assert.equal(seen.length,2);
+  const off=createMarketHandler({market:async()=>({state:'off'})});
+  const res={headers:{},setHeader(k,v){this.headers[k]=v;},status(){return this;},json(){return this;}};
+  await off({method:'GET',query:{}},res);assert.equal(res.headers['Cache-Control'],'no-store');
+});
+test('the browser side sends sorted codes, shows the query time and never says real time',async()=>{
+  assert.equal(marketQuery({codes:['005930','000660','005930','bad']}),'/api/market?codes=000660,005930');
+  assert.equal(marketQuery({codes:[]}),null);assert.equal(marketQuery({chart:'x'}),null);
+  assert.equal(await loadMarket({},{fetcher:async()=>new Response('<html>',{status:200})}),null);
+  assert.equal(await loadMarket({},{fetcher:async()=>new Response('{}',{status:404})}),null);
+  const line=marketTime({fetchedAt:'2026-12-24T01:00:00.000Z',session:'open'});
+  assert.match(line,/^12\/24 10:00 조회/);assert.match(line,/실시간은 아니에요/);
+  assert.match(marketTime({fetchedAt:'2026-12-24T14:00:00.000Z',session:'after'}),/12\/24 23:00 조회 · 정규장이 끝난 뒤/);
+  assert.equal(marketTime({fetchedAt:'x'}),'');
+});
