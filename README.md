@@ -1,6 +1,6 @@
 # Market Desk
 
-한국 주식을 원화로 모의 운용하고, 비용을 뺀 결과를 단순 보유와 비교하는 개인용 대시보드입니다. **실주문을 내지 않으며 수익을 보장하지 않습니다.**
+한국 주식을 원화로 모의 운용하고, 비용을 뺀 결과를 단순 보유와 비교하는 개인용 대시보드입니다. **웹 사이트와 한국장 명령은 실주문을 내지 않으며 수익을 보장하지 않습니다.**
 
 [대시보드](https://stock-market-desk-phi.vercel.app/) · [소개](https://stock-market-desk-phi.vercel.app/landing.html) · [운영 지침](https://stock-market-desk-phi.vercel.app/guide.html)
 
@@ -24,7 +24,7 @@ npm run kr:paper-week-demo
 |---|---|---|
 | 대시보드 | `/` | 총 환산 수익, 보유 종목, 한도와 위험, 단순 보유와의 차이 |
 | 상세항목 | `/detail.html` | 종목별 30분봉 그래프, 평단, 체결, 비용 내역 |
-| 종목 검색 | `/stocks.html` | 국내 상장 종목을 이름·코드로 찾기 |
+| 종목 검색 | `/stocks.html` | 국내 상장 주식을 이름·초성·코드로 찾기 |
 | 엔진 | `/upgrade.html` | 확대를 막는 장치, 종목별 판단, 검토 흐름, 판단 기억 |
 | 소개 | `/landing.html` | 무엇을 하고 무엇을 하지 않는지 |
 | 운영 지침 | `/guide.html` | 터미널 사용법과 운영 기준 ([원문](public/market-desk-guide.md)) |
@@ -68,7 +68,8 @@ Stock 폴더에서 실행합니다. 예전에 받아 둔 폴더라면 먼저 `gi
 npm run kr:universe
 npm run kr:check
 ```
- 첫 명령은 연결된 국내 상장주 목록을 읽어 `.market-desk/kr/universe.json`에 저장합니다. 두 번째 명령은 장중 점검입니다. 장 밖에서 실행하면 `closed`가 정상입니다. 거래일 첫 분석 전 Claude Code의 `/status`와 `/usage`에서 구독 인증과 사용량을 확인하세요. 관측값은 `npm run kr:usage -- 세션사용률 주간사용률 Fable주간사용률`에 퍼센트 기호 없이 숫자로 기록합니다. 월 15만 원은 구독료이며 요청 횟수나 API 크레딧을 계산하는 기준으로 사용하지 않습니다.
+
+첫 명령은 연결된 국내 상장주 목록을 읽어 `.market-desk/kr/universe.json`에 저장합니다. 두 번째 명령은 장중 점검입니다. 장 밖에서 실행하면 `closed`가 정상입니다. 거래일 첫 분석 전 Claude Code의 `/status`와 `/usage`에서 구독 인증과 사용량을 확인하세요. 관측값은 `npm run kr:usage -- 세션사용률 주간사용률 Fable주간사용률`에 퍼센트 기호 없이 숫자로 기록합니다. 월 15만 원은 구독료이며 요청 횟수나 API 크레딧을 계산하는 기준으로 사용하지 않습니다.
 
 `full` 또는 `urgent`가 나오면 `claude`를 실행하고 아래 문장에서 파일 경로를 실제 출력된 `file` 값으로 바꿔 입력합니다.
 
