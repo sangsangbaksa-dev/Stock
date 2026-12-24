@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {KRX_PAPER_LIMITS,bestTestedMonthly,dailyCloses,riskBoard} from '../public/site-risk.js';
+import {KRX_PAPER_LIMITS,bestTestedMonthly,dailyCloses,dayChange,drawdownNow,holdingDayChange,holdingRows,periodReturn,riskBoard} from '../public/site-risk.js';
 import {demoInput,readSiteFile} from '../public/site-data.js';
 
 const at=(day,hh)=>`${day}T${String(hh-9).padStart(2,'0')}:30:00.000Z`;
@@ -49,4 +49,82 @@ test('the demo file yields a full board with no thrown values',()=>{
   assert.equal(r.limits.length,4);
   assert.equal(r.pace.sessions,18);assert.equal(r.pace.monthly,null);
   assert.ok(r.worstDay&&Number.isFinite(r.dailyVol));
+});
+
+// 예시 기록을 앞에서 n거래일만 남겨 장중·체결일·첫날을 모두 만든다.
+const demoCut=(frames,extra)=>{
+  const now=Date.parse('2026-12-10T02:10:00Z'),raw=demoInput(now),cut={...raw.comparison,frames:raw.comparison.frames.slice(0,frames)};
+  const checkedAt=new Date(Date.parse(cut.frames.at(-1).at)+30*60*1000).toISOString();
+  return readSiteFile({...raw,checkedAt,rows:raw.rows.map(r=>({...r,quoteAt:checkedAt})),comparison:cut,...extra},{now});
+};
+
+test('day change is last session against the previous record day, and holdings add up to it on every day including trade days',()=>{
+  for(let n=1;n<=18;n++)for(const bars of [13,6]){
+    const view=demoCut((n-1)*13+bars),day=dayChange(view),closes=dailyCloses(view.history);
+    assert.equal(day.day,closes.at(-1).day);
+    assert.equal(day.pnl,view.equity-(n>1?closes.at(-2).v:view.capital),'day '+n);
+    assert.equal(day.prevDay,n>1?closes.at(-2).day:null);
+    const parts=[...view.holdings,...view.closed].map(h=>holdingDayChange(view,h,day));
+    assert.ok(parts.every(p=>p&&Number.isFinite(p.pnl)),'day '+n);
+    assert.ok(Math.abs(parts.reduce((s,p)=>s+p.pnl,0)-day.pnl)<1,'holdings = account on day '+n+' bar '+bars);
+    if(n===1)assert.ok(parts.every(p=>p.pct===null),'the first day has no previous close');
+  }
+});
+
+test('a holding day change is worked out by hand and stays blank when a price or a time does not line up',()=>{
+  const view=base({equity:1110,history:[{t:at('2026-12-22',15),v:1000},{t:at('2026-12-23',15),v:1110}]});
+  const h={symbol:'A',units:12,mark:110,series:[{t:at('2026-12-22',15),v:100},{t:at('2026-12-23',10),v:105},{t:at('2026-12-23',15),v:110}],
+    fills:[{at:at('2026-12-21',10),side:'buy',units:10,price:99,gross:990,fee:1},
+      {at:at('2026-12-23',10),side:'buy',units:4,price:106,gross:424,fee:2},
+      {at:at('2026-12-23',11),side:'sell',units:2,price:108,gross:216,fee:1,tax:3}]};
+  // 12×110 − 10×100 − (424+2) + (216−1−3) = 106
+  const d=holdingDayChange(view,h);
+  assert.equal(d.pnl,106);assert.ok(Math.abs(d.pct-.1)<1e-12);
+  assert.equal(holdingDayChange(view,{...h,mark:111}),null,'last close must be the valuation mark');
+  assert.equal(holdingDayChange(view,{...h,series:h.series.slice(1)}),null,'no previous close');
+  assert.equal(holdingDayChange(view,{...h,series:h.series.slice(0,1)}),null,'no close on the valuation day');
+  assert.equal(holdingDayChange(view,{...h,fills:[...h.fills,{at:at('2026-12-24',10),side:'buy',units:1,price:1,gross:1}]}),null,'a fill after the mark');
+  assert.equal(dayChange(base({valued:false})),null);
+  assert.equal(dayChange(base({history:[]})),null);
+});
+
+test('period return starts from the close before the window, and the whole range equals the total return',()=>{
+  const view=demoCut(18*13),closes=dailyCloses(view.history),base5=dailyCloses(view.baselineHistory);
+  const five=periodReturn(view,5);
+  assert.equal(five.sessions,5);assert.equal(five.whole,false);assert.equal(five.fromDay,closes.at(-6).day);
+  assert.equal(five.pct,closes.at(-1).v/closes.at(-6).v-1);
+  assert.equal(five.baselinePct,base5.at(-1).v/base5.at(-6).v-1);
+  const all=periodReturn(view,0);
+  assert.equal(all.whole,true);assert.equal(all.fromDay,null);
+  assert.ok(Math.abs(all.pct-view.returnPct)<1e-12);assert.ok(Math.abs(all.baselinePct-view.baseline.returnPct)<1e-12);
+  const short=periodReturn(demoCut(3*13),10);
+  assert.equal(short.sessions,3);assert.equal(short.whole,true);assert.equal(short.short,true);
+  assert.equal(periodReturn({...view,baselineHistory:[]},5).baselinePct,null);
+  assert.equal(periodReturn(base({valued:false}),5),null);
+});
+
+test('current drawdown never exceeds the recorded maximum and counts the starting capital as a peak',()=>{
+  const view=demoCut(18*13),now=drawdownNow(view);
+  assert.ok(now>=0&&now<=view.drawdown+1e-12);
+  const vs=view.history.map(p=>p.v);let peak=view.capital,max=0;for(const v of vs){peak=Math.max(peak,v);max=Math.max(max,1-v/peak);}
+  assert.ok(Math.abs(max-view.drawdown)<1e-9);
+  assert.ok(Math.abs(drawdownNow(base({history:[{t:at('2026-12-22',15),v:950}]}))-.05)<1e-12);
+  assert.equal(drawdownNow(base({valued:false})),null);
+});
+
+test('holding order follows weight, profit or day change, with unknown values last',()=>{
+  const view=demoCut(18*13),names=k=>holdingRows(view,k).map(r=>r.h.symbol);
+  const by=f=>[...view.holdings].sort((a,b)=>f(b)-f(a)).map(h=>h.symbol);
+  assert.deepEqual(names('weight'),by(h=>h.value));
+  assert.deepEqual(names('pl'),by(h=>h.unrealized));
+  assert.deepEqual(names('day'),by(h=>holdingDayChange(view,h).pct));
+  assert.deepEqual(names('nope'),names('weight'));
+  const gap={...view,holdings:view.holdings.map((h,i)=>i?h:{...h,unrealized:null})};
+  assert.equal(holdingRows(gap,'pl').at(-1).h.symbol,view.holdings[0].symbol);
+});
+
+test('goal text shows round percentages',()=>{
+  const days=Array.from({length:22},(_,i)=>new Date(Date.UTC(2026,10,2+i)).toISOString().slice(0,10));
+  const r=riskBoard(base({history:days.map(d=>({t:at(d,15),v:1001})),equity:1001}));
+  assert.equal(r.pace.note,'22거래일 기준 · 목표 월 7~10%보다 낮음');
 });

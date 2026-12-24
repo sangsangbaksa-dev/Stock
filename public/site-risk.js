@@ -8,7 +8,9 @@ export const KRX_PAPER_LIMITS=Object.freeze({maxHoldings:10,maxSymbolWeight:.30,
 export const KRX_GOAL=Object.freeze({monthLow:.07,monthHigh:.10,bestTestedYear:.11});
 const monthSessions=21,minPaceSessions=20;
 
-const kstDay=t=>new Date(Date.parse(t)+9*3600000).toISOString().slice(0,10);
+export const kstDay=t=>new Date((typeof t==='number'?t:Date.parse(t))+9*3600000).toISOString().slice(0,10);
+// 0.07*100이 7.000000000000001로 찍히지 않게 정리한 % 숫자.
+const pctNum=x=>+(x*100).toFixed(2);
 // 30분 평가 기록에서 거래일마다 마지막 평가액만 남긴다.
 export function dailyCloses(history){
   const by=new Map();
@@ -29,13 +31,13 @@ function limitRows(view,L){
       text:`${H.length} / ${L.maxHoldings}`,note:`최대 ${L.maxHoldings}종목`},
     {key:'symbol',label:'가장 큰 종목',value:top?.weight??null,limit:L.maxSymbolWeight,
       state:!H.length?'ok':!top?'unknown':top.weight<=L.maxSymbolWeight+1e-9?'ok':'over',
-      text:!H.length?'보유 없음':top?(top.weight*100).toFixed(1)+'%':'—',note:top?`${top.name} · 한도 ${L.maxSymbolWeight*100}%`:`한도 ${L.maxSymbolWeight*100}%`},
+      text:!H.length?'보유 없음':top?(top.weight*100).toFixed(1)+'%':'—',note:top?`${top.name} · 한도 ${pctNum(L.maxSymbolWeight)}%`:`한도 ${pctNum(L.maxSymbolWeight)}%`},
     {key:'sector',label:'가장 큰 업종',value:topSector?.[1]??null,limit:L.maxSectorWeight,
       state:!H.length?'ok':!weighted?'unknown':topSector[1]>L.maxSectorWeight+1e-9?'over':unknownSector?'unknown':'ok',
       text:!H.length?'보유 없음':weighted?(topSector[1]*100).toFixed(1)+'%':'—',
-      note:topSector?`${topSector[0]} · 한도 ${L.maxSectorWeight*100}%`+(unknownSector?' · 업종 미상 종목 있음':''):`한도 ${L.maxSectorWeight*100}%`},
+      note:topSector?`${topSector[0]} · 한도 ${pctNum(L.maxSectorWeight)}%`+(unknownSector?' · 업종 미상 종목 있음':''):`한도 ${pctNum(L.maxSectorWeight)}%`},
     {key:'cash',label:'현금 비중',value:cash,limit:L.minCash,state:cash===null?'unknown':cash>=L.minCash-1e-9?'ok':'over',
-      text:cash===null?'—':(cash*100).toFixed(1)+'%',note:`최소 ${L.minCash*100}%`},
+      text:cash===null?'—':(cash*100).toFixed(1)+'%',note:`최소 ${pctNum(L.minCash)}%`},
   ];
 }
 
@@ -48,7 +50,7 @@ export function riskBoard(view,{limits=KRX_PAPER_LIMITS,goal=KRX_GOAL}={}){
   const pace={sessions,monthly,goal,
     state:monthly===null?'unknown':monthly>=goal.monthLow?'ok':'over',
     note:monthly===null?(view?.valued?`${sessions}거래일 기록 · ${minPaceSessions}거래일부터 월로 환산해요`:'평가 불가')
-      :`${sessions}거래일 기준 · 목표 월 ${goal.monthLow*100}~${goal.monthHigh*100}%`};
+      :`${sessions}거래일 기준 · 목표 월 ${pctNum(goal.monthLow)}~${pctNum(goal.monthHigh)}%`+(monthly>=goal.monthLow?'':'보다 낮음')};
   let worst=null;
   rets.forEach((r,i)=>{if(worst===null||r<worst.r)worst={r,day:closes[i].day};});
   const mean=rets.length?rets.reduce((a,b)=>a+b,0)/rets.length:null;
@@ -63,3 +65,60 @@ export function riskBoard(view,{limits=KRX_PAPER_LIMITS,goal=KRX_GOAL}={}){
 
 // 13년 검증 결과를 월로 바꾼 값. 목표와의 차이를 숨기지 않으려고 같이 보여 준다.
 export const bestTestedMonthly=Math.pow(1+KRX_GOAL.bestTestedYear,1/12)-1;
+
+// ── 하루 변화 · 기간 수익 · 낙폭 ─────────────────────────────
+// 마지막 거래일의 마지막 평가액에서 바로 앞 기록일의 마지막 평가액을 뺀 값. 첫날은 원금이 기준이다.
+export function dayChange(view){
+  const closes=view?.valued&&view.capital>0?dailyCloses(view.history):[];
+  if(!closes.length)return null;
+  const last=closes.at(-1),prev=closes.at(-2)??null,from=prev?prev.v:view.capital;
+  if(!(from>0))return null;
+  return {day:last.day,prevDay:prev?.day??null,at:view.history.at(-1).t,from,to:last.v,pnl:last.v-from,pct:last.v/from-1};
+}
+
+// 종목의 같은 하루 변화. pct는 주가 등락, pnl은 그날 사고판 금액과 비용까지 넣은 내 손익이다.
+// 모든 종목(정리한 종목 포함)의 pnl을 더하면 계좌의 하루 변화와 같다. 근거가 하나라도 비면 null.
+export function holdingDayChange(view,h,day=dayChange(view)){
+  if(!day||!h)return null;
+  const asOf=Date.parse(day.at),units=Object.hasOwn(h,'units')?h.units:0,fills=h.fills||[];
+  if(!Number.isFinite(units)||fills.some(f=>!(Date.parse(f.at)<asOf)))return null;
+  const closes=dailyCloses((h.series||[]).filter(p=>Date.parse(p.t)<=asOf));
+  const last=closes.at(-1),prev=day.prevDay?closes.find(c=>c.day===day.prevDay):null;
+  if(!last||last.day!==day.day||units>0&&last.v!==h.mark)return null;
+  let before=units,flow=0;
+  for(const f of fills)if(kstDay(f.at)===day.day){
+    const gross=Number.isFinite(f.gross)?f.gross:f.units*f.price;
+    if(f.side==='buy'){before-=f.units;flow-=gross+(f.fee||0);}
+    else{before+=f.units;flow+=gross-(f.fee||0)-(f.tax||0);}
+  }
+  if(before<0||before>0&&!prev)return null;
+  return {day:day.day,pct:prev?last.v/prev.v-1:null,pnl:units*last.v-before*(prev?.v??0)+flow};
+}
+
+// 최근 n거래일 수익. 기준은 그 기간 바로 앞 기록일의 마지막 평가액(없으면 원금).
+export function periodReturn(view,days=0){
+  const closes=view?.valued&&view.capital>0?dailyCloses(view.history):[];
+  if(!closes.length)return null;
+  const sessions=days>0?Math.min(days,closes.length):closes.length,start=closes[closes.length-sessions-1]??null;
+  const from=start?start.v:view.capital,last=closes.at(-1);
+  if(!(from>0))return null;
+  const base=dailyCloses(view.baselineHistory),baseLast=base.at(-1);
+  const baseFrom=start?base.find(c=>c.day===start.day)?.v:view.capital;
+  return {sessions,whole:!start,short:days>closes.length,fromDay:start?.day??null,pnl:last.v-from,pct:last.v/from-1,
+    baselinePct:baseLast?.day===last.day&&baseFrom>0?baseLast.v/baseFrom-1:null};
+}
+
+// 지금 고점 대비 얼마나 내려와 있는지. 고점은 원금과 평가 기록 중 가장 높은 값이다.
+export function drawdownNow(view){
+  const vs=view?.valued&&view.capital>0?(view.history||[]).map(p=>p.v).filter(Number.isFinite):[];
+  return vs.length?1-vs.at(-1)/Math.max(view.capital,...vs):null;
+}
+
+// 보유 표 순서. 값을 모르는 종목은 어느 기준이든 맨 아래에 둔다.
+export const holdingSorts=Object.freeze({weight:r=>r.h.value,pl:r=>r.h.unrealized,day:r=>r.day?.pct});
+export function holdingRows(view,sort='weight'){
+  const day=dayChange(view),key=holdingSorts[sort]||holdingSorts.weight;
+  const rank=r=>{const v=key(r);return Number.isFinite(v)?v:-Infinity;};
+  return (view?.holdings||[]).map(h=>({h,day:holdingDayChange(view,h,day)}))
+    .sort((a,b)=>rank(b)===rank(a)?0:rank(b)>rank(a)?1:-1);
+}
