@@ -257,3 +257,10 @@ test('detail markup: letters left, numbers right, labelled phone cells, and its 
   assert.match(home,/\.h-legend \.is-band\{/,'대시보드 범례는 그대로');
   for(const id of [...(await read('detail.js')).matchAll(/\$\('([\w-]+)'\)/g)].map(m=>m[1]))assert.ok(html.includes('id="'+id+'"'),id);
 });
+
+test('a file without a paper account shows blank costs, not zero won',t=>{
+  const raw=demoInput(now);delete raw.demo;delete raw.comparison;
+  const p=openDetail(t,raw);
+  assert.doesNotMatch(p.text('d-costs'),/\d/);assert.match(p.text('d-costs'),/합계—/);
+  assert.equal(p.text('d-name'),'보유 종목이 없어요');
+});

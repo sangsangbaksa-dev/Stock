@@ -6,6 +6,7 @@ import {chartColors,mountLineChart,seriesStats,summaryText} from './site-chart.j
 import {forecastBand,tickRange} from './site-forecast.js';
 import {el,startShell} from './site-shell.js';
 import {KRX_PAPER_LIMITS} from './site-risk.js';
+import {nextQuoteAt} from './krx-sessions.js';
 
 const reasonLabel={initial:'초기 배분',decision:'AI 판단'};
 const sideLabel={buy:'매수',sell:'매도'};
@@ -79,19 +80,20 @@ function mountMarket(doc,win){
   const quote=symbol=>{const d=quotes.get(symbol)?.data,q=d&&(d.state==='ok'||d.state==='partial')?quoteOf(d,symbol):null;return q&&q.price>0?q:null;};
 
   // 다음 조회는 하나만 걸어 둔다. 같은 종목은 60초 안에 다시 부르지 않고, 장중에 화면이 보일 때만 되풀이한다.
+  // 장 시작 전에 연 화면은 09:00 직후부터 이어 받는다.
   function plan(wait=0){
     clearTimeout(timer);timer=null;
     if(!target||off||away||doc.hidden||busy.has(target.symbol))return;
-    const e=quotes.get(target.symbol),left=e?e.at+quoteEvery-Date.now():0;
+    const e=quotes.get(target.symbol),left=e?e.at+quoteEvery-Date.now():0,next=e?nextQuoteAt(e.session,e.at,quoteEvery):null;
     if(left>0)want=false;
-    if(e&&!e.open&&!want)return;
-    timer=setTimeout(ask,Math.max(wait,left,0));
+    if(e&&next===null&&!want)return;
+    timer=setTimeout(ask,Math.max(wait,!e||want?left:next-Date.now(),0));
   }
   async function ask(){
     timer=null;want=false;
     const symbol=target.symbol;busy.add(symbol);
-    const data=await loadMarket({codes:[symbol]}),open=data?data.session==='open':!!quotes.get(symbol)?.open;
-    quotes.set(symbol,{at:Date.now(),data,open});off=data?.state==='off';
+    const data=await loadMarket({codes:[symbol]}),session=data?data.session:quotes.get(symbol)?.session;
+    quotes.set(symbol,{at:Date.now(),data,session});off=data?.state==='off';
     const found=!!quote(symbol);works=found||works&&!!data&&!off;
     const day=dailies.get(symbol);
     const old=!day||day.session!==data?.session||Date.now()-day.at>=(dailyCloses(day.data).length>1?dailyEvery:quoteEvery);
@@ -264,7 +266,7 @@ export function startDetail(doc=document,win=window){
       const d=el('div');const bar=el('span','h-bar');const i=el('i');i.style.width=(total?view.costs[k]/total*100:0)+'%';bar.append(i);
       d.append(el('dt',null,label),bar,el('dd',null,won(view.costs[k])));costs.append(d);
     }
-    const sumRow=el('div','is-total');sumRow.append(el('dt',null,'합계'),el('span'),el('dd',null,won(total)));costs.append(sumRow);
+    const sumRow=el('div','is-total');sumRow.append(el('dt',null,'합계'),el('span'),el('dd',null,won(view.costs.total)));costs.append(sumRow);
     const pre=el('div','is-note');pre.append(el('dt',null,'비용 빼기 전 수익'),el('span'),el('dd',null,signedWon(view.preCostPnl)));costs.append(pre);
     const recon=$('d-recon');recon.replaceChildren();
     const line=(label,v,cls)=>{const li=el('li',cls);const b=el('b',null,signedWon(v));b.dataset.tone=tone(v);li.append(el('span',null,label),b);recon.append(li);};

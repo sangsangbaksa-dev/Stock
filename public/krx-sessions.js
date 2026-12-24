@@ -18,3 +18,10 @@ export function isKrxSession(day){
   if(!Number.isFinite(t)||new Date(t).toISOString().slice(0,10)!==day)return false;
   return ![0,6].includes(new Date(t).getUTCDay())&&!krxClosed.has(day);
 }
+// 화면이 시세를 스스로 다시 받을 시각(ms). at에 물어 session이라는 답을 받았을 때:
+// 장중이면 every 뒤, 장 시작 전이면 그날 09:00 직후(그 뒤에도 '시작 전'이라면 every 뒤), 그 밖이면 null.
+const dayMs=86400000,kstMs=9*3600000,afterOpenMs=5000;
+export function nextQuoteAt(session,at,every){
+  const opened=Math.floor((at+kstMs)/dayMs)*dayMs+afterOpenMs; // 한국 09:00은 UTC 0시
+  return session==='open'||session==='before'&&at>=opened?at+every:session==='before'?opened:null;
+}

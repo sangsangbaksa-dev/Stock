@@ -146,8 +146,9 @@ export function portfolioView(state,body,{now=Date.now(),demo=false}={}){
   const closed=[...basis.values()].filter(b=>!held.has(b.symbol)).map(b=>({symbol:b.symbol,name:names.get(b.symbol)?.name||b.symbol,
     sector:names.get(b.symbol)?.sector||'',realized:b.realized,fee:b.fee,tax:b.tax,slippage:b.slippage,fills:b.fills,series:priceSeries(frames,b.symbol)}));
   const fills=ai?.fills||[];
-  const sum=k=>fills.reduce((n,f)=>n+(Number.isFinite(f[k])?f[k]:0),0);
-  const costs={fee:sum('fee'),tax:sum('tax'),slippage:sum('slippage')};costs.total=costs.fee+costs.tax+costs.slippage;
+  // 모의 계좌가 없는 파일은 비용도 0원이 아니라 빈칸이다.
+  const sum=k=>!ai?null:fills.reduce((n,f)=>n+(Number.isFinite(f[k])?f[k]:0),0);
+  const costs={fee:sum('fee'),tax:sum('tax'),slippage:sum('slippage')};costs.total=ai?costs.fee+costs.tax+costs.slippage:null;
   const pnl=valued?equity-capital:null;
   // 마지막 공통 평가 뒤의 체결은 평가액에 아직 없다. 그 비용까지 더하면 '비용 빼기 전 수익'이 부풀려진다.
   const after=valued?fills.filter(f=>Date.parse(f.at)>=Date.parse(paper.at)):[];

@@ -19,6 +19,10 @@ export function dailyCloses(history){
 }
 
 function limitRows(view,L){
+  // 모의 계좌가 없는 파일은 '보유 없음'이 아니라 확인할 수 없는 것이다.
+  if(view.capital===null)return [['count','보유 종목 수',L.maxHoldings,`최대 ${L.maxHoldings}종목`],['symbol','가장 큰 종목',L.maxSymbolWeight,`한도 ${pctNum(L.maxSymbolWeight)}%`],
+    ['sector','가장 큰 업종',L.maxSectorWeight,`한도 ${pctNum(L.maxSectorWeight)}%`],['cash','현금 비중',L.minCash,`최소 ${pctNum(L.minCash)}%`]]
+    .map(([key,label,limit,note])=>({key,label,value:null,limit,state:'unknown',text:'—',note}));
   const H=view.holdings||[],eq=view.valued?view.equity:null;
   const weighted=H.every(h=>Number.isFinite(h.weight));
   const top=weighted&&H.length?[...H].sort((a,b)=>b.weight-a.weight)[0]:null;

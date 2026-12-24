@@ -88,6 +88,28 @@ test('polls every 60 seconds only while the session is open and the tab is visib
   await p.see('hidden');await p.see('visible');assert.equal(p.calls,5,'coming back later still checks once');
 });
 
+test('a tab opened before the market fetches once right after 09:00 and then keeps the one-minute beat',async t=>{
+  const early=ok({session:'before',fetchedAt:'2026-12-23T23:20:00Z'});
+  const p=open(t,[early,ok(),ok(),ok({session:'after'})]);p.now=at('2026-12-23T23:20:00Z');await p.start(); // 08:20 KST
+  assert.equal(p.calls,1);assert.equal(p.timers.size,1);
+  await p.tick(39*60_000+59_000);assert.equal(p.calls,1,'08:59:59까지는 다시 받지 않는다');
+  await p.tick(11_000);assert.equal(p.calls,2,'09:00 직후 한 번');assert.match(p.text('h-market-note'),/장중/);
+  await p.tick(60_000);assert.equal(p.calls,3);await p.tick(60_000);assert.equal(p.calls,4);
+  assert.equal(p.timers.size,0,'the session ended');
+});
+
+test('before the market: a hidden tab holds no timer, a failed or early opening answer is retried each minute, and no key stays quiet',async t=>{
+  const early=ok({session:'before'}),start=at('2026-12-23T23:59:40Z'); // 08:59:40 KST
+  const p=open(t,[early,early,null,early,ok()]);p.now=start;await p.start();
+  await p.see('hidden');assert.equal(p.timers.size,0);await p.see('visible');assert.equal(p.calls,1);assert.equal(p.timers.size,1);
+  await p.tick(30_000);assert.equal(p.calls,2,'기기 시계가 조금 빨라 아직 시작 전이라는 답');
+  await p.tick(59_000);assert.equal(p.calls,2);await p.tick(1_000);assert.equal(p.calls,3,'끊김');
+  await p.tick(60_000);assert.equal(p.calls,4);await p.tick(60_000);assert.equal(p.calls,5);assert.match(p.text('h-market-note'),/장중/);
+  const slept=open(t,[early,ok()]);slept.now=start;await slept.start();
+  await slept.see('hidden');await slept.tick(3_600_000);await slept.see('visible');assert.equal(slept.calls,2,'탭으로 돌아오면 바로 받는다');
+  const off=open(t,[{state:'off',reason:'keys',session:'before'}]);off.now=start;await off.start();assert.equal(off.timers.size,0);
+});
+
 test('a tab opened in the background waits, and requests never overlap',async t=>{
   const p=open(t,[ok()],{state:'hidden',hold:true});await p.start();assert.equal(p.calls,0);
   await p.see('visible');assert.equal(p.calls,1);

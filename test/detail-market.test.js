@@ -183,6 +183,17 @@ test('the same symbol is asked again only after 60 seconds, only in market hours
   await p.tick(600000);assert.equal(p.calls.length,4);
 });
 
+test('a page opened before the market asks again right after 09:00 and then every minute',async t=>{
+  const early=url=>({...normal(url),session:'before'}),p=await open(t,{answer:early});
+  t.mock.timers.setTime(Date.parse('2026-12-27T23:20:00Z')); // 12/28(월) 08:20 KST
+  p.fireWin('pageshow');p.byId('d-next').click();await p.tick(400);p.calls.length=0;
+  const code=p.code();
+  await p.tick(39*60000);assert.deepEqual(p.calls,[]);
+  p.answer=normal;await p.tick(65000);
+  assert.deepEqual(p.calls,['/api/market?codes='+code,'/api/market?chart='+code]);assert.match(p.text('d-market-source'),/장중/);
+  await p.tick(60000);assert.equal(p.calls.length,3);
+});
+
 test('a refresh that fails hides the section and it comes back with the next good answer',async t=>{
   const p=await open(t);
   p.answer=()=>null;await p.tick(60000);assert.equal(p.shown(),false);

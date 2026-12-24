@@ -137,6 +137,23 @@ test('a file without a shared valuation shows blanks instead of numbers',t=>{
   assert.equal(p.$('h-status').dataset.state,'unknown');assert.doesNotMatch(p.text('h-limit'),/모두/);
 });
 
+test('loading a file whose worst drop is unknown clears the falling color the example left behind',t=>{
+  const p=open();t.after(p.close);assert.equal(p.$('k-dd').dataset.tone,'down');
+  const raw=demoInput(now);delete raw.demo;delete raw.comparison;save(p.win.sessionStorage,raw);p.win.fire('storage');
+  assert.equal(p.text('k-dd'),'—');assert.equal(p.$('k-dd').dataset.tone,'flat');
+});
+
+test('a file without a paper account leaves costs and limits blank instead of passing them at zero',t=>{
+  const raw=demoInput(now);delete raw.demo;delete raw.comparison;
+  assert.equal(readSiteFile(raw,{now}).capital,null);
+  const p=open({raw});t.after(p.close);
+  for(const id of ['h-total','k-equity','k-cash','k-cost','k-split'])assert.equal(p.text(id),'—',id);
+  assert.doesNotMatch(p.text('k-cost-sub'),/\d/);
+  assert.equal(p.$('h-status').dataset.state,'unknown');
+  assert.doesNotMatch(p.text('h-limit'),/지키는/);assert.match(p.text('h-limit'),/확인 못 한 한도 4개/);
+  assert.doesNotMatch(p.text('h-risk'),/보유 없음|NaN/);
+});
+
 test('three losing days in a row bring up the pause notice from the shared circuit rule',t=>{
   const raw=demoInput(now),c=raw.comparison;
   // 마지막 3거래일을 매일 1%씩 낮춘 가공 기록
