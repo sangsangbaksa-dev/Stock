@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdtemp,mkdir,rm,writeFile} from 'node:fs/promises';
 import {spawnSync} from 'node:child_process';
+import {createHash} from 'node:crypto';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -54,4 +55,23 @@ test('a damaged ledger record is named by kr:audit',async t=>{
 test('percent signs in kr:usage get a corrected example and nothing is saved',async t=>{
   const {run}=await fixture(t);
   assert.match(run('krx-check.mjs','usage','42%','31%','12%'),/% 없이.*kr:usage -- 42 31 12/);
+});
+
+test('paper-week commands say whether the plan is missing, malformed or lacks a calendar day',async t=>{
+  const {dir,file,run}=await fixture(t);
+  const missing=join(dir,'없는계획.json');
+  assert.match(run('krx-paper-week.mjs',missing),/파일을 찾지 못했어요: 없는계획\.json/);
+  assert.match(run('krx-agent-review.mjs',missing),/파일을 찾지 못했어요: 없는계획\.json/);
+  const session={open:'09:00',close:'15:30'};
+  const plan=days=>JSON.stringify({version:1,kind:'krx-paper-week-plan',weekId:'run-01',evidenceDirectory:'inbox',
+    calendar:Object.fromEntries(days.map(day=>[day,session])),expiresAt:'2027-01-06T06:30:00.000Z'});
+  assert.match(run('krx-paper-week.mjs',await file('four.json',plan(['2026-12-28','2026-12-29','2026-12-30','2027-01-04']))),/거래일 5일/);
+  const bytes='fixture',sha256=createHash('sha256').update(bytes).digest('hex');
+  await mkdir(join(dir,'docs'));
+  await writeFile(join(dir,'docs','cal.bin'),bytes);
+  const dossier=await file('dossier.json',JSON.stringify({version:1,kind:'krx-local-calendar-dossier',source:'synthetic',capturedAt:'2026-12-27T00:00:00.000Z',
+    sources:[{id:'cal',publisher:'fixture',url:null,sha256,observedAt:'2026-12-27T00:00:00.000Z',coversFrom:'2026-12-27',coversThrough:'2027-01-31'}],
+    days:['2026-12-28','2026-12-29','2026-12-30'].map(day=>({day,state:'open',...session,refs:['cal']}))}));
+  const message=run('krx-paper-week-calendar.mjs',dossier,join(dir,'docs'),join(dir,'out'),'run-01','inbox','--fixture-as-of=2026-12-27T20:00:00.000Z');
+  assert.match(message,/2026-12-31.*휴장일도.*calendar-gap:2026-12-31/);
 });

@@ -1,5 +1,6 @@
 import {readFile} from 'node:fs/promises';
 import {resolve} from 'node:path';
+import {krxCliMessage} from '../lib/krx-cli-message.js';
 import {getOperatorCommand} from '../lib/krx-operator-command.js';
 import {prepareKrxAgentReview} from '../lib/krx-agent-review.js';
 import {readKrxPaperWeekFile} from '../lib/krx-paper-week.js';
@@ -18,6 +19,7 @@ try{
   const checkedAt=typeof packet?.draft?.checkedAt==='string'?packet.draft.checkedAt:null;
   console.log(JSON.stringify({...plan,preparedAt:now.toISOString(),...(checkedAt?{checkedAt}:{})}));
 }catch(e){
-  console.error(e.message==='usage'?'사용법: npm run kr:agent-review -- 점검파일.json [kr-audit결과.json]':'점검 원본을 확인하지 못했습니다.');
+  console.error(e.message==='usage'?'사용법: npm run kr:agent-review -- 점검파일.json [kr-audit결과.json]':
+    e.code==='ENOENT'?krxCliMessage(e):'점검 원본을 확인하지 못했습니다.');
   process.exitCode=1;
 }
