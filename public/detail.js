@@ -8,6 +8,7 @@ import {KRX_PAPER_LIMITS} from './site-risk.js';
 
 const reasonLabel={initial:'초기 배분',decision:'AI 판단'};
 const sideLabel={buy:'매수',sell:'매도'};
+const firstFills=50;
 const kstIso=iso=>{const t=Date.parse(iso);return Number.isFinite(t)?new Date(t+9*3600000).toISOString():'';};
 const monthDay=iso=>kstIso(iso).slice(5,10).replace('-','.');
 
@@ -49,7 +50,7 @@ export function fillsCsv(view){
 export function startDetail(doc=document,win=window){
   const $=id=>doc.getElementById(id);
   const chart=mountLineChart($('d-chart'),{tooltip:$('d-tip'),format:v=>plain(v),label:t=>kst(t),whole:true});
-  let view=null,days=0,current=null;
+  let view=null,days=0,current=null,shown=firstFills;
   const requested=()=>(new URL(win.location.href).searchParams.get('code')||'').trim().toUpperCase().slice(0,20);
   // 목록에서 고르면 뒤로 가기에 남기고, 이전·다음으로 넘길 때는 쌓지 않는다.
   function choose(symbol,{push=false,focus=null}={}){
@@ -172,12 +173,17 @@ export function startDetail(doc=document,win=window){
     if(Math.round(view.realized)!==0)line('매도로 확정된 손익',view.realized);
     // 더한 값이 총 환산 수익과 1원 넘게 다르면 숨기지 않고 차이를 적는다.
     const gap=Number.isFinite(view.pnl)&&Number.isFinite(view.unrealized)?view.pnl-view.unrealized-view.realized:0;
-    if(Math.abs(gap)>1)line('맞지 않는 금액 · 확인 필요',gap,'is-gap');
+    const late=view.fills.some(f=>Date.parse(f.at)>=Date.parse(view.valuationAt));
+    if(Math.abs(gap)>1)line(late?'마지막 평가 뒤 체결분':'맞지 않는 금액 · 확인 필요',gap,'is-gap');
     line('총 환산 수익',view.pnl,'is-total');
+    drawFills();
+  }
+
+  function drawFills(){
     const all=$('d-all');all.replaceChildren();
     $('d-all-count').textContent=String(view.fills.length);
     const known=new Map(symbolsOf(view).map(h=>[h.symbol,h]));
-    for(const f of [...view.fills].reverse()){
+    for(const f of [...view.fills].reverse().slice(0,shown)){
       const tr=el('tr'),name=cell('is-text c-name'),h=known.get(f.symbol);
       if(h){const a=symbolLink('d-link',h);a.textContent=h.name;name.append(a);}else name.textContent=f.symbol;
       tr.append(cell('is-text c-time',kst(f.at)),name,sideCell(f),cell('c-units',plain(f.units)+'주'),cell('c-price',won(f.price),'비용환산 단가'),
@@ -186,6 +192,8 @@ export function startDetail(doc=document,win=window){
     }
     if(!view.fills.length)emptyRow(all,8);
     $('d-csv').disabled=$('d-export').disabled=!view.fills.length;
+    const rest=view.fills.length-shown;
+    $('d-more').hidden=rest<=0;$('d-more').textContent=rest>0?'나머지 '+rest+'건 더 보기':'';
   }
 
   function download(text,type,name){
@@ -196,6 +204,11 @@ export function startDetail(doc=document,win=window){
   $('d-csv').addEventListener('click',()=>{if(view?.fills.length)download(fillsCsv(view),'text/csv;charset=utf-8',fileName('csv'));});
   $('d-export').addEventListener('click',()=>{
     if(view?.fills.length)download(JSON.stringify({market:'KRX',demo:view.demo,fillPriceBasis:krxPaperFillPriceBasis,fills:view.fills},null,2),'application/json',fileName('json'));
+  });
+  $('d-more').addEventListener('click',()=>{
+    const at=shown;shown=Infinity;drawFills();
+    // 버튼이 사라지므로 새로 나온 첫 줄로 초점을 옮긴다.
+    $('d-all').children[at]?.querySelector('a')?.focus();
   });
   $('d-prev').addEventListener('click',()=>step(-1));
   $('d-next').addEventListener('click',()=>step(1));
@@ -211,7 +224,7 @@ export function startDetail(doc=document,win=window){
     if(current)drawHolding(current);
   });
   win.addEventListener('popstate',draw);
-  startShell(doc,win,next=>{view=next;draw();drawAccount();});
+  startShell(doc,win,next=>{view=next;shown=firstFills;draw();drawAccount();});
 }
 
 if(typeof document!=='undefined'&&typeof window!=='undefined'&&document.getElementById('d-chart'))startDetail(document,window);

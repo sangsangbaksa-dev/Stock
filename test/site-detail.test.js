@@ -23,7 +23,7 @@ function fakeDom({width=900,height=400}={}){
     removeAttribute(k){delete this.attrs[k];}
     addEventListener(t,f){(this.events[t]??=[]).push(f);}
     fire(t,e={}){const ev={target:this,preventDefault(){this.stopped=true;},...e};for(const f of this.events[t]||[])f(ev);return ev;}
-    querySelector(q){const m=q.match(/^\[([\w-]+)=(\w+)\]$/);return this.all().find(n=>n.attrs[m[1]]===m[2])||null;}
+    querySelector(q){if(/^\w+$/.test(q))return this.all().find(n=>n.tag===q)||null;const m=q.match(/^\[([\w-]+)=(\w+)\]$/);return this.all().find(n=>n.attrs[m[1]]===m[2])||null;}
     getBoundingClientRect(){return {left:0,top:0};}
     focus(){active.node=this;}
     click(){this.fire('click');}
@@ -169,6 +169,25 @@ test('loading a record without the open symbol clears nothing silently: empty ac
   assert.equal(page.text('d-mark'),'—');assert.equal(page.text('d-change'),'—');
   assert.equal(page.document.title,'상세항목 · Market Desk');
   assert.equal(page.byId('d-csv').disabled,true);
+});
+
+test('long fill histories open 50 at a time, link each row to its symbol, and flag any amount that does not add up',t=>{
+  const raw=demoInput(now),bps=[600,800];
+  // 거의 매일 비중을 바꿔 체결을 50건 넘게 만든다
+  raw.comparison.frames.forEach((f,i)=>{delete f.ai;delete f.decidedAt;
+    if(i%6===2&&i<230){f.ai=Object.fromEntries(raw.comparison.symbols.map((s,k)=>[s,bps[(Math.floor(i/6)+k)%2]]));f.decidedAt=new Date(Date.parse(f.at)+1860000).toISOString();}});
+  const total=readSiteFile(raw,{now}).fills.length;
+  assert.ok(total>50,String(total));
+  const page=openDetail(t,raw),rows=()=>page.byId('d-all').children;
+  assert.equal(rows().length,50);
+  assert.equal(page.text('d-more'),'나머지 '+(total-50)+'건 더 보기');
+  page.byId('d-more').click();
+  assert.equal(rows().length,total);assert.equal(page.byId('d-more').hidden,true);
+  assert.equal(page.active.node,rows()[50].querySelector('a'));
+  const link=rows()[1].querySelector('a');link.fire('click');
+  assert.equal(page.text('d-name'),link.textContent);
+  assert.equal(page.active.node,page.byId('d-name'));
+  assert.doesNotMatch(page.text('d-recon'),/맞지 않는 금액/);
 });
 
 test('the CSV opens in Excel: BOM, CRLF, plain numbers, kept leading zeros and no live formulas',()=>{
