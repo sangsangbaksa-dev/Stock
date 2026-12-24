@@ -213,6 +213,7 @@ export function startStocks(doc,win,get=win.fetch.bind(win)){
       const chip=chips.get(item.key);
       chip.button.setAttribute('aria-pressed',String(item.key===filter));
       chip.total.textContent=item.key!=='watch'&&item.key!=='held'&&!universe?'':number.format(item.count);
+      chip.button.setAttribute('aria-label',item.label+(chip.total.textContent?' '+chip.total.textContent+'종목':''));
     }
   }
 

@@ -198,8 +198,8 @@ test('compact search response carries kinds and known risk labels while the defa
 test('every status the master reader can report has a search label or is a product type, so none disappears silently',async()=>{
   const code=await readFile(new URL('../lib/krx-universe.js',import.meta.url),'utf8');
   const reader=code.slice(code.indexOf("const blocked=status[0]"),code.indexOf('const listing={market'));
-  const reported=[...reader.matchAll(/'([^']*[가-힣][^']*)'/g)].map(match=>match[1]);
-  assert.ok(reported.length>=13);
+  const reported=[...reader.matchAll(/[?:]'([^'\n]*[가-힣][^'\n]*)'/g)].map(match=>match[1]);
+  assert.equal(reported.length,16);
   const productTypes=new Set(['직접 주권 대상 아님','상장지수상품 제외','기업인수목적회사']);
   for(const reason of reported){
     const data=buildSearchUniverse({dates:exchange.dates,listings:[]},undefined,clock());
