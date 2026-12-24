@@ -64,6 +64,10 @@ body :focus-visible{outline:2px solid var(--s-orange-ink);outline-offset:2px}
   .site-nav a::before{display:none}
   .site-note{font-size:12.5px;padding:8px var(--s-pad)}
   .site-foot a{display:inline-flex;align-items:center;min-height:44px}
+  /* 안내 문장과 링크를 줄로 나눠, 링크 하나만 다음 줄에 떨어지지 않게 */
+  .site-foot .site-foot-sep{flex:0 0 100%;height:0}
+  /* 도구 단추가 없는 화면에서도 로고 위아래 여백이 같게 */
+  .site-brand{min-height:36px}
 }
 /* 가로로 눕힌 휴대폰은 높이가 모자라 머리를 붙이지 않는다 */
 @media (max-height:500px){.site-head{position:static}html{scroll-padding-top:0}}
