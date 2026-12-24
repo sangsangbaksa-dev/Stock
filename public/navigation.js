@@ -85,6 +85,7 @@ export function startDeskNavigation(doc, win, loadGuide = () => import('./guide.
       pendingGuide = loadGuide().catch(()=>{
         const status = panels.get(view).querySelector('#guide-state');
         if (status) status.textContent = '운영 지침을 불러오지 못했습니다. 원본 링크를 이용하세요.';
+        pendingGuide = null;
       });
     }
     if (view === 'universe' && !pendingUniverse) {
@@ -164,10 +165,12 @@ export function startDeskNavigation(doc, win, loadGuide = () => import('./guide.
 // The guide, account, shared instructions and universe already have their own
 // modules. Opening them directly must not start portfolio rendering or polling.
 const runtimeViews=new Set(['overview','latest-decision','comparison','portfolio','team','ops','flow']);
-export function createDeskRuntime(doc,win,load=()=>import('./app.js')) {
+// 금방 열리면 상태 문구를 바꾸지 않는다(깜빡임 방지). 오래 멈추면 다시 불러오기를 안내한다.
+export function createDeskRuntime(doc,win,load=()=>import('./app.js'),
+  {later=(run,ms)=>setTimeout(run,ms),cancel=id=>clearTimeout(id)}={}) {
   const mode=doc.getElementById('mode'),error=doc.getElementById('desk-runtime-error');
   doc.getElementById('desk-runtime-reload')?.addEventListener('click',()=>win.location.reload());
-  let pending=null,loaded=false,active=null,first=true;
+  let pending=null,loaded=false,active=null,first=true,stalled=false;
   return view=>{
     active=view;
     const needed=runtimeViews.has(view);
@@ -179,20 +182,25 @@ export function createDeskRuntime(doc,win,load=()=>import('./app.js')) {
         if(feedback){feedback.textContent=cleanupNotice;feedback.hidden=false;}
       }
     }
-    if(error)error.hidden=true;
+    if(error)error.hidden=!(stalled&&needed);
     if(loaded)return null;
     if(!needed){
       if(mode&&!pending)mode.textContent='운용 상태 미조회';
       return null;
     }
     if(pending)return pending;
-    if(mode)mode.textContent='운용 화면 연결 중';
+    if(mode)mode.textContent='';
+    const timers=[later(()=>{if(mode&&runtimeViews.has(active))mode.textContent='불러오는 중';},700),
+      later(()=>{stalled=true;if(error)error.hidden=!runtimeViews.has(active);},12000)];
+    const settle=()=>{timers.forEach(cancel);stalled=false;};
     pending=Promise.resolve().then(load).then(()=>{
-      loaded=true;return true;
+      settle();loaded=true;
+      if(error)error.hidden=true;
+      return true;
     }).catch(()=>{
-      pending=null;
+      settle();pending=null;
       if(error)error.hidden=!runtimeViews.has(active);
-      if(mode)mode.textContent=runtimeViews.has(active)?'운용 화면 연결 실패':'운용 상태 미조회';
+      if(mode)mode.textContent=runtimeViews.has(active)?'불러오지 못함':'운용 상태 미조회';
       return false;
     });
     return pending;

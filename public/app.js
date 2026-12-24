@@ -5,7 +5,7 @@ import {krxReviewTeamGroups} from './krx-review-roles.js';
 import {updateFlow} from './flow.js';
 import {sourceUrl} from './desktop.js';
 import {importedFreshness,keepFlowRecord,noFlowRecords,recordedTime} from './flow-observation.js';
-import {startDesktopFileImport} from './desktop-file-import.js';
+import {forgetSharedFile,readSharedFile,startDesktopFileImport} from './desktop-file-import.js';
 import {paperPerformancePresentation,performanceAttribution} from './performance-attribution.js';
 import {hurdleLedger} from './krx-hurdle.js';
 import {exposureHeadroom,krxCaps} from './krx-headroom.js';
@@ -15,24 +15,31 @@ import {krxCircuit} from './krx-circuit.js';
 import {renderXray} from './xray-panel.js';
 const get=id=>document.getElementById(id);
 const node=(tag,text,cls)=>{const result=document.createElement(tag);result.textContent=text;if(cls)result.className=cls;return result};
-const display=(n,d=2)=>Number.isFinite(n)?n.toLocaleString('en-US',{minimumFractionDigits:d,maximumFractionDigits:d}):'—';
+// 화면의 음수 부호는 모두 −(U+2212)로 맞춘다.
+const minus=text=>text.replace(/-(?=[\d₩.])/g,'−');
+const display=(n,d=2)=>Number.isFinite(n)?minus(n.toLocaleString('en-US',{minimumFractionDigits:d,maximumFractionDigits:d})):'—';
 const pct=n=>(n>=0?'+':'')+display(n)+'%';
-const pctPoint=n=>{const magnitude=display(Math.abs(n)*100);return (magnitude==='0.00'?'':n<0?'-':'+')+magnitude+'%p';};
+const pctPoint=n=>{const magnitude=display(Math.abs(n)*100);return (magnitude==='0.00'?'':n<0?'−':'+')+magnitude+'%p';};
 const format=(date,zone,full=false)=>new Intl.DateTimeFormat('ko',{timeZone:zone,hour:'2-digit',minute:'2-digit',...(full?{month:'numeric',day:'numeric'}:{second:'2-digit'}),hourCycle:'h23'}).format(date);
 const won=new Intl.NumberFormat('ko-KR',{style:'currency',currency:'KRW'});
-const money=won;
-const moneyChange=n=>(Math.abs(n)<.5?'':n<0?'-':'+')+money.format(Math.abs(n));
+const money={format:n=>minus(won.format(n))};
+const moneyChange=n=>(Math.abs(n)<.5?'':n<0?'−':'+')+money.format(Math.abs(n));
 const shortDate = new Intl.DateTimeFormat('ko-KR',{month:'numeric',day:'numeric',timeZone:'Asia/Seoul'});
 const shortTime = new Intl.DateTimeFormat('ko-KR',{hour:'2-digit',minute:'2-digit',hourCycle:'h23',timeZone:'Asia/Seoul'});
 const sameDay = (a,b) => shortDate.format(a)===shortDate.format(b);
 const statusText={complete:'모의 분석 기록',stale:'새 시세 대기',unchanged:'변경 없음',error:'시세 확인 오류'};
-let server={mode:'loading'}, imported=null, flowRecords=noFlowRecords, range=30, active=-1, chartData=[], waterView=null;
+let server={mode:'loading'}, imported=null, flowRecords=noFlowRecords, range=30, active=-1, chartData=[], waterView=null, importSource='', shownKey='';
 const canvas=get('chart'), ctx=canvas.getContext('2d');
 const waterCanvas=get('underwater'), waterCtx=waterCanvas.getContext('2d');
 const dateLabel = t => t && Number.isFinite(Date.parse(t)) ? format(new Date(t),'Asia/Seoul',true)+' KST' : '—';
 const weight = bps => Number.isFinite(bps)?display(bps/100,1)+'%':'—';
+// 같은 내용이면 다시 그리지 않는다. 매분 다시 그리면 펼친 항목과 키보드 초점이 사라진다.
+const viewKey=()=>JSON.stringify([imported?importSource:server,new Date(Date.now()+9*3600000).toISOString().slice(0,10),
+  Date.parse((imported||server).nextAt)<Date.now()]);
+const stockLabel=(names,symbol)=>names?.get(symbol)?names.get(symbol)+' ('+symbol+')':symbol;
 function render() {
   const state = imported || server;
+  shownKey=viewKey();
   const capital=state.comparison?.initialCapital ?? null;
   get('capital-label').textContent=(capital?'가상 원금 '+money.format(capital):'가상 원금 미입력')+' · KRW';
   get('cost-label').textContent='모의 비교 · 입력한 수수료·매도세·슬리피지 기준';
@@ -41,13 +48,13 @@ function render() {
   const snapshot = current ? stored : null;
   const account=stored?.performance || state.comparison?.strategies.ai;
   const mode=get('mode');mode.dataset.mode=state.mode;
-  mode.textContent=({desktop:'한국 주식 · 터미널 기록',setup:'한국장 · 터미널',live:'모의 운용',offline:'연결 오류',loading:'연결 확인'})[state.mode];
+  mode.textContent=({desktop:'터미널 기록',setup:'기록 없음',live:'모의 운용',offline:'연결 오류',loading:''})[state.mode];
   const heroAge=state.mode==='desktop'?importedFreshness(state.check?.checkedAt):null;
   const readState=heroAge?.status==='historical'?heroAge.text:heroAge?.status==='future'?heroAge.text:
     statusText[state.check?.state]||'확인';
   const heartbeat=get('heartbeat');
   heartbeat.textContent=state.check?format(new Date(state.check.checkedAt),'Asia/Seoul',true)+' · '+readState:
-    state.mode==='setup'?'분석 시작 전':'확인 기록 대기';
+    '불러온 기록 없음';
   heartbeat.dataset.freshness=heroAge?.status??'unknown';
   const paper=paperPerformancePresentation(state.comparison,account);
   const history=paper.canShowValuation?account.history:[];
@@ -60,6 +67,7 @@ function render() {
   renderDayGrid(dayGrid(history,cutoff));
   const circuit=krxCircuit(history);
   renderCircuit(circuit);
+  describeChart();
   const hasEquity=paper.canShowValuation&&Number.isFinite(capital)&&capital>0;
   const pnl = hasEquity ? account.equity-capital : 0;
   get('valuation-label').textContent=paper.historical?'이전 모의 평가액':(hasEquity?'최근 모의 평가액':'모의 평가액');
@@ -71,8 +79,13 @@ function render() {
   get('return').textContent=hasEquity?pct(pnl/capital*100):'—';
   get('drawdown').textContent=hasEquity&&Number.isFinite(account.drawdown)?display(account.drawdown*100)+'%':'—';
   for (const id of ['pnl','return']) get(id).className=hasEquity?(pnl>0?'up':pnl<0?'down':''):'';
-  get('performance').dataset.empty=String(!hasEquity);
-  get('performance-empty').hidden=hasEquity||state.mode==='loading';
+  // 비교 원장이 아예 없으면 빈 칸을 늘어놓지 않고 안내 하나만 보여 준다. 평가만 보류된 파일은 이유를 함께 보여 준다.
+  const nothing=!hasEquity&&!state.comparison&&!account;
+  get('performance').dataset.empty=hasEquity?'false':nothing?'true':'partial';
+  get('performance-empty').hidden=!nothing;
+  get('performance-empty-title').textContent=stored?'이 파일에는 평가액 기록이 없어요':'아직 불러온 모의 운용 기록이 없어요';
+  get('performance-empty-text').textContent=stored?'종목별 판단은 최근 판단과 투자 기록에서 볼 수 있어요. 평가액까지 보려면 비교 시세가 들어 있는 결과 파일을 여세요.':
+    '결과 파일(market-desk-result.json)을 열면 평가액과 손익, AI 판단 비교, 자산 추이가 이 자리에 나와요. 파일은 이 탭에서만 읽습니다.';
   const attribution=performanceAttribution(paper.canShowValuation?state.comparison:null,account,{throughLastMark:paper.valuationGap});
   renderAttribution(attribution,paper);
   get('source').textContent=paper.openingUnverified?'검증된 초기 체결 없음 · 모의 성과 미산정':
@@ -99,8 +112,9 @@ function render() {
   renderDesk(state);
   renderComparison(state.comparison,paper,attribution);
   renderUsage(state);
-  renderPortfolio(snapshot?.publication,account,paper);
-  renderXray(paper.canShowValuation?account:null,{capital,circuit,historical:paper.historical});
+  const names=new Map((stored?.publication?.routing||[]).filter(row=>row.name).map(row=>[row.symbol,row.name]));
+  renderXray(paper.canShowValuation?account:null,{capital,circuit,historical:paper.historical,names});
+  renderPortfolio(snapshot?.publication,account,paper,names);
   updateFlow(state.mode, snapshot, state.market, {
     state:state.check?.state, observationOnly:state.observationOnly, ruleBased:state.ruleBased, records:flowRecords,
   });
@@ -112,7 +126,7 @@ function renderCircuit(view) {
   if (!view) return;
   box.dataset.state=view.state;
   get('circuit-state').textContent=view.headline;
-  get('circuit-detail').textContent=view.detail;
+  get('circuit-detail').textContent=minus(view.detail);
 }
 function renderAttribution({baselineReturn,baselinePnl,aiDelta,aiDeltaPnl,appliedRounds},paper) {
   get('baseline-pnl').textContent=baselinePnl===null?'—':moneyChange(baselinePnl);
@@ -179,10 +193,12 @@ function renderDesk(state) {
   const inferred=snapshot?.publication?.routing?.find(item=>item.verdict&&item.verdict.action!=='hold');
   const change=snapshot?.lastChange || (inferred?{...inferred,note:inferred.verdict.note}:null);
   get('last-change').textContent=change
-    ? change.symbol+' '+weight(change.currentBps)+' → '+weight(change.targetBps)+(change.count>1?' 외 '+(change.count-1)+'종목':'')
+    ? stockLabel(new Map((snapshot?.publication?.routing||[]).map(row=>[row.symbol,row.name])),change.symbol)+' '+weight(change.currentBps)+' → '+weight(change.targetBps)+(change.count>1?' 외 '+(change.count-1)+'종목':'')
     : snapshot?.publication?'비중 변경 기록 없음':'판단 기록 대기';
   get('last-reason').textContent=change?.note || '';
   get('desktop-clear').hidden=!imported&&!flowRecords.length;
+  get('desktop-file-scope').textContent=importSource==='shared'?'새 대시보드에서 연 파일을 이어서 보여 드려요. 이 탭을 닫으면 사라집니다.':
+    '기록은 이 탭에만 표시됩니다. 새로고침하거나 닫으면 사라집니다.';
   renderHurdle(snapshot?.publication?.routing);
   renderHeadroom(state.market==='KRX'?snapshot?.publication?.routing:null);
 }
@@ -248,7 +264,18 @@ function renderHurdle(routing) {
 function renderComparison(comparison,paper,attribution) {
   const container=get('comparison-results');
   container.replaceChildren();
-  for (const [key,label] of [['ai','AI 토론 전략'],['equal','초기 배분 유지'],['noDebate','토론 생략 전략']]) {
+  container.dataset.empty=String(!comparison);
+  if(!comparison){
+    const prompt=node('div','','ds-empty'),actions=node('div','','empty-actions'),open=node('button','결과 파일 불러오기','ds-btn');
+    const echo=node('p',get('import-feedback').textContent,'import-echo');
+    open.type='button';open.dataset.variant='primary';open.dataset.importFile='';
+    echo.setAttribute('role','status');echo.dataset.importFeedback='';
+    actions.append(open);
+    prompt.append(node('strong','비교할 기록이 아직 없어요'),
+      node('span','결과 파일을 열면 AI 토론 전략, 초기 배분 유지, 토론 생략 전략의 순수익률과 낙폭을 나란히 보여 드려요.'),actions,echo);
+    container.append(prompt);
+  }
+  if(comparison) for (const [key,label] of [['ai','AI 토론 전략'],['equal','초기 배분 유지'],['noDebate','토론 생략 전략']]) {
     const result=comparison?.strategies[key];
     const metrics=paper.canShowValuation?result:null;
     const card=node('article','','comparison-card');
@@ -288,7 +315,7 @@ function renderComparison(comparison,paper,attribution) {
     const {ai,noDebate}=comparison.strategies;
     get('comparison-note').textContent='모의 판단 '+attribution.appliedRounds+'회 반영 · 초기 배분 유지 대비 순수익률 '+
       pctPoint(attribution.aiDelta)+
-      (Number.isFinite(noDebate?.netReturn)&&Number.isFinite(ai.netReturn)?' · 토론 생략 대비 '+display((ai.netReturn-noDebate.netReturn)*100)+'%p':' · 독립 비교 기록 부족')+unfilled;
+      (Number.isFinite(noDebate?.netReturn)&&Number.isFinite(ai.netReturn)?' · 토론 생략 대비 '+pctPoint(ai.netReturn-noDebate.netReturn):' · 독립 비교 기록 부족')+unfilled;
   } else {
     get('comparison-note').textContent=comparison
       ? (paper.openingUnverified?'검증된 초기 체결이 없어 수익률과 낙폭은 표시하지 않습니다':attribution.appliedRounds===0&&attribution.aiDelta===0?'반영된 모의 판단이 없습니다':'공통 평가와 판단 기록을 확인할 수 없어 비교하지 않습니다')+unfilled+'.'
@@ -313,8 +340,12 @@ function renderUsage(state) {
     history.append(row);
   }
 }
-function renderPortfolio(post,account,paper){
-  get('publication-time').textContent=post ? dateLabel(post.at) : '게시 대기';
+function renderPortfolio(post,account,paper,names){
+  get('publication-time').textContent=post ? dateLabel(post.at) : '';
+  get('portfolio').dataset.empty=String(!post&&!account);
+  get('xray-empty-title').textContent=post||account?'평가 기록이 없어 X-ray를 그리지 못했어요':'아직 불러온 투자 기록이 없어요';
+  get('xray-empty-text').textContent=post||account?'공통 평가가 들어 있는 결과 파일을 열면 종목별 손익과 비용을 보여 드려요.':
+    '결과 파일을 열면 보유 종목, 체결, 종목별 손익과 비용이 이 자리에 나와요.';
   const allocations=get('allocations');
   allocations.replaceChildren();
   if (post?.routing) {
@@ -382,6 +413,8 @@ function renderPortfolio(post,account,paper){
     list.append(row);
   }
   if (!news.length) list.append(node('p','게시된 최신 뉴스가 없습니다.','portfolio-empty'));
+  // 터미널 결과 파일은 뉴스를 종목별 근거로만 담는다. 늘 비어 있는 카드는 내보이지 않는다.
+  list.closest('.portfolio-card').hidden=!news.length;
   const holdings=get('holdings');
   holdings.replaceChildren();
   if(paper.valuationGap)holdings.append(node('p',(paper.at?'이전 공통 모의 평가 '+recordedTime(paper.at):'검증된 공통 모의 평가 없음')+
@@ -391,7 +424,7 @@ function renderPortfolio(post,account,paper){
   for (const [symbol,position] of positions) {
     const value=Number.isFinite(position.mark)?position.units*position.mark:null;
     const row=node('div','','portfolio-row');
-    row.append(node('strong',symbol),node('span',display(position.units,Number.isInteger(position.units)?0:4)+'주 · '+(value===null?'평가 보류':
+    row.append(node('strong',stockLabel(names,symbol)),node('span',display(position.units,Number.isInteger(position.units)?0:4)+'주 · '+(value===null?'평가 보류':
       money.format(value)+(account.valuationCurrent!==false&&account.equity>0?' · '+display(100*value/account.equity,1)+'%':''))),
       node('p','평가 기준 '+(position.at ? dateLabel(position.at) : '확인 중')));
     holdings.append(row);
@@ -421,7 +454,7 @@ function renderPortfolio(post,account,paper){
     const price=Number.isFinite(item.price)?(Number.isFinite(item.referencePrice)?
       ' · 입력 시가 '+money.format(item.referencePrice)+' · 비용환산 단가 '+money.format(item.price):
       ' × '+money.format(item.price)):'';
-    row.append(node('strong',item.symbol+' · '+(item.side==='buy'?'매수':'매도')),
+    row.append(node('strong',stockLabel(names,item.symbol)+' · '+(item.side==='buy'?'매수':'매도')),
       node('span',dateLabel(item.at)),node('p',display(item.units,Number.isFinite(item.cost)?0:4)+'주'+price+
         ' · '+(Number.isFinite(item.cost)?'비용 '+money.format(item.cost):'수수료 '+money.format(item.fee))),
       ...(Number.isFinite(item.cost)?[node('p',(item.reason==='initial'?'초기 배분':'모의 판단')+
@@ -431,8 +464,16 @@ function renderPortfolio(post,account,paper){
   if (!account?.fills?.length) fills.append(node('p',Array.isArray(account?.fills)?
     '아직 모의 체결이 없습니다.':'모의 체결 기록 미확인.','portfolio-empty'));
 }
+// 휴대폰에서는 오른쪽 금액 눈금 자리를 줄여 그래프를 넓게 쓴다.
+const plotRight=w=>w-(w<420?84:102);
+function describeChart(){
+  const first=chartData[0],last=chartData.at(-1);
+  canvas.setAttribute('aria-label','모의 계좌 평가액 추이'+(first?'. '+dateLabel(first.t)+' '+money.format(first.value)+'에서 '+
+    dateLabel(last.t)+' '+money.format(last.value):'. 기록 없음'));
+}
 function draw(){
   const w=canvas.clientWidth,h=canvas.clientHeight,dpr=window.devicePixelRatio||1;
+  if(!w||!h)return;
   canvas.width=Math.round(w*dpr);canvas.height=Math.round(h*dpr);ctx.scale(dpr,dpr);
   const tooltip=get('tooltip');tooltip.hidden=true;
   ctx.font='11px JetBrains Mono,IBM Plex Mono,monospace';
@@ -440,7 +481,7 @@ function draw(){
   if(!chartData.length){
     ctx.fillStyle=palette.label;ctx.textAlign='center';ctx.font='13px Pretendard Variable,Pretendard,Noto Sans KR,sans-serif';ctx.fillText('모의 평가 기록이 쌓이면 자산 추이가 여기에 그려져요.',w/2,h/2);return;
   }
-  const right=w-102,bottom=h-25,top=16;
+  const right=plotRight(w),bottom=h-25,top=16;
   const values=chartData.map(point=>point.value);
   const min=Math.min(...values),max=Math.max(...values);
   const pad=Math.max((max-min)*.18,10), lo=min-pad, span=max-min+2*pad;
@@ -491,7 +532,7 @@ const dayLabel=day=>Number(day.slice(5,7))+'.'+Number(day.slice(8,10));
 function renderDayGrid(view){
   const box=document.querySelector('.daygrid');
   box.hidden=!view;
-  get('daygrid-note').textContent=dayGridSentence(view,dayLabel);
+  get('daygrid-note').textContent=dayGridSentence(view,dayLabel)+(view?.weeks.length>6?' · 달력은 최근 6주만 표시':'');
   const body=get('daygrid').tBodies[0];
   body.replaceChildren();
   if(!view)return;
@@ -516,14 +557,14 @@ function drawUnderwater(){
   const w=waterCanvas.clientWidth,h=waterCanvas.clientHeight,dpr=window.devicePixelRatio||1;
   if(!w||!h)return;
   waterCanvas.width=Math.round(w*dpr);waterCanvas.height=Math.round(h*dpr);waterCtx.scale(dpr,dpr);
-  const c=waterCtx, right=w-102, top=4, bottom=h-4;
+  const c=waterCtx, right=plotRight(w), top=4, bottom=h-4;
   c.font='11px JetBrains Mono,IBM Plex Mono,monospace';
   c.strokeStyle='rgba(238,241,246,.22)';c.lineWidth=1;c.beginPath();c.moveTo(0,top+.5);c.lineTo(right,top+.5);c.stroke();
   c.fillStyle='#808a9e';c.fillText('0%',right+7,top+8);
   const series=waterView?.series;
   if(!series||series.length!==chartData.length)return;
   const floor=Math.min(-1,waterView.worst?.ddPct??0)*1.15;
-  c.fillText((Math.round(floor*10)/10).toFixed(1)+'%',right+7,bottom);
+  c.fillText(minus((Math.round(floor*10)/10).toFixed(1))+'%',right+7,bottom);
   const stamps=series.map(point=>Date.parse(point.t)), start=stamps[0], span=Math.max(1,stamps.at(-1)-start);
   const x=i=>(stamps[i]-start)/span*right, y=dd=>top+dd/floor*(bottom-top);
   // 계단식: 다음 평가가 나오기 전까지는 직전 값이 유지된 것으로 본다.
@@ -541,7 +582,7 @@ function drawUnderwater(){
   }
 }
 const followPointer=event=>{
-  const right=canvas.clientWidth-102;
+  const right=plotRight(canvas.clientWidth);
   if(!chartData.length || event.offsetX>right){active=-1;draw();return;}
   const first=Date.parse(chartData[0].t),last=Date.parse(chartData.at(-1).t);
   const target=first+(last-first)*event.offsetX/right;
@@ -549,6 +590,7 @@ const followPointer=event=>{
   draw();
 };
 for(const surface of [canvas,waterCanvas]){
+  surface.addEventListener('pointerdown',followPointer);
   surface.addEventListener('pointermove',followPointer);
   surface.addEventListener('pointerleave',()=>{active=-1;draw()});
 }
@@ -556,41 +598,79 @@ new ResizeObserver(draw).observe(canvas);
 for(const button of document.querySelectorAll('[data-range]'))button.onclick=()=>{
   range=Number(button.dataset.range);for(const sibling of document.querySelectorAll('[data-range]'))sibling.setAttribute('aria-pressed',String(sibling===button));active=-1;render();
 };
-const clock=()=>{get('clock').textContent=format(new Date(),'Asia/Seoul')};clock();setInterval(clock,1000);
+const clock=()=>{get('clock').textContent=format(new Date(),'Asia/Seoul')};clock();delete get('desk-clock').dataset.pending;setInterval(clock,1000);
+// 새 사이트에서 연 파일을 같은 탭에서 이어 본다. 읽기만 하고, 이 화면의 검증기를 다시 통과해야 한다.
+let adoptShared=()=>{},forgetShared=()=>false;
 async function refresh(){
-  try{
-    const response=await fetch('/api/status',{cache:'no-store'});
-    const status=await response.json();
-    server=response.ok&&status.market==='KRX'?status:{mode:'setup',market:'KRX'};
+  // 한국장 기록은 서버에 없다. 서버가 그렇게 답한 뒤에는 매분 다시 묻지 않는다.
+  if(server.mode==='loading'||server.mode!=='setup'&&!document.hidden){
+    try{
+      const response=await fetch('/api/status',{cache:'no-store',signal:AbortSignal.timeout(10000)});
+      if(!response.ok)throw Error('status');
+      const status=await response.json();
+      server=status.market==='KRX'?status:{mode:'setup',market:'KRX'};
+    }
+    catch{server={...server,mode:'offline'};}
   }
-  catch{server={...server,mode:'offline'};}
-  render();
+  if(viewKey()!==shownKey)render();
 }
+forgetShared=()=>forgetSharedFile(()=>window.sessionStorage);
+adoptShared=()=>{
+  if(importSource==='file')return;
+  const found=readSharedFile(()=>window.sessionStorage);
+  if(found?.parsed){applyImport(found.parsed,'shared');feedback('새 대시보드에서 연 파일을 이어서 보여 드려요.');}
+  else{
+    if(importSource==='shared')clearImport();
+    if(found)feedback('새 대시보드에서 연 파일이 이 화면의 검사를 통과하지 못해 불러오지 않았어요.');
+  }
+};
+window.addEventListener('pageshow',event=>{if(event.persisted)adoptShared();});
 let desktopHistory=[];
+let openedFromPrompt=false;
 function feedback(message) {
   const element=get('import-feedback');
   element.textContent=message;
   element.hidden=!message;
+  for(const echo of document.querySelectorAll('[data-import-feedback]'))echo.textContent=message;
+}
+document.addEventListener('click',event=>{
+  if(!event.target?.closest?.('[data-import-file]'))return;
+  openedFromPrompt=true;
+  get('desktop-file').click();
+});
+function applyImport(parsed,source) {
+  flowRecords=keepFlowRecord(flowRecords,parsed.record);
+  if(parsed.state) {
+    imported=parsed.state;importSource=source;
+    const {publication}=imported.snapshot;
+    desktopHistory=[...desktopHistory.filter(entry=>entry.at!==publication.at || entry.market!==imported.market),{at:publication.at,market:imported.market,
+      debate:publication.routing.filter(row=>row.route==='debate').length,
+      urgent:publication.routing.filter(row=>row.route==='urgent'&&!row.waiting).length}]
+      .sort((a,b)=>a.at.localeCompare(b.at)).slice(-20);
+  }
+  render();
+  // 누른 버튼이 안내와 함께 사라지면 초점을 화면 제목으로 옮긴다.
+  if(openedFromPrompt&&source==='file'){
+    openedFromPrompt=false;
+    const view=document.querySelector('[data-desk-view]:not([hidden])');
+    const again=view?.querySelector('[data-import-file]');
+    if(!again?.offsetParent)view?.querySelector('[data-view-heading]')?.focus({preventScroll:true});
+    else if(document.activeElement===document.body)again.focus({preventScroll:true});
+  }
+}
+function clearImport() {
+  imported=null;importSource='';
+  flowRecords=noFlowRecords;
+  desktopHistory=[];
+  render();
 }
 startDesktopFileImport({
   input:get('desktop-file'),clear:get('desktop-clear'),getStorage:()=>window.localStorage,feedback,
-  apply(parsed){
-    flowRecords=keepFlowRecord(flowRecords,parsed.record);
-    if(parsed.state) {
-      imported=parsed.state;
-      const {publication}=imported.snapshot;
-      desktopHistory=[...desktopHistory.filter(entry=>entry.at!==publication.at || entry.market!==imported.market),{at:publication.at,market:imported.market,
-        debate:publication.routing.filter(row=>row.route==='debate').length,
-        urgent:publication.routing.filter(row=>row.route==='urgent'&&!row.waiting).length}]
-        .sort((a,b)=>a.at.localeCompare(b.at)).slice(-20);
-    }
-    render();
-  },
+  apply:parsed=>applyImport(parsed,'file'),
   reset(){
-    imported=null;
-    flowRecords=noFlowRecords;
-    desktopHistory=[];
-    render();
+    const shared=forgetShared();
+    clearImport();
+    return shared?'새 대시보드도 예시 데이터로 돌아갑니다.':'';
   },
 });
 renderKrxObservationPolicy(document);
@@ -604,4 +684,4 @@ if(budgetReceiptShell&&budgetReceiptMount){
   budgetReceiptShell.querySelector('summary')?.addEventListener('click',()=>{if(budgetReceiptShell.open)evidence.clear();});
   budgetReceiptShell.addEventListener('toggle',()=>{if(!budgetReceiptShell.open)evidence.clear();});
 }
-render();refresh();setInterval(refresh,60000);
+render();adoptShared();refresh();setInterval(refresh,60000);

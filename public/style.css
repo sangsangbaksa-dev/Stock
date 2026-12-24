@@ -24,6 +24,7 @@ a:focus-visible,button:focus-visible,summary:focus-visible{outline:2px solid var
 .mode[data-mode=loading]:before,.mode[data-mode=setup]:before{background:var(--ds-muted);box-shadow:none}
 .decision{color:var(--ds-accent);border-color:rgba(110,231,200,.3);background:var(--ds-accent-soft)}
 .decision:empty{display:none}
+.mode:empty{visibility:hidden}
 
 main,.bottom{width:min(var(--ds-max),calc(100% - 48px));margin:auto}
 .eyebrow,.section-label{font:600 11px/1.2 var(--ds-mono);letter-spacing:.1em;text-transform:uppercase;color:var(--ds-accent)}
@@ -43,6 +44,7 @@ h2{font-size:24px;font-weight:750;letter-spacing:-.03em;margin-top:6px;color:var
 .hero h1 span,.desk-view h2>span{color:var(--ds-accent)}
 .hero p{max-width:62ch;font-size:14px}
 .clock{display:grid;gap:4px;text-align:right;min-width:170px;padding:10px 16px;border:1px solid var(--ds-line);border-radius:var(--ds-r);background:var(--ds-surface)}
+.clock[data-pending]{visibility:hidden}
 .clock strong{font:600 24px var(--ds-mono);letter-spacing:-.03em;color:var(--ds-text)}
 .clock span[data-freshness=historical],.clock span[data-freshness=future]{color:var(--ds-warn)}
 
@@ -55,10 +57,13 @@ h2{font-size:24px;font-weight:750;letter-spacing:-.03em;margin-top:6px;color:var
 .metric strong.up{color:var(--ds-up)}
 .metric strong.down{color:var(--ds-down)}
 .metric #valuation-asof{font:500 11px var(--ds-mono);color:var(--ds-muted)}
-.performance[data-empty=true] .metric strong{color:var(--ds-line-strong)}
+.performance[data-empty=partial] .metric strong{color:var(--ds-muted)}
+/* 기록이 없을 때는 안내 하나만. 화면이 준비되기 전에는 아무 칸도 미리 그리지 않는다. */
+.performance[data-empty=pending]>*,.performance[data-empty=true]>:not(.perf-empty){display:none}
 .metric:has(strong.up){box-shadow:inset 0 2px 0 var(--ds-up),var(--ds-shadow)}
 .metric:has(strong.down){box-shadow:inset 0 2px 0 var(--ds-down),var(--ds-shadow)}
-.perf-empty{grid-template-columns:auto;justify-items:center;background:var(--ds-surface);padding:18px 16px}
+.perf-empty{grid-template-columns:auto;justify-items:center;background:var(--ds-surface);padding:36px 20px}
+.perf-empty small{font-size:12px;line-height:1.7}
 .perf-empty[hidden],.attribution-empty[hidden]{display:none}
 .perf-empty strong{color:var(--ds-text);font-size:14px}
 .perf-empty a{color:var(--ds-accent);text-decoration:underline;text-underline-offset:3px}
@@ -74,12 +79,13 @@ h2{font-size:24px;font-weight:750;letter-spacing:-.03em;margin-top:6px;color:var
 .switch button[aria-pressed=true]{background:var(--ds-accent);color:var(--ds-accent-ink)}
 .plot{height:300px;position:relative;margin-top:var(--sp-4)}
 canvas{width:100%;height:100%;display:block}
+.plot canvas,.underwater canvas{touch-action:pan-y}
 output{position:absolute;pointer-events:none;top:4px;padding:6px 10px;border:1px solid var(--ds-line-strong);border-radius:8px;background:var(--ds-surface-3);font:12px var(--ds-mono);color:var(--ds-text);box-shadow:var(--ds-shadow)}
 .underwater{margin-top:6px;padding-top:6px;border-top:1px dashed var(--ds-line)}
 .underwater[hidden]{display:none}
 .underwater-head{display:flex;align-items:baseline;gap:8px;font:600 11px var(--ds-mono);color:var(--ds-muted);letter-spacing:.02em}
 .underwater-head img{align-self:center;opacity:.9}
-.underwater-head small{font-weight:400;opacity:.7}
+.underwater-head small{font-weight:400}
 .underwater canvas{height:64px;margin-top:2px;cursor:crosshair}
 .underwater-note{margin:6px 0 2px;font:12px/1.5 var(--ds-mono);color:var(--ds-muted);font-variant-numeric:tabular-nums}
 .daygrid{margin-top:8px;padding-top:6px;border-top:1px dashed var(--ds-line)}
@@ -91,7 +97,7 @@ output{position:absolute;pointer-events:none;top:4px;padding:6px 10px;border:1px
 .daygrid-table thead th:first-child,.daygrid-table tbody th{width:52px;text-align:left;opacity:.75}
 .daygrid-table td{height:34px;padding:3px 5px;border-radius:3px;vertical-align:top;background:rgba(238,241,246,.04);color:var(--ds-muted)}
 .daygrid-table td[data-tone=empty]{background:transparent;outline:1px dotted rgba(238,241,246,.08);outline-offset:-1px}
-.daygrid-table td span{display:block;font-size:10px;opacity:.7}
+.daygrid-table td span{display:block;font-size:10px;color:var(--ds-text-2)}
 .daygrid-table td b{display:block;font-weight:600;color:var(--ds-text,#eef1f6);text-align:right}
 .daygrid-table td[data-tone=flat] b,.daygrid-table td[data-tone=none] b{color:var(--ds-muted)}
 .daygrid-table td[data-tone=up][data-level="1"]{background:rgba(255,95,109,.14)}
@@ -131,7 +137,7 @@ output{position:absolute;pointer-events:none;top:4px;padding:6px 10px;border:1px
 .attribution-empty{margin-top:var(--sp-4);background:var(--ds-bg-2)}
 .attribution-empty span{display:block;margin-top:4px}
 .attribution:has(#attribution-empty:not([hidden])) .attribution-grid{display:none}
-.performance[data-empty=true] .plot{height:180px}
+.performance[data-empty=partial] .plot{height:180px}
 
 /* 팀 */
 .team{margin-top:0}
@@ -238,6 +244,7 @@ progress{width:100%;height:5px;accent-color:var(--ds-accent)}
 /* 투자 기록 */
 .portfolio{scroll-margin-top:80px}
 .portfolio .heading{align-items:center}
+.portfolio[data-empty=true] .portfolio-grid,.portfolio-card[hidden]{display:none}
 .portfolio-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--sp-3);align-items:start}
 .portfolio-card{min-width:0;padding:18px 20px}
 .portfolio-card h3{display:flex;align-items:center;gap:8px;margin:0 0 var(--sp-3);font-size:16px;letter-spacing:-.02em}
@@ -277,6 +284,7 @@ details.portfolio-meta summary{cursor:pointer;color:var(--ds-text-2)}
 /* 전략 비교 */
 .comparison{scroll-margin-top:80px}
 .comparison-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--sp-3)}
+.comparison-grid[data-empty=true]{grid-template-columns:minmax(0,1fr)}
 .comparison-card{padding:18px 20px}
 .comparison-card:first-child{border-color:rgba(164,139,255,.4);box-shadow:inset 0 3px 0 var(--ds-violet),var(--ds-shadow)}
 .comparison-card h3{font-size:15px;margin:0 0 12px}
@@ -307,6 +315,17 @@ details.portfolio-meta summary{cursor:pointer;color:var(--ds-text-2)}
 .terminal-guide p a{color:var(--ds-accent);text-decoration:underline;text-underline-offset:3px}
 .terminal-guide pre{overflow:auto;line-height:1.6;padding:12px 14px;border:1px solid var(--ds-line);border-radius:10px;background:var(--ds-bg);font-size:12.5px}
 .terminal-guide pre code{background:none;padding:0}
+
+/* 빈 화면 안내 공통 */
+.desk-page .ds-empty strong{color:var(--ds-text);font-size:16px}
+.desk-page .ds-empty span{max-width:56ch;line-height:1.65;color:var(--ds-text-2)}
+.desk-page .ds-empty a:not(.ds-btn){color:var(--ds-accent);text-decoration:underline;text-underline-offset:3px}
+.empty-actions{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;margin:10px 0 6px}
+.empty-actions .ds-btn{min-height:44px}
+.import-echo{max-width:56ch;font-size:13px;color:var(--ds-warn)}
+.import-echo:empty{display:none}
+.bottom a{display:inline-flex;align-items:center;min-height:44px;color:var(--ds-accent);font-family:var(--ds-font);font-size:13px;text-decoration:underline;text-underline-offset:3px}
+.bottom{align-items:center;flex-wrap:wrap;gap:4px 16px}
 
 /* 화면 전환 */
 .desk-view[hidden]{display:none}
@@ -385,6 +404,7 @@ details.portfolio-meta summary{cursor:pointer;color:var(--ds-text-2)}
   .daygrid-table thead th:first-child,.daygrid-table tbody th{width:40px}
   .daygrid-table td{height:30px;padding:2px 3px}
   .daygrid-table td b{font-size:10px}
+  .daygrid-table th{font-size:10px}
   .ai-race-row{grid-template-columns:1fr auto;gap:8px 12px;padding:12px}
   .ai-race-bar{grid-column:1/-1;grid-row:2}
   .desk-head{padding:16px}
@@ -394,7 +414,8 @@ details.portfolio-meta summary{cursor:pointer;color:var(--ds-text-2)}
   .ops{grid-template-columns:1fr}
   .desk-view:not([data-desk-view="overview"]){padding-top:var(--sp-4)}
   .desk-page #desk-main{min-height:calc(100vh - 200px)}
-  .desk-page #mode{font-size:11px;gap:6px;padding:5px 10px;max-width:46vw;overflow:hidden;text-overflow:ellipsis}
+  .desk-page #mode{display:block;font-size:11px;padding:5px 10px;max-width:38vw;overflow:hidden;text-overflow:ellipsis}
+  .desk-page #mode:before{display:inline-block;margin-right:7px;vertical-align:1px}
 }
 @media(max-width:390px){.chart-head h2{font-size:18px}.switch button{padding:0 10px}}
 .ds-empty code{white-space:nowrap}
