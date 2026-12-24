@@ -1,0 +1,118 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import {indexRows,marketEveryMs,startMarketStrip} from '../public/home.js';
+import {marketReason,marketTime} from '../public/market-live.js';
+
+const read=f=>readFile(new URL('../public/'+f,import.meta.url),'utf8');
+const [html,css,js]=await Promise.all(['home.html','home.css','home.js'].map(read));
+const strip=html.match(/<section class="h-market"[\s\S]*?<\/section>/)[0];
+
+class Node{
+  constructor(tag){Object.assign(this,{tag,children:[],dataset:{},attrs:{},on:{},hidden:false});}
+  set textContent(v){this.children=[String(v)];}
+  get textContent(){return this.children.map(c=>typeof c==='string'?c:c.textContent).join('');}
+  append(...n){this.children.push(...n.map(x=>x instanceof Node?x:String(x)));}
+  replaceChildren(...n){this.children=[];this.append(...n);}
+  setAttribute(k,v){this.attrs[k]=String(v);}
+  addEventListener(k,f){(this.on[k]??=[]).push(f);}
+  fire(k){for(const f of this.on[k]||[])f({});}
+  get nodes(){return this.children.filter(c=>c instanceof Node);}
+}
+const flush=()=>new Promise(r=>setImmediate(r));
+const at=iso=>Date.parse(iso);
+const indices=[{code:'2001',name:'KOSPI200',price:580.1,change:0,rate:0,up:null,down:null,flat:null},
+  {code:'0001',name:'<b>',price:4108.624,change:12.3,rate:0.3,up:512,down:1380,flat:40},
+  {code:'1001',name:'코스닥',price:912.05,change:-4.5,rate:-0.49,up:600,down:900,flat:80}];
+const ok=(more={})=>({state:'ok',source:'한국투자증권',fetchedAt:'2026-12-24T01:00:00Z',session:'open',indices,...more});
+
+// home.html의 띠에 실제로 있는 id와 hidden만 쓴다. 시계와 타이머는 손으로 돌린다.
+function open(t,replies,{state='visible',hold=false}={}){
+  const ids=new Map([...strip.matchAll(/<(\w+)([^>]*)>/g)].map(m=>[m[2].match(/\sid="([^"]+)"/)?.[1],m]).filter(([id])=>id)
+    .map(([id,m])=>[id,Object.assign(new Node(m[1]),{hidden:/\shidden\b/.test(m[2])})]));
+  const doc=Object.assign(new Node('document'),{visibilityState:state,createElement:x=>new Node(x),getElementById:id=>ids.get(id)??null});
+  const p={now:at('2026-12-24T01:00:00Z'),calls:0,flying:0,peak:0,timers:new Map(),doc,gates:[],$:id=>ids.get(id),text:id=>ids.get(id).textContent};
+  let id=0;
+  const win={setTimeout:(f,ms)=>{p.timers.set(++id,{f,at:p.now+ms});return id;},clearTimeout:i=>p.timers.delete(i)};
+  const load=async()=>{
+    const r=replies[Math.min(p.calls++,replies.length-1)];p.peak=Math.max(p.peak,++p.flying);
+    if(hold)await new Promise(go=>p.gates.push(go));
+    p.flying--;return r;
+  };
+  const real=globalThis.document;globalThis.document=doc;t.after(()=>{globalThis.document=real;});
+  p.tick=async ms=>{p.now+=ms;for(const [i,x] of [...p.timers])if(x.at<=p.now){p.timers.delete(i);x.f();}await flush();};
+  p.see=async v=>{doc.visibilityState=v;doc.fire('visibilitychange');await flush();};
+  p.start=async()=>{startMarketStrip(doc,win,{load,clock:()=>p.now});await flush();return p;};
+  return p;
+}
+
+test('three indices show price, change and rate with signs and tones, under the source and fetch time',async t=>{
+  const p=await open(t,[ok()]).start(),items=p.$('h-market-list').nodes;
+  assert.equal(p.$('h-market').hidden,false);assert.equal(p.$('h-market-list').hidden,false);
+  assert.deepEqual(items.map(i=>i.textContent),['코스피 4,108.62 +12.30 +0.30% 상승 512 하락 1,380','코스닥 912.05 −4.50 −0.49% 상승 600 하락 900','코스피200 580.10 0.00 0.00%']);
+  assert.deepEqual(items.map(i=>i.nodes.slice(2,4).map(n=>n.dataset.tone)),[['up','up'],['down','down'],['flat','flat']]);
+  assert.equal(p.text('h-market-note'),'한국투자증권 · '+marketTime(ok()));
+  assert.match(p.text('h-market-note'),/12\/24 10:00 조회 · 장중, 실시간은 아니에요$/);
+});
+
+test('no answer keeps the strip hidden; off and error give one quiet line without numbers',async t=>{
+  const none=await open(t,[null]).start();
+  assert.equal(none.$('h-market').hidden,true);assert.equal(none.timers.size,0);
+  for(const reply of [{state:'off',reason:'keys',session:'open'},{state:'error',reason:'limit',session:'closed'}]){
+    const p=await open(t,[reply]).start();
+    assert.equal(p.$('h-market').hidden,false);assert.equal(p.$('h-market-list').hidden,true);
+    assert.equal(p.text('h-market-note'),marketReason(reply));assert.equal(p.$('h-market-list').children.length,0);
+    assert.equal(p.timers.size,0,'no polling without keys or outside the session');
+  }
+  const hollow=await open(t,[ok({indices:[]})]).start();
+  assert.equal(hollow.text('h-market-note'),marketReason({state:'error'}));assert.equal(hollow.$('h-market-list').hidden,true);
+});
+
+test('partial shows only what arrived and says so; broken rows are dropped, not shown as zero',async t=>{
+  const reply=ok({state:'partial',indices:[indices[1],{code:'1001',name:'코스닥',price:912,change:null,rate:null}]});
+  const p=await open(t,[reply]).start();
+  assert.equal(p.$('h-market-list').nodes.length,1);
+  assert.equal(p.text('h-market-note'),'한국투자증권 · '+marketTime(reply)+' · 일부 시세를 받지 못했어요.');
+  for(const bad of [null,{},{indices:'x'},{indices:[null,{code:'0001',price:0,change:0,rate:0},{code:'0001',price:'4108',change:1,rate:1}]}])assert.deepEqual(indexRows(bad),[]);
+});
+
+test('polls every 60 seconds only while the session is open and the tab is visible',async t=>{
+  const p=await open(t,[ok(),ok(),ok(),ok({session:'after'})]).start();
+  assert.equal(marketEveryMs,60_000);assert.equal(p.calls,1);
+  await p.tick(59_000);assert.equal(p.calls,1);await p.tick(1_000);assert.equal(p.calls,2);assert.equal(p.timers.size,1);
+  await p.see('hidden');assert.equal(p.timers.size,0);await p.tick(30_000);assert.equal(p.calls,2);
+  await p.see('visible');assert.equal(p.calls,2,'fetched 30 seconds ago');
+  await p.tick(29_000);assert.equal(p.calls,2);await p.tick(1_000);assert.equal(p.calls,3,'keeps the original 60 second beat');
+  await p.see('hidden');await p.tick(600_000);await p.see('visible');assert.equal(p.calls,4,'catches up at once');
+  assert.equal(p.timers.size,0,'the session ended');await p.tick(600_000);assert.equal(p.calls,4);
+  await p.see('hidden');await p.see('visible');assert.equal(p.calls,5,'coming back later still checks once');
+});
+
+test('a tab opened in the background waits, and requests never overlap',async t=>{
+  const p=open(t,[ok()],{state:'hidden',hold:true});await p.start();assert.equal(p.calls,0);
+  await p.see('visible');assert.equal(p.calls,1);
+  p.now+=120_000;await p.see('hidden');await p.see('visible');await p.tick(120_000);
+  assert.equal(p.calls,1);assert.equal(p.timers.size,0);
+  p.gates.shift()();await flush();assert.equal(p.timers.size,1);
+  await p.tick(0);assert.equal(p.calls,2,'the answer took over a minute, so the next one is due');assert.equal(p.peak,1);
+});
+
+test('a failed refresh keeps the numbers and the old fetch time, and tries again',async t=>{
+  const next=ok({fetchedAt:'2026-12-24T01:03:00Z',indices:[{...indices[1],price:4200}]});
+  const p=await open(t,[ok(),null,{state:'error',reason:'provider',session:'open',fetchedAt:'2026-12-24T01:02:00Z'},next]).start();
+  const before=p.text('h-market-list'),line=p.text('h-market-note');
+  for(let i=0;i<2;i++){
+    await p.tick(60_000);assert.equal(p.text('h-market-list'),before);assert.equal(p.$('h-market-list').hidden,false);
+    assert.equal(p.text('h-market-note'),line+' · 새로 받지 못해 앞서 받은 값이에요');
+  }
+  await p.tick(60_000);assert.match(p.text('h-market-list'),/^코스피 4,200\.00/);assert.match(p.text('h-market-note'),/10:03 조회 · 장중, 실시간은 아니에요$/);
+});
+
+test('the strip is silent markup before the first card, takes no space before data, and only asks for indices',()=>{
+  assert.match(strip,/id="h-market"[^>]*\shidden>/);
+  assert.doesNotMatch(strip,/role="status"|aria-live/);
+  assert.ok(html.indexOf('id="h-market"')>html.indexOf('<main')&&html.indexOf('id="h-market"')<html.indexOf('class="h-hero"'));
+  assert.match(css,/@media \(max-width:860px\)\{\s*\.h-market-list\{display:grid;grid-template-columns:repeat\(3,minmax\(0,1fr\)\)/);
+  assert.match(js,/load=loadMarket/);assert.match(js,/await load\(\)/);
+  assert.doesNotMatch(js,/quoteOf|codes:/);
+});
