@@ -137,7 +137,7 @@ test('an expired local draft can be revised, but cannot be published as is',asyn
   assert.deepEqual(f.apiCalls.map(c=>c.method),['GET']);
 });
 
-function accountUi({owner=false,allowPending=false,pending=false,authenticate=true,sharedState}={}){
+function accountUi({owner=false,allowPending=false,pending=false,authenticate=true,sharedState,failure,loseReply=false}={}){
   const ids=['desk-command-form','command-mode','command-until','command-note','command-save','command-download',
     'command-status','command-publish','command-unlock-form','command-access-code','command-unlock',
     'command-connected','command-sync-status','command-version','command-refresh','command-lock','command-load-draft',
@@ -165,8 +165,9 @@ function accountUi({owner=false,allowPending=false,pending=false,authenticate=tr
   const calls=[];
   const command=(note)=>({version:1,mode:'normal',untilDate:null,note});
   const state=sharedState??{revision:1,record:command('이미 기기 간에 공유한 메모')};
-  let timer, signedIn=owner, confirmation=0;
+  let timer, online, signedIn=owner, confirmation=0;
   const win={
+    addEventListener(type,fn){if(type==='online')online=fn;},
     localStorage:{getItem:()=>null},PublicKeyCredential:FakePublicKey,
     setInterval(fn,ms){assert.equal(ms,30000);timer=fn;},
     confirm(){confirmation++;return allowPending;},
@@ -188,11 +189,15 @@ function accountUi({owner=false,allowPending=false,pending=false,authenticate=tr
         return Response.json({loggedIn:true});
       }
       assert.equal(url,'/api/operator-command');
+      if(failure?.offline)throw new TypeError('Failed to fetch');
+      if(failure?.status)return Response.json({error:failure.error},{status:failure.status});
       if(!signedIn)return Response.json({error:'unauthorized'},{status:401});
       if(method==='PUT'){
+        if(loseReply==='before')throw new TypeError('Failed to fetch');
         if(headers['If-Match']!=='"rev'+state.revision+'"')return Response.json({error:'conflict'},{status:409});
-        state.record=payload;
+        state.record={...payload,note:payload.note.trim()};
         state.revision++;
+        if(loseReply==='after')throw new TypeError('Failed to fetch');
       }
       if(method==='DELETE'){
         signedIn=false;
@@ -203,7 +208,7 @@ function accountUi({owner=false,allowPending=false,pending=false,authenticate=tr
     },
   };
   startCommandForm(doc,win);
-  return {get:name=>controls.get('command-'+name),calls,confirmation:()=>confirmation,form,doc,panel,poll:()=>timer(),expire:()=>{signedIn=false;}};
+  return {get:name=>controls.get('command-'+name),calls,confirmation:()=>confirmation,form,doc,panel,poll:()=>timer(),online:()=>online(),expire:()=>{signedIn=false;}};
 }
 
 test('a new device signs in on the command page and receives the latest shared record without code entry',async()=>{
@@ -410,4 +415,117 @@ test('keeping a locally changed mode treats the date as part of that rule while 
   assert.equal(f.get('note').value,'다른 기기 메모');
   assert.equal(sharedState.record.mode,'urgent-only');
   assert.deepEqual(f.calls.map(e=>e.method),['GET','PUT','GET','GET']);
+});
+
+test('an unconfigured deployment names the next step on the command page without an error tone',async()=>{
+  const f=accountUi({owner:true,failure:{status:503,error:'not-configured'}});
+  await rendered();
+  assert.match(f.get('sync-status').textContent,/Vercel.*Blob.*MARKET_DESK_SESSION_SECRET.*다시 배포/);
+  assert.equal(f.get('sync-status').dataset.error,'false');
+  assert.equal(f.get('save').disabled,false);
+  const outage=accountUi({owner:true,failure:{status:503,error:'store-unavailable'}});
+  await rendered();
+  assert.doesNotMatch(outage.get('sync-status').textContent,/MARKET_DESK/);
+  assert.equal(outage.get('sync-status').dataset.error,'true');
+  const alias=accountUi({owner:true,failure:{status:403,error:'origin'}});
+  await rendered();
+  assert.match(alias.get('sync-status').textContent,/https:\/\/stock-market-desk-phi\.vercel\.app\//);
+});
+
+test('a save whose reply was lost is recognised as saved on the next read, not as another device\'s change',async(t)=>{
+  let now=Date.now();
+  t.mock.method(Date,'now',()=>now);
+  const sharedState={revision:1,record:{version:1,mode:'normal',untilDate:null,note:'이전 메모'}};
+  const f=accountUi({owner:true,sharedState,loseReply:'after'});
+  await rendered();
+  f.get('mode').value='observe-only';
+  f.get('until').value='2099-12-31';
+  f.get('note').value='연말 관찰만 ';
+  f.form.dispatchEvent(new Event('input'));
+  f.get('publish').click();
+  await rendered();
+  assert.equal(sharedState.revision,2);
+  assert.match(f.get('sync-status').textContent,/저장됐는지 확인하지 못했습니다/);
+  assert.equal(f.get('note').value,'연말 관찰만 ');
+  now+=30000;
+  await f.poll();
+  assert.match(f.get('sync-status').textContent,/저장돼 있습니다/);
+  assert.equal(f.get('sync-status').dataset.error,'false');
+  assert.equal(f.get('keep-local').hidden,true);
+  assert.equal(f.get('publish').disabled,false);
+  assert.equal(f.get('live-until').textContent,'2099-12-31');
+});
+
+test('coming back online rechecks the shared command at once',async(t)=>{
+  let now=Date.now();
+  t.mock.method(Date,'now',()=>now);
+  const f=accountUi({owner:true});
+  await rendered();
+  now+=5000;
+  f.online();
+  await rendered();
+  assert.deepEqual(f.calls.map(e=>e.method),['GET','GET']);
+});
+
+test('an end date beyond what the server accepts is refused before saving or exporting',()=>{
+  assert.throws(()=>commandRecord('observe-only','2126-12-31','',{today:'2026-12-24'}),/2099년까지/);
+  assert.equal(commandRecord('observe-only','2099-12-31','',{today:'2026-12-24'}).untilDate,'2099-12-31');
+});
+
+test('year-end limits last through Dec 31 in Seoul and end at midnight',()=>{
+  const day=at=>koreanCommandDay(new Date(at));
+  assert.equal(day('2026-12-31T14:59:59.999Z'),'2026-12-31');
+  assert.equal(day('2026-12-31T15:00:00.000Z'),'2027-01-01');
+  assert.equal(commandRecord('observe-only','2026-12-31','',{today:'2026-12-31'}).untilDate,'2026-12-31');
+  assert.throws(()=>commandRecord('observe-only','2026-12-31','',{today:'2027-01-01'}),/오늘 또는 이후/);
+});
+
+test('a save that never arrived says so, and edits after a lost reply continue from our own version',async(t)=>{
+  let now=Date.now();
+  t.mock.method(Date,'now',()=>now);
+  const record={version:1,mode:'normal',untilDate:null,note:'이전 메모'};
+  const missed=accountUi({owner:true,sharedState:{revision:1,record},loseReply:'before'});
+  await rendered();
+  missed.get('note').value='보낸 메모';
+  missed.form.dispatchEvent(new Event('input'));
+  missed.get('publish').click();
+  await rendered();
+  now+=30000;
+  await missed.poll();
+  assert.match(missed.get('sync-status').textContent,/반영되지 않았습니다.*공유 저장을 다시/);
+  assert.equal(missed.get('note').value,'보낸 메모');
+  assert.equal(missed.get('publish').disabled,false);
+
+  const landed=accountUi({owner:true,sharedState:{revision:1,record},loseReply:'after'});
+  await rendered();
+  landed.get('note').value='보낸 메모';
+  landed.form.dispatchEvent(new Event('input'));
+  landed.get('publish').click();
+  await rendered();
+  landed.get('note').value='보낸 뒤 고친 메모';
+  landed.form.dispatchEvent(new Event('input'));
+  now+=30000;
+  await landed.poll();
+  assert.match(landed.get('sync-status').textContent,/앞서 보낸 저장이 완료됐습니다/);
+  assert.equal(landed.get('note').value,'보낸 뒤 고친 메모');
+  assert.equal(landed.get('publish').disabled,false);
+  landed.get('publish').click();
+  await rendered();
+  assert.equal(landed.calls.at(-1).revision,'"rev2"');
+});
+
+test('a first read that fails offline is retried without a page reload',async(t)=>{
+  let now=Date.now();
+  t.mock.method(Date,'now',()=>now);
+  const failure={offline:true};
+  const f=accountUi({owner:true,failure});
+  await rendered();
+  assert.match(f.get('sync-status').textContent,/인터넷 연결을 확인/);
+  assert.equal(f.get('connected').hidden,true);
+  failure.offline=false;
+  now+=30000;
+  await f.poll();
+  await rendered();
+  assert.equal(f.get('publish').hidden,false);
+  assert.equal(f.get('note').value,'이미 기기 간에 공유한 메모');
 });

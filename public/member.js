@@ -16,6 +16,8 @@ const messages={
 };
 async function request(body,fetcher,signal){
   try{
+    // Without a limit a stalled save or login leaves every button locked.
+    signal??=globalThis.AbortSignal?.timeout?.(30000);
     const r=await fetcher(endpoint,{method:body?'POST':'GET',cache:'no-store',credentials:'same-origin',...(signal?{signal}:{}),
       ...(body?{headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{})});
     const value=await r.json();
