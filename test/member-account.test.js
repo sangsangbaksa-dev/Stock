@@ -130,3 +130,10 @@ test('concurrent device saves pick one writer and retrying the same accepted tex
   assert.equal(retried.body.revision,saved.body.revision);
   assert.equal((await b('GET',null,token(signed))).body.text,saved.body.text);
 });
+test('malformed JSON is the caller\'s 400, not a storage outage',async()=>{
+  const handler=memberAccountHandler({store:memory(),config:()=>secret});
+  const out={};
+  const res={status(v){out.status=v;return res;},json(v){out.body=v;return out;},setHeader(){}};
+  await handler({method:'POST',get body(){throw Error('Invalid JSON');},headers:browserHeaders},res);
+  assert.deepEqual(out,{status:400,body:{error:'invalid'}});
+});
