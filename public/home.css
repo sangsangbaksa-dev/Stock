@@ -124,47 +124,8 @@ main:focus{outline:none}
 @keyframes h-run{to{transform:translateX(-50%)}}
 @media (prefers-reduced-motion:reduce){.h-ticker-run{animation:none}.h-ticker-run [data-copy],.h-ticker-stop{display:none}}
 
-/* 상세항목 */
-.d-picks{display:flex;gap:6px;overflow-x:auto;padding-bottom:2px}
-.d-pick{display:grid;gap:2px;min-width:118px;padding:9px 12px;border:1px solid var(--s-line);background:var(--s-card);text-decoration:none}
-.d-pick b{font-size:13.5px}
-.d-pick em{font:normal 12px/1.2 var(--s-mono)}
-.d-pick:hover{border-color:var(--s-ink)}
-.d-pick[aria-current=true]{border-color:var(--s-orange);box-shadow:inset 0 -2px 0 var(--s-orange);background:#fff}
-.d-head{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-end;gap:10px 24px;padding:16px 16px 12px;border-bottom:1px solid var(--s-line-2)}
-.d-head h1{margin:6px 0 0;font:700 clamp(24px,2.6vw,34px)/1.1 var(--s-sans);letter-spacing:-.02em}
-.d-price{display:grid;justify-items:end;gap:4px}
-.d-price b{font:700 clamp(20px,2.2vw,28px)/1 var(--s-mono)}
-.d-price span{font-size:12px}
-.d-body{display:grid;grid-template-columns:minmax(0,1fr) 280px}
-.d-plot{height:clamp(260px,40vh,400px)}
-.d-stats{display:grid;align-content:start;margin:0;border-left:1px solid var(--s-line-2)}
-.d-stats div{display:flex;justify-content:space-between;gap:12px;padding:10px 16px;border-bottom:1px solid var(--s-line-2)}
-.d-stats dt{font-size:12.5px;color:var(--s-mute)}
-.d-stats dd{margin:0;font:600 13px/1.3 var(--s-mono);text-align:right}
-.d-legend{display:flex;flex-wrap:wrap;gap:6px 16px;margin:0;padding:8px 16px 12px;font-size:12px;color:var(--s-ink-2);border-top:1px solid var(--s-line-2)}
-.d-legend i{display:inline-block;width:14px;margin-right:6px;vertical-align:middle}
-.d-legend .is-price{border-top:2px solid var(--s-ink)}
-.d-legend .is-avg{border-top:1px dashed var(--s-ink)}
-.d-legend .is-band,.h-legend .is-band{height:8px;border-top:0;background:rgba(228,87,42,.22);border-radius:2px}
-.d-legend .is-buy,.d-legend .is-sell{width:0;height:0;border:5px solid transparent}
-.d-legend .is-buy{border-bottom:8px solid var(--s-up);border-top:0}
-.d-legend .is-sell{border-top:8px solid var(--s-down);border-bottom:0}
-.d-fill-table td[data-tone]{font-weight:700}
-.d-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
-.d-costs{display:grid;margin:0;padding:6px 0}
-.d-costs div{display:grid;grid-template-columns:110px 1fr auto;align-items:center;gap:12px;padding:9px 16px}
-.d-costs dt{font-size:12.5px;color:var(--s-ink-2)}
-.d-costs dd{margin:0;font:600 13px/1.3 var(--s-mono)}
-.d-costs .h-bar{width:100%;margin:0}
-.d-costs .is-total{border-top:1px solid var(--s-line)}
-.d-costs .is-total dd{color:var(--s-orange)}
-.d-costs .is-note dt,.d-costs .is-note dd{color:var(--s-mute);font-weight:400}
-.d-recon{margin:0;padding:6px 0;list-style:none}
-.d-recon li{display:flex;justify-content:space-between;gap:12px;padding:8px 16px;font-size:13px}
-.d-recon li>:last-child{font-family:var(--s-mono)}
-.d-recon li+li{border-top:1px dotted var(--s-line)}
-.d-recon .is-total{border-top:1px solid var(--s-ink)!important;font-weight:700;font-size:14.5px}
+/* 상세항목 전용 규칙은 detail.css */
+.h-legend .is-band{height:8px;border-top:0;background:rgba(228,87,42,.22);border-radius:2px}
 
 @media (max-width:1240px){.h-holdings .c-spark{display:none}}
 @media (max-width:1080px){

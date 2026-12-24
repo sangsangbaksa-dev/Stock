@@ -1,0 +1,99 @@
+/* 상세항목 전용. 공통 머리는 site.css, 카드·표·그래프 칸은 home.css. */
+.d-picks{position:relative;display:flex;gap:6px;overflow-x:auto;padding:2px;margin:-2px;scrollbar-width:thin}
+.d-pick{flex:0 0 auto;display:grid;gap:2px;min-width:118px;padding:9px 12px;border:1px solid var(--s-line);background:var(--s-card);text-decoration:none}
+.d-pick b{font-size:13.5px;white-space:nowrap}
+.d-pick em{font:normal 12px/1.2 var(--s-mono)}
+.d-pick:hover{border-color:var(--s-ink)}
+.d-pick[aria-current=true]{border-color:var(--s-orange);box-shadow:inset 0 -2px 0 var(--s-orange);background:#fff}
+.d-missing{margin:0;padding:9px 12px;border:1px solid var(--s-line);background:var(--s-paper-2);font-size:13px;color:var(--s-ink-2)}
+
+.d-head{display:flex;justify-content:space-between;align-items:flex-end;gap:10px 24px;padding:16px 16px 12px}
+.d-head>div:first-child{min-width:0}
+.d-head h1{margin:6px 0 0;font:700 clamp(24px,2.6vw,34px)/1.1 var(--s-sans);letter-spacing:-.02em;scroll-margin-top:140px}
+.d-head h1:focus{outline:none}
+.d-price{flex:none;display:grid;justify-items:end;gap:4px}
+.d-price b{font:700 clamp(20px,2.2vw,28px)/1 var(--s-mono)}
+.d-price span{font-size:12.5px;white-space:nowrap}
+.d-bar{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:0 16px 12px;border-bottom:1px solid var(--s-line-2)}
+.d-steps,.d-save{display:flex;gap:6px}
+.d-steps .site-btn{padding:0 12px}
+.d-save .site-btn:disabled{opacity:.45;cursor:default}
+
+/* 그래프는 오른쪽 숫자 목록 높이를 그대로 채운다. 캔버스는 띄워 놓아 칸 높이에 영향을 주지 않는다. */
+.d-body{display:grid;grid-template-columns:minmax(0,1fr) 300px}
+.d-plot{height:auto;min-height:clamp(260px,40vh,400px)}
+.d-plot canvas{position:absolute;left:4px;top:6px;width:calc(100% - 8px);height:calc(100% - 8px)}
+.d-stats{display:grid;align-content:start;margin:0;border-left:1px solid var(--s-line-2)}
+.d-stats div{display:flex;justify-content:space-between;gap:12px;padding:10px 16px;border-bottom:1px solid var(--s-line-2)}
+.d-stats dt{font-size:12.5px;color:var(--s-ink-2)}
+.d-stats dd{flex:none;max-width:62%;margin:0;font:600 13px/1.35 var(--s-mono);text-align:right}
+.d-stats dd small{display:block;font-size:11.5px;font-weight:400}
+.d-range{margin:0;padding:9px 16px 0;font:12px/1.5 var(--s-mono);color:var(--s-ink-2);border-top:1px solid var(--s-line-2)}
+.d-range:empty{display:none}
+.d-legend{display:flex;flex-wrap:wrap;gap:6px 16px;margin:0;padding:8px 16px 12px;font-size:12px;color:var(--s-ink-2)}
+.d-legend b{font-weight:400}
+.d-legend i{display:inline-block;width:14px;margin-right:6px;vertical-align:middle}
+.d-legend .is-price{border-top:2px solid var(--s-ink)}
+.d-legend .is-avg{border-top:1px dashed var(--s-ink)}
+.d-legend .is-band{height:8px;background:rgba(228,87,42,.22);border-radius:2px}
+.d-legend .is-buy,.d-legend .is-sell{width:0;height:0;border:5px solid transparent}
+.d-legend .is-buy{border-bottom:8px solid var(--s-up);border-top:0}
+.d-legend .is-sell{border-top:8px solid var(--s-down);border-bottom:0}
+
+/* 체결 표: 글자는 왼쪽, 숫자는 오른쪽 */
+.d-fill-table tbody tr{cursor:auto}
+.d-fill-table .is-text{text-align:left}
+.d-fill-table td.c-side{font-weight:700}
+.d-fill-table td.c-why,.d-fill-table td.c-name{font-family:var(--s-sans)}
+.d-link{font-weight:700;text-decoration-color:var(--s-line);text-underline-offset:3px}
+.d-link:hover{color:var(--s-orange-ink,#ad3c14)}
+.d-more{display:flex;width:calc(100% - 24px);min-height:44px;margin:12px}
+
+.d-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.d-costs{display:grid;align-content:start;margin:0;padding:6px 0}
+.d-costs div{display:grid;grid-template-columns:110px 1fr auto;align-items:center;gap:12px;padding:9px 16px}
+.d-costs dt{font-size:12.5px;color:var(--s-ink-2)}
+.d-costs dd{margin:0;font:600 13px/1.3 var(--s-mono)}
+.d-costs .h-bar{width:100%;margin:0}
+.d-costs .is-total{border-top:1px solid var(--s-line)}
+.d-costs .is-total dd{color:var(--s-orange-ink,#ad3c14)}
+.d-costs .is-note dt,.d-costs .is-note dd{font-weight:400}
+.d-recon{margin:0;padding:6px 0;list-style:none}
+.d-recon li{display:flex;justify-content:space-between;gap:12px;padding:8px 16px;font-size:13px}
+.d-recon li>:last-child{font-family:var(--s-mono)}
+.d-recon li+li{border-top:1px dotted var(--s-line)}
+.d-recon .is-gap{background:#fdf1ec}
+.d-recon .is-total{border-top:1px solid var(--s-ink)!important;font-weight:700;font-size:14.5px}
+
+@media (max-width:1080px){
+  .d-body{grid-template-columns:minmax(0,1fr)}
+  .d-plot{height:clamp(260px,38vh,360px);min-height:0}
+  .d-stats{grid-template-columns:repeat(2,minmax(0,1fr));border-left:0;border-top:1px solid var(--s-line-2)}
+}
+@media (max-width:720px){
+  .d-head{padding:14px 12px 10px}
+  .d-bar{padding:0 12px 10px}
+  .d-steps .site-btn,.d-save .site-btn,.d-bar .h-range button{min-height:44px}
+  .d-save{width:100%}
+  .d-save .site-btn{flex:1}
+  .d-stats,.d-grid{grid-template-columns:minmax(0,1fr)}
+  .d-stats div{padding:9px 12px}
+  .d-range,.d-legend{padding-left:12px;padding-right:12px}
+  .d-grid{gap:10px}
+  /* 휴대폰: 체결 한 건을 세 줄짜리 칸으로 접는다 */
+  .d-fill-table,.d-fill-table tbody{display:block}
+  .d-fill-table thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+  .d-fill-table tbody tr{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));align-items:end;gap:8px 10px;padding:12px;border-bottom:1px solid var(--s-line-2)}
+  .d-fill-table.is-one tbody tr{grid-template-areas:"side units price" "time why ref" "fee tax slip"}
+  .d-fill-table.is-all tbody tr{grid-template-areas:"name name gross" "side units price" "time why cost"}
+  .d-fill-table tbody td{padding:0;border:0;text-align:left;white-space:normal;overflow-wrap:anywhere}
+  .d-fill-table td[data-label]::before{content:attr(data-label);display:block;font:11px/1.4 var(--s-sans);color:var(--s-ink-2)}
+  .d-fill-table td.c-price,.d-fill-table td.c-ref,.d-fill-table td.c-slip,.d-fill-table td.c-gross,.d-fill-table td.c-cost{text-align:right}
+  .d-fill-table td.c-time,.d-fill-table td.c-why{font-size:12px;color:var(--s-ink-2)}
+  .d-fill-table.is-one td.c-price,.d-fill-table.is-all td.c-gross{font-size:14px;font-weight:700}
+  .c-side{grid-area:side}.c-units{grid-area:units}.c-price{grid-area:price}.c-time{grid-area:time}.c-why{grid-area:why}
+  .c-ref{grid-area:ref}.c-fee{grid-area:fee}.c-tax{grid-area:tax}.c-slip{grid-area:slip}
+  .c-name{grid-area:name;align-self:center}.c-gross{grid-area:gross}.c-cost{grid-area:cost}
+  .c-name .d-link{display:inline-block;padding:6px 0;font-size:14px}
+  .d-fill-table tbody td.h-empty{grid-column:1/-1;text-align:center}
+}
