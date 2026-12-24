@@ -1,5 +1,6 @@
 import {mkdir} from 'node:fs/promises';
 import {resolve} from 'node:path';
+import {krxCliMessage} from '../lib/krx-cli-message.js';
 import {acquireKrxSchedulerLock} from '../lib/krx-scan-lock.js';
 import {readKrxPaperWeekFile,runKrxPaperWeek,validateKrxPaperWeekPlan} from '../lib/krx-paper-week.js';
 import {prepareKrxWindowsPaperInvocation,guardKrxWindowsPaperOutputs,makeKrxWindowsPaperEvidenceReader}
@@ -32,6 +33,9 @@ try {
     e.message==='manifest-mismatch'?'예약 등록 뒤 계획 파일이 바뀌었습니다. 실행을 중지했습니다.':
     e.message==='busy'?'다른 모의 검증 작업이 실행 중입니다.':
     e.message==='paper-metrics-unavailable'?'이전 모의 기록은 남았지만 성과 원본을 다시 확인하지 못했습니다. 결과를 새로 게시하지 않았습니다.':
+    ['invalid-plan','invalid-session','invalid-deadline'].includes(e.message)?'모의 운용 계획 형식이 맞지 않아요. kr:paper-week-calendar가 만든 plan.json을 고치지 말고 그대로 쓰세요.':
+    e.message==='invalid-calendar'?'모의 운용 계획에는 3주 안의 거래일 5일이 필요해요. 휴장일을 빼고 kr:paper-week-calendar로 다시 만드세요.':
+    e.code==='ENOENT'&&process.argv[2]&&e.path===resolve(process.argv[2])?krxCliMessage(e):
     '모의 운용 계획 또는 로컬 기록을 검증하지 못했습니다.');
   process.exitCode=1;
 }

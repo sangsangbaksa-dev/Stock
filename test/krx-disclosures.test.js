@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
-import {mkdtemp,readFile,rm} from 'node:fs/promises';
+import {mkdir,mkdtemp,readFile,rm} from 'node:fs/promises';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {fileURLToPath} from 'node:url';
@@ -141,6 +141,24 @@ test('local CLI schedules a stand-alone, no-model receipt state without contacti
   assert.deepEqual(data.newAlerts,[]);
   assert.equal(data.hasPublicationTime,false);
   assert.ok(data.file.startsWith(join(dir,'kr','disclosures')));
+});
+
+test('a killed kr:events run does not leave later polls or backfills busy forever',async t=>{
+  const dir=await isolated(t),folder=join(dir,'kr','disclosures');
+  const run=(body,...args)=>spawnSync(process.execPath,['--import','data:text/javascript,'+encodeURIComponent(
+    `globalThis.fetch=async()=>{${body}};`),fileURLToPath(new URL('../scripts/krx-events.mjs',import.meta.url)),...args],
+    {encoding:'utf8',env:{...process.env,MARKET_DESK_DIR:dir,MARKET_DESK_DART_KEY:key}});
+  for(const args of [[],['--backfill']]) {
+    assert.equal(run('process.exit(86)',...args).status,86);
+    const next=run("return Response.json({status:'013'})",...args);
+    assert.equal(next.status,0,next.stderr);
+    assert.equal(JSON.parse(next.stdout).mode,args.length?'backfilled':'baseline');
+  }
+  // 이전 버전이 남긴 표시는 함부로 지우지 않고, 무엇을 지우면 되는지 알려 준다.
+  await mkdir(join(folder,'.poll'));
+  const stale=JSON.parse(run("return Response.json({status:'013'})").stdout);
+  assert.equal(stale.mode,'busy');
+  assert.match(stale.reason,/disclosures[\\/]\.poll/);
 });
 
 test('mixed receipt day and provider date cannot replace the last verified filing snapshot',async t=>{
