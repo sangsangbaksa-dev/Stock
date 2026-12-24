@@ -137,7 +137,7 @@ test('an expired local draft can be revised, but cannot be published as is',asyn
   assert.deepEqual(f.apiCalls.map(c=>c.method),['GET']);
 });
 
-function accountUi({owner=false,allowPending=false,pending=false,authenticate=true,sharedState,failure,loseReply=false}={}){
+function accountUi({owner=false,allowPending=false,pending=false,authenticate=true,sharedState,failure,loseReply=false,supported=true}={}){
   const ids=['desk-command-form','command-mode','command-until','command-note','command-save','command-download',
     'command-status','command-publish','command-unlock-form','command-access-code','command-unlock',
     'command-connected','command-sync-status','command-version','command-refresh','command-lock','command-load-draft',
@@ -165,10 +165,11 @@ function accountUi({owner=false,allowPending=false,pending=false,authenticate=tr
   const calls=[];
   const command=(note)=>({version:1,mode:'normal',untilDate:null,note});
   const state=sharedState??{revision:1,record:command('이미 기기 간에 공유한 메모')};
-  let timer, online, signedIn=owner, confirmation=0;
+  let timer, online, leaving=null, signedIn=owner, confirmation=0;
   const win={
-    addEventListener(type,fn){if(type==='online')online=fn;},
-    localStorage:{getItem:()=>null},PublicKeyCredential:FakePublicKey,
+    addEventListener(type,fn){if(type==='online')online=fn;if(type==='beforeunload')leaving=fn;},
+    removeEventListener(type,fn){if(type==='beforeunload'&&leaving===fn)leaving=null;},
+    localStorage:{getItem:()=>null},...(supported?{PublicKeyCredential:FakePublicKey}:{}),
     setInterval(fn,ms){assert.equal(ms,30000);timer=fn;},
     confirm(){confirmation++;return allowPending;},
     navigator:{credentials:{async get({publicKey}){
@@ -208,7 +209,7 @@ function accountUi({owner=false,allowPending=false,pending=false,authenticate=tr
     },
   };
   startCommandForm(doc,win);
-  return {get:name=>controls.get('command-'+name),calls,confirmation:()=>confirmation,form,doc,panel,poll:()=>timer(),online:()=>online(),expire:()=>{signedIn=false;}};
+  return {get:name=>controls.get('command-'+name),calls,confirmation:()=>confirmation,form,doc,panel,poll:()=>timer(),online:()=>online(),guarded:()=>!!leaving,expire:()=>{signedIn=false;}};
 }
 
 test('a new device signs in on the command page and receives the latest shared record without code entry',async()=>{
@@ -528,4 +529,26 @@ test('a first read that fails offline is retried without a page reload',async(t)
   await rendered();
   assert.equal(f.get('publish').hidden,false);
   assert.equal(f.get('note').value,'이미 기기 간에 공유한 메모');
+});
+
+test('leaving the page warns only while an edit is unsaved',async()=>{
+  const f=accountUi({owner:true});
+  await rendered();
+  assert.equal(f.guarded(),false);
+  f.get('note').value='아직 저장하지 않은 메모';
+  f.form.dispatchEvent(new Event('input'));
+  assert.equal(f.guarded(),true);
+  f.get('publish').click();
+  await rendered();
+  assert.equal(f.guarded(),false);
+});
+
+test('a browser without passkey support is told why there is no sign-in button',async()=>{
+  const f=accountUi({supported:false});
+  await rendered();
+  assert.equal(f.get('passkey').hidden,true);
+  assert.match(f.get('sync-status').textContent,/패스키를 지원하지 않습니다.*Chrome.*Safari/);
+  const ready=accountUi();
+  await rendered();
+  assert.match(ready.get('sync-status').textContent,/패스키로 로그인하면/);
 });

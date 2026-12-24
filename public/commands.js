@@ -58,6 +58,15 @@ export function startCommandForm(doc,win) {
   let session=null, syncing=false, dirty=false, staleDraft=false, editRevision=null, lastChecked=0, polling=false;
   let draft=blank(), editBase=null;
   let healthyStorage=true, hasLocalDraft=false;
+  // Listen only while an edit is unsaved, so that a clean page stays eligible for the back/forward cache.
+  let guarded=false;
+  const warnLeaving=event=>{event.preventDefault();event.returnValue=true;};
+  const guardEdits=()=>{
+    if(dirty===guarded)return;
+    guarded=dirty;
+    if(dirty)win.addEventListener?.('beforeunload',warnLeaving);
+    else win.removeEventListener?.('beforeunload',warnLeaving);
+  };
   const setStatus=(message,error=false)=>{
     status.textContent=message;
     status.dataset.error=String(error);
@@ -109,6 +118,7 @@ export function startCommandForm(doc,win) {
     dates();
     if(!dirty) rememberEditBase();
     dirty=true;
+    guardEdits();
     setStatus('변경사항이 아직 저장되지 않았습니다.');
   });
   mode.addEventListener('change',dates);
@@ -120,6 +130,7 @@ export function startCommandForm(doc,win) {
       draft=record;
       hasLocalDraft=true;
       dirty=false;
+      guardEdits();
       clearEditBase();
       staleDraft=false;
       setStatus('이 브라우저에만 저장했습니다. 터미널에는 아직 적용되지 않았습니다.');
@@ -253,6 +264,7 @@ export function startCommandForm(doc,win) {
       }
       paintRead(endPassed);
       paintPc();
+      guardEdits();
     }
     const timed=()=>{
       const signal=win.AbortSignal?.timeout?.(30000);
@@ -449,6 +461,7 @@ export function startCommandForm(doc,win) {
       show(draft);
       rememberEditBase();
       dirty=true;
+      guardEdits();
       const expired=draft.untilDate&&draft.untilDate<koreanCommandDay();
       setStatus(expired?'이 기기의 초안이 만료됐습니다. 종료일을 고친 뒤 공유 저장하세요.':
         '이 기기의 초안을 편집기에 불러왔습니다. 공유 저장 전에는 다른 기기에 보이지 않습니다.',!!expired);
@@ -526,7 +539,10 @@ export function startCommandForm(doc,win) {
             throw error;
           }
           await loadAccount();
-          updateSync(canSignIn()?'패스키로 로그인하면 최신 공유본이 열립니다.':'공유 명령을 열려면 운영자 계정에 로그인하세요.');
+          updateSync(canSignIn()?'패스키로 로그인하면 최신 공유본이 열립니다.':
+            (accountInfo?.active||accountInfo?.pending)&&!supportsPasskeys(win)?
+              '이 브라우저는 패스키를 지원하지 않습니다. 최신 Chrome, Edge, Safari에서 열어 주세요.':
+              '공유 명령을 열려면 운영자 계정에 로그인하세요.');
         }
       });
     }

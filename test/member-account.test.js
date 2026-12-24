@@ -80,7 +80,9 @@ test('no consent origin or invalid session can write; existing operator name sta
   assert.equal((await a('POST',{action:'guide-save',accountId:'another',text:'private',revision:'fake'},'__Host-md-member=forged')).status,401);
   assert.equal((await a('GET',null,'__Host-md-member=forged')).body.status,'signed-out');
   assert.deepEqual([...store.rows.keys()],[]);
-  assert.equal((await server(store,{configured:false})('GET')).status,503);
+  const unset=await server(store,{configured:false})('GET');
+  assert.equal(unset.status,503);
+  assert.deepEqual(unset.body,{error:'not-configured'});
 });
 test('password attempts throttle across instances, and a partial signup cannot overwrite an existing record',async()=>{
   const store=memory(),a=server(store),b=server(store);
