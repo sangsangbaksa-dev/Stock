@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
-import {demoPlan,engineGates,readEnginePlan,remainingChecks,symbolBoard} from '../public/upgrade.js';
-import {demoInput,readSiteFile} from '../public/site-data.js';
-import {auditStrike,flowColumns,isAudit,replaySummary} from '../public/engine-tools.js';
+import {commands,demoPlan,engineGates,planKey,readEnginePlan,remainingChecks,startEngine,symbolBoard} from '../public/upgrade.js';
+import {demoInput,readSiteFile,storageKey} from '../public/site-data.js';
+import {auditKey,auditStrike,flowColumns,isAudit,replaySummary} from '../public/engine-tools.js';
 import {demoAudit} from '../public/agent-workbench-core.js';
 
 const now=Date.parse('2026-12-10T02:10:00Z');
@@ -53,8 +53,9 @@ test('drawdown, three-strike and post-event gates never count missing evidence a
     {symbol:'005930',scope:'reduce-only',postEvent:{date:'20261208',moveBps:-650,volumeRatio:2.4}},
     {symbol:'000660',scope:'reduce-only',postEvent:'unknown'}]}),{now})});
   assert.equal(ev.list[2].state,'pause');
-  assert.match(ev.list[2].detail,/005930 20261208 -6\.5%/);
-  assert.match(ev.list[2].detail,/000660 일봉 미확인/);
+  assert.deepEqual(ev.list[2].blocks.map(b=>b.who+' '+b.what),['005930 12월 8일 −6.5%, 거래량 2.4배','000660 일봉 미확인']);
+  // 12/8 급변 → 9·10·11·14·15일 봉이 쌓인 다음 거래일 12/16 점검부터
+  assert.match(ev.list[2].blocks[0].release,/12월 16일 점검부터/);
   assert.equal(ev.verdict.state,'open');
 });
 
@@ -66,12 +67,15 @@ test('dilution gate names blocked candidates and treats empty disclosure days as
   assert.equal(ok.state,'ok');assert.match(ok.detail,/빈 날 없이/);assert.match(ok.detail,/3\/120거래일/);
   const gap=engineGates({history:flat,plan:readEnginePlan(plan({dilutionWatch:{...full,status:'partial',missingWeekdays:7,
     firstMissing:'2026-06-15',lastMissing:'2026-07-01'}}),{now})}).list[3];
-  assert.equal(gap.state,'unknown');assert.match(gap.detail,/빈 평일 7일 \(2026-06-15~2026-07-01\)/);assert.match(gap.detail,/--backfill/);
+  assert.equal(gap.state,'unknown');assert.match(gap.detail,/빈 평일 7일 \(6월 15일~7월 1일\)/);
+  assert.ok(gap.commands.some(c=>/--backfill/.test(c)));assert.doesNotMatch(gap.detail,/npm run/,'명령은 문장에 섞지 않는다');
   const none=engineGates({history:flat,plan:readEnginePlan(plan({dilutionWatch:{status:'none',missingWeekdays:129}}),{now})}).list[3];
   assert.equal(none.headline,'공시 기록 없음');
   const hit=engineGates({history:flat,plan:readEnginePlan(plan({dilutionWatch:full,candidates:[
     {symbol:'005930',scope:'reduce-only',postEvent:'clear',dilution:{status:'dilution',source:'filing',date:'2026-11-20'}}]}),{now})});
-  assert.equal(hit.list[3].state,'pause');assert.match(hit.list[3].detail,/005930 2026-11-20 희석 공시/);
+  assert.equal(hit.list[3].state,'pause');assert.equal(hit.list[3].blocks[0].who+' '+hit.list[3].blocks[0].what,'005930 11월 20일 희석 공시');
+  // 공시일 + 180일까지 막히므로 2027-05-20부터
+  assert.match(hit.list[3].blocks[0].release,/2027년 5월 20일부터/);
   assert.equal(hit.verdict.state,'open','per-symbol block does not close the whole account');
   const board=symbolBoard([],readEnginePlan(plan({candidates:[{symbol:'005930',scope:'reduce-only',postEvent:'clear',
     dilution:{status:'dilution',source:'shares',date:'2026-11-20'}}]}),{now}));
@@ -95,8 +99,8 @@ test('board puts plan candidates first and explains the next step for each',()=>
   assert.match(board[3].next.text,/kr:start/);
   assert.match(board[4].next.text,/보유 확인 안 됨/);
   const checks=remainingChecks(p);
-  assert.ok(checks.some(c=>/kr:usage/.test(c)));
-  assert.ok(checks.some(c=>/approve-scale/.test(c)));
+  assert.ok(checks.some(c=>/kr:usage/.test(c.cmd)));
+  assert.ok(checks.some(c=>/approve-scale/.test(c.cmd)));
   assert.deepEqual(remainingChecks(readEnginePlan(plan({route:'hold',candidates:[]}),{now})),[]);
 });
 
@@ -132,6 +136,169 @@ test('a loaded kr:audit fills the three-strike gate only when the plan did not',
   assert.equal(engineGates({history:flat,plan:null,audit}).list[1].state,'stop');
 });
 
+test('verdict lists every tripped guard with when it lifts, and never promises an uncomputable date',()=>{
+  const p=readEnginePlan(plan({threeStrike:{state:'watch',streak:2,scored:5,limit:3},candidates:[
+    {symbol:'035420',scope:'reduce-only',postEvent:{date:'20261209',moveBps:-640,volumeRatio:2.1}},
+    {symbol:'005380',scope:'reduce-only',postEvent:'clear',dilution:{status:'dilution',source:'shares',date:'2026-12-01'}}]}),{now});
+  const names=new Map([['035420','NAVER'],['005380','현대차']]);
+  const {verdict,list}=engineGates({history:history([100,99,98,97]),plan:p,names});
+  assert.deepEqual(verdict.blocks.map(b=>[b.scope,b.who]),[['account','계좌 전체'],['account','계좌 전체'],['symbol','NAVER'],['symbol','현대차']]);
+  assert.equal(verdict.headline,'확대 보류');
+  // 3거래일 연속 하락은 마지막 평가액 이상이면 끊긴다
+  assert.match(verdict.blocks[0].release,/97원 이상이면/);
+  assert.match(verdict.blocks[1].release,/0bp 이상/);
+  assert.match(verdict.blocks[2].release,/12월 17일 점검부터/);
+  assert.doesNotMatch(verdict.blocks[3].release,/월 \d+일/,'신주 상장은 저장된 거래일 수로 세므로 날짜를 만들지 않는다');
+  assert.equal(list[0].figure,'−3.0%');
+  // 연속 손실 경고만 있으면 아직 닫힌 게 아니다: 계획도 확대 검토를 그대로 준다
+  const watch=engineGates({history:history([100,101,102,103]),plan:p}).verdict;
+  assert.equal(watch.state,'pause');assert.match(watch.detail,/닫힌 건 아니에요/);
+});
+
+test('the cooldown release level is exactly where the circuit turns normal again',()=>{
+  const read=values=>engineGates({history:history(values),plan:null}).list[0];
+  const level=text=>Number(/([\d,]+)원/.exec(text)[1].replaceAll(',',''));
+  // 하루 −4%: 다음 날 다시 3% 빠지지만 않으면 풀린다
+  const drop=read([1000000,1010000,969600]),above=level(drop.release);
+  assert.match(drop.release,/보다 높으면/);assert.equal(above,940512);
+  assert.equal(read([1000000,1010000,969600,above+1]).state,'ok');
+  assert.equal(read([1000000,1010000,969600,above-1]).state,'pause');
+  // 이틀째 하락이면서 하루 −4%: 하루라도 더 내리면 3거래일 연속이라 마지막 평가액이 기준이다
+  const both=read([1000000,990000,950400]),atLeast=level(both.release);
+  assert.match(both.release,/이상이면/);assert.equal(atLeast,950400);
+  assert.equal(read([1000000,990000,950400,atLeast]).state,'ok');
+  assert.equal(read([1000000,990000,950400,atLeast-1]).state,'pause');
+  assert.equal(read([100,101]).release,null);
+});
+
+test('an old or closed plan never reads as open for increases',()=>{
+  const flat=history([100,101,102,103]);
+  const stale=engineGates({history:flat,plan:readEnginePlan(plan(),{now:now+40*60000})}).verdict;
+  assert.equal(stale.state,'unknown');assert.equal(stale.headline,'새 점검 필요');
+  assert.equal(engineGates({history:flat,plan:readEnginePlan(plan({checkedAt:undefined}),{now})}).verdict.state,'unknown');
+  const hold=engineGates({history:flat,plan:readEnginePlan(plan({route:'hold',candidates:[],stages:[]}),{now})});
+  assert.equal(hold.verdict.state,'unknown');assert.equal(hold.list[2].pill,'대상 없음');
+  // 검토를 열지 않은 계획에는 연속 손실 칸이 없다. '파일 없음'이라고 하면 안 된다
+  const rules=engineGates({history:flat,plan:readEnginePlan(plan({route:'rules',threeStrike:undefined,candidates:[],stages:[]}),{now})});
+  assert.equal(rules.list[1].headline,'계획에 연속 손실 없음');
+});
+
+test('one conclusion per symbol: proof, account blocks and plan age all override the plan scope',()=>{
+  const p=readEnginePlan(plan({candidates:[
+    {symbol:'005930',scope:'paper-increase-review',postEvent:'clear',paperChangeProof:'pinned-pair'},
+    {symbol:'000660',scope:'paper-increase-review',postEvent:'clear',paperChangeProof:'missing-pinned-pair'},
+    {symbol:'035420',scope:'reduce-only',postEvent:'clear',paperChangeProof:'pinned-pair'}]}),{now});
+  const read=(q,opts)=>Object.fromEntries(symbolBoard([],q,opts).map(r=>[r.symbol,r.result.text]));
+  const verdictOf=(values,audit=null)=>engineGates({history:history(values),plan:p,audit}).verdict;
+  assert.deepEqual(read(p,{verdict:verdictOf([100,101,102,103])}),{'005930':'확대 검토 가능','000660':'유지','035420':'축소만 검토'});
+  assert.equal(read(p,{verdict:verdictOf([100,99,98,97])})['005930'],'확대 보류');
+  assert.equal(read(readEnginePlan(plan(),{now:now+40*60000}))['005930'],'새 점검 뒤 판단');
+  // 보유 확인이 안 된 종목은 결과 파일이 없어도 표에서 빠지지 않는다
+  const q=readEnginePlan(plan({candidates:[],holdingAlerts:{unverified:[{symbol:'105560',reason:'시세 누락'}]}}),{now});
+  assert.deepEqual(symbolBoard([],q).map(r=>[r.symbol,r.result.text]),[['105560','확인 필요']]);
+});
+
+test('listed terminal commands are complete and keep npm banners out of saved JSON',()=>{
+  const urgent=readEnginePlan(plan({route:'urgent',requiresExplicitUrgentStart:true}),{now});
+  const cmds=[...remainingChecks(readEnginePlan(plan(),{now})),...remainingChecks(urgent)].map(c=>c.cmd);
+  // desktop-check.mjs와 krx-check.mjs가 요구하는 인자 자리까지 있어야 복사해서 쓸 수 있다
+  assert.ok(cmds.includes('npm run kr:claim-fable -- full 점검.json'));
+  assert.ok(cmds.includes('npm run kr:start -- 검토권ID 점검.json'));
+  assert.ok(cmds.includes('npm run kr:approve-scale -- 점검.json 승인정보.json'));
+  assert.ok(cmds.includes('npm run kr:usage -- 세션 주간 Fable주간'));
+  for(const c of Object.values(commands).filter(c=>c.includes('>')))assert.match(c,/^npm run --silent /);
+});
+
+// 브라우저 없이 화면을 그려 보는 최소 DOM. upgrade.html의 id를 그대로 쓴다.
+async function fakePage(files={}){
+  class Node{
+    constructor(tag){this.tagName=tag;this.childNodes=[];this.dataset={};this.attrs={};this.handlers={};this.style={};this.hidden=false;this.own='';this.className='';}
+    append(...xs){for(const x of xs)this.childNodes.push(typeof x==='object'?x:Object.assign(new Node('#text'),{own:String(x)}));}
+    replaceChildren(...xs){this.own='';this.childNodes=[];this.append(...xs);}
+    get textContent(){return this.own+this.childNodes.map(n=>n.textContent).join('');}
+    set textContent(v){this.childNodes=[];this.own=String(v);}
+    setAttribute(k,v){this.attrs[k]=v;}
+    getAttribute(k){return this.attrs[k]??null;}
+    addEventListener(k,f){(this.handlers[k]??=[]).push(f);}
+    async fire(k){for(const f of this.handlers[k]||[])await f({preventDefault(){}});}
+    getContext(){return null;}
+    all(test,out=[]){for(const n of this.childNodes){if(test(n))out.push(n);n.all(test,out);}return out;}
+  }
+  const html=await readFile(new URL('../public/upgrade.html',import.meta.url),'utf8');
+  const nodes=new Map([...html.matchAll(/ id="([\w-]+)"/g)].filter(m=>m[1]!=='spec-form').map(m=>[m[1],new Node('div')]));
+  const saved=new Map(Object.entries(files).map(([k,v])=>[k,JSON.stringify(v)]));
+  const storage={getItem:k=>saved.get(k)??null,setItem:(k,v)=>saved.set(k,v),removeItem:k=>saved.delete(k)};
+  const doc={getElementById:id=>nodes.get(id)??null,querySelectorAll:()=>[],createElement:t=>new Node(t),addEventListener(){},body:new Node('body')};
+  const before=globalThis.document;globalThis.document=doc;
+  try{startEngine(doc,{sessionStorage:storage,addEventListener(){}});}finally{if(before===undefined)delete globalThis.document;else globalThis.document=before;}
+  const text=id=>nodes.get(id).textContent;
+  const refire=async(id,kind)=>{globalThis.document=doc;try{await nodes.get(id).fire(kind);}finally{delete globalThis.document;}};
+  return {nodes,text,refire,all:()=>[...nodes.values()].map(n=>n.textContent).join('\n')};
+}
+
+test('example numbers appear only when no file of mine is loaded',async()=>{
+  const demo=await fakePage();
+  assert.equal(demo.text('up-plan-chip'),'예시 계획');assert.equal(demo.text('up-perf-tag'),'예시');
+  assert.match(demo.text('up-gates'),/NAVER · \d+월 \d+일 −6\.4%, 거래량 2\.1배/);
+  assert.match(demo.text('up-gates'),/현대차 · \d+월 1일 희석 공시/);
+
+  // 결과 파일만: 계획 칸은 '없음'이고 예시 계획의 후보·차단이 보이지 않는다
+  const {demo:_,...result}=demoInput();
+  const only=await fakePage({[storageKey]:result});
+  assert.equal(only.text('up-plan-chip'),'계획 없음');assert.equal(only.text('up-route'),'검토 계획 없음');
+  assert.equal(only.nodes.get('up-verdict').dataset.state==='open',false);
+  assert.doesNotMatch(only.text('up-gates')+only.text('up-verdict-blocks')+only.text('up-board'),/거래량 2\.1배|희석 공시|확대 검토 가능|축소만 검토/);
+  assert.equal(only.nodes.get('up-perf-tag').hidden,true);assert.equal(only.nodes.get('mem-demo').hidden,true);
+
+  // 계획만: 예시 보유 종목·평가액·성적이 섞이지 않는다
+  const at=new Date().toISOString();
+  const mine=await fakePage({[planKey]:plan({checkedAt:at,preparedAt:at})});
+  assert.equal(mine.text('site-chip'),'결과 파일 없음');assert.equal(mine.text('up-board-count'),'1');
+  assert.doesNotMatch(mine.text('up-board'),/NAVER|현대차|KB금융/);
+  assert.match(mine.text('up-gates'),/낙폭 차단기미확인결과 파일 없음/);
+  for(const id of ['p-ai','p-base','p-delta','p-cost','p-dd'])assert.equal(mine.text(id),'—',id);
+
+  // 감사만: 예시 계획의 '2/3'이 아니라 내 감사 파일의 연속 손실이 보인다
+  const audited=await fakePage({[auditKey]:demoAudit()});
+  assert.equal(audited.text('up-plan-chip'),'계획 없음');assert.match(audited.text('up-gates'),/안전 모드차단/);
+});
+
+test('page text has Korean dates, a real minus sign and commands only in copy rows',async()=>{
+  const page=await fakePage();
+  for(const id of ['up-verdict','up-verdict-blocks','up-verdict-detail','up-gates','up-board','p-dd','mem-out']){
+    const flat=page.text(id).replace(/npm run [^복]*복사/g,'');
+    assert.doesNotMatch(flat,/npm run|\d{8}|\d{4}-\d{2}-\d{2}|(?:^|\s)-\d/,id+': '+flat);
+  }
+  const rows=page.nodes.get('up-gates').all(n=>n.className==='up-cmd');
+  assert.equal(rows.length,1);
+  // 클립보드가 없으면 명령을 선택해 두고 알린다
+  const {commandRow}=await import('../public/engine-tools.js');
+  const doc=globalThis.document;globalThis.document={createElement:rows[0].constructor?t=>new rows[0].constructor(t):null};
+  try{
+    let selected=null;const row=commandRow('npm run x',{clipboard:undefined,win:{getSelection:()=>({selectAllChildren:n=>{selected=n.textContent;}})}});
+    await row.childNodes[1].fire('click');
+    assert.equal(selected,'npm run x');assert.match(row.childNodes[2].textContent,/직접 복사/);
+    let sent=null;const good=commandRow('npm run y',{clipboard:{writeText:async t=>{sent=t;}}});
+    await good.childNodes[1].fire('click');
+    assert.equal(sent,'npm run y');assert.equal(good.childNodes[2].textContent,'복사했어요.');
+  }finally{if(doc===undefined)delete globalThis.document;else globalThis.document=doc;}
+});
+
+test('role buttons say whether the round uses them, and pressing toggles the description',async()=>{
+  const page=await fakePage();
+  const buttons=page.nodes.get('up-flow').all(n=>n.tagName==='button');
+  assert.equal(buttons.length,14);
+  const by=id=>buttons.find(b=>b.dataset.id===id);
+  assert.match(by('risk-juror').textContent,/이번에 거침/);assert.match(by('krx-urgent-risk').textContent,/안 거침/);
+  const intro=page.text('up-flow-detail');
+  await by('risk-juror').fire('click');
+  assert.equal(by('risk-juror').getAttribute('aria-pressed'),'true');assert.notEqual(page.text('up-flow-detail'),intro);
+  await by('final-judge').fire('click');
+  assert.equal(by('risk-juror').getAttribute('aria-pressed'),'false');
+  await by('final-judge').fire('click');
+  assert.equal(page.text('up-flow-detail'),intro);
+});
+
 const driver=process.env.MARKET_DESK_PLAYWRIGHT_MODULE;
 test('engine page shows route, gates, board and cost-adjusted record on desktop and phone',{skip:!driver,timeout:40_000},async t=>{
   const {chromium}=await import(driver);
@@ -155,7 +322,7 @@ test('engine page shows route, gates, board and cost-adjusted record on desktop 
     assert.equal(await page.locator('#up-board tr[data-candidate]').count(),3);
     assert.match(await page.locator('#p-delta').textContent(),/원/);
     assert.ok(await page.locator('#up-flow [data-planned=on]').count()>3);
-    assert.equal(await page.locator('#up-flow .up-flow-node').count(),13);
+    assert.equal(await page.locator('#up-flow .up-flow-node').count(),14);
     // 예시 버튼은 '가상'이라고 밝히고, 결과 파일이 없으면 점검을 지어내지 않는다
     assert.match(await page.locator('#pf-out').textContent(),/결과 파일/);
     await page.locator('[data-pf-demo=fail]').click();
@@ -178,6 +345,9 @@ test('engine page shows route, gates, board and cost-adjusted record on desktop 
     assert.equal(await page.locator('#up-reason').textContent(),'적격 종목이 없어 유지합니다.');
     assert.equal(await page.locator('#up-flow [data-planned=on]').count(),0);
     await page.locator('#up-plan-forget').click();
+    // 감사 파일이 남아 있으니 예시 계획으로 돌아가지 않는다. 감사까지 지워야 예시 화면이다.
+    assert.equal(await page.locator('#up-plan-chip').textContent(),'계획 없음');
+    await page.locator('#mem-forget').click();
     assert.equal(await page.locator('#up-plan-chip').textContent(),'예시 계획');
 
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,'no sideways scroll');

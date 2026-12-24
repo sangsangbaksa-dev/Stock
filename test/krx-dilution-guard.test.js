@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {mkdtemp,mkdir,writeFile,readFile,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {KRX_DILUTION_GUARD,krxDilutionLabel,krxDilutionStatus,krxDilutiveTitle} from '../public/krx-dilution-guard.js';
+import {KRX_DILUTION_GUARD,krxDilutionLabel,krxDilutionRelease,krxDilutionStatus,krxDilutiveTitle} from '../public/krx-dilution-guard.js';
 import {loadKrxDilutionStates,saveKrxShareSnapshot} from '../lib/krx-share-history.js';
 import {classifyDisclosure} from '../lib/krx-disclosures.js';
 import {krxEntryPolicy,validateKrxEntryEligibility} from '../lib/krx-universe.js';
@@ -84,4 +84,14 @@ test('kr:validate refuses an increase after confirmed dilution but allows hold a
   assert.doesNotThrow(()=>change(diluted,500));
   assert.doesNotThrow(()=>change(packet({[symbol]:{status:'partial',sessions:3}}),900),'short history is not a block');
   assert.doesNotThrow(()=>change(packet(undefined),900),'older packets without the field keep the existing checks');
+});
+
+test('filing release day is the first day the same filing no longer blocks; share listings give no date',()=>{
+  const filings=[{publishedDate:'2026-12-01',title:'주요사항보고서(유상증자결정)'}];
+  const on=day=>krxDilutionStatus({filings,day}).status;
+  const release=krxDilutionRelease({status:'dilution',source:'filing',date:'2026-12-01'});
+  assert.equal(release,'2027-05-31');
+  assert.equal(on('2027-05-30'),'dilution');assert.notEqual(on(release),'dilution');
+  assert.equal(krxDilutionRelease({status:'dilution',source:'shares',date:'2026-12-01'}),null);
+  assert.equal(krxDilutionRelease({status:'clear'}),null);
 });

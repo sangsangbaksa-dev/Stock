@@ -1,7 +1,8 @@
 import {basketPacket} from './fixtures/krx-basket-packet.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {KRX_EVENT_GUARD,krxPostEventLabel,krxPostEventStatus} from '../public/krx-event-guard.js';
+import {readFile} from 'node:fs/promises';
+import {KRX_EVENT_GUARD,koDay,krxPostEventLabel,krxPostEventRelease,krxPostEventStatus,krxSessionAfter} from '../public/krx-event-guard.js';
 import {krxEntryPolicy,selectCoverage,validateKrxEntryEligibility} from '../lib/krx-universe.js';
 import {paperBasket} from '../lib/krx-basket.js';
 import {quietDaily,quietDailyBars} from './fixtures/krx-quiet-daily.js';
@@ -72,4 +73,39 @@ test('coverage and the paper basket rank by market cap, with turnover as the fal
   assert.deepEqual(basket.holdings.map(r=>r.symbol),['222222','333333','111111','444444']);
   assert.deepEqual(paperBasket(basketPacket(rows,daily)).holdings.map(r=>r.symbol),['444444','111111','222222','333333'],
     'without caps the old turnover order is kept');
+});
+
+test('release day is the first check at which the same bars read clear, across the year-end closures',()=>{
+  // 2026-12-25·31, 2027-01-01 휴장. 12/23 급변이면 24·28·29·30·1/4 봉이 쌓인 뒤 1/5 점검부터 풀린다.
+  const days=[];
+  for(let d='2026-12-01';d&&d<'2027-01-29';d=krxSessionAfter(d,1))days.push(d);
+  assert.ok(!days.includes('2026-12-25')&&!days.includes('2026-12-31')&&!days.includes('2027-01-01'));
+  const early=Array.from({length:30},(_,i)=>({date:String(20260901+i),c:100,v:1000}));
+  const bars=[...early,...days.map(d=>({date:d.replaceAll('-',''),c:100,v:1000}))];
+  const at=bars.findIndex(b=>b.date==='20261223');
+  for(const b of bars.slice(at))b.c=94;bars[at].v=3000;
+  // 그날 점검에는 전날까지의 완료 일봉만 들어간다
+  const statusOn=day=>krxPostEventStatus(bars.filter(b=>b.date<day.replaceAll('-','')));
+  const event=statusOn('2026-12-24');
+  assert.equal(event.status,'event');
+  assert.equal(krxPostEventRelease(event),'2027-01-05');
+  assert.equal(days.find(d=>d>'2026-12-23'&&statusOn(d).status==='clear'),'2027-01-05');
+  assert.equal(statusOn('2027-01-04').status,'event');
+  assert.equal(krxPostEventLabel(event),'12월 23일 −6.0%, 거래량 3배');
+});
+
+test('days outside the confirmed closure calendar are left blank, not guessed',()=>{
+  assert.equal(krxSessionAfter('2027-01-28',6),null);
+  assert.equal(krxSessionAfter('2026-09-22',1),null);
+  assert.equal(krxPostEventRelease({status:'event',date:'20270127'}),null);
+  assert.equal(krxPostEventRelease({status:'clear'}),null);
+  assert.equal(koDay('20261223'),'12월 23일');assert.equal(koDay('2027-01-05',2026),'2027년 1월 5일');assert.equal(koDay('x'),'');
+});
+
+test('the browser closure list matches the operating calendar',async()=>{
+  const source=await readFile(new URL('../lib/krx-market-calendar.js',import.meta.url),'utf8');
+  const closed=[.../const holidays=Object\.freeze\(\{([^}]*)\}/.exec(source)[1].matchAll(/'(\d{4}-\d{2}-\d{2})':null/g)].map(m=>m[1]);
+  assert.ok(closed.length>=3);
+  for(const d of closed.filter(d=>d>='2026-12-01'&&d<='2027-01-31'))
+    assert.notEqual(krxSessionAfter(new Date(Date.parse(d+'T00:00:00Z')-864e5).toISOString().slice(0,10),1),d);
 });

@@ -62,3 +62,9 @@ export function krxDilutionLabel(state) {
   if (state?.status==='partial') return '상장주식수 기록 '+state.sessions+'거래일분만 확인';
   return '상장주식수 미확인';
 }
+
+// 희석 공시 차단이 풀리는 첫날(공시일 + 180일이 지난 다음 날). 신주 상장은 저장한 거래일 수로 세므로 날짜를 만들지 않는다.
+export function krxDilutionRelease(state,guard=KRX_DILUTION_GUARD) {
+  if (state?.status!=='dilution'||state.source!=='filing'||!dayFormat.test(state.date??'')) return null;
+  return new Date(Date.parse(state.date+'T00:00:00Z')+(guard.lookbackDays+1)*864e5).toISOString().slice(0,10);
+}
