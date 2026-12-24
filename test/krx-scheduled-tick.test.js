@@ -164,13 +164,13 @@ global.fetch=async()=>{appendFileSync(${JSON.stringify(probe)},'fetch\\n');throw
   await assert.rejects(readFile(probe),{code:'ENOENT'});
 });
 
-test('known year-end market closures are local defaults that only a valid user entry changes, with no assumed special opening in January',async t=>{
+test('known year-end market closures are local defaults that only a valid user entry changes, and the announced late opening in January needs no file',async t=>{
   const root=await mkdtemp(join(tmpdir(),'krx-schedule-calendar-'));
   t.after(()=>rm(root,{recursive:true,force:true}));
   const {readKrxOperatingCalendar}=await import('../lib/krx-market-calendar.js');
   const {krxSchedulerDayReport}=await import('../lib/krx-scheduler-day.js');
   const added={'2027-01-04':{open:'10:00',close:'15:30'}};
-  assert.equal((await readKrxOperatingCalendar(root))['2027-01-04'],undefined);
+  assert.deepEqual((await readKrxOperatingCalendar(root))['2027-01-04'],added['2027-01-04']);
   await writeFile(join(root,'calendar.json'),JSON.stringify(added));
   const calendar=await readKrxOperatingCalendar(root);
   for(const day of ['2026-12-25','2026-12-31','2027-01-01']){

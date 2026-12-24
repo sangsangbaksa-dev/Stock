@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {createKisMarket,krxSession,kisQuoteConfig,openToken,readDays,readIndex,readPrice,reuseSeconds,routes,sealToken} from '../lib/krx-kis-market.js';
 import {createMarketHandler} from '../api/market.js';
+import {nextQuoteAt} from '../public/krx-sessions.js';
 import {loadMarket,marketQuery,marketReason,marketTime,quoteOf} from '../public/market-live.js';
 
 const env={KIS_APP_KEY:'demo-key',KIS_APP_SECRET:'demo-secret',KIS_MODE:'real'};
@@ -153,6 +154,12 @@ test('sessions follow the Korean calendar and cached values never cross the open
   assert.deepEqual(['2026-12-24T08:59:59','2026-12-24T09:00:00','2026-12-24T15:29:59','2026-12-24T15:30:00','2026-12-25T10:00:00','2026-12-31T10:00:00','2027-01-02T10:00:00']
     .map(s=>krxSession(at(s))),['before','open','open','after','closed','closed','closed']);
   assert.deepEqual(['2026-12-24T08:00:00','2026-12-24T08:59:50','2026-12-24T10:00:00','2026-12-24T15:40:00','2026-12-24T20:00:00','2026-12-25T00:30:00'].map(s=>reuseSeconds(at(s))),[300,10,20,20,300,300]);
+  // 새해 첫날은 10시에 연다.
+  assert.deepEqual(['2027-01-04T09:30:00','2027-01-04T10:00:00','2027-01-04T15:30:00'].map(s=>krxSession(at(s))),['before','open','after']);
+  assert.equal(reuseSeconds(at('2027-01-04T09:59:30')),30);
+  assert.equal(nextQuoteAt('before',at('2027-01-04T09:05:00'),60_000),at('2027-01-04T10:00:05'));
+  assert.equal(nextQuoteAt('before',at('2026-12-28T08:05:00'),60_000),at('2026-12-28T09:00:05'));
+  for(const session of ['','before','after','closed'])assert.equal(nextQuoteAt(session,-Infinity,60_000),null);
   const r=rig({answer:usual,start:at('2026-12-24T15:29:58')});
   assert.equal((await r.market()).session,'open');
   r.tick(3000);

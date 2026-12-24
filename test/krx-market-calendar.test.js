@@ -5,8 +5,9 @@ import {spawnSync} from 'node:child_process';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {fileURLToPath,pathToFileURL} from 'node:url';
+import {krxLateOpen} from '../public/krx-sessions.js';
 import {krxCalendarNotices,nextKrxTradingDay,readKrxOperatingCalendar} from '../lib/krx-market-calendar.js';
-import {krxSessionBounds,sessionTiming} from '../lib/krx-feed.js';
+import {krxSessionBounds,krxSessionWindow,sessionTiming} from '../lib/krx-feed.js';
 import {krxYearEndWindow} from '../public/krx-season.js';
 
 const at=(day,clock='09:00')=>new Date(day+'T'+clock+':00+09:00');
@@ -25,8 +26,14 @@ test('2027 weekday public holidays are closed without a user file, and ordinary 
     assert.equal(krxSessionBounds(day,calendar),null,day);
   for(const day of ['2026-12-24','2026-12-28','2026-12-30','2027-01-04','2027-02-05','2027-02-10','2027-09-17'])
     assert.ok(krxSessionBounds(day,calendar),day);
+  // 거래소가 발표한 새해 첫날 10시 개장은 파일 없이도 들어 있고, 화면 쪽 목록과 같다.
+  assert.deepEqual(calendar['2027-01-04'],opening);
+  assert.deepEqual(Object.fromEntries(Object.entries(calendar).filter(([,v])=>v!==null).map(([d,v])=>[d,v.open])),{...krxLateOpen});
+  const first=krxSessionBounds('2027-01-04',calendar);
+  assert.deepEqual([first.start,first.end],['10:00','15:30'].map(c=>Date.parse('2027-01-04T'+c+':00+09:00')));
+  assert.equal(krxSessionWindow(new Date('2027-01-04T09:35:00+09:00'),calendar),null);
+  assert.ok(krxSessionWindow(new Date('2027-01-04T10:32:00+09:00'),calendar));
   // 확인하지 못한 날은 휴장으로도, 특별 개장으로도 넣지 않는다.
-  assert.equal(calendar['2027-01-04'],undefined);
   assert.equal(calendar['2027-12-31'],undefined);
 });
 
@@ -59,15 +66,20 @@ test('a broken calendar file names itself, and a Windows BOM is accepted',async 
   assert.deepEqual(calendar['2027-01-04'],opening);
 });
 
-test('the first session of a year is flagged until the user records its opening time',async t=>{
+test('the first session of a year is flagged until its opening time is known',async t=>{
   const bare=await folder(t);
-  for(const day of ['2026-12-24','2026-12-31','2027-01-04'])
-    assert.match((await krxCalendarNotices(bare,at(day))).join('\n'),/2027-01-04.*"2027-01-04":\{"open":"10:00","close":"15:30"\}/);
+  // 2027년 첫날은 기본값에 있어 더 묻지 않고, 아직 모르는 2028년 첫날은 묻는다.
+  for(const day of ['2026-12-24','2026-12-31','2027-01-04'])assert.deepEqual(await krxCalendarNotices(bare,at(day)),[]);
+  for(const day of ['2027-12-24','2027-12-30','2028-01-03'])
+    assert.match((await krxCalendarNotices(bare,at(day))).join('\n'),/2028-01-03.*"2028-01-03":\{"open":"10:00","close":"15:30"\}/);
+  // 사용자가 다르게 적으면 그 값이 이기고, 읽지 못할 값은 기본값을 지우지 못한다.
+  assert.deepEqual((await readKrxOperatingCalendar(await folder(t,{'2027-01-04':{open:'09:00',close:'15:30'}})))['2027-01-04'],{open:'09:00',close:'15:30'});
+  assert.deepEqual((await readKrxOperatingCalendar(await folder(t,{'2027-01-04':'10시'})))['2027-01-04'],opening);
   assert.deepEqual(await krxCalendarNotices(bare,at('2026-12-04')),[]);
   assert.deepEqual(await krxCalendarNotices(bare,at('2027-01-05')),[]);
   assert.deepEqual(await krxCalendarNotices(await folder(t,{'2027-01-04':opening}),at('2026-12-31')),[]);
   // 1월 1일을 휴장으로 직접 적었다고 첫 거래일 알림까지 사라지면 안 된다.
-  assert.match((await krxCalendarNotices(await folder(t,{'2027-01-01':null}),at('2026-12-31'))).join('\n'),/2027-01-04/);
+  assert.match((await krxCalendarNotices(await folder(t,{'2028-01-01':null}),at('2027-12-31'))).join('\n'),/2028-01-03/);
   assert.match((await krxCalendarNotices(bare,at('2027-12-20'))).join('\n'),/2027-12-31/);
 });
 
@@ -80,14 +92,16 @@ test('next trading day crosses the holiday weekend and the year boundary',async 
   assert.equal(nextKrxTradingDay(at('2027-02-05','16:00'),calendar),'2027-02-10');
 });
 
-test('the previous session of 2027-01-04 is 2026-12-30, and an unrecorded 10:00 opening explains the fix',async t=>{
+test('the previous session of 2027-01-04 is 2026-12-30, the built-in 10:00 opening works, and an unrecorded one explains the fix',async t=>{
   const calendar=await readKrxOperatingCalendar(await folder(t));
   const bar=(day,clock)=>({localDateTime:day.replaceAll('-','')+clock.replace(':','')+'00',currentPrice:100,openPrice:100,highPrice:101,lowPrice:99,accumulatedTradingVolume:10});
   const rows=[bar('2026-12-30','15:00'),bar('2027-01-04','10:00')];
   t.mock.method(globalThis,'fetch',async()=>({ok:true,json:async()=>rows}));
   const now=at('2027-01-04','10:32');
-  await assert.rejects(sessionTiming(now,calendar),/10:00.*09:00.*calendar\.json.*"2027-01-04":\{"open":"10:00","close":"15:30"\}/);
-  const timing=await sessionTiming(now,{...calendar,'2027-01-04':opening});
+  const {'2027-01-04':known,...unrecorded}=calendar;
+  assert.deepEqual(known,opening);
+  await assert.rejects(sessionTiming(now,unrecorded),/10:00.*09:00.*calendar\.json.*"2027-01-04":\{"open":"10:00","close":"15:30"\}/);
+  const timing=await sessionTiming(now,calendar);
   assert.equal(timing.previousTradingDay,'2026-12-30');
   assert.equal(krxYearEndWindow(2026,calendar).exitDate,'2027-01-14');
 });
@@ -112,7 +126,10 @@ test('kr:check on a holiday says why it is closed and when the market opens next
   assert.equal(closed.nextAt,null);
   assert.equal(closed.reason,'휴장일');
   assert.equal(closed.nextTradingDay,'2026-12-28');
-  assert.match(closed.notices.join('\n'),/2027-01-04/);
+  assert.equal(closed.notices,undefined,'확인할 일정이 없으면 알림도 없다');
+  const nextYear=JSON.parse((await clock(t,'2027-12-27T10:02:00+09:00')).run('krx-check.mjs','check').stdout);
+  assert.equal(nextYear.mode,'closed');
+  assert.match(nextYear.notices.join('\n'),/2028-01-03/);
   const night=JSON.parse((await clock(t,'2026-12-28T20:00:00+09:00')).run('krx-check.mjs','check').stdout);
   assert.equal(night.reason,'정규장 시간이 아님');
   assert.equal(night.nextTradingDay,'2026-12-29');
@@ -129,7 +146,8 @@ test('kr:schedule --day explains a bad date and a broken calendar in Korean',asy
   assert.match(wrong.stderr,/--day 2026-12-31/);
   const holiday=cli.run('krx-schedule.mjs','--day');
   assert.equal(JSON.parse(holiday.stdout).calendar,'confirmed-closed');
-  assert.match(holiday.stderr,/2027-01-04/);
+  assert.doesNotMatch(holiday.stderr,/calendar\.json/);
+  assert.match((await clock(t,'2027-12-27T10:02:00+09:00')).run('krx-schedule.mjs','--day').stderr,/2028-01-03/);
   await writeFile(join(cli.base,'kr','calendar.json'),'{oops');
   assert.match(cli.run('krx-schedule.mjs','--day').stderr,/calendar\.json/);
 });
