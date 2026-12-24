@@ -54,7 +54,7 @@ function render() {
     statusText[state.check?.state]||'확인';
   const heartbeat=get('heartbeat');
   heartbeat.textContent=state.check?format(new Date(state.check.checkedAt),'Asia/Seoul',true)+' · '+readState:
-    '불러온 기록 없음';
+    '';
   heartbeat.dataset.freshness=heroAge?.status??'unknown';
   const paper=paperPerformancePresentation(state.comparison,account);
   const history=paper.canShowValuation?account.history:[];
@@ -177,8 +177,9 @@ function renderRace(baselinePnl,baselineReturn,aiDeltaPnl,aiDelta,appliedRounds)
 function renderDesk(state) {
   const snapshot=state.snapshot;
   const age=state.mode==='desktop'?importedFreshness(snapshot?.publication?.at):null;
-  const status=state.mode==='loading'?'연결 상태 확인 중':
-    state.mode==='setup'?'터미널 결과나 점검 상태 JSON을 불러오세요.':
+  get('latest-decision').dataset.empty=String(!snapshot);
+  const status=state.mode==='loading'?'':
+    state.mode==='setup'?'아직 불러온 판단이 없어요. 결과 파일이나 점검 상태 JSON을 열어 주세요.':
     age?.status==='historical'?(state.check?.state==='error'?'과거 점검 실패 기록':'과거 분석 기록'):
     age?.status==='future'?'파일 시각 확인 필요':
     state.mode==='offline'||state.check?.state==='error'?'데이터 연결 또는 분석 실패':
@@ -326,6 +327,7 @@ const expanded = new Set();
 function renderUsage(state) {
   const usage=state.usage;
   const percent=value=>Number.isFinite(value)?display(value,0)+'%':'—';
+  get('usage-session').closest('.usage-grid').hidden=!usage;
   get('usage-session').textContent=percent(usage?.sessionPct);
   get('usage-week').textContent=percent(usage?.weeklyPct);
   get('usage-fable').textContent=percent(usage?.fableWeeklyPct);
@@ -333,7 +335,7 @@ function renderUsage(state) {
   const log=(state.mode==='desktop'?desktopHistory.filter(e=>(e.market||'US')===state.market):state.snapshot?.debateLog || []).slice(-5);
   const history=get('debate-history');
   history.replaceChildren();
-  if (!log.length) history.append(node('p','회차별 토론 기록이 아직 없습니다.','portfolio-empty'));
+  if (!log.length) history.append(node('p',usage?'회차별 토론 기록이 아직 없습니다.':'결과 파일을 열면 사용량과 회차별 토론 수가 여기에 나와요.','portfolio-empty'));
   for (const entry of log.reverse()) {
     const row=node('div','','usage-row');
     row.append(node('time',dateLabel(entry.at)),node('strong','일반 '+entry.debate+'종목 · 긴급 '+entry.urgent+'종목'));
@@ -477,7 +479,7 @@ function draw(){
   canvas.width=Math.round(w*dpr);canvas.height=Math.round(h*dpr);ctx.scale(dpr,dpr);
   const tooltip=get('tooltip');tooltip.hidden=true;
   ctx.font='11px JetBrains Mono,IBM Plex Mono,monospace';
-  const palette={line:'#6ee7c8',grid:'rgba(255,255,255,.06)',label:'#808a9e',up:'#ff5f6d',down:'#4d8dff',cursor:'rgba(238,241,246,.45)'};
+  const palette={line:'#6ee7c8',grid:'rgba(255,255,255,.06)',label:'#8b95a9',up:'#ff5f6d',down:'#4d8dff',cursor:'rgba(238,241,246,.45)'};
   if(!chartData.length){
     ctx.fillStyle=palette.label;ctx.textAlign='center';ctx.font='13px Pretendard Variable,Pretendard,Noto Sans KR,sans-serif';ctx.fillText('모의 평가 기록이 쌓이면 자산 추이가 여기에 그려져요.',w/2,h/2);return;
   }
@@ -560,7 +562,7 @@ function drawUnderwater(){
   const c=waterCtx, right=plotRight(w), top=4, bottom=h-4;
   c.font='11px JetBrains Mono,IBM Plex Mono,monospace';
   c.strokeStyle='rgba(238,241,246,.22)';c.lineWidth=1;c.beginPath();c.moveTo(0,top+.5);c.lineTo(right,top+.5);c.stroke();
-  c.fillStyle='#808a9e';c.fillText('0%',right+7,top+8);
+  c.fillStyle='#8b95a9';c.fillText('0%',right+7,top+8);
   const series=waterView?.series;
   if(!series||series.length!==chartData.length)return;
   const floor=Math.min(-1,waterView.worst?.ddPct??0)*1.15;

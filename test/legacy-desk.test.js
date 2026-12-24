@@ -36,7 +36,7 @@ test('the old desk always shows the way back to the new dashboard and starts wit
   assert.match(html,/<header[\s\S]*<a class="desk-home" href="\/">새 대시보드<\/a>[\s\S]*<\/header>/);
   assert.match(html,/<footer class="bottom"><a href="\/">새 대시보드로 돌아가기<\/a>/);
   assert.doesNotMatch(html,/--:--:--/);
-  assert.match(html,/id="mode" class="mode"><\/span>/);
+  assert.match(html,/id="mode" class="mode" role="status"><\/span>/);
   assert.match(css,/\.clock\[data-pending\]\{visibility:hidden\}/);
   assert.match(css,/\.performance\[data-empty=pending\]>\*/);
 });
@@ -47,6 +47,8 @@ test('without a record every operational screen shows one prompt whose button op
   assert.equal(page.at('performance-empty').hidden,false);
   assert.equal(page.at('portfolio').dataset.empty,'true');
   assert.equal(page.at('comparison-results').children.length,1);
+  assert.equal(page.at('latest-decision').dataset.empty,'true');
+  assert.equal(page.doc.querySelector('.usage-grid').hidden,true);
   assert.equal(page.at('desk-clock').hasAttribute('data-pending'),false);
   assert.match(page.text('clock'),/^\d\d:\d\d:\d\d$/);
   assert.equal(page.text('mode'),'기록 없음');
@@ -57,10 +59,18 @@ test('without a record every operational screen shows one prompt whose button op
   await page.choose({market:'US'});
   assert.match(page.at('performance-empty').querySelector('[data-import-feedback]').textContent,/형식과 점검 시각을 확인하세요/);
   assert.equal(page.at('performance').dataset.empty,'true');
+  // 평가 기록이 없는 파일은 판단만 보여 주고, 평가액이 왜 비었는지 말한다.
+  const {comparison,...plain}=record();
+  await page.choose(plain);
+  assert.match(page.text('performance-empty-title'),/평가액 기록이 없어요/);
+  assert.equal(page.at('portfolio').dataset.empty,'false');
+  assert.equal(page.at('latest-decision').dataset.empty,'false');
+  page.doc.querySelector('[data-desk-view="overview"] [data-import-file]').click();
   await page.choose(record());
   assert.equal(page.at('performance').dataset.empty,'false');
   assert.equal(page.at('performance-empty').hidden,true);
-  assert.equal(page.doc.activeElement,page.doc.querySelector('[data-desk-view="overview"] [data-view-heading]'));
+  // 노드끼리는 assert.ok로 비교한다(실패할 때 DOM 전체를 출력하지 않도록).
+  assert.ok(page.doc.activeElement===page.doc.querySelector('[data-desk-view="overview"] [data-view-heading]'),'focus moves to the heading');
   assert.match(page.text('holdings'),/삼성전자 \(005930\)/);
   assert.match(page.text('xray-bars'),/SK하이닉스000660/);
   assert.doesNotMatch(page.text('xray')+page.text('performance')+page.text('comparison-results')+page.text('fills'),/-[\d₩]/);
@@ -128,4 +138,32 @@ test('a slow desk stays quiet at first, then explains, then offers a reload with
   finish();assert.equal(await pending,true);
   assert.equal(error.hidden,true);
   assert.deepEqual(timers.map(timer=>timer[2]),[false,false]);
+});
+
+test('a guide that failed to load is fetched again on the next visit',async()=>{
+  const {startDeskNavigation}=await import('../public/navigation.js');
+  const status={textContent:''},panels=['overview','guide'].map(name=>({dataset:{deskView:name},hidden:false,
+    querySelector:selector=>selector==='#guide-state'?status:{focus(){}}}));
+  const links=['overview','guide'].map(name=>({dataset:{deskRoute:name},textContent:name,setAttribute(){},removeAttribute(){},hasAttribute:()=>false,closest(){return this;}}));
+  const events={},doc={title:'desk',querySelectorAll:s=>s==='[data-desk-view]'?panels:s==='.desk-nav a[data-desk-route]'?links:[],
+    getElementById:()=>null,addEventListener(type,fn){events[type]=fn;}};
+  const win={location:{href:'https://market-desk.test/?view=overview'},scrollTo(){},addEventListener(){},
+    history:{state:null,pushState(state,_,url){this.replaceState(state,_,url);},replaceState(state,_,url){this.state=state;win.location.href=url.href;}}};
+  let loads=0;
+  startDeskNavigation(doc,win,async()=>{if(++loads===1)throw Error('offline');});
+  const go=async i=>{events.click({button:0,target:links[i],preventDefault(){}});await settle();};
+  await go(1);assert.equal(loads,1);assert.match(status.textContent,/불러오지 못했습니다/);
+  await go(0);await go(1);assert.equal(loads,2);
+  await go(0);await go(1);assert.equal(loads,2);
+});
+
+// 글자색을 바꾸면 가장 밝은 카드 위 작은 글씨도 WCAG AA(4.5:1)를 지키는지 함께 본다.
+test('muted, up and down text keep AA contrast on every dark surface',async()=>{
+  const css=await read('ds.css'),color=name=>css.match(new RegExp('--ds-'+name+':(#[0-9a-f]{6})'))[1];
+  const light=hex=>[1,3,5].map(i=>parseInt(hex.slice(i,i+2),16)/255).map(v=>v<=.03928?v/12.92:((v+.055)/1.055)**2.4)
+    .reduce((sum,v,i)=>sum+v*[.2126,.7152,.0722][i],0);
+  for(const text of ['text','text-2','muted','accent','up','down','warn'])for(const surface of ['bg','surface','surface-2','surface-3']){
+    const [hi,lo]=[light(color(text)),light(color(surface))].sort((a,b)=>b-a);
+    assert.ok((hi+.05)/(lo+.05)>=4.5,text+' on '+surface);
+  }
 });

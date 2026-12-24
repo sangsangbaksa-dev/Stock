@@ -98,6 +98,7 @@ output{position:absolute;pointer-events:none;top:4px;padding:6px 10px;border:1px
 .daygrid-table td{height:34px;padding:3px 5px;border-radius:3px;vertical-align:top;background:rgba(238,241,246,.04);color:var(--ds-muted)}
 .daygrid-table td[data-tone=empty]{background:transparent;outline:1px dotted rgba(238,241,246,.08);outline-offset:-1px}
 .daygrid-table td span{display:block;font-size:10px;color:var(--ds-text-2)}
+.daygrid-table td:is([data-level="3"],[data-level="4"]) span{color:var(--ds-text)}
 .daygrid-table td b{display:block;font-weight:600;color:var(--ds-text,#eef1f6);text-align:right}
 .daygrid-table td[data-tone=flat] b,.daygrid-table td[data-tone=none] b{color:var(--ds-muted)}
 .daygrid-table td[data-tone=up][data-level="1"]{background:rgba(255,95,109,.14)}
@@ -324,8 +325,15 @@ details.portfolio-meta summary{cursor:pointer;color:var(--ds-text-2)}
 .empty-actions .ds-btn{min-height:44px}
 .import-echo{max-width:56ch;font-size:13px;color:var(--ds-warn)}
 .import-echo:empty{display:none}
-.bottom a{display:inline-flex;align-items:center;min-height:44px;color:var(--ds-accent);font-family:var(--ds-font);font-size:13px;text-decoration:underline;text-underline-offset:3px}
-.bottom{align-items:center;flex-wrap:wrap;gap:4px 16px}
+.desk-page .bottom a{display:inline-flex;align-items:center;min-height:44px;color:var(--ds-accent);font-family:var(--ds-font);font-size:13px;text-decoration:underline;text-underline-offset:3px}
+.desk-page .bottom{align-items:center;flex-wrap:wrap;gap:4px 16px}
+.clock span:empty,.usage-grid[hidden],#latest-decision[data-empty=true] .desk-grid{display:none}
+
+/* 펼침 표시: flex summary는 브라우저 기본 화살표가 사라지므로 직접 그린다. */
+.desk-page :is(.terminal-guide,.universe-scope,.group details)>summary::after{content:'';flex:none;width:7px;height:7px;margin:-4px 3px 0 auto;border:solid currentColor;border-width:0 1.5px 1.5px 0;opacity:.75;transform:rotate(45deg)}
+.desk-page :is(.terminal-guide,.universe-scope,.group details)[open]>summary::after{margin-top:4px;transform:rotate(-135deg)}
+.group summary .role-state{margin-left:auto}
+.desk-page .group details>summary::after{margin-left:4px;align-self:center}
 
 /* 화면 전환 */
 .desk-view[hidden]{display:none}

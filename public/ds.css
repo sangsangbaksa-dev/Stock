@@ -13,7 +13,7 @@
   /* 글자 */
   --ds-text:#eef1f6;
   --ds-text-2:#b7bfce;
-  --ds-muted:#808a9e;
+  --ds-muted:#8b95a9; /* 가장 밝은 카드(surface-3) 위에서도 4.5:1 이상 */
   /* 강조: 한국 시장 관례대로 상승은 빨강, 하락은 파랑 */
   --ds-accent:#6ee7c8;
   --ds-accent-ink:#04221b;

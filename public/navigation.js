@@ -185,7 +185,7 @@ export function createDeskRuntime(doc,win,load=()=>import('./app.js'),
     if(error)error.hidden=!(stalled&&needed);
     if(loaded)return null;
     if(!needed){
-      if(mode&&!pending)mode.textContent='운용 상태 미조회';
+      if(mode&&!pending)mode.textContent='';
       return null;
     }
     if(pending)return pending;
@@ -200,7 +200,7 @@ export function createDeskRuntime(doc,win,load=()=>import('./app.js'),
     }).catch(()=>{
       settle();pending=null;
       if(error)error.hidden=!runtimeViews.has(active);
-      if(mode)mode.textContent=runtimeViews.has(active)?'불러오지 못함':'운용 상태 미조회';
+      if(mode)mode.textContent=runtimeViews.has(active)?'불러오지 못함':'';
       return false;
     });
     return pending;

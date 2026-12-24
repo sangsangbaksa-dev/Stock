@@ -276,7 +276,7 @@
 .krx-network-canvas[data-compact="true"] .krx-network-node[data-flow-node="gate"] .krx-network-node-brief { font-size: 15px; }
 .krx-network-canvas[data-compact="true"] .krx-network-tag {
   letter-spacing: 0;
-  font-size: 9px;
+  font-size: 10px;
 }
 
 .krx-network-node { scroll-margin-block-start: var(--network-scroll-clearance,132px); }

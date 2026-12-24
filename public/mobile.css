@@ -45,6 +45,9 @@ pre{max-width:100%;overflow-x:auto}
   .desk-page .switch button{min-width:44px;min-height:44px}
   .research-page details>summary{min-height:44px}
   summary{display:flex;align-items:center}
+  /* flex로 바꾸면 기본 펼침 화살표가 사라진다. 따로 표시가 없는 접이식 항목에 그려 준다. */
+  .desk-page :is(.krx-network-steps,.krx-records,.row-evidence,details.portfolio-meta,#command-code,#guide-contents,.ops-health details)>summary::after{content:'';flex:none;width:7px;height:7px;margin:-4px 3px 0 auto;border:solid currentColor;border-width:0 1.5px 1.5px 0;opacity:.75;transform:rotate(45deg)}
+  .desk-page :is(.krx-network-steps,.krx-records,.row-evidence,details.portfolio-meta,#command-code,#guide-contents,.ops-health details)[open]>summary::after{margin-top:4px;transform:rotate(-135deg)}
 
   .mast .brand{min-height:44px}
   .product-nav a{min-height:44px}
@@ -66,4 +69,6 @@ pre{max-width:100%;overflow-x:auto}
 @media (max-width: 380px){
   .desk-page .hero h1{font-size:34px}
   .desk-page .metric strong{font-size:17px}
+  /* 아래 탭 막대: '운영·지침'이 음절 중간에서 끊기지 않는 크기 */
+  .desk-page .desk-nav a{font-size:10.5px;letter-spacing:-.03em;padding-inline:0}
 }
