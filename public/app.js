@@ -6,6 +6,7 @@ import {updateFlow} from './flow.js';
 import {sourceUrl} from './desktop.js';
 import {importedFreshness,keepFlowRecord,noFlowRecords,recordedTime} from './flow-observation.js';
 import {forgetSharedFile,readSharedFile,startDesktopFileImport} from './desktop-file-import.js';
+import {recordStore} from './site-data.js';
 import {paperPerformancePresentation,performanceAttribution} from './performance-attribution.js';
 import {hurdleLedger} from './krx-hurdle.js';
 import {exposureHeadroom,krxCaps} from './krx-headroom.js';
@@ -34,8 +35,13 @@ const waterCanvas=get('underwater'), waterCtx=waterCanvas.getContext('2d');
 const dateLabel = t => t && Number.isFinite(Date.parse(t)) ? format(new Date(t),'Asia/Seoul',true)+' KST' : '—';
 const weight = bps => Number.isFinite(bps)?display(bps/100,1)+'%':'—';
 // 같은 내용이면 다시 그리지 않는다. 매분 다시 그리면 펼친 항목과 키보드 초점이 사라진다.
-const viewKey=()=>JSON.stringify([imported?importSource:server,new Date(Date.now()+9*3600000).toISOString().slice(0,10),
-  Date.parse((imported||server).nextAt)<Date.now()]);
+const viewKey=()=>{
+  const state=imported||server;
+  // 30분이 지나면 '최근 평가액'이 '이전 평가액'으로 바뀌어야 하므로 평가 상태도 함께 본다.
+  const paper=paperPerformancePresentation(state.comparison,state.snapshot?.performance||state.comparison?.strategies.ai);
+  return JSON.stringify([imported?importSource:server,new Date(Date.now()+9*3600000).toISOString().slice(0,10),
+    Date.parse(state.nextAt)<Date.now(),paper.canShowValuation,paper.historical]);
+};
 const stockLabel=(names,symbol)=>names?.get(symbol)?names.get(symbol)+' ('+symbol+')':symbol;
 function render() {
   const state = imported || server;
@@ -198,7 +204,7 @@ function renderDesk(state) {
     : snapshot?.publication?'비중 변경 기록 없음':'판단 기록 대기';
   get('last-reason').textContent=change?.note || '';
   get('desktop-clear').hidden=!imported&&!flowRecords.length;
-  get('desktop-file-scope').textContent=importSource==='shared'?'새 대시보드에서 연 파일을 이어서 보여 드려요. 이 탭을 닫으면 사라집니다.':
+  get('desktop-file-scope').textContent=importSource==='shared'?'새 대시보드에서 연 파일을 이어서 보여 드려요. '+(keptOnDevice()?'이 기기에 계속 보관 중이에요.':'이 탭을 닫으면 사라집니다.'):
     '기록은 이 탭에만 표시됩니다. 새로고침하거나 닫으면 사라집니다.';
   renderHurdle(snapshot?.publication?.routing);
   renderHeadroom(state.market==='KRX'?snapshot?.publication?.routing:null);
@@ -602,7 +608,7 @@ for(const button of document.querySelectorAll('[data-range]'))button.onclick=()=
 };
 const clock=()=>{get('clock').textContent=format(new Date(),'Asia/Seoul')};clock();delete get('desk-clock').dataset.pending;setInterval(clock,1000);
 // 새 사이트에서 연 파일을 같은 탭에서 이어 본다. 읽기만 하고, 이 화면의 검증기를 다시 통과해야 한다.
-let adoptShared=()=>{},forgetShared=()=>false;
+let adoptShared=()=>{},forgetShared=()=>false,keptOnDevice=()=>false;
 async function refresh(){
   // 한국장 기록은 서버에 없다. 서버가 그렇게 답한 뒤에는 매분 다시 묻지 않는다.
   if(server.mode==='loading'||server.mode!=='setup'&&!document.hidden){
@@ -616,10 +622,16 @@ async function refresh(){
   }
   if(viewKey()!==shownKey)render();
 }
-forgetShared=()=>forgetSharedFile(()=>window.sessionStorage);
+// 새 사이트의 보관 자리. '이 기기에 계속 보관'을 켜면 탭이 아니라 기기 쪽에 있다.
+const sharedStore=()=>{
+  const open=name=>{try{return window[name];}catch{return null;}};
+  return recordStore(open('sessionStorage'),open('localStorage'));
+};
+keptOnDevice=()=>sharedStore().place()==='device';
+forgetShared=()=>forgetSharedFile(sharedStore);
 adoptShared=()=>{
   if(importSource==='file')return;
-  const found=readSharedFile(()=>window.sessionStorage);
+  const found=readSharedFile(sharedStore);
   if(found?.parsed){applyImport(found.parsed,'shared');feedback('새 대시보드에서 연 파일을 이어서 보여 드려요.');}
   else{
     if(importSource==='shared')clearImport();
@@ -670,7 +682,8 @@ startDesktopFileImport({
   input:get('desktop-file'),clear:get('desktop-clear'),getStorage:()=>window.localStorage,feedback,
   apply:parsed=>applyImport(parsed,'file'),
   reset(){
-    const shared=forgetShared();
+    // 여기서 따로 고른 파일을 닫을 때는 새 대시보드의 기록을 지우지 않는다.
+    const shared=importSource==='shared'&&forgetShared();
     clearImport();
     return shared?'새 대시보드도 예시 데이터로 돌아갑니다.':'';
   },

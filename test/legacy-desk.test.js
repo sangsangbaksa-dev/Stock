@@ -15,8 +15,8 @@ function memory(entries={}){
   return {map,writes:0,getItem(key){return map.get(key)??null;},removeItem(key){map.delete(key);},setItem(){this.writes++;}};
 }
 let run=0;
-async function desk(t,{session=memory(),view='overview',status=async()=>({ok:true,json:async()=>({mode:'setup',market:'KRX'})})}={}){
-  const doc=legacyDesk(await read('index.html')),calls=[],ticks=[],win={events:{},sessionStorage:session,localStorage:memory(),devicePixelRatio:1,
+async function desk(t,{session=memory(),local=memory(),view='overview',status=async()=>({ok:true,json:async()=>({mode:'setup',market:'KRX'})})}={}){
+  const doc=legacyDesk(await read('index.html')),calls=[],ticks=[],win={events:{},sessionStorage:session,localStorage:local,devicePixelRatio:1,
     addEventListener(type,fn){(this.events[type]??=[]).push(fn);}};
   for(const panel of doc.querySelectorAll('[data-desk-view]'))panel.hidden=panel.dataset.deskView!==view;
   const before={document:globalThis.document,window:globalThis.window,fetch:globalThis.fetch,ResizeObserver:globalThis.ResizeObserver,setInterval:globalThis.setInterval};
@@ -26,7 +26,7 @@ async function desk(t,{session=memory(),view='overview',status=async()=>({ok:tru
   await import('../public/app.js?legacy='+(++run));
   await settle();await settle();
   const at=id=>doc.getElementById(id);
-  return {doc,win,session,calls,at,text:id=>at(id).textContent,minute:async()=>{await ticks.find(([,ms])=>ms===60000)[0]();await settle();},
+  return {doc,win,session,local,calls,at,text:id=>at(id).textContent,minute:async()=>{await ticks.find(([,ms])=>ms===60000)[0]();await settle();},
     choose:async value=>{const raw=JSON.stringify(value);at('desktop-file').files=[{size:raw.length,text:async()=>raw}];
       await at('desktop-file').dispatch('change');await settle();}};
 }
@@ -104,6 +104,39 @@ test('coming back with the browser Back button follows what the new site holds, 
   await page.choose(record());
   back();assert.equal(page.at('performance').dataset.empty,'false');
   assert.match(page.text('desktop-file-scope'),/새로고침하거나 닫으면/);
+});
+
+test('a file the new site keeps on this device also carries over and clears from both',async t=>{
+  const page=await desk(t,{local:memory({[storageKey]:JSON.stringify(record())})});
+  assert.equal(page.at('performance').dataset.empty,'false');
+  assert.match(page.text('desktop-file-scope'),/이 기기에 계속 보관/);
+  assert.doesNotMatch(page.text('desktop-file-scope'),/닫으면 사라집니다/);
+  assert.equal(page.local.writes+page.session.writes,0);
+  page.at('desktop-clear').click();await settle();
+  assert.equal(page.local.map.has(storageKey),false);
+  assert.match(page.text('import-feedback'),/새 대시보드도 예시 데이터로/);
+});
+
+test('closing a file picked here leaves the record the new site holds',async t=>{
+  const page=await desk(t,{local:memory({[storageKey]:JSON.stringify(record())})});
+  await page.choose(record());
+  assert.match(page.text('desktop-file-scope'),/새로고침하거나 닫으면/);
+  page.at('desktop-clear').click();await settle();
+  assert.equal(page.at('performance').dataset.empty,'true');
+  assert.equal(page.local.map.has(storageKey),true);
+  assert.doesNotMatch(page.text('import-feedback'),/새 대시보드도/);
+});
+
+test('a valuation that turns 30 minutes old while the screen stays open is relabelled',async t=>{
+  const input=record(),at=Date.parse(input.checkedAt);
+  t.mock.timers.enable({apis:['Date'],now:at+60000});
+  const page=await desk(t,{session:memory({[storageKey]:JSON.stringify(input)})});
+  assert.equal(page.text('valuation-label'),'최근 모의 평가액');
+  const drawn=page.doc.mutations;
+  t.mock.timers.setTime(at+20*60000);await page.minute();
+  assert.equal(page.doc.mutations,drawn);
+  t.mock.timers.setTime(at+31*60000);await page.minute();
+  assert.equal(page.text('valuation-label'),'이전 모의 평가액');
 });
 
 test('examples, rejected records and blocked storage never appear as my record',()=>{
