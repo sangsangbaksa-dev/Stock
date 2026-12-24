@@ -1,0 +1,229 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import {choseong,normalize,readUniverse,searchStocks,startStocks,watchKey,watchStore} from '../public/stocks.js';
+import {demoInput,storageKey} from '../public/site-data.js';
+
+const day='2026-12-24';
+const kinds=['보통주','우선주','스팩','리츠·인프라','외국주식·DR','투자회사'];
+const risks=[['거래정지','stop'],['관리종목','stop'],['시장경보','warn']];
+const payload=(over={})=>({version:1,exchangeStatus:'complete',dates:{KOSPI:day,KOSDAQ:day,KONEX:day},kinds,risks,
+  rows:{
+    KOSPI:[['005935','삼성전자우',1],['005930','삼성전자'],['006400','삼성SDI'],['009150','삼성전기'],['005380','현대차'],['035420','NAVER'],['005490','POSCO홀딩스'],
+      ['003670','포스코퓨처엠'],['033780','KT&G'],['088980','맥쿼리인프라',3]],
+    KOSDAQ:[['018260','삼성에스디에스'],['0061P0','영문코드',0,2],['123450','가나정지',0,0],['450050','하나스팩25호',2]],
+    KONEX:[['000440','코넥스기업']],
+  },reference:{status:'source-required',asOf:null,rows:[]},...over});
+const stocks=readUniverse(payload()).stocks;
+const names=query=>searchStocks(stocks,query).map(row=>row.name);
+
+test('초성, 섞어 쓴 초성, 한 글자로 묶인 초성과 풀어 쓴 한글이 같은 종목을 찾는다',()=>{
+  assert.equal(choseong('삼성 전자'),'ㅅㅅㅈㅈ');
+  assert.equal(names('ㅅㅅㅈㅈ')[0],'삼성전자');
+  assert.deepEqual(names('ㅅㅅㅈㅈ'),['삼성전자','삼성전자우']);
+  assert.deepEqual(names('삼성ㅈㄱ'),['삼성전기']);
+  assert.deepEqual(names('ㅎㄷㅊ'),['현대차']);
+  // 윈도우 입력기는 ㄱ 다음 ㄴ 같은 겹받침 조합을 한 글자로 묶는다.
+  assert.equal(normalize('ㅄㄳ'),'ㅂㅅㄱㅅ');
+  assert.equal(names('현대차'.normalize('NFD'))[0],'현대차');
+});
+
+test('대소문자·공백·전각·기호를 무시하고 코드 앞자리 0과 영문 코드를 지킨다',()=>{
+  for(const query of ['삼성sdi','삼성 SDI','ＳＤＩ','삼성에스디아이'])assert.equal(names(query)[0],'삼성SDI',query);
+  for(const query of ['005930','5930','００５９３０','A005930','a005930','KR7005930003'])assert.equal(names(query)[0],'삼성전자',query);
+  assert.equal(searchStocks(stocks,'5930')[0].symbol,'005930');
+  assert.deepEqual(names('0061p0'),['영문코드']);
+  assert.deepEqual(names('kt&g'),['KT&G']);
+});
+
+test('정확히 맞는 것, 앞부분, 포함 순서이고 같은 순위에서는 보통주가 먼저다',()=>{
+  assert.deepEqual(names('삼성전자'),['삼성전자','삼성전자우']);
+  assert.equal(names('00593')[0],'삼성전자');
+  assert.deepEqual(names('전자'),['삼성전자','삼성전자우']);
+  const order=searchStocks(readUniverse(payload({rows:{KOSPI:[['100010','대한가나'],['100020','가나'],['100030','가나다'],['100035','가나우',1]],KOSDAQ:[],KONEX:[]}})).stocks,'가나');
+  assert.deepEqual(order.map(row=>row.name),['가나','가나다','가나우','대한가나']);
+});
+
+test('한글과 영문 표기가 다른 이름을 함께 찾고, 입력 중인 글자에도 결과가 이어진다',()=>{
+  assert.deepEqual(names('네이버'),['NAVER']);
+  assert.deepEqual(names('포스코').sort(),['POSCO홀딩스','포스코퓨처엠'].sort());
+  assert.deepEqual(names('삼성SDS'),['삼성에스디에스']);
+  assert.ok(names('삼서').includes('삼성전자'));
+  assert.deepEqual(names('현댗'),['현대차']);
+  assert.deepEqual(names('없는회사'),[]);
+  assert.equal(names('   ').length,stocks.length);
+});
+
+test('목록은 실제로 온 종류와 위험만 쓰고, 빠진 시장과 깨진 행을 0종목으로 꾸미지 않는다',()=>{
+  const full=readUniverse(payload());
+  assert.equal(full.state,'complete');
+  assert.deepEqual(full.kinds,['보통주','우선주','스팩','리츠·인프라']);
+  assert.deepEqual(full.stocks.find(row=>row.symbol==='123450').risk,{label:'거래정지',level:'stop'});
+  assert.equal(full.stocks.find(row=>row.symbol==='005930').risk,null);
+  const partial=readUniverse(payload({dates:{KOSPI:day},rows:{KOSPI:[['005930','삼성전자'],['5930','짧은 코드'],['005930','중복'],['005380',''],null]}}));
+  assert.equal(partial.state,'partial');
+  assert.equal(partial.listed,1);
+  assert.equal(partial.boards.find(board=>board.market==='KOSDAQ').count,null);
+  assert.throws(()=>readUniverse({error:'x'}));
+  assert.throws(()=>readUniverse(null));
+});
+
+test('관심 종목은 깨진 저장값을 버리고, 저장이 막히면 화면 안에서만 유지한다',()=>{
+  const saved=new Map([[watchKey,'{broken']]);
+  const area={getItem:key=>saved.get(key)??null,setItem:(key,value)=>saved.set(key,value)};
+  const store=watchStore(()=>area);
+  assert.deepEqual(store.read(),[]);
+  assert.equal(store.toggle('005930','삼성전자').on,true);
+  assert.equal(store.toggle('0061P0','영문코드').on,true);
+  assert.deepEqual(watchStore(()=>area).read().map(row=>row.symbol),['0061P0','005930']);
+  assert.equal(store.toggle('005930','삼성전자').on,false);
+  assert.deepEqual(JSON.parse(saved.get(watchKey)).items,[{symbol:'0061P0',name:'영문코드'}]);
+  saved.set(watchKey,JSON.stringify({items:[{symbol:'<b>'},{symbol:'005930'},{symbol:'005930',name:'중복'}]}));
+  assert.deepEqual(store.read(),[{symbol:'005930',name:'005930'}]);
+  const blocked=watchStore(()=>{throw Error('SecurityError');});
+  assert.equal(blocked.toggle('005930','삼성전자').on,true);
+  assert.equal(blocked.isBlocked(),true);
+  assert.equal(blocked.read().length,1);
+});
+
+// ── 가짜 DOM ────────────────────────────────────────────────
+function page({href='https://desk.test/stocks.html',session={},local=new Map(),blocked=false,online=true}={}){
+  const makeNode=tag=>{
+    const handlers={};
+    return {tag,children:[],dataset:{},attributes:{},value:'',hidden:false,textContent:'',focused:0,
+      append(...xs){this.children.push(...xs);},replaceChildren(...xs){this.children=xs;},
+      setAttribute(name,value){this.attributes[name]=value;},
+      addEventListener(name,fn){(handlers[name]??=[]).push(fn);},
+      fire(name,event={}){for(const fn of handlers[name]??[])fn({preventDefault(){},...event});},
+      focus(){this.focused++;},blur(){}};
+  };
+  const nodes=new Map();
+  const doc={createElement:makeNode,getElementById:id=>{if(!nodes.has(id))nodes.set(id,makeNode(id));return nodes.get(id);}};
+  const timers=new Map(),handlers={};let nextTimer=1;
+  const area=map=>({getItem:key=>map.get(key)??null,setItem:(key,value)=>map.set(key,String(value)),removeItem:key=>map.delete(key)});
+  const win={
+    location:{href},navigator:{onLine:online},matchMedia:()=>({matches:false}),
+    history:{replaceState:(_state,_title,url)=>{win.location.href=String(url);}},
+    setTimeout:(fn,ms)=>{timers.set(nextTimer,{fn,ms});return nextTimer++;},clearTimeout:id=>timers.delete(id),
+    addEventListener:(name,fn)=>{handlers[name]=fn;},
+    sessionStorage:area(new Map(Object.entries(session))),
+  };
+  Object.defineProperty(win,'localStorage',{get(){if(blocked)throw Error('SecurityError');return area(local);}});
+  const get=id=>doc.getElementById(id);
+  return {doc,win,get,local,emit:(name,event={})=>handlers[name]?.(event),
+    flush(){for(const [id,{fn}] of [...timers]){timers.delete(id);fn();}},
+    rows:()=>get('s-list').children.map(row=>row.children[0].children[0].textContent),
+    chip:label=>get('s-filters').children.find(button=>button.children[0]===label),
+    parts:(row,cls)=>row.children.find(child=>child.className===cls)};
+}
+const reply=(body,status=200)=>async()=>Response.json(body,{status});
+
+test('검색어를 주소에 남기고, 한글 조합 중에는 결과만 바꾸고 주소는 그대로 둔다',async()=>{
+  const p=page();
+  await startStocks(p.doc,p.win,reply(payload()));
+  assert.equal(p.get('s-count').textContent,'15종목');
+  p.get('s-q').value='삼서';p.get('s-q').fire('input',{isComposing:true});p.flush();
+  assert.ok(p.rows().includes('삼성전자'));
+  assert.equal(p.win.location.href,'https://desk.test/stocks.html');
+  p.get('s-q').value='삼성전자';p.get('s-q').fire('compositionend');p.flush();
+  assert.equal(new URL(p.win.location.href).searchParams.get('q'),'삼성전자');
+  assert.equal(p.get('s-count').textContent,'검색 결과 2종목');
+  p.get('s-clear').fire('click');
+  assert.equal(p.win.location.href,'https://desk.test/stocks.html');
+  assert.equal(p.rows().length,15);
+});
+
+test('주소의 검색어와 종류로 바로 열리고, 없는 종류는 전체로 돌아온다',async()=>{
+  const p=page({href:'https://desk.test/stocks.html?q=%E3%85%85%E3%85%85%E3%85%88%E3%85%88&show=%EC%9A%B0%EC%84%A0%EC%A3%BC'});
+  await startStocks(p.doc,p.win,reply(payload()));
+  assert.equal(p.get('s-q').value,'ㅅㅅㅈㅈ');
+  assert.deepEqual(p.rows(),['삼성전자우']);
+  assert.equal(p.chip('우선주').attributes['aria-pressed'],'true');
+  p.chip('전체').fire('click');
+  assert.deepEqual(p.rows(),['삼성전자','삼성전자우']);
+  const other=page({href:'https://desk.test/stocks.html?show=nope'});
+  await startStocks(other.doc,other.win,reply(payload()));
+  assert.equal(other.chip('전체').attributes['aria-pressed'],'true');
+  assert.equal(other.rows().length,15);
+});
+
+test('처음에는 40종목만 그리고 더 보기는 이어 붙이며 새로 나온 첫 줄로 초점을 옮긴다',async()=>{
+  const p=page(),many=Array.from({length:95},(_,i)=>[String(100000+i*10),'종목'+i]);
+  await startStocks(p.doc,p.win,reply(payload({rows:{KOSPI:many,KOSDAQ:[['200000','하나']],KONEX:[['300000','둘']]}})));
+  assert.equal(p.rows().length,40);
+  assert.equal(p.get('s-count').textContent,'97종목 중 40종목 표시');
+  const first=p.get('s-list').children[0];
+  p.get('s-more').fire('click');
+  assert.equal(p.rows().length,80);
+  assert.equal(p.get('s-list').children[0],first);
+  assert.equal(p.get('s-list').children[40].focused,1);
+  p.get('s-more').fire('click');
+  assert.equal(p.rows().length,97);
+  assert.equal(p.get('s-more').hidden,true);
+});
+
+test('별표는 다시 열어도 남고, 저장이 막힌 브라우저에서도 검색과 별표가 동작한다고 솔직히 알린다',async()=>{
+  const local=new Map(),p=page({local});
+  await startStocks(p.doc,p.win,reply(payload()));
+  const row=p.get('s-list').children.find(item=>item.dataset.symbol==='005380');
+  p.parts(row,'s-star').fire('click');
+  assert.equal(p.parts(row,'s-star').attributes['aria-pressed'],'true');
+  assert.equal(p.chip('관심').children[1].textContent,'1');
+  const again=page({local});
+  await startStocks(again.doc,again.win,reply(payload()));
+  assert.equal(again.rows()[0],'현대차');
+  again.chip('관심').fire('click');
+  assert.deepEqual(again.rows(),['현대차']);
+  const blocked=page({blocked:true});
+  await startStocks(blocked.doc,blocked.win,reply(payload()));
+  assert.equal(blocked.rows().length,15);
+  blocked.parts(blocked.get('s-list').children[0],'s-star').fire('click');
+  assert.equal(blocked.chip('관심').children[1].textContent,'1');
+  assert.match(blocked.get('s-watch-note').textContent,/저장을 막아서/);
+});
+
+test('내 결과 파일의 종목만 보유와 상세항목 링크가 붙고, 예시 데이터는 보유로 보이지 않는다',async()=>{
+  const demo=page();
+  await startStocks(demo.doc,demo.win,reply(payload()));
+  assert.equal(demo.chip('보유'),undefined);
+  assert.ok(demo.get('s-list').children.every(row=>!demo.parts(row,'s-link')));
+  const p=page({session:{[storageKey]:JSON.stringify(demoInput())}});
+  await startStocks(p.doc,p.win,reply(payload()));
+  const row=p.get('s-list').children.find(item=>item.dataset.symbol==='005930');
+  assert.equal(p.parts(row,'s-link').href,'/detail.html?code=005930');
+  assert.deepEqual(p.parts(row,'s-tags').children.map(tag=>tag.textContent),['보유']);
+  assert.ok(p.chip('보유'));
+});
+
+test('실패, 오프라인, 일부 시장 누락을 구분해 알리고 다시 시도하면 회복한다',async()=>{
+  const p=page({online:false});let calls=0;
+  const get=async()=>{calls++;if(calls===1)throw TypeError('offline');
+    return Response.json(calls===2?payload({dates:{KOSPI:day,KONEX:day},rows:{KOSPI:[['005930','삼성전자']],KONEX:[['000440','코넥스기업']]}}):payload());};
+  await startStocks(p.doc,p.win,get);
+  assert.match(p.get('s-state-text').textContent,/연결이 끊겨/);
+  assert.equal(p.get('s-count').textContent,'목록이 없어 검색할 수 없어요.');
+  assert.equal(p.get('s-state').hidden,false);
+  p.win.navigator.onLine=true;p.emit('online');
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(calls,2);
+  assert.match(p.get('s-state-text').textContent,/^코스닥 목록을 받지 못했어요/);
+  p.get('s-q').value='하나스팩';p.get('s-q').fire('input');p.flush();
+  assert.match(p.get('s-hint').textContent,/받지 못한 시장/);
+  p.get('s-retry').fire('click');
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(p.get('s-state').hidden,true);
+  assert.deepEqual(p.rows(),['하나스팩25호']);
+});
+
+test('화면 파일은 같은 메뉴를 쓰고 외부 주소와 인라인 스크립트가 없다',async()=>{
+  const html=await readFile(new URL('../public/stocks.html',import.meta.url),'utf8');
+  const menu=html.match(/<nav class="site-nav"[^>]*>(.*?)<\/nav>/s)[1];
+  assert.deepEqual([...menu.matchAll(/href="([^"]+)"/g)].map(match=>match[1]),['/','/detail.html','/stocks.html','/upgrade.html']);
+  assert.match(menu,/href="\/stocks\.html" aria-current="page"/);
+  assert.doesNotMatch(html,/(?:src|href)="https?:/);
+  assert.doesNotMatch(html,/<script(?![^>]*\bsrc=)[^>]*>/);
+  const script=await readFile(new URL('../public/stocks.js',import.meta.url),'utf8');
+  assert.doesNotMatch(script,/innerHTML|insertAdjacentHTML/);
+  const ids=[...script.matchAll(/\$\('([^']+)'\)/g)].map(match=>match[1]);
+  for(const id of new Set(ids))assert.ok(html.includes(`id="${id}"`),id);
+});

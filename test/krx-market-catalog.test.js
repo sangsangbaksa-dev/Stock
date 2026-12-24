@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {readKotcCatalog,buildSearchUniverse} from '../lib/krx-market-catalog.js';
+import {readFile} from 'node:fs/promises';
+import {readKotcCatalog,buildSearchUniverse,compactUniverse} from '../lib/krx-market-catalog.js';
 import {selectCoverage} from '../lib/krx-universe.js';
 import {createUniverseHandler} from '../api/universe.js';
 import {findStocks,indexStocks,startUniverse} from '../public/universe.js';
@@ -156,4 +157,53 @@ test('partial source results stay searchable without promising complete domestic
   search.value='004570';search.handlers.input();
   assert.equal(get('stock-count').textContent,'검색 결과 1종목');
   assert.match(get('stock-matches').children[0].children.join(''),/기업/);
+});
+
+test('compact search response carries kinds and known risk labels while the default response stays unchanged',async()=>{
+  const row=(market,symbol,name,over={})=>({market,symbol,name,basePrice:1,previousVolume:1,blocked:null,group:'ST',entryBlock:null,...over});
+  const listings=[
+    row('KOSPI','005930','삼성전자'),row('KOSPI','005935','삼성전자우'),row('KOSPI','00088K','한화3우B'),
+    row('KOSPI','088980','맥쿼리인프라',{group:'IF',entryBlock:'직접 주권 대상 아님'}),
+    row('KOSDAQ','900110','해외기업',{group:'FS',blocked:'관리종목',entryBlock:'관리종목'}),
+    row('KOSDAQ','450050','하나스팩25호',{blocked:'저유동성',entryBlock:'저유동성'}),
+    row('KOSDAQ','450060','합병준비',{entryBlock:'기업인수목적회사'}),
+    row('KONEX','0061P0','경보기업',{group:'KN',entryBlock:'시장경보 지정'}),
+  ];
+  const call=async(query,data)=>{
+    const saved={};
+    await createUniverseHandler({load:async()=>data,readCatalog:()=>source(),clock})({method:'GET',query},{
+      setHeader(key,value){saved[key]=value;},status(code){saved.code=code;return this;},json(value){saved.body=value;}});
+    return saved;
+  };
+  const full={dates:exchange.dates,listings};
+  const compact=await call({format:'compact'},full),{kinds,risks,rows,reference}=compact.body;
+  assert.match(compact['Cache-Control'],/s-maxage/);
+  const shown=Object.values(rows).flat().map(([symbol,,kind=0,risk])=>[symbol,kinds[kind],risks[risk]?.[0]??null]);
+  assert.deepEqual(shown,[['005930','보통주',null],['005935','우선주',null],['00088K','우선주',null],['088980','리츠·인프라',null],
+    ['900110','외국주식·DR','관리종목'],['450050','스팩','저유동성'],['450060','스팩',null],['0061P0','보통주','시장경보']]);
+  assert.deepEqual(rows.KOSPI[0],['005930','삼성전자']);
+  assert.deepEqual(reference.rows,[['A00006','참고기업']]);
+  const plain=await call(undefined,full);
+  assert.deepEqual(plain.body,buildSearchUniverse(full,source(),clock()));
+  assert.deepEqual(plain.body.listings[1],{market:'KOSPI',symbol:'005935',name:'삼성전자우'});
+
+  const partial=await call({format:'compact'},{dates:{KOSDAQ:day},listings:listings.filter(item=>item.market==='KOSDAQ')});
+  assert.equal(partial['Cache-Control'],'no-store');
+  assert.equal(partial.body.exchangeStatus,'partial');
+  assert.deepEqual(Object.keys(partial.body.rows),['KOSDAQ']);
+  const none=await call({format:'compact'},null);
+  assert.deepEqual(none.body.rows,{});
+});
+
+test('every status the master reader can report has a search label or is a product type, so none disappears silently',async()=>{
+  const code=await readFile(new URL('../lib/krx-universe.js',import.meta.url),'utf8');
+  const reader=code.slice(code.indexOf("const blocked=status[0]"),code.indexOf('const listing={market'));
+  const reported=[...reader.matchAll(/'([^']*[가-힣][^']*)'/g)].map(match=>match[1]);
+  assert.ok(reported.length>=13);
+  const productTypes=new Set(['직접 주권 대상 아님','상장지수상품 제외','기업인수목적회사']);
+  for(const reason of reported){
+    const data=buildSearchUniverse({dates:exchange.dates,listings:[]},undefined,clock());
+    const [[,,,risk]]=compactUniverse(data,[{market:'KOSPI',symbol:'005930',name:'기업',group:'ST',blocked:null,entryBlock:reason}]).rows.KOSPI;
+    assert.equal(risk===undefined,productTypes.has(reason),reason);
+  }
 });

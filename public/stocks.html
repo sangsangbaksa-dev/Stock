@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#efede9">
+<meta name="color-scheme" content="light">
+<meta name="description" content="Market Desk 종목 검색. 국내 상장 주식을 이름, 초성, 종목코드로 찾고 관심 종목을 이 기기에 표시합니다.">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<title>종목 검색 · Market Desk</title>
+<link rel="stylesheet" href="/site.css">
+<link rel="stylesheet" href="/home.css">
+<link rel="stylesheet" href="/stocks.css">
+<script type="module" src="/stocks.js"></script>
+</head>
+<body class="site-page">
+<a class="h-skip" href="#site-main">본문으로 건너뛰기</a>
+<header class="site-head">
+  <a class="site-brand" href="/"><span class="site-orb" aria-hidden="true"></span>MARKET DESK</a>
+  <nav class="site-nav" aria-label="사이트 메뉴">
+    <a href="/">대시보드</a>
+    <a href="/detail.html">상세항목</a>
+    <a href="/stocks.html" aria-current="page">종목 검색</a>
+    <a href="/upgrade.html">엔진</a>
+  </nav>
+</header>
+<main id="site-main" class="s-main" tabindex="-1">
+  <section class="h-card" aria-labelledby="s-title">
+    <header class="h-card-head"><div><h1 id="s-title">종목 검색</h1><p>국내 상장 주식을 이름, 초성(ㅅㅅㅈㅈ), 종목코드로 찾아요. 시세는 보여 주지 않아요.</p></div></header>
+    <form class="s-form" id="s-form" role="search">
+      <label for="s-q">종목명 또는 코드</label>
+      <div class="s-field">
+        <input id="s-q" name="q" type="search" maxlength="40" placeholder="삼성전자, ㅅㅅㅈㅈ, 005930" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="search">
+        <button class="s-clear" id="s-clear" type="button" hidden>지우기</button>
+      </div>
+    </form>
+    <div class="s-filters" id="s-filters" role="group" aria-label="보여 줄 종목"></div>
+    <p class="s-count" id="s-count" role="status">종목 목록을 불러오는 중이에요.</p>
+    <div class="s-state" id="s-state" role="alert" hidden><p id="s-state-text"></p><button class="site-btn" id="s-retry" type="button">다시 시도</button></div>
+    <p class="s-hint" id="s-hint" hidden></p>
+    <ul class="s-list" id="s-list" aria-labelledby="s-title"></ul>
+    <button class="s-more" id="s-more" type="button" hidden>더 보기</button>
+  </section>
+  <section class="h-card" aria-labelledby="s-info-title">
+    <header class="h-card-head"><div><h2 id="s-info-title">목록 정보</h2><p>한국투자증권이 공개한 종목 목록을 그대로 써요.</p></div></header>
+    <dl class="s-info" id="s-info"></dl>
+    <ul class="s-notes">
+      <li>거래정지·관리종목 같은 표시는 목록 기준일의 상태이고, 여러 개면 앞선 것 하나만 나와요. 표시가 없다고 안전하다는 뜻은 아니에요. 리츠·외국주식·스팩은 일부 경보를 확인하지 못해요.</li>
+      <li id="s-watch-note">관심 종목은 이 기기의 이 브라우저에만 저장돼요. 서버로 보내지 않아요.</li>
+      <li>보유 표시는 대시보드에서 결과 파일을 불러온 탭에서만 나와요.</li>
+    </ul>
+    <noscript><p class="s-hint">종목 검색에는 자바스크립트가 필요해요.</p></noscript>
+  </section>
+</main>
+<footer class="site-foot">
+  <span>원화 모의 운용 · 실제 주문을 내지 않습니다</span>
+  <span>관심 종목은 이 기기에만 보관하고 서버로 보내지 않습니다</span>
+  <span class="site-foot-sep"></span>
+  <a href="/?view=overview">이전 운영 화면</a>
+  <a href="/?view=account">계정·패스키</a>
+</footer>
+</body>
+</html>
