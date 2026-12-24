@@ -66,7 +66,7 @@ npm test
 
 ## Claude Desktop 결과 불러오기
 
-대시보드의 **Claude 결과 불러오기**에서 버전 1 JSON을 선택하면 결과를 브라우저에 저장합니다. 루트 키는 `version`, `state`, `checkedAt`, `rows`이며, 선택 키는 `nextAt`, `lastSuccessAt`, `lastChange`, `usage`, `comparison`입니다. 구조와 안전 규칙은 Claude Desktop 운영 지침의 결과 내보내기 절을 참고하세요.
+이전 운영 화면의 [최근 판단](https://stock-market-desk-phi.vercel.app/?view=latest-decision)에서 **터미널 기록 불러오기**로 버전 1 JSON을 선택하면 그 탭에만 표시합니다. 루트 키는 `version`, `state`, `checkedAt`, `rows`이며, 선택 키는 `nextAt`, `lastSuccessAt`, `lastChange`, `usage`, `comparison`입니다. 구조와 안전 규칙은 Claude Desktop 운영 지침의 결과 내보내기 절을 참고하세요.
 
 전략 비교는 같은 10종목, 최초 체결일, 초기 $10,000, 동일 원가에서 시작합니다. 10종목을 각각 8%로 시작해 동일비중 보유 전략은 초기 보유량을 유지합니다. 두 AI 전략은 직접 기록한 독립 판정 이후 첫 공통 시가에서만 목표 비중으로 조정합니다. 수수료 0.10%, 불리한 슬리피지 0.05%를 동일하게 적용합니다. 업로드하지 않은 데이터와 사용량은 표시하지 않습니다.
 

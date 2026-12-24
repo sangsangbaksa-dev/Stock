@@ -67,4 +67,4 @@ node scripts/desktop-check.mjs --claim-daily sentiment 점검.json
 node scripts/desktop-check.mjs --validate result.json .market-desk/YYYY-MM-DD/HHMMZ.json
 ```
 
-검증 후 대시보드의 **Claude 결과 불러오기**에서 결과 JSON을 선택한다. 결과에는 모의 운용만 기록한다.
+검증 후 이전 운영 화면의 [최근 판단](https://stock-market-desk-phi.vercel.app/?view=latest-decision)에서 **터미널 기록 불러오기**로 결과 JSON을 선택한다. 결과에는 모의 운용만 기록한다.
