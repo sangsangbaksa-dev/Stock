@@ -102,7 +102,14 @@ test('a refused token is not hammered and an expired token is renewed once',asyn
     o.headers.authorization==='Bearer token-1'?new Response(JSON.stringify({rt_cd:'1',msg_cd:'EGW00123'}),{status:500}):usual(u)});
   assert.equal((await old.market()).state,'ok');assert.equal(issued,2);
   const loop=rig({answer:u=>u.pathname==='/oauth2/tokenP'?auth('t'+Math.random()):new Response(JSON.stringify({rt_cd:'1',msg_cd:'EGW00123'}),{status:500})});
-  assert.equal((await loop.market()).reason,'auth');assert.ok(loop.calls.length<=4);
+  assert.equal((await loop.market()).reason,'auth');
+  for(let i=0;i<9;i++){loop.tick(61_000);await loop.market();}
+  assert.equal(loop.calls.filter(c=>c.url.pathname==='/oauth2/tokenP').length,2,'새 토큰도 거절되면 10분 동안 발급하지 않는다');
+  const slow=rig({answer:()=>{throw Object.assign(Error('x'),{name:'TimeoutError'});}});
+  await slow.market();await slow.market();
+  assert.equal(slow.calls.length,1);assert.deepEqual(slow.logs,['kis-market network TIMEOUT']);
+  const minuteLimit=rig({answer:()=>new Response(JSON.stringify({error_code:'EGW00133'}),{status:403})});
+  assert.equal((await minuteLimit.market()).reason,'limit');assert.equal((await minuteLimit.market()).reason,'limit');assert.equal(minuteLimit.calls.length,1);
 });
 test('the call limit stops the rest of the round and keeps what already arrived',async()=>{
   let n=0;
@@ -126,9 +133,11 @@ test('the saved token is encrypted, shared between servers and useless after the
   assert.equal(openToken(value,config).value,'test-token');
   for(const other of [{...config,appSecret:'other'},{...config,appKey:'other'},{...config,mode:'paper'}])assert.equal(openToken(value,other),null);
   assert.equal(openToken({...sealToken({value:'x',expiresAt:1},config),tag:'AAAA'},config),null);
-  // 저장소가 고장 나도 시세는 나온다.
+  // 저장소를 못 읽으면 발급하지 않고 멈추고, 쓰기만 실패하면 이번 값은 보여 준다.
   const broken=rig({answer:usual,store:{read:async()=>{throw Error('blob');},write:async()=>{throw Error('blob');}}});
-  assert.equal((await broken.market()).state,'ok');
+  assert.equal((await broken.market()).state,'error');assert.equal(broken.calls.length,0);assert.deepEqual(broken.logs,['kis-market store READFAIL']);
+  const readonly=rig({answer:usual,store:{read:async()=>null,write:async()=>{throw Error('blob');}}});
+  assert.equal((await readonly.market()).state,'ok');assert.deepEqual(readonly.logs,['kis-market store WRITEFAIL']);
 });
 test('values with a wrong sign, zero price or broken arithmetic are not shown',()=>{
   const pair=['0001','코스피'];
@@ -148,6 +157,9 @@ test('sessions follow the Korean calendar and cached values never cross the open
   assert.equal((await r.market()).session,'open');
   r.tick(3000);
   const after=await r.market();
+  const edge=rig({answer:usual,start:at('2026-12-24T08:59:59.900')});
+  const opened=await edge.market({chart:'005930'});
+  assert.equal(opened.session,krxSession(Date.parse(opened.fetchedAt)));
   assert.equal(after.session,'after');assert.ok(Date.parse(after.fetchedAt)>=at('2026-12-24T15:30:00'));
 });
 test('the route takes only clean lists and lets the edge keep an answer briefly',async()=>{

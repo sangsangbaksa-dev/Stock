@@ -53,7 +53,7 @@ export function startShell(doc,win,render,{claim=null,clock=Date.now}={}){
     if(keep){keep.hidden=source==='demo'||!storage.canKeep;keepInput.checked=place==='device';}
     if(foot)foot.textContent=place&&footText[place]?footText[place]+(foot.dataset.also?' · '+foot.dataset.also:''):footDefault;
     let text,tone='info';
-    if(source==='demo'){text='지금 보이는 숫자는 화면 확인용 예시예요. 실제 시세나 계좌가 아닙니다. 터미널에서 만든 결과 파일(market-desk-result.json)을 불러오면 내 모의 운용 기록으로 바뀝니다.';tone='demo';}
+    if(source==='demo'){text='지금 보이는 계좌와 종목 숫자는 화면 확인용 예시예요. 실제 계좌가 아닙니다. 터미널에서 만든 결과 파일(market-desk-result.json)을 불러오면 내 모의 운용 기록으로 바뀝니다.';tone='demo';}
     else{
       const lines=[];
       if(view.capital===null){lines.push('이 결과 파일에는 모의 계좌 기록이 없어 평가액과 수익이 비어 있어요.');tone='error';}

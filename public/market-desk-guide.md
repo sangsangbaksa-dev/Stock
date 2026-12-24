@@ -10,7 +10,7 @@
 |---|---|
 | [대시보드](https://stock-market-desk-phi.vercel.app/) | 총 환산 수익, 보유 종목, 한도와 위험, 단순 보유와의 차이. **결과 파일 불러오기**로 내 모의 기록을 연다. |
 | [상세항목](https://stock-market-desk-phi.vercel.app/detail.html) | 종목별 30분봉 그래프, 평단, 체결, 비용 내역 |
-| [종목 검색](https://stock-market-desk-phi.vercel.app/stocks.html) | 국내 상장 주식을 이름·초성·코드로 찾기. 시세는 보여 주지 않는다. |
+| [종목 검색](https://stock-market-desk-phi.vercel.app/stocks.html) | 국내 상장 주식을 이름·초성·코드로 찾기. 한국투자증권이 연결되면 조회한 시각의 현재가도 보인다. |
 | [엔진](https://stock-market-desk-phi.vercel.app/upgrade.html) | 확대를 막는 장치, 종목별 판단, 검토 흐름, 판단 기억. `kr:agent-review` 계획, `kr:audit` 결과, 관측 기록을 연다. |
 | [이전 운영 화면](/?view=overview) | 운용 명령, 계정, 운영 상태, 에이전트 연결도, 최근 판단 |
 
