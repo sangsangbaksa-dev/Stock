@@ -13,7 +13,9 @@ const finite=x=>typeof x==='number'&&Number.isFinite(x);
 const mean=a=>a.length?a.reduce((s,x)=>s+x,0)/a.length:null;
 function sd(a){
   if(a.length<2)return null;
-  const m=mean(a);return Math.sqrt(a.reduce((s,x)=>s+(x-m)**2,0)/(a.length-1));
+  const m=mean(a),s=Math.sqrt(a.reduce((s,x)=>s+(x-m)**2,0)/(a.length-1));
+  // Identical values leave only rounding dust; dividing by it would print a huge ratio.
+  return s<=1e-12*Math.abs(m)?0:s;
 }
 function moments(a){
   const n=a.length;if(n<3)return {skew:null,kurtosis:null};

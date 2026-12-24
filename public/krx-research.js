@@ -250,7 +250,7 @@ function annualSharpe(initial,marks,key){
   }
   const average=mean(returns);
   const variance=returns.reduce((sum,value)=>sum+(value-average)**2,0)/(returns.length-1);
-  return variance>0?average/Math.sqrt(variance)*Math.sqrt(252):null;
+  return variance>(1e-12*average)**2?average/Math.sqrt(variance)*Math.sqrt(252):null;
 }
 
 export function compareKrxResearch(input,{asOf=Date.now(),targetBps=800}={}) {

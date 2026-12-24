@@ -254,11 +254,26 @@ test('factor p-values use the number of confirmation snapshots, not a large-samp
   const r=krxFactorCheck({...makeKrxResearchDemo(),cutoff:63});
   let checked=0;
   for(const row of Object.values(r.factors))for(const e of Object.values(row)){
-    const {tStat,observed}=e.confirmation;
+    const {tStat,observed,effective}=e.confirmation;
+    assert.ok(effective<=observed); // 겹치는 보유 기간은 독립 회차로 세지 않는다
     if(tStat===null){assert.equal(e.pValue,null);continue;}
-    near(e.pValue,2*(1-studentTCdf(Math.abs(tStat),observed-1)),1e-9);
+    near(e.pValue,effective>1?2*(1-studentTCdf(Math.abs(tStat),effective-1)):1,1e-9);
     if(tStat)assert.ok(e.pValue>2*(1-normalCdf(Math.abs(tStat))));
     checked++;
   }
   assert.ok(checked>0);
+});
+
+test('identical daily returns have no measurable Sharpe instead of an astronomically large one',()=>{
+  for(const r of [0.001,0.0003,-0.002]){
+    const rs=Array(75).fill(r),sheet=tearSheet({returns:rs.map((x,i)=>({date:'d'+i,r:x})),gaps:0,sessions:75});
+    assert.equal(sheet.sharpe,null);
+    assert.equal(probabilisticSharpe(rs),null);
+    assert.equal(deflatedSharpe(rs),null);
+  }
+});
+
+test('a top-minus-bottom spread pays a round trip on both legs',()=>{
+  const r=krxFactorCheck({...makeKrxResearchDemo(),cutoff:63}),e=r.factors.momentum63[1];
+  near(e.netSpreadAfterCosts,e.confirmation.spreadMean-2*r.roundTripBps/10000,1e-12);
 });
