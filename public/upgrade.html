@@ -40,33 +40,37 @@
       <p class="up-eyebrow">이번 회차 엔진</p>
       <h1 class="up-route" id="up-route">—</h1>
       <p class="up-reason" id="up-reason"></p>
+      <div id="up-reason-cmd"></div>
+      <p class="up-warn" id="up-warn" hidden></p>
       <p class="up-meta" id="up-meta"></p>
     </div>
     <div class="up-verdict" id="up-verdict" data-state="unknown">
       <p class="up-eyebrow">신규 편입·확대</p>
       <p class="up-verdict-head" id="up-verdict-head">—</p>
       <p class="up-verdict-detail" id="up-verdict-detail"></p>
+      <p class="up-verdict-count" id="up-verdict-count"></p>
+      <ul class="up-blocks" id="up-verdict-blocks" hidden></ul>
     </div>
   </section>
 
   <section class="up-card" aria-labelledby="up-gates-title">
-    <header class="up-card-head"><div><h2 id="up-gates-title">확대를 막는 장치</h2><p>하나라도 걸리면 새로 사거나 늘리지 않고 축소·유지만 봅니다. 확인 못 한 항목은 통과로 치지 않아요.</p></div></header>
+    <header class="up-card-head"><div><h2 id="up-gates-title">확대를 막는 장치</h2><p>앞의 두 장치는 계좌 전체, 뒤의 두 장치는 걸린 종목만 막아요. 막히면 새로 사거나 늘리지 않고 축소·유지만 봐요. 확인 못 한 항목은 통과로 치지 않아요.</p></div></header>
     <ul class="up-gates" id="up-gates"></ul>
   </section>
 
   <section class="up-card" aria-labelledby="up-board-title">
-    <header class="up-card-head"><div><h2 id="up-board-title">종목별 판단 <b id="up-board-count">0</b></h2><p>결과 파일의 경로·사유와 검토 계획의 범위를 종목별로 합쳤어요. 검토 후보가 위에 옵니다.</p></div></header>
+    <header class="up-card-head"><div><h2 id="up-board-title">종목별 판단 <b id="up-board-count">0</b></h2><p>결론은 검토 계획의 범위, 공시 근거, 막는 장치를 모두 합친 한 줄이에요. ‘확대 검토 가능’은 토론을 열 수 있다는 뜻이고 승인이 아니에요. 검토 후보가 위에 와요.</p></div></header>
     <div class="up-table-wrap">
-      <table class="up-table up-board-table">
-        <thead><tr><th scope="col">종목</th><th scope="col">엔진 경로</th><th scope="col">검토 범위</th><th scope="col">급변 5일</th><th scope="col">다음 할 일</th><th scope="col" class="c-why">사유 · 뒤집는 조건</th></tr></thead>
-        <tbody id="up-board"></tbody>
+      <table class="up-table up-board-table" role="table" aria-labelledby="up-board-title">
+        <thead role="rowgroup"><tr role="row"><th scope="col" role="columnheader">종목</th><th scope="col" role="columnheader">이번 결론</th><th scope="col" role="columnheader">다음 할 일</th><th scope="col" role="columnheader">종목 차단 · 풀리는 때</th><th scope="col" role="columnheader" class="c-why">엔진 경로 · 사유</th></tr></thead>
+        <tbody id="up-board" role="rowgroup"></tbody>
       </table>
     </div>
   </section>
 
-  <div class="up-split">
+  <div class="up-split" id="up-split" data-memory="empty">
     <section class="up-card" aria-labelledby="up-perf-title">
-      <header class="up-card-head"><div><h2 id="up-perf-title">비용 뺀 성적</h2><p>AI 판단을 반영한 계좌와 처음 비중을 그대로 둔 계좌를 같은 비용으로 비교해요.</p></div></header>
+      <header class="up-card-head"><div><h2 id="up-perf-title">비용 뺀 성적 <span class="up-example" id="up-perf-tag" hidden></span></h2><p>AI 판단을 반영한 계좌와 처음 비중을 그대로 둔 계좌를 같은 비용으로 비교해요.</p></div></header>
       <dl class="up-perf">
         <div><dt>AI 계좌</dt><dd id="p-ai">—</dd><small id="p-ai-sub">—</small></div>
         <div><dt>단순 보유</dt><dd id="p-base">—</dd><small id="p-base-sub">—</small></div>
@@ -78,7 +82,7 @@
     </section>
 
     <section class="up-card" id="memory" aria-labelledby="mem-title">
-      <header class="up-card-head up-card-head-row"><div><h2 id="mem-title">판단 기억</h2><p>지난 판단을 평가 기간이 끝난 뒤 비용 빼고 채점한 기록이에요. 3건 연속 손실이면 안전 모드로 확대를 닫아요.</p></div>
+      <header class="up-card-head up-card-head-row"><div><h2 id="mem-title">판단 기억</h2><p>지난 판단을 평가 기간이 끝난 뒤 비용 빼고 채점한 기록이에요.</p></div>
         <div class="up-card-tools"><span class="site-chip" id="mem-chip" data-source="none">감사 파일 없음</span><button class="site-btn is-ghost" id="mem-demo" type="button">예시 보기</button><button class="site-btn is-ghost" id="mem-forget" type="button" hidden>지우기</button></div></header>
       <div class="up-card-body" id="mem-out"></div>
     </section>
@@ -96,7 +100,7 @@
   </section>
 
   <section class="up-card" id="preflight" aria-labelledby="pf-title">
-    <header class="up-card-head up-card-head-row"><div><h2 id="pf-title">출고 전 점검</h2><p>결과 파일을 대시보드에 올리기 전에 운용 규칙과 같은 검산 함수로 먼저 봐요. 주문·계좌·키처럼 모의 결과에 있으면 안 되는 필드는 여기서 막아요. 이 표시가 kr:validate를 대신하진 않아요.</p></div>
+    <header class="up-card-head up-card-head-row"><div><h2 id="pf-title">출고 전 점검</h2><p>결과 파일을 대시보드에 올리기 전에 운용 규칙과 같은 검산 함수로 먼저 봐요. 주문·계좌·키처럼 모의 결과에 있으면 안 되는 필드는 여기서 막아요. 터미널 검산을 대신하진 않아요.</p></div>
       <div class="up-card-tools"><button class="site-btn is-ghost" type="button" data-pf-demo="pass">통과 예시</button><button class="site-btn is-ghost" type="button" data-pf-demo="fail">막히는 예시</button></div></header>
     <div class="up-card-body" id="pf-out"></div>
   </section>

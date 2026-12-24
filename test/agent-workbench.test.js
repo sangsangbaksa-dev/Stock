@@ -24,6 +24,7 @@ test('preflight blocks order-like fields and edges that do not clear cost',()=>{
 
 test('preflight rejects stale checks and non-KRX payloads',()=>{
   assert.equal(preflight(demoResult('pass',now),now+31*60000).checks.find(c=>c.name==='점검 신선도').ok,false);
+  assert.match(preflight(demoResult('pass',now),now+31*3600000+5*60000).checks.find(c=>c.name==='점검 신선도').detail,/점검 후 31시간 \d+분/);
   assert.equal(preflight({market:'US',rows:[]},now).ok,false);
   assert.equal(preflight(null,now).ok,false);
 });
@@ -41,7 +42,7 @@ test('strategy spec uses the ledger cost buffer and the edge-lab multiple-testin
   assert.equal(pass.threshold,45);
   assert.equal(pass.tHurdle,3.11);
   assert.equal(specVerdict({...base,edge:'44'}).stage,'cost');
-  assert.equal(specVerdict({...base,edge:''}).stage,'incomplete');
+  assert.deepEqual(specVerdict({...base,edge:''}),{ok:false,stage:'incomplete',problems:['아직 빈 칸: 예상 이점']});
   assert.equal(specVerdict({...base,edge:'60',horizon:'21'}).stage,'incomplete');
   assert.equal(specVerdict({...base,edge:'60',variants:'1'}).tHurdle,1.96);
 });

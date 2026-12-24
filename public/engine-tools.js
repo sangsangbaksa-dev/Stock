@@ -6,6 +6,7 @@ import {readOfficeReplay} from './office-state.js';
 import {demoAudit,demoResult,preflight,specVerdict} from './agent-workbench-core.js';
 import {decisionEdge} from './krx-quant-stats.js';
 import {decisionMemory,threeStrike} from './krx-three-strike.js';
+import {koDay} from './krx-event-guard.js';
 import {el} from './site-shell.js';
 
 export const auditKey='market-desk:engine-audit';
@@ -60,38 +61,59 @@ export function auditStrike(raw){
 }
 
 // ── 화면 조각 ───────────────────────────────────────────────
-const bp=v=>v==null||!Number.isFinite(v)?'—':`${v>0?'+':''}${Number(v).toLocaleString('ko-KR',{maximumFractionDigits:1})}bp`;
+export const bp=v=>v==null||!Number.isFinite(v)?'—':`${v>0?'+':v<0?'−':''}${Math.abs(v).toLocaleString('ko-KR',{maximumFractionDigits:1})}bp`;
 const hm=iso=>new Intl.DateTimeFormat('ko-KR',{timeZone:'Asia/Seoul',hour:'2-digit',minute:'2-digit',hour12:false}).format(new Date(iso));
 const store=(storage,key,raw)=>{try{storage?.setItem(key,JSON.stringify(raw));return true;}catch{return false;}};
 const load=(storage,key)=>{try{const t=storage?.getItem(key);return t?JSON.parse(t):null;}catch{return null;}};
 const drop=(storage,key)=>{try{storage?.removeItem(key);}catch{}};
+
+// 터미널 명령 한 줄과 복사 버튼. 클립보드가 막히면 명령을 선택해 두고 직접 복사하게 한다.
+export function commandRow(cmd,{clipboard=globalThis.navigator?.clipboard,win=globalThis}={}){
+  const row=el('div','up-cmd'),code=el('code',null,cmd),b=el('button','up-copy','복사'),note=el('small','up-cmd-note');
+  b.type='button';b.setAttribute('aria-label','복사: '+cmd);note.setAttribute('role','status');
+  b.addEventListener('click',async()=>{
+    try{await clipboard.writeText(cmd);note.textContent='복사했어요.';}
+    catch{
+      try{win.getSelection().selectAllChildren(code);note.textContent='자동 복사가 막혀 명령을 선택해 뒀어요. 직접 복사해 주세요.';}
+      catch{note.textContent='자동 복사가 막혔어요. 위 명령을 직접 선택해 복사해 주세요.';}
+    }
+  });
+  row.append(code,b,note);
+  return row;
+}
 
 export function renderFlow(doc,{plan,storage}){
   const $=id=>doc.getElementById(id);
   const replay=replaySummary(load(storage,replayKey));
   const cols=flowColumns(plan,replay?.status||null),host=$('up-flow');
   host.replaceChildren();
+  const detail=$('up-flow-detail');
+  const intro=!plan?'검토 계획을 불러오면 이번 회차에 거칠 역할이 표시돼요. 역할을 누르면 맡은 일이 나와요.'
+    :!plan.stages.length?'이번 회차는 모델 검토를 열지 않아요. 모든 역할이 쉬고 로컬 규칙 관찰만 남아요.'
+    :'‘이번에 거침’이라고 적힌 역할만 일해요. 역할을 누르면 맡은 일이 나와요.';
+  const buttons=[];
   for(const c of cols){
-    const col=el('li','up-flow-col');col.append(el('p','up-flow-stage',c.stage));
+    const col=el('li','up-flow-col'),nodes=el('div','up-flow-nodes');
     for(const n of c.nodes){
       const b=el('button','up-flow-node');b.type='button';b.dataset.team=n.team;b.dataset.id=n.id;
       if(n.planned!==null)b.dataset.planned=n.planned?'on':'off';
       if(n.live)b.dataset.live=n.live;
       b.append(el('b',null,n.short),el('small',null,n.live?STATUS_TEXT[n.live]:n.model));
-      b.title=n.label+' · '+n.model;
+      // 거치는지 여부는 색만이 아니라 글자로도 알린다.
+      if(n.planned!==null)b.append(el('small','up-flow-mark',n.planned?'이번에 거침':'안 거침'));
+      b.setAttribute('aria-pressed','false');b.setAttribute('aria-controls','up-flow-detail');
       b.addEventListener('click',()=>{
-        for(const x of host.querySelectorAll('[aria-pressed=true]'))x.setAttribute('aria-pressed','false');
-        b.setAttribute('aria-pressed','true');
-        $('up-flow-detail').textContent=`${n.label} · ${n.model}${n.planned===false?' · 이번 회차엔 안 거침':''} — ${n.task}`;
+        const on=b.getAttribute('aria-pressed')!=='true';
+        for(const x of buttons)x.setAttribute('aria-pressed','false');
+        b.setAttribute('aria-pressed',String(on));
+        detail.textContent=on?`${n.label} · ${n.model}${n.planned===false?' · 이번 회차엔 안 거침':n.planned?' · 이번에 거침':''}. ${n.task}`:intro;
       });
-      b.setAttribute('aria-pressed','false');
-      col.append(b);
+      buttons.push(b);nodes.append(b);
     }
+    col.append(el('p','up-flow-stage',c.stage),nodes);
     host.append(col);
   }
-  $('up-flow-detail').textContent=!plan?'검토 계획을 불러오면 이번 회차에 거칠 역할이 진하게 표시돼요. 역할을 누르면 맡은 일이 나와요.'
-    :!plan.stages.length?'이번 회차는 모델 검토를 열지 않아요. 모든 역할이 쉬고 로컬 규칙 관찰만 남아요.'
-    :'진한 칸이 이번 회차에 거칠 역할이에요. 눌러 보면 맡은 일이 나와요.';
+  detail.textContent=intro;
   const live=$('up-live');live.replaceChildren();
   $('up-live-forget').hidden=!replay;
   if(replay){
@@ -99,25 +121,29 @@ export function renderFlow(doc,{plan,storage}){
     const ol=el('ol','up-live-feed');
     for(const r of replay.recent)ol.append(el('li',null,`${hm(r.at)} ${r.who} ${r.what}`));
     live.append(ol,el('p','up-live-note','올린 파일 기준의 마지막 상태예요. 실시간이 아니고 대화 내용은 없어요.'));
-  }else live.append(el('p','up-live-note','실제로 누가 일했는지는 내 PC에서 npm run kr:office로 연 사장실 관제의 "관측 기록 저장" 파일을 올리면 칸마다 표시돼요. 공개 사이트는 PC 기록을 직접 읽지 않아요.'));
+  }else live.append(el('p','up-live-note','실제로 누가 일했는지는 내 PC의 사장실 관제에서 ‘관측 기록 저장’으로 받은 파일을 올리면 칸마다 표시돼요. 공개 사이트는 PC 기록을 직접 읽지 않아요.'),commandRow('npm run kr:office'));
 }
 
-export function renderMemory(doc,{storage,example=false}){
+export function renderMemory(doc,{storage,example=false,offerExample=true,names=new Map(),auditCommand='npm run --silent kr:audit -- 감사근거.json > 감사.json'}){
   const $=id=>doc.getElementById(id);
   const saved=load(storage,auditKey);
   const audit=isAudit(saved)?saved:example?demoAudit():null;
   const out=$('mem-out');out.replaceChildren();
-  $('mem-forget').hidden=!isAudit(saved);$('mem-demo').hidden=!!audit;
+  $('mem-forget').hidden=!isAudit(saved);$('mem-demo').hidden=!!audit||!offerExample;
   const chip=$('mem-chip');chip.dataset.source=isAudit(saved)?'file':audit?'demo':'none';
-  chip.textContent=isAudit(saved)?'kr:audit 파일':audit?'예시 기록':'감사 파일 없음';
-  if(!audit){out.append(el('p','up-empty-note','터미널에서 npm run kr:audit > 감사.json 으로 만든 파일을 위 버튼으로 불러오면 지난 판단을 비용 뺀 성적으로 줄여 보여 줘요.'));return;}
+  chip.textContent=isAudit(saved)?'감사 파일':audit?'예시 기록':'감사 파일 없음';
+  if(!audit){out.append(el('p','up-empty-note','감사 파일을 만들어 위 ‘파일 불러오기’로 넣으면 지난 판단을 비용 뺀 성적으로 보여 줘요.'),commandRow(auditCommand));return;}
   const strike=threeStrike(audit.rounds),memory=decisionMemory(audit.rounds),edge=decisionEdge(audit.rounds);
   const card=el('div','up-mem-strike');card.dataset.state={safety:'stop',watch:'pause',normal:'ok','no-data':'unknown'}[strike.state];
   const pips=el('span','up-pips');
   for(let i=0;i<strike.limit;i++){const p=el('i');if(i<Math.min(strike.streak,strike.limit))p.className='on';pips.append(p);}
-  pips.setAttribute('aria-label',`연속 손실 ${strike.streak}건 / 기준 ${strike.limit}건`);
-  const head=el('div','up-mem-head');head.append(el('b',null,{safety:'안전 모드',watch:'한 건 남음',normal:'정상','no-data':'채점 전'}[strike.state]),pips);
-  card.append(head,el('p',null,strike.advice));
+  pips.setAttribute('role','img');pips.setAttribute('aria-label',`연속 손실 ${strike.streak}건 / 기준 ${strike.limit}건`);
+  const head=el('div','up-mem-head');head.append(el('b',null,{safety:'안전 모드',watch:'한 건 더 지면 닫힘',normal:'정상','no-data':'채점 전'}[strike.state]),pips);
+  card.append(head,el('p',null,{
+    safety:`비용 빼고 ${strike.streak}건 연속 손실이에요. 확대를 닫고 유지를 먼저 봐요. 다음 채점이 0bp 이상이면 풀려요.`,
+    watch:`비용 빼고 ${strike.streak}건 연속 손실이에요. 다음 채점도 손실이면 안전 모드로 들어가요.`,
+    normal:`마지막 연속 손실은 ${strike.streak}건이에요. ${strike.limit}건이 되면 확대를 닫아요.`,
+    'no-data':'평가 기간이 끝난 판단이 아직 없어요. 감사 근거에 시세를 넣으면 계산돼요.'}[strike.state]));
   const all=edge.all;
   const summary=all.n?`채점 ${all.n}건 · 건당 평균 ${bp(all.meanBps)} · 적중 ${Math.round(all.hitRate*100)}%. `+
     (edge.verdict==='insufficient-sample'?`독립 기간 ${all.blockCount}개라 아직 표본 부족(기준 ${edge.minSample}개).`
@@ -126,12 +152,13 @@ export function renderMemory(doc,{storage,example=false}){
   out.append(card,el('p','up-mem-edge',summary));
   if(memory.length){
     const wrap=el('div','up-table-wrap'),t=el('table','up-table up-mem-table');
-    const hr=el('tr');for(const h of ['종목','채점','합계','마지막'])hr.append(el('th',null,h));
+    const hr=el('tr');for(const h of ['종목','채점','합계','마지막']){const c=el('th',null,h);c.scope='col';hr.append(c);}
     const th=el('thead');th.append(hr);const tb=el('tbody');
     const D={change:'변경',hold:'유지',skip:'보류'};
     for(const m of memory.slice(0,8)){
       const tr=el('tr');const sum=el('td',null,bp(m.sumBps));sum.dataset.tone=m.sumBps>0?'up':m.sumBps<0?'down':'flat';
-      tr.append(el('th',null,m.symbol),el('td',null,`${m.n}건 ${m.wins}승 ${m.losses}패`),sum,el('td',null,`${m.last.exitDay} ${D[m.last.decision]||''} ${bp(m.last.netBps)}`));
+      const who=names.get(m.symbol),name=el('th',null,who||m.symbol);name.scope='row';if(who)name.append(el('small',null,m.symbol));
+      tr.append(name,el('td',null,`${m.n}건 ${m.wins}승 ${m.losses}패`),sum,el('td',null,`${koDay(m.last.exitDay)} ${D[m.last.decision]||''} ${bp(m.last.netBps)}`));
       tb.append(tr);
     }
     t.append(th,tb);wrap.append(t);out.append(wrap);
@@ -152,7 +179,7 @@ export function renderPreflight(doc,{raw,source,example=null}){
   const fresh=report.checks.find(c=>c.name==='점검 신선도');
   const onlyStale=!report.ok&&report.checks.every(c=>c.ok||c===fresh);
   const head=el('p','up-pf-overall');head.dataset.state=report.ok?'ok':onlyStale?'pause':'stop';
-  head.textContent=report.ok?'출고 가능 · kr:validate는 그대로 거쳐요'
+  head.textContent=report.ok?'점검 통과 · 터미널 검산은 그대로 거쳐요'
     :onlyStale?'규칙은 통과 · 점검 30분이 지나 새 판정으로는 기록 못 해요'
     :'보류 · 실패 항목을 고치기 전엔 끝난 게 아니에요';
   const ol=el('ol','up-pf-checks');
@@ -162,14 +189,14 @@ export function renderPreflight(doc,{raw,source,example=null}){
     const grid=el('div','up-hurdles');
     for(const h of report.hurdles){
       const card=el('article','up-hurdle');card.dataset.state=h.hurdle?.clears&&!h.reason?'ok':'stop';
-      card.append(el('h3',null,`${h.symbol} ${h.name} · ${h.from}→${h.to}bp`));
+      card.append(el('h3',null,`${h.name||h.symbol} · 비중 ${h.from/100}% → ${h.to/100}%`));
       if(h.hurdle){
         const bar=el('div','up-bar'),need=el('span','need'),have=el('span','have');
         const c=el('i','cost'),f=el('i','buffer'),g=el('i','gross');
         c.style.width=h.hurdle.costPct+'%';f.style.width=h.hurdle.bufferPct+'%';g.style.width=h.hurdle.grossPct+'%';
         need.append(c,f);have.append(g);bar.append(need,have);
         card.append(bar,el('p',null,`예상 이점 ${bp(h.hurdle.gross)} · 문턱 ${h.hurdle.threshold}bp · 차이 ${bp(h.hurdle.margin)} (${h.hurdle.horizon}거래일)`));
-      }else card.append(el('p',null,'tradeCase(평가 기간·비용·예상 이점·근거)가 없어요.'));
+      }else card.append(el('p',null,'평가 기간·비용·예상 이점·근거(tradeCase)가 없어요.'));
       if(h.reason)card.append(el('p','up-hurdle-why',h.reason));
       grid.append(card);
     }
@@ -187,7 +214,7 @@ export function startSpec(doc,win){
     const v=specVerdict(data);box.replaceChildren();box.dataset.state=v.stage==='incomplete'?'unknown':v.ok?'ok':'stop';
     if(v.stage==='incomplete')box.append(el('b',null,'아직 판정 전'),el('span',null,v.problems.join(' · ')));
     else box.append(el('b',null,v.ok?'비용 문턱 통과 · 실험해 볼 만함':'비용 문턱 미달 · 여기서 탈락'),
-      el('span',null,`예상 이점 ${bp(v.edge)} vs 문턱 ${v.threshold}bp (비용 ${v.cost} + 여유 ${v.buffer}) → 차이 ${bp(v.margin)}`),
+      el('span',null,`예상 이점 ${bp(v.edge)} · 문턱 ${v.threshold}bp (비용 ${v.cost} + 여유 ${v.buffer}) · 차이 ${bp(v.margin)}`),
       el('span',null,`변형 ${v.variants}개를 함께 보면 t 문턱 ${v.tHurdle}. 통과해도 매매 승인이 아니라 배심 대상이에요.`));
     spec=v.stage==='incomplete'?null:{version:1,kind:'krx-strategy-spec',writtenAt:new Date().toISOString(),
       name:data.name.trim(),hypothesis:data.hypothesis.trim(),universe:data.universe.trim(),entry:data.entry.trim(),
