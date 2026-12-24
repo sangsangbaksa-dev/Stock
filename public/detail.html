@@ -19,6 +19,7 @@
   <nav class="site-nav" aria-label="사이트 메뉴">
     <a href="/">대시보드</a>
     <a href="/detail.html" aria-current="page">상세항목</a>
+    <a href="/stocks.html">종목 검색</a>
     <a href="/upgrade.html">엔진</a>
   </nav>
   <div class="site-tools">
@@ -26,6 +27,7 @@
     <input class="site-file" id="site-file" type="file" accept=".json,application/json">
     <label class="site-btn" for="site-file">결과 파일 불러오기</label>
     <button class="site-btn is-ghost" id="site-reset" type="button" hidden>예시로 보기</button>
+    <label class="site-keep" id="site-keep" hidden><input type="checkbox" id="site-keep-input"> 이 기기에 계속 보관</label>
   </div>
 </header>
 <p class="site-note" id="site-note" role="status" hidden></p>
@@ -63,7 +65,7 @@
 </main>
 <footer class="site-foot">
   <span>원화 모의 운용 · 실제 주문을 내지 않습니다</span>
-  <span>기록은 이 탭에만 보관하고 서버로 보내지 않습니다</span>
+  <span id="site-keep-note">기록은 이 탭에만 보관하고 서버로 보내지 않습니다</span>
   <span class="site-foot-sep"></span>
   <a href="/?view=overview">이전 운영 화면</a>
   <a href="/?view=account">계정·패스키</a>

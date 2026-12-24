@@ -59,12 +59,12 @@ test('range trimming keeps whole trading days and the detail page falls back to 
   assert.equal(pickSymbol(view,view.holdings[2].symbol).symbol,view.holdings[2].symbol);
 });
 
-test('the new site has exactly three screens in its menu and loads nothing off-origin',async()=>{
-  const nav=['<a href="/"','<a href="/detail.html"','<a href="/upgrade.html"'];
+test('the new site has exactly four screens in its menu and loads nothing off-origin',async()=>{
+  const nav=['<a href="/"','<a href="/detail.html"','<a href="/stocks.html"','<a href="/upgrade.html"'];
   for(const [file,current] of [['home.html','/'],['detail.html','/detail.html'],['upgrade.html','/upgrade.html']]){
     const html=await readFile(new URL('../public/'+file,import.meta.url),'utf8');
     const menu=html.match(/<nav class="site-nav"[^>]*>(.*?)<\/nav>/s)[1];
-    assert.equal([...menu.matchAll(/<a /g)].length,3,file);
+    assert.equal([...menu.matchAll(/<a /g)].length,4,file);
     for(const link of nav)assert.ok(menu.includes(link),file+' '+link);
     assert.match(menu,new RegExp(`href="${current.replace('.','\\.')}" aria-current="page"`),file);
     assert.doesNotMatch(html,/(?:src|href)="https?:/,file);

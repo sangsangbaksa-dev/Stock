@@ -1,44 +1,116 @@
-// 대시보드·상세항목 공통: 기록 출처 표시, 결과 파일 불러오기, 예시로 되돌리기, 파일 끌어다 놓기.
-import {currentView,forget,kst,readSiteFile,save} from './site-data.js';
+// 대시보드·상세항목·엔진 공통: 기록 출처 표시, 결과 파일 불러오기, 이 기기에 보관, 예시로 되돌리기, 파일 끌어다 놓기.
+import {currentView,forget,kst,readSiteFile,recordAge,recordStore,save,storageKey} from './site-data.js';
 
 const maxBytes=4*1024*1024;
+const resultFile='결과 파일(market-desk-result.json)';
+const placeText={
+  tab:'이 탭에만 보관되고 탭을 닫으면 사라집니다.',
+  device:'이 기기에 계속 보관 중이에요. 끄거나 예시로 돌아가면 바로 지웁니다.',
+  memory:'브라우저가 보관을 막아 이 화면에만 있어요. 새로고침하면 사라집니다.',
+};
+const footText={
+  device:'기록은 이 기기에만 보관하고 서버로 보내지 않습니다',
+  memory:'기록은 이 화면에만 두고 서버로 보내지 않습니다',
+};
+
+// 이 화면이 읽지 않는 파일이면 무엇이고 어디에 넣어야 하는지 알려 준다.
+export function wrongFileHint(raw){
+  if(!raw||typeof raw!=='object'||Array.isArray(raw))return '결과 파일 형식이 아니에요. 터미널에서 만든 '+resultFile+'을 골라 주세요.';
+  if(raw.kind==='krx-agent-review-plan')return '검토 계획 파일이에요. 위 메뉴의 엔진 화면에서 불러와 주세요.';
+  if(raw.kind==='market-desk-office-replay')return '3D 사무실 관측 기록이에요. 위 메뉴의 엔진 화면에서 불러와 주세요.';
+  if(Array.isArray(raw.rounds)&&!Array.isArray(raw.rows))return '감사 파일이에요. 위 메뉴의 엔진 화면에서 불러와 주세요.';
+  if(raw.kind==='krx-auto-health'||raw.kind==='krx-auto-dispatch')return '자동 점검 상태 파일이라 보유 기록이 없어요. '+resultFile+'을 골라 주세요.';
+  if(raw.fillPriceBasis&&Array.isArray(raw.fills))return '상세항목에서 내보낸 체결 기록이에요. 다시 불러올 때는 '+resultFile+'을 골라 주세요.';
+  return '';
+}
+const korean=message=>typeof message==='string'&&message.length<120&&/[가-힣]/.test(message)?message:'';
 
 // claim(raw): 이 화면만 따로 읽는 파일(엔진 화면의 검토 계획 등)이면 true를 돌려 결과 파일 검사를 건너뛴다.
-export function startShell(doc,win,render,{claim=null}={}){
+export function startShell(doc,win,render,{claim=null,clock=Date.now}={}){
   const $=id=>doc.getElementById(id);
   const input=$('site-file'),reset=$('site-reset'),chip=$('site-chip'),note=$('site-note');
-  const storage=(()=>{try{return win.sessionStorage;}catch{return null;}})();
+  const keep=$('site-keep'),keepInput=$('site-keep-input'),foot=$('site-keep-note'),footDefault=foot?.textContent;
+  const tab=(()=>{try{return win.sessionStorage;}catch{return null;}})();
+  const device=(()=>{try{return win.localStorage;}catch{return null;}})();
+  const storage=recordStore(tab,device);
+  let turn=0,shownDay='';
   function say(text,tone='info'){note.textContent=text;note.dataset.tone=tone;note.hidden=!text;}
-  function show(){
-    const {view,source}=currentView(storage);
+  // flash: 방금 한 일의 결과(보관 실패 등). 기록 상태 안내 앞에 한 번만 붙는다.
+  function show(flash=''){
+    const now=clock(),{view,source,dropped}=currentView(storage,{now});
+    const place=source==='file'?storage.place():null,age=source==='file'?recordAge(view,now):null;
+    shownDay=kst(new Date(now).toISOString(),{time:false,now});
+    if(dropped&&!flash)flash='저장해 둔 기록을 읽을 수 없어 지웠어요. '+resultFile+'을 다시 불러와 주세요.';
     chip.dataset.source=source;
-    chip.textContent=source==='demo'?'예시 데이터':'내 기록 · '+kst(view.checkedAt);
+    chip.textContent=source==='demo'?'예시 데이터':(view.demo?'예시 파일 · ':'내 기록 · ')+kst(view.checkedAt,{now});
     reset.hidden=source==='demo';
-    if(source==='demo')say('지금 보이는 숫자는 화면 확인용 예시예요. 실제 시세나 계좌가 아닙니다. 터미널에서 만든 결과 파일(market-desk-result.json)을 불러오면 내 모의 운용 기록으로 바뀝니다.','demo');
-    else if(view.openingUnverified)say('초기 편입 체결이 확인되지 않아 평가액과 수익을 계산하지 않았어요.','error');
-    else if(!view.valued)say('공통 평가 시점이 맞지 않아 평가액과 수익은 비워 뒀어요. 보유 수량과 체결 기록은 그대로 보여 드립니다.','error');
-    else if(view.historical)say('마지막 평가 '+kst(view.valuationAt)+' KST 기준이에요. 이 탭에만 보관되고 탭을 닫으면 사라집니다.');
-    else say('');
+    if(keep){keep.hidden=source==='demo'||!storage.canKeep;keepInput.checked=place==='device';}
+    if(foot)foot.textContent=place&&footText[place]?footText[place]+(foot.dataset.also?' · '+foot.dataset.also:''):footDefault;
+    let text,tone='info';
+    if(source==='demo'){text='지금 보이는 숫자는 화면 확인용 예시예요. 실제 시세나 계좌가 아닙니다. 터미널에서 만든 결과 파일(market-desk-result.json)을 불러오면 내 모의 운용 기록으로 바뀝니다.';tone='demo';}
+    else{
+      const lines=[];
+      if(view.capital===null){lines.push('이 결과 파일에는 모의 계좌 기록이 없어 평가액과 수익이 비어 있어요.');tone='error';}
+      else if(Date.parse(view.checkedAt)>now){lines.push('파일의 점검 시각('+kst(view.checkedAt,{now})+' KST)이 지금보다 뒤예요. 이 기기의 날짜와 시각을 확인해 주세요.');tone='error';}
+      else if(view.openingUnverified){lines.push('초기 편입 체결이 확인되지 않아 평가액과 수익을 계산하지 않았어요.');tone='error';}
+      else if(!view.valued){lines.push('공통 평가 시점이 맞지 않아 평가액과 수익은 비워 뒀어요. 보유 수량과 체결 기록은 그대로 보여 드립니다.');tone='error';}
+      else if(view.historical)lines.push('마지막 평가 '+kst(view.valuationAt,{now})+' KST 기준이에요.');
+      if(view.fillsAfterMark)lines.push('그 뒤 체결 '+view.fillsAfterMark+'건은 아직 평가액에 들어 있지 않아요.');
+      if(age?.stale){
+        lines.push(age.days+'일 전 기록이고 그 뒤로 거래일이 '+age.sessions+'일 지났어요. 새 결과 파일을 불러와 주세요.');
+        if(tone==='info')tone='stale';
+      }
+      lines.push(placeText[place]);text=lines.join(' ');
+    }
+    if(flash){text=flash+' '+text;tone='error';}
+    say(text,tone);
     render(view,source,storage);
   }
   async function take(file){
     if(!file)return;
-    if(file.size>maxBytes)return say('4MB 이하의 결과 파일을 골라 주세요.','error');
-    let raw;
-    try{raw=JSON.parse(await file.text());}catch{return say('JSON 파일이 아니거나 읽을 수 없어요.','error');}
+    const mine=++turn;
+    if(file.size>maxBytes)return say('파일이 '+(file.size/1024/1024).toFixed(1)+'MB예요. 4MB 이하의 '+resultFile+'을 골라 주세요.','error');
+    if(file.size===0)return say('빈 파일이에요. 터미널에서 결과 파일을 다시 만든 뒤 골라 주세요.','error');
+    let text,raw;
+    try{text=await file.text();}catch{if(mine===turn)say('파일을 읽지 못했어요. 파일이 그 자리에 있는지 보고 다시 골라 주세요.','error');return;}
+    // 읽는 사이에 다른 파일을 고르거나 예시로 돌아갔으면 늦게 끝난 이 파일은 버린다.
+    if(mine!==turn)return;
+    try{raw=JSON.parse(text);}catch{return say('JSON 파일이 아니에요. 터미널에서 만든 '+resultFile+'을 골라 주세요.','error');}
     if(claim){const taken=claim(raw,storage);if(taken){if(typeof taken==='string')say(taken,'error');return;}}
-    try{readSiteFile(raw);}catch(error){return say(error?.message?.length<120?error.message:'한국장 결과 파일의 형식과 점검 시각을 확인해 주세요.','error');}
-    if(!save(storage,raw))say('브라우저가 탭 보관을 막아서 이 화면에서만 보여 드려요.','error');
-    show();
+    const hint=wrongFileHint(raw);if(hint)return say(hint,'error');
+    try{readSiteFile(raw,{now:clock()});}catch(error){return say(korean(error?.message)||'한국장 결과 파일의 형식과 점검 시각을 확인해 주세요.','error');}
+    const before=storage.place();save(storage,raw);
+    show(before==='device'&&storage.place()!=='device'?'이 기기에 보관할 자리가 모자라 계속 보관을 껐어요.':'');
   }
-  input.addEventListener('change',async()=>{await take(input.files?.[0]);input.value='';});
-  reset.addEventListener('click',()=>{forget(storage);show();});
+  // 고르자마자 비워야 같은 파일을 다시 골라도 change가 온다.
+  input.addEventListener('change',()=>{const file=input.files?.[0];input.value='';return take(file);});
+  reset.addEventListener('click',()=>{turn++;forget(storage);show();});
+  keepInput?.addEventListener('change',()=>{
+    const on=keepInput.checked,done=storage.keep(on);
+    show(done?'':on?'브라우저가 막아서 이 기기에 보관하지 못했어요.':'이 기기에서 지우지 못했어요. 브라우저 설정에서 사이트 데이터를 지워 주세요.');
+  });
   doc.addEventListener('dragover',e=>{if([...e.dataTransfer?.types||[]].includes('Files')){e.preventDefault();doc.body.dataset.drop='on';}});
   doc.addEventListener('dragleave',e=>{if(!e.relatedTarget)delete doc.body.dataset.drop;});
-  doc.addEventListener('drop',e=>{if(!e.dataTransfer?.files?.length)return;e.preventDefault();delete doc.body.dataset.drop;take(e.dataTransfer.files[0]);});
-  win.addEventListener('storage',show);
+  doc.addEventListener('drop',e=>{
+    delete doc.body.dataset.drop;
+    const files=e.dataTransfer?.files;
+    if(![...e.dataTransfer?.types||[]].includes('Files')&&!files?.length)return;
+    e.preventDefault();
+    if(files?.length>1){turn++;return say('파일은 하나씩 놓아 주세요.','error');}
+    return take(files?.[0]);
+  });
+  // 다른 탭에서 기기 보관을 켜거나 끄거나 새 파일을 넣으면 따라간다.
+  win.addEventListener('storage',e=>{if(!e||e.key==null||e.key===storageKey)show();});
+  // 뒤로 가기로 되살아난 화면은 옛 숫자를 들고 있고, 밤새 열어 둔 화면은 '며칠 전'이 틀려진다.
+  win.addEventListener('pageshow',e=>{if(e?.persisted)show();});
+  doc.addEventListener('visibilitychange',()=>{if(!doc.hidden&&kst(new Date(clock()).toISOString(),{time:false,now:clock()})!==shownDay)show();});
+  // 좁은 화면에서는 메뉴 줄만 위에 붙어 있게, 그 위 줄들의 높이만큼 끌어올린다(site.css).
+  const head=doc.querySelector?.('.site-head'),nav=head?.querySelector('.site-nav');
+  const fit=()=>head.style.setProperty('--s-head-hide',-nav.offsetTop+'px');
+  if(nav){win.addEventListener('resize',fit);if(win.ResizeObserver)new win.ResizeObserver(fit).observe(head);}
   show();
-  return {refresh:show,storage};
+  if(nav)fit();
+  return {refresh:()=>show(),storage};
 }
 
 export function el(tag,cls,text){const n=document.createElement(tag);if(cls)n.className=cls;if(text!=null)n.textContent=text;return n;}
