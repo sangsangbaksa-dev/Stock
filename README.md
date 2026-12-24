@@ -1,17 +1,74 @@
-# Market Desk 한국 주식 분석실
+# Market Desk
+
+한국 주식을 원화로 모의 운용하고, 비용을 뺀 결과를 단순 보유와 비교하는 개인용 대시보드입니다. **실주문을 내지 않으며 수익을 보장하지 않습니다.**
+
+[대시보드](https://stock-market-desk-phi.vercel.app/) · [소개](https://stock-market-desk-phi.vercel.app/landing.html) · [운영 지침](https://stock-market-desk-phi.vercel.app/guide.html)
+
+## 1분 안에 시작하기
+
+**화면만 보기.** [대시보드](https://stock-market-desk-phi.vercel.app/)를 열면 예시 데이터가 보입니다. 로그인과 설치가 필요 없습니다.
+
+**내 PC에서 돌려 보기.** Node.js 24가 필요합니다. 아래 예제는 가상 자료만 쓰고 시세·Claude·증권사에 연결하지 않습니다.
+
+```sh
+git clone https://github.com/sangsangbaksa-dev/Stock.git
+cd Stock
+npm run kr:paper-week-demo
+```
+
+**내 기록 보기.** 터미널에서 검토를 마치면 `market-desk-result.json`이 생깁니다. 대시보드의 **결과 파일 불러오기**로 열면 예시가 내 모의 기록으로 바뀝니다. 파일은 그 탭에만 보관하고 서버로 보내지 않습니다. 만드는 순서는 [터미널에서 실행](#터미널에서-실행)에 있습니다.
+
+## 화면 구성
+
+| 화면 | 주소 | 보여 주는 것 |
+|---|---|---|
+| 대시보드 | `/` | 총 환산 수익, 보유 종목, 한도와 위험, 단순 보유와의 차이 |
+| 상세항목 | `/detail.html` | 종목별 30분봉 그래프, 평단, 체결, 비용 내역 |
+| 종목 검색 | `/stocks.html` | 국내 상장 종목을 이름·코드로 찾기 |
+| 엔진 | `/upgrade.html` | 확대를 막는 장치, 종목별 판단, 검토 흐름, 판단 기억 |
+| 소개 | `/landing.html` | 무엇을 하고 무엇을 하지 않는지 |
+| 운영 지침 | `/guide.html` | 터미널 사용법과 운영 기준 ([원문](public/market-desk-guide.md)) |
+| 전략 실험실 | `/research.html` | 같은 기간·비용으로 전략 비교 (브라우저 안에서만 계산) |
+| 사장실 관제 | `/office.html` | 검토 역할의 연결 구조. 내 PC에서 열면 Claude Code 작업 신호 |
+| 이전 운영 화면 | `/?view=overview` | 운용 명령, 계정, 운영 상태, 에이전트 연결도 |
+
+## 폴더
+
+| 폴더 | 내용 |
+|---|---|
+| `public/` | 빌드 없이 그대로 배포하는 화면(HTML·CSS·ES 모듈)과 공용 계산 코드 |
+| `scripts/`, `lib/` | `npm run kr:*` 명령과 검증기 |
+| `api/` | Vercel 함수(종목 목록, 운용 명령, 계정) |
+| `test/` | `npm test`로 돌리는 검사 |
+| `docs/` | 기능별 설명과 연구 기록 |
+
+## 자주 쓰는 명령
+
+| 명령 | 하는 일 |
+|---|---|
+| `npm run kr:universe` | 국내 상장주 목록 저장 |
+| `npm run kr:check` | 장중 시세 점검. 장 밖에서는 `closed`가 정상 |
+| `npm run kr:usage -- 세션 주간 Fable주간` | Claude 구독 사용률 기록 |
+| `npm run kr:validate -- 결과.json 점검.json` | 결과 파일 검산과 모의 원장 기록 |
+| `npm run kr:audit` | 평가 기간이 끝난 판단을 비용 빼고 채점 |
+| `npm run kr:budget` | 오늘 남은 검토 여유 확인 |
+| `npm run kr:health` | 마지막 자동 점검 상태 확인 |
+
+아래부터는 자세한 운영 내용입니다.
+
+## 대상과 준비
 
 대상은 한국 주식 전체입니다. 종목 검색에서는 연결된 국내 주식을 종목명·코드로 한 번에 찾고, 미연결 범위는 별도로 확인합니다. Claude Code 구독으로 로컬에서 검토한 결과를 대시보드에 불러옵니다. Node.js 24를 사용합니다. 이 경로에는 별도 npm 패키지, 시세 키, Anthropic API 키가 필요하지 않습니다.
 
 ## 터미널에서 실행
 
+Stock 폴더에서 실행합니다. 예전에 받아 둔 폴더라면 먼저 `git pull --ff-only`로 최신화합니다.
+
 ```sh
-git clone https://github.com/sangsangbaksa-dev/Stock.git
-cd Stock
 npm run kr:universe
 npm run kr:check
 ```
-
-기존 설치는 Stock 폴더에서 `git pull --ff-only` 후 실행합니다. 첫 명령은 연결된 국내 상장주 목록을 읽어 `.market-desk/kr/universe.json`에 저장합니다. 두 번째 명령은 장중 점검입니다. 장 밖에서 실행하면 `closed`가 정상입니다. 거래일 첫 분석 전 Claude Code의 `/status`와 `/usage`에서 구독 인증과 사용량을 확인하세요. 관측값은 `npm run kr:usage -- 세션사용률 주간사용률 Fable주간사용률`에 퍼센트 기호 없이 숫자로 기록합니다. 월 15만 원은 구독료이며 요청 횟수나 API 크레딧을 계산하는 기준으로 사용하지 않습니다.
+ 첫 명령은 연결된 국내 상장주 목록을 읽어 `.market-desk/kr/universe.json`에 저장합니다. 두 번째 명령은 장중 점검입니다. 장 밖에서 실행하면 `closed`가 정상입니다. 거래일 첫 분석 전 Claude Code의 `/status`와 `/usage`에서 구독 인증과 사용량을 확인하세요. 관측값은 `npm run kr:usage -- 세션사용률 주간사용률 Fable주간사용률`에 퍼센트 기호 없이 숫자로 기록합니다. 월 15만 원은 구독료이며 요청 횟수나 API 크레딧을 계산하는 기준으로 사용하지 않습니다.
 
 `full` 또는 `urgent`가 나오면 `claude`를 실행하고 아래 문장에서 파일 경로를 실제 출력된 `file` 값으로 바꿔 입력합니다.
 
@@ -21,7 +78,7 @@ npm run kr:check
 npm run kr:validate -- market-desk-result.json 점검파일.json
 ```
 
-[Market Desk](https://stock-market-desk-phi.vercel.app/)의 **Claude 결과 불러오기**에서 검증한 JSON을 엽니다. 결과는 해당 브라우저에 저장됩니다. 이름·코드 검색은 터미널 실행 전에도 사용할 수 있습니다.
+[대시보드](https://stock-market-desk-phi.vercel.app/)의 **결과 파일 불러오기**에서 검증한 JSON을 엽니다. 결과는 그 탭에만 보관되고 탭을 닫으면 사라집니다. 종목별 판단 사유는 엔진 화면에서, 예전 형식의 기록은 [최근 판단](https://stock-market-desk-phi.vercel.app/?view=latest-decision)의 **터미널 기록 불러오기**에서 봅니다. 이름·코드 검색은 터미널 실행 전에도 사용할 수 있습니다.
 
 ## 전체 종목과 점검 시각
 
@@ -76,9 +133,9 @@ npm run kr:claim-fable -- full <점검파일.json>
 
 Claude Code는 구독 계정으로 로그인하고 추가 사용량 결제를 꺼 둡니다. 이 설정은 공식 요금제의 보장 사용량이 아니며, 웹·Desktop·코딩에서 공유한 실제 사용량에 따라 검토 가능 횟수가 줄어들 수 있습니다.
 
-### 3D 에이전트 사무실
+### 사장실 관제
 
-[3D 사무실](https://stock-market-desk-phi.vercel.app/office.html)에는 공개 데모가 있습니다. 실제 Claude Code 구독 세션의 상태는 해당 컴퓨터에서만 보고, 프롬프트·답변·계좌 정보는 수집하지 않습니다. [연결 절차](docs/krx-office.md) · [주식 자동화 도구 13개 비교](docs/krx-automation-benchmarks.md) · [에이전트·모의 재현 코드 비교](docs/krx-agent-architecture-benchmarks.md)
+[사장실 관제](https://stock-market-desk-phi.vercel.app/office.html)는 검토 역할의 연결을 입체로 보여 줍니다. 공개 주소에는 실제 작업 신호나 데모가 나오지 않습니다. Claude Code 작업 신호는 해당 컴퓨터에서 `npm run kr:office`로 열 때만 보이고, 프롬프트·답변·계좌 정보는 수집하지 않습니다. [연결 절차](docs/krx-office.md) · [주식 자동화 도구 13개 비교](docs/krx-automation-benchmarks.md) · [에이전트·모의 재현 코드 비교](docs/krx-agent-architecture-benchmarks.md)
 
 ### Windows 개인 PC의 Claude 자동 관찰
 
@@ -139,7 +196,7 @@ GitHub의 예전 Claude 앱 코드 검토와 미국장 스캔은 수동 실행�
 
 ### 운용 명령
 
-대시보드 상단 **운용 명령**에서 운영 모드와 종료일(KST, 그날 포함)을 지정하거나 Claude가 읽을 메모를 작성합니다. 로컬 초안은 현재 브라우저에만 남습니다. **명령 파일 다운로드** 후 Windows Stock 폴더에서 아래처럼 로컬에 적용할 수 있습니다.
+이전 운영 화면의 [운영·지침 → 운용 명령](https://stock-market-desk-phi.vercel.app/?view=commands)에서 운영 모드와 종료일(KST, 그날 포함)을 지정하거나 Claude가 읽을 메모를 작성합니다. 로컬 초안은 현재 브라우저에만 남습니다. **명령 JSON 다운로드** 후 Windows Stock 폴더에서 아래처럼 로컬에 적용할 수 있습니다.
 
 ```powershell
 npm run kr:command -- "C:\Users\계정이름\Downloads\market-desk-command.json"

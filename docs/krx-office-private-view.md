@@ -6,10 +6,10 @@
 
 | 원하는 것 | 지금 쓰는 방법 | 한계 |
 |---|---|---|
-| 같은 PC에서 3D로 현재 역할 관측 | 구독 계정으로 로그인한 정식 Claude Code에서 프로젝트 Hooks를 켜고 `npm run kr:office`. `http://127.0.0.1:4397/office.html`에서 확인. | Hooks가 관측한 신호만 표시합니다. Claude의 전체 작업 내용이나 실제 체결 확인은 아닙니다. |
+| 같은 PC의 사장실 관제에서 현재 역할 관측 | 구독 계정으로 로그인한 정식 Claude Code에서 프로젝트 Hooks를 켜고 `npm run kr:office`. `http://127.0.0.1:4397/office.html`에서 확인. | Hooks가 관측한 신호만 표시합니다. Claude의 전체 작업 내용이나 실제 체결 확인은 아닙니다. |
 | 다른 기기에서 Claude 세션 자체 보기 | 기존 Claude Code 세션에서 `/remote-control`을 켠 뒤, 공식 Claude 앱 또는 Claude가 표시하는 공식 세션 링크를 같은 계정으로 직접 엽니다. | 지원되는 구독과 켜진 PC·Claude 프로세스가 필요합니다. 내용·진행을 볼 수 있고 메시지 입력과 일부 조작도 되므로 **읽기 전용 3D 화면은 아닙니다**. 세션 URL·QR·인증정보를 Market Desk나 GitHub에 넣지 않습니다. |
 
-공개 GitHub Pages 사무실은 **데모와 내 기기의 지난 파일 재생**만 제공합니다. Pages에서 Claude에 직접 연결하거나 실제 상태를 배포 결과물에 포함하지 않습니다. Claude Code 인증·Hooks 설정은 [기존 설치 지침](krx-office.md)을 따릅니다.
+공개 주소의 관제 화면은 역할 구조와 PC 연결 안내만 보여 줍니다. 공개 화면에서 Claude에 직접 연결하거나 실제 상태를 배포 결과물에 포함하지 않습니다. Claude Code 인증·Hooks 설정은 [기존 설치 지침](krx-office.md)을 따릅니다.
 
 ## 권장 원격 3D 설계: 공개 주소와 별개인 개인 HTTPS 주소
 

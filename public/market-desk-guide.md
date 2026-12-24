@@ -4,6 +4,18 @@
 
 [Google Docs 원문](https://docs.google.com/document/d/1_YvzhM7K86t-LXQwRNZfph1TwXfjoAG0XGRd85a_QO0/edit) · 이 페이지는 원문을 바탕으로 현재 Stock에서 확인할 수 있는 운영 범위를 반영한 Markdown 지침입니다.
 
+## 화면 구성
+
+| 화면 | 보여 주는 것 |
+|---|---|
+| [대시보드](https://stock-market-desk-phi.vercel.app/) | 총 환산 수익, 보유 종목, 한도와 위험, 단순 보유와의 차이. **결과 파일 불러오기**로 내 모의 기록을 연다. |
+| [상세항목](https://stock-market-desk-phi.vercel.app/detail.html) | 종목별 30분봉 그래프, 평단, 체결, 비용 내역 |
+| [종목 검색](https://stock-market-desk-phi.vercel.app/stocks.html) | 국내 상장 종목을 이름·코드로 찾기 |
+| [엔진](https://stock-market-desk-phi.vercel.app/upgrade.html) | 확대를 막는 장치, 종목별 판단, 검토 흐름, 판단 기억. `kr:agent-review` 계획, `kr:audit` 결과, 관측 기록을 연다. |
+| [이전 운영 화면](/?view=overview) | 운용 명령, 계정, 운영 상태, 에이전트 연결도, 최근 판단 |
+
+불러온 파일이 없으면 대시보드·상세항목·엔진은 예시 데이터를 보여 주고 예시라고 표시한다. 불러온 결과는 그 탭에만 보관하며 탭을 닫으면 사라진다.
+
 ## 사용 방법
 
 Stock 저장소의 최신 main을 실행 기준으로 삼는다. 테스트를 통과한 자동 개선 결과는 GitHub 프리뷰 브랜치에서 확인한다.
@@ -123,7 +135,7 @@ Claude Code의 /status에서 구독 로그인, /usage에서 세션·주간·Fabl
 
 ### 결과 내보내기 프롬프트
 
-full 또는 urgent 회차에서 검토한 내용만 점검 파일의 draft에 반영해 market-desk-result.json으로 저장한다. 같은 점검에서 검토권이 여럿이면 결과에 정확한 claimId를 넣는다. 각 검토권은 기록을 따로 보존하며, 합산 위험이나 중복 심볼 검증에 실패하면 새 결과를 받지 않는다. npm run kr:validate -- market-desk-result.json 점검파일.json을 통과한 뒤 대시보드의 ‘Claude 결과 불러오기’로 연다. 판단 원본은 현재 브라우저 탭에서만 표시된다. 새로고침하거나 닫으면 사라지며 요약 운영 기록은 별도다.
+full 또는 urgent 회차에서 검토한 내용만 점검 파일의 draft에 반영해 market-desk-result.json으로 저장한다. 같은 점검에서 검토권이 여럿이면 결과에 정확한 claimId를 넣는다. 각 검토권은 기록을 따로 보존하며, 합산 위험이나 중복 심볼 검증에 실패하면 새 결과를 받지 않는다. npm run kr:validate -- market-desk-result.json 점검파일.json을 통과한 뒤 대시보드의 **결과 파일 불러오기**로 연다. 판단 원본은 현재 브라우저 탭에만 보관하며 탭을 닫으면 사라진다. 이전 운영 화면의 **터미널 기록 불러오기**로 연 기록은 새로고침해도 사라진다. 요약 운영 기록은 별도다.
 
 version=1, market=KRX, reviewPolicy=4, state=complete 또는 error, checkedAt=시간대 포함 ISO 8601, coverage={listed,requested,fresh,markets}, rows=원본 점검 파일의 모든 보유·신규 후보(최대 20개). reviewPolicy와 coverage는 원본 값을 유지한다. markets는 내부 목록 공급처별 상장·조회·최신 봉·필수 자료 완료·업종 확인 수다. 화면에는 한국 주식으로 합산한다. 종목의 listingMarket과 sectorSource를 바꾸지 않는다. 예전 v3 변경안은 새 점검으로 재검증한다.
 
@@ -175,7 +187,7 @@ Windows에서 일정만 미리 보고 기존 모의 예약 상태를 읽으려�
 
 - 필요할 때만 별도로 `-Mode Install`을 사용한다. 같은 체크아웃의 기존 모의 작업을 덮어쓰지 않으며 `MarketDesk-KRX-Paper-5`를 **비활성화 상태**로 등록한다. Windows 작업 스케줄러에서 해당 작업을 직접 활성화해야 실행된다. 등록 시점과 바이트가 다른 계획은 실행되지 않는다. 현재 로그인 계정과 깨어 있는 PC가 필요하며, 놓친 회차를 다시 몰아서 실행하지 않는다.
 - 예약은 각 마감 2분 뒤부터 30분 간격으로 최대 3시간 로컬 입력을 확인하고 만료 때 최종 상태만 확정한다. 마감 전에 시작한 읽기가 늦게 끝나면 새 평가는 버리고 이전에 저장한 진행 기록만 유지한다. 기존 `MarketDesk-KRX-Observe`나 구독, 계좌는 바꾸지 않는다. `Status`의 `PaperEvaluationProven=false`는 Windows 등록·실행 상태만 읽는다는 뜻이다. 등록 또는 활성화 화면은 다섯 거래일 완료의 증거가 아니다.
-- [운영 → 터미널 점검 상태](/?view=ops)에는 `paper-week-status.json`만 연다. 보고서상 전체 평가 상태와 날짜별 **모의 자료 확인 / 시세 범위만 확인 / 대기 / 자료 없음 / 자료 검증 실패**를 구분해 읽는다. 이전 형식의 기록은 당시 건수만 남기고 현행 기준 통과나 출처·체결·손익의 근거로 쓰지 않는다. 같은 진행 중인 계획에서 전에 확인됐던 날짜의 자료가 빠지면 표시한다. 별도 `paper-weeks/<weekId>/paper-week-metrics.json`은 완료된 로컬 모의 합계로 이 화면에 올리지 않는다. 상태 파일에 종목·금액·계좌·시세는 없으며, 열어도 PC를 검사하거나 예약을 실행하지 않는다.
+- [운영 상태 → 터미널 점검 상태](/?view=ops)에는 `paper-week-status.json`만 연다. 보고서상 전체 평가 상태와 날짜별 **모의 자료 확인 / 시세 범위만 확인 / 대기 / 자료 없음 / 자료 검증 실패**를 구분해 읽는다. 이전 형식의 기록은 당시 건수만 남기고 현행 기준 통과나 출처·체결·손익의 근거로 쓰지 않는다. 같은 진행 중인 계획에서 전에 확인됐던 날짜의 자료가 빠지면 표시한다. 별도 `paper-weeks/<weekId>/paper-week-metrics.json`은 완료된 로컬 모의 합계로 이 화면에 올리지 않는다. 상태 파일에 종목·금액·계좌·시세는 없으며, 열어도 PC를 검사하거나 예약을 실행하지 않는다.
 
 [5거래일 입력 형식](https://github.com/sangsangbaksa-dev/Stock/blob/main/docs/krx-paper-week.md) · [모의 Windows 예약 설정](https://github.com/sangsangbaksa-dev/Stock/blob/main/docs/krx-paper-week-windows-plan.md) · [보유별 원본 입력 감사](https://github.com/sangsangbaksa-dev/Stock/blob/main/docs/krx-paper-input-audit.md)
 
@@ -198,7 +210,7 @@ npm run kr:schedule -- --day
 ```
 
 
-[운영 → 터미널 점검 상태](/?view=ops)의 `scheduler-status.json`은 마지막 예약 기록, `scheduler/day-report.json`은 장중 회차별 누락과 저장 결과다. 자동 점검 전체(`auto-status.json`), 지정 파일 처리(`auto-provided-status.json`), 모의 5거래일 상태는 따로 읽는다. 예정 회차나 성공한 실행기 종료만으로 시세·모델·모의 검증을 확인했다고 보지 않는다. 전송 여부가 불확실한 회차를 자동으로 다시 요청하지 않는다. 응답을 저장하기 전에 중단되면 제공자의 실제 처리·사용량은 확인 불가다. [검토권 기록](https://github.com/sangsangbaksa-dev/Stock/blob/main/docs/krx-budget-receipt.md)은 운영 화면에서 확인용 JSON만 열며 카드나 탭을 닫으면 사라진다. 실제 호출 횟수나 청구량은 아니다. 브라우저는 Windows PC를 실시간 확인하지 않는다. 날짜별 보고서가 갱신되지 않았거나 손상되면 `npm run kr:schedule -- --repair-day YYYY-MM-DD`로 이미 저장된 회차에서 보고서만 다시 만든다. 이 명령으로 새 예약·시세 조회·모델 호출이 생기지 않는다. [자세한 설정](https://github.com/sangsangbaksa-dev/Stock/blob/main/docs/krx-windows-automation.md)
+[운영 상태 → 터미널 점검 상태](/?view=ops)의 `scheduler-status.json`은 마지막 예약 기록, `scheduler/day-report.json`은 장중 회차별 누락과 저장 결과다. 자동 점검 전체(`auto-status.json`), 지정 파일 처리(`auto-provided-status.json`), 모의 5거래일 상태는 따로 읽는다. 예정 회차나 성공한 실행기 종료만으로 시세·모델·모의 검증을 확인했다고 보지 않는다. 전송 여부가 불확실한 회차를 자동으로 다시 요청하지 않는다. 응답을 저장하기 전에 중단되면 제공자의 실제 처리·사용량은 확인 불가다. [검토권 기록](https://github.com/sangsangbaksa-dev/Stock/blob/main/docs/krx-budget-receipt.md)은 운영 화면에서 확인용 JSON만 열며 카드나 탭을 닫으면 사라진다. 실제 호출 횟수나 청구량은 아니다. 브라우저는 Windows PC를 실시간 확인하지 않는다. 날짜별 보고서가 갱신되지 않았거나 손상되면 `npm run kr:schedule -- --repair-day YYYY-MM-DD`로 이미 저장된 회차에서 보고서만 다시 만든다. 이 명령으로 새 예약·시세 조회·모델 호출이 생기지 않는다. [자세한 설정](https://github.com/sangsangbaksa-dev/Stock/blob/main/docs/krx-windows-automation.md)
 
 일반은 npm run kr:claim-fable -- full 점검파일.json, 긴급은 npm run kr:claim-fable -- urgent 점검파일.json을 실행한다. claimed일 때만 반환된 symbols를 모델에 보낸다. 수동 긴급은 모델을 실제로 부르기 직전에 npm run kr:start -- 검토권ID 점검파일.json을 실행해 started인지 확인한다. 시작하지 않은 예약은 제한 시간 뒤 신호를 재배정할 수 있지만, 이미 시작했거나 호출 여부를 모르면 자동으로 다시 부르지 않는다.
 
@@ -233,9 +245,9 @@ npm run kr:audit
 npm run kr:replay -- "replay-input.json"
 ```
 
-자동 점검에서 관찰 파일이 안 나와도 `npm run kr:health`로 마지막 자동 점검 상태를 확인할 수 있습니다. 휴장(`closed`), 중복(`duplicate`), 시세 점검 실패(`check-error`), 규칙 파일 저장 실패(`rules-error`) 등을 구분합니다. `npm run kr:health -- --provided`는 직접 지정한 점검 파일의 처리 상태만 확인합니다. 상태에는 시세·보유·계좌 정보가 없으며, 지난 결과의 시각이나 거래 상태를 새로 갱신하지 않습니다. 확인에 실패한 슬롯은 시세가 복구된 뒤 다시 점검할 수 있습니다. 대시보드의 **운영 → 터미널 점검 상태**에서 `auto-status.json` 또는 `auto-provided-status.json`을 불러올 수도 있습니다. 페이지에는 불러온 기록 시각만 표시하며 시세와 최근 판단은 바뀌지 않습니다. 모델 요청 중 답이 빠진 종목은 별도로 표시합니다. 규칙 관찰의 완료·복구 완료·최신 시세 부족·실패를 서로 구분하며, 예전 상태 파일에 이 항목이 없으면 미확인으로 표시합니다. 복구 완료는 빠진 종목의 로컬 규칙 관찰을 끝냈다는 뜻이지, Claude 재호출이나 매매 성공을 의미하지 않습니다.
+자동 점검에서 관찰 파일이 안 나와도 `npm run kr:health`로 마지막 자동 점검 상태를 확인할 수 있습니다. 휴장(`closed`), 중복(`duplicate`), 시세 점검 실패(`check-error`), 규칙 파일 저장 실패(`rules-error`) 등을 구분합니다. `npm run kr:health -- --provided`는 직접 지정한 점검 파일의 처리 상태만 확인합니다. 상태에는 시세·보유·계좌 정보가 없으며, 지난 결과의 시각이나 거래 상태를 새로 갱신하지 않습니다. 확인에 실패한 슬롯은 시세가 복구된 뒤 다시 점검할 수 있습니다. [운영 상태](/?view=ops)의 **터미널 점검 상태**에서 `auto-status.json` 또는 `auto-provided-status.json`을 불러올 수도 있습니다. 페이지에는 불러온 기록 시각만 표시하며 시세와 최근 판단은 바뀌지 않습니다. 모델 요청 중 답이 빠진 종목은 별도로 표시합니다. 규칙 관찰의 완료·복구 완료·최신 시세 부족·실패를 서로 구분하며, 예전 상태 파일에 이 항목이 없으면 미확인으로 표시합니다. 복구 완료는 빠진 종목의 로컬 규칙 관찰을 끝냈다는 뜻이지, Claude 재호출이나 매매 성공을 의미하지 않습니다.
 
-`*.rules.json`은 기존 ‘Claude 결과 불러오기’에서 관찰 결과로 열 수 있습니다. 알 수 없는 자료는 채우지 않습니다. 기업행사·거래정지·비용 적용 여부를 확인하고, 실제 수익률은 별도로 검증하세요.
+`*.rules.json`은 [최근 판단](/?view=latest-decision)의 **터미널 기록 불러오기**에서 관찰 결과로 열 수 있습니다. 알 수 없는 자료는 채우지 않습니다. 기업행사·거래정지·비용 적용 여부를 확인하고, 실제 수익률은 별도로 검증하세요.
 
 ### 최종 보고 Opus와 한국투자증권
 
@@ -268,7 +280,7 @@ npm run kr:broker -- tickets "검증 원장 파일명.json"
 
 ### 운용 명령을 로컬 터미널에 적용하기
 
-상단 **운용 명령**에서 ‘긴급만’ 또는 ‘규칙 관찰만’을 선택하고 종료일을 지정한다. 예를 들어 `2026-12-10`을 선택하면 12월 10일 한국 시간 자정 직전까지 적용된다. 공개적으로 노출되지 않으며, 공유 저장과 터미널 적용은 별개다. 기존 로컬 설치에서는 명령 파일을 내려받고 Stock 폴더에서 직접 적용한다. 운영자 계정으로 적용 확인용 파일을 내려받아 PC에서 설치하면, 로컬 저장 성공 후에만 공유 사이트로 버전 확인을 보낸다. 이 확인은 해당 파일의 설치 보고이며, 이후 파일 변경이나 Claude 실행을 실시간으로 증명하지 않는다.
+[운용 명령](/?view=commands)에서 ‘긴급만’ 또는 ‘규칙 관찰만’을 선택하고 종료일을 지정한다. 예를 들어 `2026-12-10`을 선택하면 12월 10일 한국 시간 자정 직전까지 적용된다. 공개적으로 노출되지 않으며, 공유 저장과 터미널 적용은 별개다. 기존 로컬 설치에서는 **명령 JSON 다운로드**로 파일을 받고 Stock 폴더에서 직접 적용한다. 운영자 계정으로 적용 확인용 파일을 내려받아 PC에서 설치하면, 로컬 저장 성공 후에만 공유 사이트로 버전 확인을 보낸다. 이 확인은 해당 파일의 설치 보고이며, 이후 파일 변경이나 Claude 실행을 실시간으로 증명하지 않는다.
 
 ```powershell
 npm run kr:command -- "C:\Users\계정이름\Downloads\market-desk-command.json"
@@ -347,7 +359,7 @@ npm run kr:command -- --clear
 
 ### Made by human
 
-랜딩에서 아이디와 비밀번호로 만든 리서치 계정에 로그인한 뒤 **Made by human**에서 직접 작성하고 **모든 기기에 저장**한다. 같은 계정으로 로그인한 기기만 같은 지침을 볼 수 있다. 다른 기기가 먼저 저장하면 덮어쓰지 않는다. 저장본 확인 또는 초안 유지 후 다시 저장을 선택한다. 로그인·지침은 Vercel 원본에만 있고 GitHub Pages에는 게시하지 않는다. 일반 리서치 계정이 기존 운영자 권한을 받지는 않는다.
+[소개 화면의 리서치 계정](https://stock-market-desk-phi.vercel.app/landing.html#member-landing)에서 기존 계정으로 로그인한 뒤(새 가입은 닫혀 있다) **Made by human**에서 직접 작성하고 **모든 기기에 저장**한다. 같은 계정으로 로그인한 기기만 같은 지침을 볼 수 있다. 다른 기기가 먼저 저장하면 덮어쓰지 않는다. 저장본 확인 또는 초안 유지 후 다시 저장을 선택한다. 로그인·지침은 Vercel 원본에만 있고 GitHub Pages에는 게시하지 않는다. 일반 리서치 계정이 기존 운영자 권한을 받지는 않는다.
 
 지침을 별도 Claude Code 세션에 전달할 때는 해당 계정에서 **저장본 Markdown 받기**를 선택해 내려받은 파일 또는 직접 복사한 지침을 제공한다. 웹에 저장한다고 모델 호출을 자동으로 시작하지 않는다. 이 메모는 검토 우선순위와 보고 형식만 바꿀 수 있다. 검토권·시세원 허가·사용량 상한·위험 제한·실주문 금지를 무시하라는 지시는 적용하지 않는다.
 
@@ -355,7 +367,7 @@ npm run kr:command -- --clear
 
 [사장실 관제](/office.html)는 실제 작업 신호를 보는 읽기 전용 화면입니다. 예시 로그와 프롬프트 입력·전송 기능은 없습니다. 운영 웹 주소에는 작업 PC 연결 안내만 표시되며 PC 기록을 업로드하거나 다른 기기로 전달하지 않습니다.
 
-같은 PC에서 실제 신호를 보려면 `node scripts/krx-office.mjs --settings`로 후크 설정을 확인해 기존 설정과 병합한 뒤 `npm run kr:office`를 실행합니다. 같은 PC의 `http://127.0.0.1:4397/office.html`을 열면 약 4초마다 확인된 작업 신호를 갱신합니다. 프롬프트, 답변, 계좌 자료는 전송되지 않습니다. 오래된 신호나 연결이 끊긴 상태를 실제 작업으로 표시하지 않습니다.
+같은 PC에서 실제 신호를 보려면 `node scripts/krx-office.mjs --settings`로 후크 설정을 확인해 기존 설정과 병합한 뒤 `npm run kr:office`를 실행합니다. 같은 PC의 `http://127.0.0.1:4397/office.html`을 열면 약 4초마다 확인된 작업 신호를 갱신합니다. 프롬프트, 답변, 계좌 자료는 전송되지 않습니다. 오래된 신호나 연결이 끊긴 상태를 실제 작업으로 표시하지 않습니다. **관측 기록 저장**으로 받은 JSON은 엔진 화면의 **파일 불러오기**로 열 수 있습니다.
 
 비공개 웹 관제에서 Waldo 패스키로 로그인하면 강조할 역할과 회전 설정을 기기 간 저장할 수 있습니다. 다른 기기에서 먼저 저장하면 덮어쓰지 않고 다시 불러오도록 안내합니다. 이 설정은 Claude 입력, 원격 실행, 운용 명령 또는 실주문에 연결되지 않습니다.
 
