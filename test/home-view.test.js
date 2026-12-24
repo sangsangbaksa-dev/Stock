@@ -1,0 +1,174 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import {dayLabel,periodText,prefKey,readPrefs,startHome} from '../public/home.js';
+import {demoInput,pct,readSiteFile,save,signedWon,won} from '../public/site-data.js';
+import {dayChange,holdingRows,periodReturn} from '../public/site-risk.js';
+
+const html=await readFile(new URL('../public/home.html',import.meta.url),'utf8');
+const css=await readFile(new URL('../public/home.css',import.meta.url),'utf8');
+const now=Date.parse('2026-12-24T03:00:00Z');
+const memory=(init={})=>{const m=new Map(Object.entries(init));return {getItem:k=>m.get(k)??null,setItem:(k,v)=>m.set(k,String(v)),removeItem:k=>m.delete(k)};};
+
+class Node{
+  constructor(tag){Object.assign(this,{tag,children:[],dataset:{},attrs:{},on:{},hidden:false,style:{setProperty(k,v){this[k]=v;}}});}
+  set textContent(v){this.children=[String(v)];}
+  get textContent(){return this.children.map(c=>typeof c==='string'?c:c.textContent).join('');}
+  append(...n){this.children.push(...n.map(x=>x instanceof Node?x:String(x)));}
+  replaceChildren(...n){this.children=[];this.append(...n);}
+  setAttribute(k,v){this.attrs[k]=String(v);}
+  getAttribute(k){return this.attrs[k]??null;}
+  removeAttribute(k){delete this.attrs[k];}
+  addEventListener(k,f){(this.on[k]??=[]).push(f);}
+  fire(k,e={}){for(const f of this.on[k]||[])f(e);}
+  getContext(){return this.tag==='canvas'?{scale(){},beginPath(){},moveTo(){},lineTo(){},stroke(){},arc(){},fill(){},clearRect(){},drawImage(){}}:null;}
+  find(cls){for(const c of this.children)if(c instanceof Node){if((c.className||'').split(' ').includes(cls))return c;const hit=c.find(cls);if(hit)return hit;}return null;}
+}
+// home.html에 실제로 있는 id와 data-* 단추만 만든다. 화면 코드가 없는 id를 찾으면 바로 실패한다.
+function open({raw=null,local=memory(),reduce=false,at=now}={}){
+  const ids=new Map([...html.matchAll(/<(\w+)[^>]*\sid="([^"]+)"/g)].map(m=>[m[2],new Node(m[1])]));
+  const data=attr=>[...html.matchAll(new RegExp(`<\\w+[^>]*\\sdata-${attr}="([^"]*)"`,'g'))].map(m=>{const n=new Node('x');n.dataset[attr]=m[1];return n;});
+  const groups={days:data('days'),sort:data('sort'),col:data('col')};
+  const doc=Object.assign(new Node('document'),{body:new Node('body'),createElement:t=>new Node(t),getElementById:id=>ids.get(id)??null,
+    querySelectorAll:q=>groups[q.match(/^\[data-(\w+)\]$/)[1]]});
+  const session=memory();if(raw)save(session,raw);
+  const timers=new Map(),images=[],observers=[];let id=0;
+  const win=Object.assign(new Node('window'),{location:{href:'https://desk.test/'},sessionStorage:session,localStorage:local,
+    matchMedia:()=>({matches:reduce,addEventListener(){}}),Image:class{constructor(){images.push(this);}},
+    setInterval:(f,ms)=>{timers.set(++id,ms);return id;},clearInterval:i=>timers.delete(i),
+    IntersectionObserver:class{constructor(f){this.f=f;}observe(n){this.node=n;observers.push(this);}},getSelection:()=>''});
+  const real={document:globalThis.document,window:globalThis.window,now:Date.now};globalThis.document=doc;globalThis.window=win;Date.now=()=>at;
+  try{startHome(doc,win);}finally{Date.now=real.now;}
+  const close=()=>{globalThis.document=real.document;globalThis.window=real.window;};
+  return {doc,win,groups,timers,images,observers,local,close,$:i=>ids.get(i),text:i=>ids.get(i).textContent,
+    press:(g,v)=>groups[g].find(n=>n.dataset[g]===v).fire('click')};
+}
+
+test('hero numbers match their titles: open profit is labeled as open profit and adds up with the realized part',t=>{
+  const view=readSiteFile(demoInput(now),{now}),p=open();t.after(p.close);
+  assert.match(html,/<dt>보유 중인 종목 손익<\/dt><dd id="k-split">/);
+  assert.equal(p.text('k-split'),signedWon(view.unrealized));
+  assert.equal(p.text('k-split-sub'),`팔아서 확정 ${signedWon(view.realized)} · 더하면 ${signedWon(view.pnl)}`);
+  assert.ok(Math.abs(view.unrealized+view.realized-view.pnl)<1);
+  assert.equal(p.text('k-equity-sub'),`주식 ${won(view.equity-view.cash)} + 현금 ${won(view.cash)}`);
+  assert.equal(p.text('k-cost'),signedWon(-view.costs.total));assert.match(p.text('k-cost'),/^−/);
+  assert.equal(p.text('k-dd'),pct(-view.drawdown));assert.match(p.text('k-dd-sub'),/고점 대비 −\d|가장 높은 평가액/);
+});
+
+test('the day line names its date and base day, and says 오늘 only on the same Korean date',t=>{
+  const view=readSiteFile(demoInput(now),{now}),day=dayChange(view),p=open();t.after(p.close);
+  assert.equal(day.day,'2026-12-23');
+  assert.equal(p.text('h-day-label'),'12. 23.(수) 하루');
+  assert.equal(p.text('h-day'),`${signedWon(day.pnl)} (${pct(day.pct)})`);
+  assert.equal(p.text('h-day-note'),'12. 22.(화) 마지막 평가 대비 · 15:30까지');
+  assert.equal(dayLabel('2027-01-04'),'1. 4.(월)');
+  const same=open({raw:demoInput(now),at:Date.parse('2026-12-23T07:00:00Z')});t.after(same.close);
+  assert.equal(same.text('h-day-label'),'오늘 하루');
+});
+
+test('period buttons show that period return, and the choice survives a reload',t=>{
+  const view=readSiteFile(demoInput(now),{now}),p=open();
+  assert.match(p.text('h-period'),/^전체 18거래일/);assert.ok(p.text('h-period').includes(pct(view.returnPct)));
+  p.press('days','5');
+  const five=periodReturn(view,5);
+  assert.equal(p.text('h-period'),`최근 5거래일${signedWon(five.pnl)} (${pct(five.pct)})단순 보유 ${pct(five.baselinePct)} · ${dayLabel(five.fromDay)} 마지막 평가 대비`);
+  assert.ok(p.$('h-equity-chart').getAttribute('aria-label').includes(pct(five.pct)));
+  p.press('sort','pl');p.close();
+  const again=open({local:p.local});t.after(again.close);
+  assert.match(again.text('h-period'),/^최근 5거래일/);
+  assert.deepEqual(again.groups.days.map(b=>b.getAttribute('aria-pressed')),['true','false','false']);
+  assert.deepEqual(again.groups.sort.map(b=>b.getAttribute('aria-pressed')),['false','true','false']);
+  assert.deepEqual(again.$('h-rows').children.map(r=>r.dataset.symbol),holdingRows(view,'pl').map(r=>r.h.symbol));
+  assert.equal(again.groups.col.find(c=>c.dataset.col==='pl').getAttribute('aria-sort'),'descending');
+  assert.equal(again.groups.col.find(c=>c.dataset.col==='weight').getAttribute('aria-sort'),null);
+  assert.match(periodText({sessions:3,whole:true,short:true,pnl:0,pct:0,baselinePct:null}).head,/아직 3거래일/);
+});
+
+test('stored view choices are checked and hold no account data; blocked storage still opens the page',t=>{
+  const fallback={days:0,sort:'weight',still:false};
+  for(const bad of ['{broken','null','{"days":7,"sort":"constructor","still":"yes"}','[]'])assert.deepEqual(readPrefs(memory({[prefKey]:bad})),fallback);
+  assert.deepEqual(readPrefs(null),fallback);
+  const thrower={getItem(){throw Error('blocked');},setItem(){throw Error('blocked');},removeItem(){}};
+  const p=open({local:thrower});t.after(p.close);p.press('days','10');
+  assert.match(p.text('h-period'),/^최근 10거래일/);
+  const q=open();t.after(q.close);q.press('sort','day');
+  assert.deepEqual(Object.keys(JSON.parse(q.local.getItem(prefKey))).sort(),['days','sort','still']);
+});
+
+test('each holding row carries day change, labels for the phone card, and a link to the detail page',t=>{
+  const view=readSiteFile(demoInput(now),{now}),p=open();t.after(p.close);
+  const rows=p.$('h-rows').children,list=holdingRows(view);
+  const heads=[...html.match(/<thead[^>]*>(.*?)<\/thead>/s)[1].matchAll(/<th /g)].length;
+  assert.equal(rows.length,view.holdings.length);
+  rows.forEach((tr,i)=>{
+    const {h,day}=list[i];
+    assert.equal(tr.children.length,heads,'same number of cells as the header');
+    assert.equal(tr.find('c-day').textContent,pct(day.pct)+signedWon(day.pnl));
+    for(const [cls,label] of [['c-day','하루'],['c-value','평가액'],['c-weight','비중']])assert.equal(tr.find(cls).dataset.label,label);
+    assert.equal(tr.find('h-name').href,'/detail.html?code='+h.symbol);
+  });
+  const row=rows[0],go=e=>row.fire('click',{target:{closest:()=>null},...e});
+  p.win.getSelection=()=>'000660';go({});assert.equal(p.win.location.href,'https://desk.test/','selecting text does not navigate');
+  p.win.getSelection=()=>'';go({ctrlKey:true});assert.equal(p.win.location.href,'https://desk.test/');
+  go({});assert.match(p.win.location.href,/^\/detail\.html\?code=/);
+});
+
+test('cost burden is given in percent with bp beside it, and no float dust or hyphen minus reaches the screen',t=>{
+  const view=readSiteFile(demoInput(now),{now}),p=open();t.after(p.close);
+  const cell=p.$('h-risk').children.find(d=>d.children[0].textContent==='비용 부담');
+  const share=view.costs.total/view.capital;
+  assert.equal(cell.children[1].textContent,(share*100).toFixed(2)+'%');
+  assert.ok(cell.children[2].textContent.includes(Math.round(share*1e4)+'bp'));
+  for(const id of ['h-total','h-day','h-period','k-split','k-split-sub','k-cost','k-dd','k-dd-sub','h-risk','h-rows','h-ticker'])
+    assert.doesNotMatch(p.text(id),/-\d|\d\.\d{6}|NaN|undefined|null|Infinity/,id);
+});
+
+test('a file without a shared valuation shows blanks instead of numbers',t=>{
+  const checked='2026-12-04T00:30:00.000Z',symbol='005930';
+  const raw={version:1,market:'KRX',state:'complete',checkedAt:checked,rows:[{symbol,name:'삼성전자',route:'skip',currentBps:800,quoteAt:checked,reason:'유지',invalidate:'근거 변경'}],
+    comparison:{symbols:[symbol],initialWeights:{[symbol]:800},initialKrw:50000000,feeBps:8,slippageBps:15,sellTaxBps:{[symbol]:15},participationBps:100,
+      frames:[{at:'2026-12-04T00:00:00.000Z',quotes:{[symbol]:{open:13000,close:13100,openVolume:0,halted:true,corporateAction:false}}}]}};
+  assert.equal(readSiteFile(raw,{now}).valued,false);
+  const p=open({raw});t.after(p.close);
+  for(const id of ['h-total','h-day','k-split','k-dd','k-equity'])assert.equal(p.text(id),'—',id);
+  assert.equal(p.text('h-period'),'기간 수익 —');assert.equal(p.text('h-day-note'),'평가 기록 없음');
+  assert.equal(p.$('h-risk-alert').hidden,true);
+});
+
+test('three losing days in a row bring up the pause notice from the shared circuit rule',t=>{
+  const raw=demoInput(now),c=raw.comparison;
+  // 마지막 3거래일을 매일 1%씩 낮춘 가공 기록
+  c.frames.forEach((f,i)=>{const d=Math.floor(i/13)-14;if(d>0)for(const q of Object.values(f.quotes)){q.open=Math.round(q.open*(1-.02*d)/1000)*1000;q.close=q.open;}});
+  const p=open({raw});t.after(p.close);
+  assert.equal(p.$('h-risk-alert').hidden,false);
+  assert.match(p.text('h-risk-alert'),/^쉬어 가기 · .*연속 하락/);assert.doesNotMatch(p.text('h-risk-alert'),/-\d/);
+});
+
+test('the ticker can be stopped, stops out of view or in a hidden tab, and its loop has two equal halves',t=>{
+  const p=open(),band=p.$('h-ticker-bar'),items=p.$('h-ticker').children;t.after(p.close);
+  assert.equal(band.dataset.paused,'false');
+  assert.ok(items.length>=24&&items.length%2===0);
+  assert.deepEqual(items.slice(0,items.length/2).map(n=>n.textContent),items.slice(items.length/2).map(n=>n.textContent));
+  assert.equal(items.filter(n=>!n.dataset.copy).length,5,'reduced motion keeps one set');
+  p.$('h-ticker-stop').fire('click');
+  assert.equal(band.dataset.paused,'true');assert.equal(p.text('h-ticker-stop'),'흐르기');
+  assert.equal(readPrefs(p.local).still,true);
+  p.$('h-ticker-stop').fire('click');assert.equal(band.dataset.paused,'false');
+  p.observers.find(o=>o.node===band).f([{isIntersecting:false}]);assert.equal(band.dataset.paused,'true');
+  p.observers.find(o=>o.node===band).f([{isIntersecting:true}]);
+  p.doc.hidden=true;p.doc.fire('visibilitychange');assert.equal(band.dataset.paused,'true');
+  // 단추가 읽기 제외 구역 안에 들어가지 않고, 간격은 칸 안쪽에 있어 이음매가 어긋나지 않는다.
+  assert.match(html,/<div class="h-ticker" id="h-ticker-bar">/);
+  assert.doesNotMatch(css.match(/\.h-ticker-run\{[^}]*\}/)[0],/gap/);
+  assert.match(css,/prefers-reduced-motion:reduce\)\{\.h-ticker-run\{animation:none\}/);
+});
+
+test('the engine picture wakes twice a second only while visible, and never with reduced motion',t=>{
+  const p=open(),img=p.images[0],eye=p.observers.find(o=>o.node===p.$('h-engine'));t.after(p.close);
+  assert.equal(p.timers.size,0,'nothing runs before the picture loads');
+  img.naturalWidth=1440;img.onload();assert.equal(p.timers.size,1);assert.ok([...p.timers.values()][0]>=400);
+  eye.f([{isIntersecting:false}]);assert.equal(p.timers.size,0);
+  eye.f([{isIntersecting:true}]);assert.equal(p.timers.size,1);
+  p.doc.hidden=true;p.doc.fire('visibilitychange');assert.equal(p.timers.size,0);
+  const q=open({reduce:true});t.after(q.close);q.images[0].naturalWidth=1440;q.images[0].onload();assert.equal(q.timers.size,0);
+});

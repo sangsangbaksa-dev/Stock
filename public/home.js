@@ -4,16 +4,48 @@ import {kst,pct,plain,signedWon,tone,won} from './site-data.js';
 import {chartColors,mountLineChart} from './site-chart.js';
 import {forecastBand} from './site-forecast.js';
 import {el,startShell} from './site-shell.js';
-import {bestTestedMonthly,riskBoard} from './site-risk.js';
+import {krxCircuit} from './krx-circuit.js';
+import {KRX_PAPER_LIMITS,bestTestedMonthly,dayChange,drawdownNow,holdingRows,holdingSorts,kstDay,periodReturn,riskBoard} from './site-risk.js';
 
 const manwon=n=>!Number.isFinite(n)?'—':Math.abs(n)>=1e8?(n/1e8).toFixed(2)+'억':Math.round(n/1e4).toLocaleString('ko-KR')+'만';
 
 // 일봉 단위가 아니라 거래일 기준으로 자른다(마지막 기록일에서 n거래일).
 export function lastSessions(points,days){
   if(!days)return points;
-  const day=p=>new Date(Date.parse(p.t)+9*3600000).toISOString().slice(0,10);
+  const day=p=>kstDay(p.t);
   const keep=new Set([...new Set(points.map(day))].slice(-days));
   return points.filter(p=>keep.has(day(p)));
+}
+
+// '2026-12-23' → '12. 23.(수)'
+export function dayLabel(day,weekday=true){
+  const d=new Date(day+'T00:00:00Z');
+  return `${d.getUTCMonth()+1}. ${d.getUTCDate()}.`+(weekday?`(${'일월화수목금토'[d.getUTCDay()]})`:'');
+}
+
+// 기간 버튼 아래 한 줄. 버튼을 바꾸면 그 기간 수익과 단순 보유를 같이 읽어 준다.
+export function periodText(p){
+  if(!p)return null;
+  return {head:p.whole?`${p.short?'기록이 아직 ':'전체 '}${p.sessions}거래일`:`최근 ${p.sessions}거래일`,
+    value:`${signedWon(p.pnl)} (${pct(p.pct)})`,
+    note:(p.baselinePct===null?'단순 보유 비교 기록 없음':'단순 보유 '+pct(p.baselinePct))+' · '+(p.whole?'원금':dayLabel(p.fromDay)+' 마지막 평가')+' 대비'};
+}
+
+// 화면 취향(기간·정렬·종목 띠)만 이 브라우저에 남긴다. 운용 기록은 여기에 넣지 않는다.
+export const prefKey='market-desk:home-view';
+const rangeDays=[0,5,10];
+export function readPrefs(storage){
+  let p=null;try{p=JSON.parse(storage?.getItem(prefKey)??'null');}catch{}
+  return {days:rangeDays.includes(p?.days)?p.days:0,sort:Object.hasOwn(holdingSorts,p?.sort??'')?p.sort:'weight',still:p?.still===true};
+}
+function writePrefs(storage,prefs){try{storage?.setItem(prefKey,JSON.stringify(prefs));}catch{}}
+
+// 화면에 보일 때만 움직이게 한다. 탭이 가려지거나 스크롤로 벗어나면 on(false).
+function whileSeen(node,doc,win,on){
+  let near=true;const tell=()=>on(near&&!doc.hidden);
+  doc.addEventListener('visibilitychange',tell);
+  if(win.IntersectionObserver)new win.IntersectionObserver(rows=>{near=rows.at(-1).isIntersecting;tell();}).observe(node);
+  tell();
 }
 
 function sparkline(points,color){
@@ -34,10 +66,12 @@ export function startHome(doc=document,win=window){
   const $=id=>doc.getElementById(id);
   const set=(id,text,t)=>{const n=$(id);n.textContent=text;if(t!==undefined)n.dataset.tone=t;};
   const chart=mountLineChart($('h-equity-chart'),{tooltip:$('h-equity-tip'),format:v=>manwon(v),label:t=>kst(t)+' KST'});
-  let view=null,days=0;
+  const local=(()=>{try{return win.localStorage;}catch{return null;}})();
+  const prefs=readPrefs(local);
+  let view=null;
   function drawChart(){
     if(!view)return;
-    const ai=lastSessions(view.history,days),base=lastSessions(view.baselineHistory,days);
+    const ai=lastSessions(view.history,prefs.days),base=lastSessions(view.baselineHistory,prefs.days);
     const up=(ai.at(-1)?.v??0)>=(view.capital??0);
     // 변동성은 전체 기록으로 잡고, 다음 정규장 한 번만큼만 그린다. 중앙선은 '변화 없음'.
     const fc=ai.length>1?forecastBand(view.history,{horizon:13}):null;
@@ -45,48 +79,102 @@ export function startHome(doc=document,win=window){
       {name:'단순 보유',points:base,color:chartColors.GREY,width:1.3,dash:[4,3]},
       {name:'내 계좌',points:ai,color:chartColors.ORANGE,width:2,fill:up?'rgba(228,87,42,.16)':'rgba(47,98,217,.12)'},
     ],ref:{v:view.capital,label:'원금 '+manwon(view.capital)},empty:view.valued?'평가 기록이 두 번 이상 쌓이면 그래프를 그려요':'평가액을 계산할 수 없는 기록이에요'});
+    const p=periodReturn(view,prefs.days),text=periodText(p),line=$('h-period');line.replaceChildren();
+    if(text){const b=el('b',null,text.value);b.dataset.tone=tone(p.pnl);line.append(el('span',null,text.head),b,el('small',null,text.note));}
+    else line.append(el('span',null,'기간 수익 —'));
+    $('h-equity-chart').setAttribute('aria-label',text?`모의 계좌 평가액 추이. ${text.head} ${text.value}, ${text.note}. 마지막 평가액 ${won(view.equity)}.`:'모의 계좌 평가액 추이. 평가 기록 없음');
   }
-  for(const b of doc.querySelectorAll('[data-days]'))b.addEventListener('click',()=>{
-    days=Number(b.dataset.days);for(const o of doc.querySelectorAll('[data-days]'))o.setAttribute('aria-pressed',String(o===b));drawChart();
-  });
+  // 버튼 묶음: 고른 값을 저장해 두고 다음에 열 때 그대로 쓴다.
+  function choice(attr,key,redraw){
+    const all=[...doc.querySelectorAll('[data-'+attr+']')];
+    const paint=()=>{for(const o of all)o.setAttribute('aria-pressed',String(o.dataset[attr]===String(prefs[key])));};
+    for(const b of all)b.addEventListener('click',()=>{
+      prefs[key]=key==='days'?Number(b.dataset[attr]):b.dataset[attr];writePrefs(local,prefs);paint();redraw();
+    });
+    paint();
+  }
+  choice('days','days',drawChart);choice('sort','sort',()=>{if(view)drawHoldings();});
+
   function render(next){
     view=next;
     set('h-total',signedWon(view.pnl),tone(view.pnl));
     set('h-return',pct(view.returnPct),tone(view.returnPct));
     set('h-total-path','원금 '+won(view.capital)+' → 평가액 '+won(view.equity));
     set('h-asof',view.valuationAt?'평가 시각 '+kst(view.valuationAt)+' KST':'평가 시각 —');
-    set('k-equity',won(view.equity));set('k-equity-sub','원금 '+won(view.capital));
-    set('k-cash',won(view.cash));set('k-cash-sub','비중 '+(view.valued&&view.equity>0?plain(view.cash/view.equity*100,1)+'%':'—'));
+    const day=dayChange(view);
+    set('h-day-label',!day?'하루 변화':day.day===kstDay(Date.now())?'오늘 하루':dayLabel(day.day)+' 하루');
+    set('h-day',day?signedWon(day.pnl)+' ('+pct(day.pct)+')':'—',tone(day?.pnl));
+    set('h-day-note',!day?'평가 기록 없음':(day.prevDay?dayLabel(day.prevDay)+' 마지막 평가':'원금')+' 대비 · '+kst(day.at,{date:false})+'까지');
+    set('k-equity',won(view.equity));
+    set('k-equity-sub',view.valued&&Number.isFinite(view.cash)?'주식 '+won(view.equity-view.cash)+' + 현금 '+won(view.cash):'평가 시점이 맞지 않아 비워 뒀어요');
+    set('k-cash',won(view.cash));set('k-cash-sub','비중 '+cashWeight(view));
     set('k-edge',signedWon(view.aiDelta),tone(view.aiDelta));
     set('k-edge-sub',Number.isFinite(view.aiDelta)?'단순 보유 '+signedWon(view.baseline.pnl)+' · AI 판단 '+view.appliedRounds+'회':'같은 조건 비교 기록 없음');
-    set('k-cost','−'+won(view.costs.total).replace(/^−/,''));
+    set('k-cost',signedWon(-view.costs.total));
     set('k-cost-sub','수수료 '+won(view.costs.fee)+' · 세금 '+won(view.costs.tax)+' · 슬리피지 '+won(view.costs.slippage));
-    set('k-split',signedWon(view.unrealized),tone(view.unrealized));
-    set('k-split-sub','매도 실현 '+signedWon(view.realized));
-    set('k-dd',view.drawdown===null?'—':(view.drawdown>0?'−':'')+plain(view.drawdown*100,2)+'%',view.drawdown>0?'-1':undefined);
+    // 큰 숫자는 제목 그대로 보유 중 손익만. 확정 손익과 더하면 맨 위 총 환산 수익이 된다.
+    const open=view.valued?view.unrealized:null;
+    set('k-split',signedWon(open),tone(open));
+    set('k-split-sub','팔아서 확정 '+signedWon(view.realized)+(Number.isFinite(open)?' · 더하면 '+signedWon(view.pnl):''));
+    set('k-dd',view.drawdown===null?'—':pct(-view.drawdown),view.drawdown>0?'down':undefined);
+    const off=drawdownNow(view);
+    set('k-dd-sub',off===null?'평가 기록 없음':off>0?'지금은 고점 대비 '+pct(-off):'지금이 가장 높은 평가액이에요');
     drawRisk(view);
     drawChart();
-    const rows=$('h-rows');rows.replaceChildren();
-    $('h-holdings-count').textContent=String(view.holdings.length);
-    for(const h of view.holdings){
-      const tr=el('tr');tr.dataset.symbol=h.symbol;
+    drawHoldings();
+  }
+
+  function drawHoldings(){
+    const list=holdingRows(view,prefs.sort),rows=$('h-rows');rows.replaceChildren();
+    for(const th of doc.querySelectorAll('[data-col]')){if(th.dataset.col===prefs.sort)th.setAttribute('aria-sort','descending');else th.removeAttribute('aria-sort');}
+    $('h-holdings-count').textContent=String(list.length);
+    const cell=(cls,text,label)=>{const td=el('td',cls,text);td.setAttribute('role','cell');if(label)td.dataset.label=label;return td;};
+    for(const {h,day} of list){
+      const tr=el('tr');tr.dataset.symbol=h.symbol;tr.setAttribute('role','row');
       const href='/detail.html?code='+encodeURIComponent(h.symbol);
-      const name=el('th');name.scope='row';const a=el('a','h-name');a.href=href;a.append(el('b',null,h.name),el('small',null,h.symbol+(h.sector?' · '+h.sector:'')));name.append(a);
-      const color=h.unrealized>0?chartColors.UP:h.unrealized<0?chartColors.DOWN:chartColors.INK;
-      const spark=el('td','c-spark');spark.append(sparkline(lastSessions(h.series,5),color));
-      const weight=el('td','c-weight');const bar=el('span','h-bar');const fill=el('i');fill.style.width=Math.min(100,(h.weight??0)*100/.3)+'%';bar.append(fill);
+      const name=el('th');name.scope='row';name.setAttribute('role','rowheader');
+      const a=el('a','h-name');a.href=href;a.append(el('b',null,h.name),el('small',null,h.symbol+(h.sector?' · '+h.sector:'')));name.append(a);
+      // 흐름 선의 색은 그 5일의 방향이다(평가손익 색과 섞지 않는다).
+      const pts=lastSessions(h.series,5),move=pts.length>1?pts.at(-1).v-pts[0].v:0;
+      const spark=cell('c-spark');spark.append(sparkline(pts,move>0?chartColors.UP:move<0?chartColors.DOWN:chartColors.INK));
+      const change=cell('c-day',null,'하루');const won1=el('small',null,signedWon(day?.pnl)),rate=el('b',null,pct(day?.pct));
+      rate.dataset.tone=tone(day?.pct);won1.dataset.tone=tone(day?.pnl);change.append(rate,won1);
+      const weight=cell('c-weight',null,'비중'),bar=el('span','h-bar'),fill=el('i'),limit=KRX_PAPER_LIMITS.maxSymbolWeight;
+      fill.style.width=Math.min(100,(h.weight??0)/limit*100)+'%';if(h.weight>limit+1e-9)bar.dataset.over='true';bar.append(fill);
       weight.append(bar,el('span',null,h.weight===null?'—':plain(h.weight*100,1)+'%'));
-      const pl=el('td','c-pl');pl.dataset.tone=tone(h.unrealized);pl.append(el('b',null,signedWon(h.unrealized)),el('small',null,pct(h.unrealizedPct)));
-      tr.append(name,spark,el('td',null,plain(h.units)+'주'),el('td',null,won(h.avgCost)),el('td',null,won(h.mark)),el('td',null,won(h.value)),weight,pl);
-      tr.addEventListener('click',e=>{if(!e.target.closest('a'))win.location.href=href;});
+      const pl=cell('c-pl');pl.dataset.tone=tone(h.unrealized);pl.append(el('b',null,signedWon(h.unrealized)),el('small',null,pct(h.unrealizedPct)));
+      tr.append(name,spark,cell('c-units',plain(h.units)+'주'),cell('c-avg',won(h.avgCost)),cell('c-mark',won(h.mark)),change,cell('c-value',won(h.value),'평가액'),weight,pl);
+      // 글자를 끌어 고르거나 새 탭으로 여는 중이면 화면을 옮기지 않는다.
+      tr.addEventListener('click',e=>{if(!e.target.closest('a')&&!e.ctrlKey&&!e.metaKey&&!e.shiftKey&&!String(win.getSelection?.()??''))win.location.href=href;});
       rows.append(tr);
     }
-    if(!view.holdings.length){const tr=el('tr');const td=el('td','h-empty','보유 종목이 없어요.');td.colSpan=8;tr.append(td);rows.append(tr);}
+    if(!list.length){const tr=el('tr'),td=cell('h-empty','보유 종목이 없어요.');tr.setAttribute('role','row');td.colSpan=9;tr.append(td);rows.append(tr);}
     set('h-cash-value',won(view.cash));
-    set('h-cash-weight',view.valued&&view.equity>0?plain(view.cash/view.equity*100,1)+'%':'—');
-    const tick=$('h-ticker');tick.replaceChildren();
-    for(let k=0;k<2;k++)for(const h of view.holdings){const s=el('span');s.append(el('b',null,h.name),' '+won(h.mark)+' ');const p=el('em',null,pct(h.unrealizedPct));p.dataset.tone=tone(h.unrealized);s.append(p);tick.append(s);}
+    set('h-cash-weight',cashWeight(view));
+    drawTicker(list);
   }
+
+  // 종목 띠: 표에 있는 하루 변화를 한 번 더 흘려 보여 주는 장식이라 읽어 주지 않는다.
+  // 한 바퀴가 화면 폭보다 짧으면 이음매가 비므로 12칸 이상으로 채우고, 똑같은 한 벌을 뒤에 붙인다.
+  function drawTicker(list){
+    const run=$('h-ticker'),bar=$('h-ticker-bar');run.replaceChildren();bar.hidden=!list.length;
+    if(!list.length)return;
+    const reps=Math.ceil(12/list.length);
+    for(let k=0;k<reps*2;k++)for(const {h,day} of list){
+      const s=el('span');if(k)s.dataset.copy='true';
+      const p=el('em',null,pct(day?.pct));p.dataset.tone=tone(day?.pct);
+      s.append(el('b',null,h.name),' '+won(h.mark)+' ',p);run.append(s);
+    }
+    run.style.setProperty('--run',reps*list.length*7+'s');
+  }
+  const stop=$('h-ticker-stop'),band=$('h-ticker-bar');let seen=true;
+  const paintTicker=()=>{
+    band.dataset.paused=String(prefs.still||!seen);
+    stop.textContent=prefs.still?'흐르기':'멈춤';stop.setAttribute('aria-label',prefs.still?'종목 띠 다시 흐르게 하기':'흐르는 종목 띠 멈추기');
+  };
+  stop.addEventListener('click',()=>{prefs.still=!prefs.still;writePrefs(local,prefs);paintTicker();});
+  whileSeen(band,doc,win,on=>{seen=on;paintTicker();});
+
   function drawRisk(v){
     const r=riskBoard(v),box=$('h-risk');box.replaceChildren();
     const cell=(label,value,note,state,t)=>{
@@ -96,29 +184,39 @@ export function startHome(doc=document,win=window){
       d.append(dt,dd,el('small',null,note));box.append(d);
     };
     for(const l of r.limits)cell(l.label,l.text,l.note,l.state);
-    const p=r.pace;
-    cell('월 환산 수익',p.monthly===null?'—':pct(p.monthly),p.note,p.monthly===null?'unknown':p.state==='ok'?'ok':'warn',p.monthly===null?undefined:tone(p.monthly));
-    cell('가장 나빴던 하루',r.worstDay?pct(r.worstDay.r):'—',r.worstDay?r.worstDay.day+' · 하락한 날 '+r.downDays+'일':'평가 기록 부족','info',r.worstDay?tone(r.worstDay.r):undefined);
-    cell('하루 변동성',r.dailyVol===null?'—':plain(r.dailyVol*100,2)+'%',r.dailyVol===null?'거래일 5일 이상부터 계산':'일간 수익률 표준편차','info');
-    cell('비용 부담',r.cost.bps===null?'—':plain(r.cost.bps,0)+'bp',r.cost.shareOfGain!==null?'원금 대비 · 비용 전 수익의 '+plain(r.cost.shareOfGain*100,0)+'%'
-      :Number.isFinite(r.cost.preCostPnl)?'원금 대비 · 비용 전에도 수익 없음':'원금 대비','info');
+    const p=r.pace,w=r.worstDay;
+    cell('한 달로 바꾼 수익',p.monthly===null?'—':pct(p.monthly),p.note,p.monthly===null?'unknown':'info',p.monthly===null?undefined:tone(p.monthly));
+    cell('가장 나빴던 하루',w?pct(w.r):'—',w?dayLabel(w.day)+' · 내린 날 '+r.downDays+'일':'평가 기록 부족','info',w?tone(w.r):undefined);
+    cell('하루 흔들림',r.dailyVol===null?'—':'±'+plain(r.dailyVol*100,2)+'%',r.dailyVol===null?'거래일 5일 이상부터 계산해요':'보통 하루에 이만큼 오르내려요(표준편차)','info');
+    cell('비용 부담',r.cost.bps===null?'—':plain(r.cost.bps/100,2)+'%','원금 대비'+(r.cost.bps===null?'':' · '+plain(r.cost.bps,0)+'bp')+(r.cost.shareOfGain!==null?' · 비용 전 수익의 '+plain(r.cost.shareOfGain*100,0)+'%'
+      :Number.isFinite(r.cost.preCostPnl)?' · 비용 전에도 수익 없음':''),'info');
+    // 하루 −3%나 3거래일 연속 하락이면 확대를 쉬는 규칙(krx-circuit.js)을 여기서도 알린다.
+    const c=v.valued?krxCircuit(v.history.map(q=>({t:q.t,value:q.v}))):null,alert=$('h-risk-alert');
+    alert.hidden=!c||c.state==='normal';alert.textContent=alert.hidden?'':(c.headline+' · '+c.detail).replace(/-(?=\d)/g,'−');
     $('h-risk-foot').textContent='참고: 레버리지 없이 13년(2013~2026) KRX 전 종목으로 검증한 규칙 중 가장 좋은 것이 연 11%, 월로 약 '
       +plain(bestTestedMonthly*100,1)+'%였어요. 월 7~10%는 시장이 아주 좋은 몇 달에나 나오는 숫자라, 이 칸은 목표에 못 미쳐도 위험을 늘리라는 뜻이 아니에요.';
   }
   startShell(doc,win,render);
-  spinEngine($('h-engine'),win);
+  spinEngine($('h-engine'),doc,win);
 }
 
-// 엔진 화면과 같은 Blender 렌더(6×4 스프라이트)를 총 환산 수익 옆에서 돌린다.
-function spinEngine(canvas,win){
-  const g=canvas?.getContext('2d');if(!g)return;
-  const img=new Image(),still=win.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-  img.onload=()=>{const fw=img.naturalWidth/6;let last=-1;
-    const tick=now=>{const n=still?0:Math.floor(now/1000*.55/(Math.PI*2)*24)%24;
-      if(n!==last){last=n;g.clearRect(0,0,canvas.width,canvas.height);g.drawImage(img,(n%6)*fw,Math.floor(n/6)*fw,fw,fw,0,0,canvas.width,canvas.height);}
-      if(!still)win.requestAnimationFrame(tick);};
-    win.requestAnimationFrame(tick);};
-  img.src='/assets/engine-sprite.webp';
+const cashWeight=v=>v.valued&&v.equity>0&&Number.isFinite(v.cash)?plain(v.cash/v.equity*100,1)+'%':'—';
+
+// 엔진 화면과 같은 Blender 렌더(6×4 스프라이트, 24칸)를 총 환산 수익 옆에서 돌린다.
+// 한 칸이 약 0.48초라 매 프레임 깨우지 않고 그 간격으로만 그리고, 안 보이면 멈춘다.
+const engineStepMs=476;
+function spinEngine(canvas,doc,win){
+  const g=canvas?.getContext('2d');if(!g||!win.Image)return;
+  const img=new win.Image(),reduce=win.matchMedia?.('(prefers-reduced-motion: reduce)');
+  let n=0,timer=null,seen=true,ready=false;
+  const draw=()=>{const w=img.naturalWidth/6;g.clearRect(0,0,canvas.width,canvas.height);g.drawImage(img,(n%6)*w,Math.floor(n/6)*w,w,w,0,0,canvas.width,canvas.height);};
+  const sync=()=>{const go=ready&&seen&&!reduce?.matches;
+    if(go&&timer===null)timer=win.setInterval(()=>{n=(n+1)%24;draw();},engineStepMs);
+    else if(!go&&timer!==null){win.clearInterval(timer);timer=null;}};
+  img.onload=()=>{ready=true;draw();sync();};
+  reduce?.addEventListener?.('change',sync);
+  whileSeen(canvas,doc,win,on=>{seen=on;sync();});
+  img.decoding='async';img.src='/assets/engine-sprite.webp';
 }
 
 if(typeof document!=='undefined'&&typeof window!=='undefined'&&document.getElementById('h-equity-chart'))startHome(document,window);
