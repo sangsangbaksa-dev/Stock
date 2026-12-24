@@ -38,23 +38,23 @@
       <p class="h-eyebrow" id="h-total-label">총 환산 수익 <span>· 수수료·세금·슬리피지 차감 후</span></p>
       <p class="h-total-value" id="h-total">—</p>
       <p class="h-total-sub"><b id="h-return">—</b><span id="h-total-path">원금 — → 평가액 —</span></p>
+      <p class="h-day"><span id="h-day-label">하루 변화</span><b id="h-day">—</b><small id="h-day-note">평가 기록 없음</small></p>
       <p class="h-total-asof" id="h-asof">평가 시각 —</p>
     </div>
     <dl class="h-keys">
-      <div class="is-key"><dt>비용 뺀 단순 보유 대비</dt><dd id="k-edge">—</dd><small id="k-edge-sub">AI 판단 —회</small></div>
-      <div><dt>평가액</dt><dd id="k-equity">—</dd><small id="k-equity-sub">원금 —</small></div>
+      <div class="is-key"><dt>그대로 뒀을 때와 차이 · 비용 뺀 뒤</dt><dd id="k-edge">—</dd><small id="k-edge-sub">단순 보유 —</small></div>
+      <div><dt>평가액</dt><dd id="k-equity">—</dd><small id="k-equity-sub">주식 — + 현금 —</small></div>
       <div><dt>현금</dt><dd id="k-cash">—</dd><small id="k-cash-sub">비중 —</small></div>
       <div><dt>누적 비용</dt><dd id="k-cost">—</dd><small id="k-cost-sub">수수료 · 세금 · 슬리피지</small></div>
-      <div><dt>평가 · 실현 손익</dt><dd id="k-split">—</dd><small id="k-split-sub">보유 중 · 매도 실현</small></div>
-      <div><dt>최대 낙폭</dt><dd id="k-dd">—</dd><small>고점 대비 가장 깊었던 하락</small></div>
+      <div><dt>보유 중인 종목 손익</dt><dd id="k-split">—</dd><small id="k-split-sub">팔아서 확정 —</small></div>
+      <div><dt>고점에서 가장 많이 빠진 폭</dt><dd id="k-dd">—</dd><small id="k-dd-sub">지금은 고점 대비 —</small></div>
     </dl>
   </section>
 
-  <section class="h-card h-risk" aria-labelledby="h-risk-title">
-    <header class="h-card-head"><div><h2 id="h-risk-title">한도와 위험</h2><p>운영 규칙 한도(10종목 · 종목·업종 30% · 현금 20%)와 목표 대비 속도예요. 확인 못 한 값은 통과로 치지 않아요.</p></div></header>
-    <dl class="h-risk-grid" id="h-risk"></dl>
-    <p class="h-risk-foot" id="h-risk-foot"></p>
-  </section>
+  <div class="h-status" id="h-status" data-state="unknown">
+    <p><span id="h-limit">한도 확인 전</span> <a href="#h-risk-title">자세히</a></p>
+    <p class="h-status-alert" id="h-risk-alert" hidden></p>
+  </div>
 
   <section class="h-card h-equity" aria-labelledby="h-equity-title">
     <header class="h-card-head">
@@ -66,23 +66,36 @@
         <button type="button" data-days="0" aria-pressed="true">전체</button>
       </div>
     </header>
+    <p class="h-period" id="h-period" aria-live="polite">—</p>
     <div class="h-plot"><canvas id="h-equity-chart" role="img" aria-label="모의 계좌 평가액 추이"></canvas><output class="h-tip" id="h-equity-tip" hidden></output></div>
   </section>
 
   <section class="h-card h-holdings" aria-labelledby="h-holdings-title">
     <header class="h-card-head">
-      <div><h2 id="h-holdings-title">보유 종목 <b id="h-holdings-count">0</b></h2><p>평단은 체결가에 수수료·슬리피지를 더한 값이에요. 줄을 누르면 상세항목으로 갑니다.</p></div>
+      <div><h2 id="h-holdings-title">보유 종목 <b id="h-holdings-count">0</b></h2><p>종목을 누르면 수량·평단·체결 기록까지 볼 수 있어요. 비중 막대가 꽉 차면 한도 30%예요.</p></div>
+      <div class="h-range" role="group" aria-label="보유 종목 순서">
+        <button type="button" data-sort="weight" aria-pressed="true">비중순</button>
+        <button type="button" data-sort="pl" aria-pressed="false">손익순</button>
+        <button type="button" data-sort="day" aria-pressed="false">하루 변화순</button>
+      </div>
     </header>
     <div class="h-table-wrap">
-      <table class="h-table">
-        <thead><tr><th scope="col">종목</th><th scope="col" class="c-spark">흐름</th><th scope="col">수량</th><th scope="col">평단</th><th scope="col">현재가</th><th scope="col">평가액</th><th scope="col" class="c-weight">비중</th><th scope="col">평가손익</th></tr></thead>
-        <tbody id="h-rows"></tbody>
-        <tfoot><tr><th scope="row">현금</th><td class="c-spark"></td><td></td><td></td><td></td><td id="h-cash-value">—</td><td class="c-weight" id="h-cash-weight"></td><td></td></tr></tfoot>
+      <table class="h-table" role="table" aria-labelledby="h-holdings-title">
+        <thead role="rowgroup"><tr role="row"><th scope="col" role="columnheader">종목</th><th scope="col" role="columnheader" class="c-spark">5일 흐름</th><th scope="col" role="columnheader" class="c-units">수량</th><th scope="col" role="columnheader" class="c-avg">평단</th><th scope="col" role="columnheader" class="c-mark">현재가</th><th scope="col" role="columnheader" class="c-day" data-col="day">하루 변화</th><th scope="col" role="columnheader" class="c-value">평가액</th><th scope="col" role="columnheader" class="c-weight" data-col="weight">비중</th><th scope="col" role="columnheader" class="c-pl" data-col="pl">평가손익</th></tr></thead>
+        <tbody role="rowgroup" id="h-rows"></tbody>
+        <tfoot role="rowgroup"><tr role="row"><th scope="row" role="rowheader">현금</th><td role="cell" class="c-spark"></td><td role="cell" class="c-units"></td><td role="cell" class="c-avg"></td><td role="cell" class="c-mark"></td><td role="cell" class="c-day"></td><td role="cell" class="c-value" id="h-cash-value">—</td><td role="cell" class="c-weight" id="h-cash-weight"></td><td role="cell" class="c-pl"></td></tr></tfoot>
       </table>
     </div>
+    <p class="h-table-foot">평단은 산 값에 수수료와 슬리피지(예상보다 비싸게 사지는 몫)를 더한 값이고, 평가손익은 이 평단이 기준이에요. 하루 변화는 마지막 거래일과 바로 앞 기록일을 비교해요.</p>
+  </section>
+
+  <section class="h-card h-risk" aria-labelledby="h-risk-title">
+    <header class="h-card-head"><div><h2 id="h-risk-title" tabindex="-1">한도와 위험</h2><p>운영 규칙 한도(10종목 · 종목·업종 30% · 현금 20%)와 지금까지의 속도·위험이에요. 확인 못 한 값은 통과로 치지 않아요.</p></div></header>
+    <dl class="h-risk-grid" id="h-risk"></dl>
+    <p class="h-risk-foot" id="h-risk-foot"></p>
   </section>
 </main>
-<footer class="h-ticker" aria-hidden="true"><span class="h-live">● HOLDINGS</span><div class="h-ticker-track"><div class="h-ticker-run" id="h-ticker"></div></div></footer>
+<div class="h-ticker" id="h-ticker-bar"><span class="h-live" aria-hidden="true">하루 변화</span><div class="h-ticker-track" aria-hidden="true"><div class="h-ticker-run" id="h-ticker"></div></div><button class="h-ticker-stop" id="h-ticker-stop" type="button" aria-label="흐르는 종목 띠 멈추기">멈춤</button></div>
 <footer class="site-foot">
   <span>원화 모의 운용 · 실제 주문을 내지 않습니다</span>
   <span id="site-keep-note">기록은 이 탭에만 보관하고 서버로 보내지 않습니다</span>
