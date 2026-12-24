@@ -89,6 +89,7 @@ export function mountLineChart(canvas,{tooltip=null,format=v=>String(v),label=t=
     if(ts.length<2){ctx.fillStyle=AXIS;ctx.textAlign='center';ctx.fillText(model?.empty||'기록이 두 번 이상 쌓이면 그래프를 그려요',W/2,H/2,W-16);geom=null;if(tooltip)tooltip.hidden=true;return;}
     const values=[...model.series.flatMap(s=>s.points.map(p=>p.v)),...bandPts.flatMap(p=>[p.lo,p.hi])].filter(Number.isFinite);
     if(Number.isFinite(model.ref?.v))values.push(model.ref.v);
+    for(const m of model.markers||[])if(index.has(Date.parse(m.t))&&Number.isFinite(m.v))values.push(m.v);
     const lo=Math.min(...values),hi=Math.max(...values);
     const ticks=niceTicks(lo,hi,H<160?3:4,{whole});
     // 오른쪽 칸은 가장 긴 눈금 글자에 맞춘다(백만 원대 종목이 잘리지 않게).
