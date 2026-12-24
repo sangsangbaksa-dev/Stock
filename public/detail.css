@@ -40,6 +40,19 @@
 .d-legend .is-buy{border-bottom:8px solid var(--s-up);border-top:0}
 .d-legend .is-sell{border-top:8px solid var(--s-down);border-bottom:0}
 
+/* 시장 시세: 기록과 따로 받은 값. 칸이 넷이든 다섯이든 한 줄을 고르게 채운다. */
+.d-market .h-card-head{align-items:flex-start}
+.d-quote{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);margin:0;overflow:hidden}
+.d-quote div{display:grid;align-content:start;gap:4px;min-width:0;margin:0 -1px -1px 0;padding:10px 16px;border:solid var(--s-line-2);border-width:0 1px 1px 0}
+.d-quote dt{font-size:12px;color:var(--s-ink-2)}
+.d-quote dd{margin:0;font:600 13.5px/1.35 var(--s-mono);overflow-wrap:anywhere}
+.d-quote small{display:block;font-size:11.5px;font-weight:400;color:var(--s-ink-2)}
+.d-daily-head{margin:0;padding:12px 16px 0;border-top:1px solid var(--s-line-2);font:600 13px/1.4 var(--s-sans)}
+.d-daily-head small{font-size:12px;font-weight:400;color:var(--s-ink-2)}
+.d-daily{height:clamp(180px,26vh,260px)}
+.d-daily-open{margin:0;padding:6px 16px 0;font-size:12px;color:var(--s-ink-2)}
+.d-market-source{margin:0;padding:8px 16px 12px;font-size:12px;color:var(--s-ink-2)}
+
 /* 체결 표: 글자는 왼쪽, 숫자는 오른쪽 */
 .d-fill-table tbody tr{cursor:auto}
 .d-fill-table .is-text{text-align:left}
@@ -80,6 +93,11 @@
   .d-stats div{padding:9px 12px}
   .d-range,.d-legend{padding-left:12px;padding-right:12px}
   .d-grid{gap:10px}
+  .d-market .d-price{justify-items:start}
+  .d-quote{grid-auto-flow:row;grid-template-columns:repeat(2,minmax(0,1fr))}
+  .d-quote div{padding:9px 12px}
+  .d-quote div:last-child:nth-child(odd){grid-column:1/-1}
+  .d-daily-head,.d-daily-open,.d-market-source{padding-left:12px;padding-right:12px}
   /* 휴대폰: 체결 한 건을 세 줄짜리 칸으로 접는다 */
   .d-fill-table,.d-fill-table tbody{display:block}
   .d-fill-table thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
