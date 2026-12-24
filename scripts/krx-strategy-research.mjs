@@ -1,6 +1,7 @@
 import {readFile,stat} from 'node:fs/promises';
 import {compareKrxResearch,packKrxResearch} from '../public/krx-research.js';
 import {krxResearchFileLimit} from '../public/krx-research-format.js';
+import {krxCliMessage} from '../lib/krx-cli-message.js';
 try {
   const args=process.argv.slice(2);
   const pack=args[0]==='--pack';
@@ -16,6 +17,6 @@ try {
     console.log(output);
   }else console.log(JSON.stringify(compareKrxResearch(input),null,2));
 } catch(error) {
-  console.error(error instanceof SyntaxError?'JSON 형식을 확인하세요.':error.message);
+  console.error(krxCliMessage(error));
   process.exitCode=1;
 }

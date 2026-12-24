@@ -164,12 +164,12 @@ global.fetch=async()=>{appendFileSync(${JSON.stringify(probe)},'fetch\\n');throw
   await assert.rejects(readFile(probe),{code:'ENOENT'});
 });
 
-test('known year-end market closures are local read-only defaults, with no assumed special opening in January',async t=>{
+test('known year-end market closures are local defaults that only a valid user entry changes, with no assumed special opening in January',async t=>{
   const root=await mkdtemp(join(tmpdir(),'krx-schedule-calendar-'));
   t.after(()=>rm(root,{recursive:true,force:true}));
   const {readKrxOperatingCalendar}=await import('../lib/krx-market-calendar.js');
   const {krxSchedulerDayReport}=await import('../lib/krx-scheduler-day.js');
-  const added={'2027-01-04':{open:'10:00',close:'15:30'},'2026-12-31':{open:'09:00',close:'15:30'}};
+  const added={'2027-01-04':{open:'10:00',close:'15:30'}};
   assert.equal((await readKrxOperatingCalendar(root))['2027-01-04'],undefined);
   await writeFile(join(root,'calendar.json'),JSON.stringify(added));
   const calendar=await readKrxOperatingCalendar(root);
@@ -179,6 +179,12 @@ test('known year-end market closures are local read-only defaults, with no assum
     assert.equal(report.calendar,'confirmed-closed');
     assert.deepEqual(report.slots,[]);
   }
+  // 사용자가 올바르게 적은 값은 기본값보다 우선하고, 읽을 수 없는 값은 확인된 휴장을 풀지 못한다.
+  await writeFile(join(root,'calendar.json'),JSON.stringify({...added,'2026-12-31':{open:'09:00',close:'15:30'},'2027-01-01':'open'}));
+  const edited=await readKrxOperatingCalendar(root);
+  assert.equal((await krxSchedulerDayReport(root,{calendar:edited,day:'2026-12-31'})).calendar,'planned-session');
+  assert.equal(edited['2027-01-01'],null);
+  await writeFile(join(root,'calendar.json'),JSON.stringify(added));
   const shifted=await krxSchedulerDayReport(root,{calendar,day:'2027-01-04'});
   assert.equal(shifted.slots[0].dueAt,'2027-01-04T01:32:00.000Z');
   assert.deepEqual(JSON.parse(await readFile(join(root,'calendar.json'),'utf8')),added);

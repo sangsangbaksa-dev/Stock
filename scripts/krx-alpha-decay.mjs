@@ -1,5 +1,6 @@
 import {readFile} from 'node:fs/promises';
 import {alphaDecay,auditSamples} from '../public/krx-alpha-decay.js';
+import {krxCliMessage} from '../lib/krx-cli-message.js';
 
 try {
   const [file,cutoff,basis,...extra]=process.argv.slice(2);
@@ -8,6 +9,6 @@ try {
   const samples=auditSamples(audit,basis||'nextSessionOpen');
   console.log(JSON.stringify(alphaDecay(samples,{cutoff}),null,2));
 } catch(error) {
-  console.error(error.message);
+  console.error(krxCliMessage(error));
   process.exitCode=1;
 }

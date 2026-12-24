@@ -4,7 +4,7 @@ import {mkdir,stat} from 'node:fs/promises';
 import {acquireKrxSchedulerLock} from '../lib/krx-scan-lock.js';
 import {krxSchedulerDayReport,persistKrxScheduledTick,repairKrxSchedulerDayReport,validKrxSchedulerDay} from '../lib/krx-scheduler-day.js';
 import {hasKrxFeedAccess} from '../lib/krx-feed-access.js';
-import {readKrxOperatingCalendar} from '../lib/krx-market-calendar.js';
+import {krxCalendarNotices,readKrxOperatingCalendar} from '../lib/krx-market-calendar.js';
 import {seoulDay} from '../lib/krx-universe.js';
 import {fileURLToPath} from 'node:url';
 import {krxSchedulerFreshness,readKrxSchedulerReceipt,runKrxScheduledTick} from '../lib/krx-scheduled-tick.js';
@@ -46,8 +46,10 @@ try {
     console.log(JSON.stringify({receipt,freshness:krxSchedulerFreshness(receipt,now),
       feed:{sourceRecorded,externalModelApproved}}));
   } else if(args[0]==='--day'&&args.length<=2){
+    if(args[1]!==undefined&&!validKrxSchedulerDay(args[1]))throw Error('day');
     const calendar=await readKrxOperatingCalendar(root);
     console.log(JSON.stringify(await krxSchedulerDayReport(root,{day:args[1],calendar})));
+    for(const notice of await krxCalendarNotices(root))console.error(notice);
   } else if(args[0]==='--repair-day'&&args.length===2){
     const day=args[1],before=new Date();
     if(!validKrxSchedulerDay(day)||day>seoulDay(before)||
@@ -64,6 +66,8 @@ try {
   } else throw Error('usage');
 } catch(error){
   console.error(error.message==='usage'?'Usage: npm run kr:schedule -- [--status | --day [YYYY-MM-DD] | --repair-day YYYY-MM-DD]':
+    error.message==='day'?'날짜는 0을 채운 YYYY-MM-DD로 적으세요. 예: npm run kr:schedule -- --day 2026-12-31':
+    error.calendar?error.message:
     error.message==='repair-day'?'기존 예약 기록을 확인할 수 있는 한국 거래일만 보고서를 복구할 수 있습니다.':
     'Market Desk scheduler could not record or read its local receipt.');
   process.exitCode=1;

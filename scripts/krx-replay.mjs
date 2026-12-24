@@ -1,5 +1,6 @@
 import {readFile,stat} from 'node:fs/promises';
 import {replayKrxBasket} from '../lib/krx-paper-replay.js';
+import {krxCliMessage} from '../lib/krx-cli-message.js';
 
 try {
   const [file,...extra]=process.argv.slice(2);
@@ -17,6 +18,6 @@ try {
   console.log(JSON.stringify({base:replay,stress:{slippageBps:Math.min(1000,input.slippageBps*2+10),
     participationBps:Math.max(1,Math.floor(input.participationBps/2)),result:stress}},null,2));
 } catch(error) {
-  console.error(error.message);
+  console.error(krxCliMessage(error));
   process.exitCode=1;
 }

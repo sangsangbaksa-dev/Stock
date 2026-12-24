@@ -12,9 +12,18 @@ import {jurySummary} from '../public/comparison.js';
 import {claimKrxBudget,checkKrxBudgetClaim,startKrxManualUrgent} from '../lib/krx-budget-store.js';
 import {krxBudgetId} from '../public/krx-budget.js';
 import {matchingKrxCoverage} from '../public/krx-coverage.js';
+import {krxCliMessage,parseKrxJson,readKrxJson} from '../lib/krx-cli-message.js';
 
 const root=resolve(process.env.MARKET_DESK_DIR || '.market-desk');
-const readJson=async file=>JSON.parse(await readFile(file,'utf8'));
+const readJson=readKrxJson;
+// 결과 파일과 점검 파일의 순서를 바꿔 넣는 실수를 먼저 알려 준다.
+function parsePacket(raw,file) {
+  const packet=parseKrxJson(raw,file);
+  if (!packet?.draft || !Array.isArray(packet.draft.rows)) {
+    throw Error('점검 파일이 아니에요: '+basename(file)+'. npm run kr:check가 알려 준 파일을 맨 뒤에 적으세요.');
+  }
+  return packet;
+}
 const output=value=>console.log(JSON.stringify(value));
 
 async function readPositions(symbols) {
@@ -81,7 +90,7 @@ async function check() {
 async function validate(file,packetFile,symbolCap) {
   const result=await readJson(file);
   const packetRaw=await readFile(packetFile,'utf8');
-  const packet=JSON.parse(packetRaw);
+  const packet=parsePacket(packetRaw,packetFile);
   const draft=packet.draft;
   const korean=draft.market==='KRX';
   if (korean && symbolCap!==undefined) throw Error('국내 결과는 Alpaca 실행기에 사용할 수 없습니다.');
@@ -163,7 +172,7 @@ async function validate(file,packetFile,symbolCap) {
 
 async function claimDailyRole(role,packetFile,requireFable=false) {
   const packetRaw=await readFile(packetFile,'utf8');
-  const packet=JSON.parse(packetRaw);
+  const packet=parsePacket(packetRaw,packetFile);
   const korean=packet.draft?.market==='KRX';
   if (korean) return claimKrxBudget(join(root,'kr'),packetRaw,role,new Date(),{requireFable});
   if(requireFable) throw Error('한국장 심층 검토에만 사용할 수 있습니다.');
@@ -184,9 +193,15 @@ async function claimDailyRole(role,packetFile,requireFable=false) {
   }
 }
 
+async function startUrgent(claimId,packetFile) {
+  const raw=await readFile(packetFile,'utf8');
+  parsePacket(raw,packetFile);
+  return startKrxManualUrgent(join(root,'kr'),raw,claimId);
+}
+
 async function confirmScale(packetFile,proofFile) {
   if (!process.stdin.isTTY||!process.stdout.isTTY) throw Error('위험 승인 범위는 본인이 대화형 터미널에서 확인해야 합니다.');
-  const raw=await readFile(packetFile,'utf8'), packet=JSON.parse(raw), spec=await readJson(proofFile);
+  const raw=await readFile(packetFile,'utf8'), packet=parsePacket(raw,packetFile), spec=await readJson(proofFile);
   const row=packet.draft?.rows?.find(item=>item.symbol===spec?.symbol&&item.route==='skip');
   if (!row) throw Error('일반 수동 검토권으로 승인한 종목만 확대할 수 있습니다.');
   const proposed={...packet.draft,claimId:spec.claimId,rows:[{...row,route:'debate'}]};
@@ -210,10 +225,10 @@ try {
   else if (args.length===3 && args[0]==='--validate-execution') output(await validate(args[1],args[2],3000));
   else if (args.length===3 && args[0]==='--claim-daily') output(await claimDailyRole(args[1],args[2]));
   else if (args.length===3 && args[0]==='--claim-fable') output(await claimDailyRole(args[1],args[2],true));
-  else if (args.length===3 && args[0]==='--start-urgent') output(await startKrxManualUrgent(join(root,'kr'),await readFile(args[2],'utf8'),args[1]));
+  else if (args.length===3 && args[0]==='--start-urgent') output(await startUrgent(args[1],args[2]));
   else if (args.length===3 && args[0]==='--approve-scale') output(await confirmScale(args[1],args[2]));
   else throw Error('사용법: node scripts/desktop-check.mjs [--validate 결과.json 점검.json | --claim-daily 역할 점검.json | --claim-fable 역할 점검.json | --start-urgent 검토권ID 점검.json | --approve-scale 점검.json 승인정보.json]');
 } catch(error) {
-  console.error(error.message);
+  console.error(krxCliMessage(error));
   process.exitCode=1;
 }

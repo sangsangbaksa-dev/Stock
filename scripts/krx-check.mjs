@@ -1,8 +1,8 @@
-import {mkdir,readFile,readdir,rename,rm,writeFile} from 'node:fs/promises';
+import {mkdir,readdir,rename,rm,writeFile} from 'node:fs/promises';
 import {basename,join,resolve} from 'node:path';
 import {createHash,randomUUID} from 'node:crypto';
 import {candidateRotation,fetchUniverse,krxEntryPolicy,markets,seoulDay,selectCoverage} from '../lib/krx-universe.js';
-import {krxSessionWindow,loadStock,sessionTiming,ordinarySlots,verifyStockHistory} from '../lib/krx-feed.js';
+import {krxSessionBounds,krxSessionWindow,loadStock,sessionTiming,ordinarySlots,verifyStockHistory} from '../lib/krx-feed.js';
 import {buildDesktopCheck} from '../lib/desktop-check.js';
 import {loadKrxIndependentEvidence} from '../lib/krx-manual-proof.js';
 import {krxSymbol} from '../public/krx-result.js';
@@ -16,16 +16,16 @@ import {claimedKrxSignals,readKrxBudgetStatus} from '../lib/krx-budget-store.js'
 import {krxCoverage} from '../lib/krx-coverage.js';
 import {buildSearchUniverse} from '../lib/krx-market-catalog.js';
 import {hasKrxFeedAccess} from '../lib/krx-feed-access.js';
-import {readKrxOperatingCalendar} from '../lib/krx-market-calendar.js';
+import {krxCalendarNotices,nextKrxTradingDay,readKrxOperatingCalendar} from '../lib/krx-market-calendar.js';
+import {krxCliMessage,readKrxJson} from '../lib/krx-cli-message.js';
 import {krxCapRanks,krxSeasonPacket} from '../public/krx-season.js';
 import {acquireKrxScanLock,acquireKrxUsageLock} from '../lib/krx-scan-lock.js';
 import {loadKrxDilutionStates,loadKrxDilutionWatch,saveKrxShareSnapshot} from '../lib/krx-share-history.js';
 import {krxPortfolioBaseline,planKrxPortfolio,validKrxPositions} from '../public/krx-sweep.js';
 
 const root=resolve(process.env.MARKET_DESK_DIR || '.market-desk','kr');
-const read=async path=>JSON.parse(await readFile(path,'utf8'));
 async function optional(name,fallback) {
-  try { return await read(join(root,name)); } catch(e) { if(e.code==='ENOENT') return fallback; throw e; }
+  try { return await readKrxJson(join(root,name)); } catch(e) { if(e.code==='ENOENT') return fallback; throw e; }
 }
 async function save(file,value,{pin=false}={}) {
   const tmp=file+'.'+randomUUID()+'.tmp',bytes=Buffer.from(JSON.stringify(value)+'\n','utf8');
@@ -35,6 +35,11 @@ async function save(file,value,{pin=false}={}) {
     return pin?createHash('sha256').update(bytes).digest('hex'):undefined;
   } finally { await rm(tmp,{force:true}); }
 }
+function positionsHelp(positions) {
+  const wrong=positions&&typeof positions==='object'&&!Array.isArray(positions)?Object.keys(positions).find(symbol=>!krxSymbol(symbol)):undefined;
+  return 'positions.json 보유 비중 오류. '+(wrong!==undefined?'"'+wrong+'"은 종목코드가 아니에요. 005930처럼 앞의 0까지 6자리로 적으세요.':
+    '{"005930":800}처럼 종목별 비중을 bp 정수로(8%는 800), 합계 10000 이하·보유 10종목 이하로 적으세요.');
+}
 async function scan() {
   const now=new Date();
   const [op='check',...rest]=process.argv.slice(2);
@@ -42,7 +47,8 @@ async function scan() {
   await mkdir(root,{recursive:true,mode:0o700});
   const usageFile=seoulDay(now)+'-usage.json';
   if (op==='usage') {
-    if (rest.length<2 || rest.length>3 || rest.some(s=>!/^\d+(?:\.\d+)?$/.test(s) || Number(s)>100)) throw Error('사용법: npm run kr:usage -- 세션% 주간% [모델주간%] (숫자만)');
+    if (rest.length<2 || rest.length>3 || rest.some(s=>!/^\d+(?:\.\d+)?$/.test(s) || Number(s)>100)) throw Error('사용률은 % 없이 0~100 숫자만 적으세요. 예: npm run kr:usage -- '+
+      (rest.length>=2&&rest.length<=3&&rest.every(s=>/^\d+(?:\.\d+)?%$/.test(s))?rest.map(s=>s.slice(0,-1)).join(' '):'42 31 12')+' (세션 주간 Fable주간)');
     const release=await acquireKrxUsageLock(root);
     if(!release)throw Error('다른 프로세스가 사용률을 기록 중입니다.');
     try {
@@ -82,7 +88,8 @@ async function scan() {
   }
   const calendar=await readKrxOperatingCalendar(root);
   const session=krxSessionWindow(now,calendar);
-  if(!session)return {mode:'closed',nextAt:null};
+  if(!session)return {mode:'closed',nextAt:null,reason:krxSessionBounds(seoulDay(now),calendar)?'정규장 시간이 아님':
+    [0,6].includes(new Date(seoulDay(now)+'T00:00:00Z').getUTCDay())?'주말':'휴장일',nextTradingDay:nextKrxTradingDay(now,calendar)};
   const nextModelSlotAt=session.slot+krxBarMs<session.end
     ? new Date(session.slot+krxBarMs).toISOString():null;
   const folder=join(root,session.day),slotFile=join(folder,new Date(session.slot).toISOString().slice(11,16).replace(':','')+'Z.json');
@@ -100,7 +107,7 @@ async function scan() {
     if (Object.values(dates).some(date=>date!==timing.day)) throw Error('연결된 국내 상장주 목록의 거래일이 모두 오늘이어야 합니다.');
     const seen=await claimedKrxSignals(root,timing.day);
     const savedPositions=await optional('positions.json',undefined);
-    if (savedPositions!==undefined&&!validKrxPositions(savedPositions)) throw Error('positions.json 보유 비중 오류');
+    if (savedPositions!==undefined&&!validKrxPositions(savedPositions)) throw Error(positionsHelp(savedPositions));
     const positions=savedPositions??null, sectors=await optional('sectors.json',{});
     let industries=await optional('kind-industries.json',null), industryIssue=null;
     if (industries?.day!==timing.day) {
@@ -188,4 +195,8 @@ async function scan() {
     },nextAt:null,nextModelSlotAt};
   } finally { release(); }
 }
-try { console.log(JSON.stringify(await scan())); } catch(e) { console.error(JSON.stringify({mode:'error',message:e.message})); process.exitCode=1; }
+// 휴장·특별 개장처럼 사람이 확인할 일정은 시세 점검 결과와 오류 양쪽에 함께 남긴다.
+const notices=async()=>(process.argv[2]??'check')==='check'?krxCalendarNotices(root).catch(()=>[]):[];
+const withNotices=async value=>{const list=await notices();return JSON.stringify(list.length?{...value,notices:list}:value);};
+try { console.log(await withNotices(await scan())); }
+catch(e) { console.error(await withNotices({mode:'error',message:krxCliMessage(e)})); process.exitCode=1; }
