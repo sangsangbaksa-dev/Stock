@@ -44,3 +44,10 @@ test('season plan refuses baskets that were unstable in the past and stocks it c
   const tight=krxSeasonPlan(listings.slice(0,230),{year:2026,amountKrw:15_000_000,count:50});
   assert.equal(tight.ok,false);
 });
+
+test('season plan is a paper sheet that never promises a dividend or an order',()=>{
+  const text=krxSeasonPlan(listings,{year:2026,amountKrw:15_000_000}).notes.join(' ');
+  assert.match(text,/실제 주문은 내지 않으며/);
+  assert.match(text,/배당을 받으려는 계획이 아닙니다/);
+  assert.match(text,/레버리지·신용·미수는 쓰지 않습니다/);
+});
