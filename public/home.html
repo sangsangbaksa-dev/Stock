@@ -49,12 +49,10 @@
     </dl>
   </section>
 
-  <section class="h-card h-risk" aria-labelledby="h-risk-title">
-    <header class="h-card-head"><div><h2 id="h-risk-title">한도와 위험</h2><p>운영 규칙 한도(10종목 · 종목·업종 30% · 현금 20%)와 지금까지의 속도·위험이에요. 확인 못 한 값은 통과로 치지 않아요.</p></div></header>
-    <p class="h-risk-alert" id="h-risk-alert" hidden></p>
-    <dl class="h-risk-grid" id="h-risk"></dl>
-    <p class="h-risk-foot" id="h-risk-foot"></p>
-  </section>
+  <div class="h-status" id="h-status" data-state="unknown">
+    <p><span id="h-limit">한도 확인 전</span> <a href="#h-risk-title">자세히</a></p>
+    <p class="h-status-alert" id="h-risk-alert" hidden></p>
+  </div>
 
   <section class="h-card h-equity" aria-labelledby="h-equity-title">
     <header class="h-card-head">
@@ -87,6 +85,12 @@
       </table>
     </div>
     <p class="h-table-foot">평단은 산 값에 수수료와 슬리피지(예상보다 비싸게 사지는 몫)를 더한 값이고, 평가손익은 이 평단이 기준이에요. 하루 변화는 마지막 거래일과 바로 앞 기록일을 비교해요.</p>
+  </section>
+
+  <section class="h-card h-risk" aria-labelledby="h-risk-title">
+    <header class="h-card-head"><div><h2 id="h-risk-title" tabindex="-1">한도와 위험</h2><p>운영 규칙 한도(10종목 · 종목·업종 30% · 현금 20%)와 지금까지의 속도·위험이에요. 확인 못 한 값은 통과로 치지 않아요.</p></div></header>
+    <dl class="h-risk-grid" id="h-risk"></dl>
+    <p class="h-risk-foot" id="h-risk-foot"></p>
   </section>
 </main>
 <div class="h-ticker" id="h-ticker-bar"><span class="h-live" aria-hidden="true">하루 변화</span><div class="h-ticker-track" aria-hidden="true"><div class="h-ticker-run" id="h-ticker"></div></div><button class="h-ticker-stop" id="h-ticker-stop" type="button" aria-label="흐르는 종목 띠 멈추기">멈춤</button></div>

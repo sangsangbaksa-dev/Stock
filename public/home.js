@@ -5,7 +5,7 @@ import {chartColors,mountLineChart} from './site-chart.js';
 import {forecastBand} from './site-forecast.js';
 import {el,startShell} from './site-shell.js';
 import {krxCircuit} from './krx-circuit.js';
-import {KRX_PAPER_LIMITS,bestTestedMonthly,dayChange,drawdownNow,holdingRows,holdingSorts,kstDay,periodReturn,riskBoard} from './site-risk.js';
+import {KRX_PAPER_LIMITS,bestTestedMonthly,dayChange,drawdownNow,holdingRows,holdingSorts,kstDay,limitSummary,periodReturn,riskBoard} from './site-risk.js';
 
 const manwon=n=>!Number.isFinite(n)?'—':Math.abs(n)>=1e8?(n/1e8).toFixed(2)+'억':Math.round(n/1e4).toLocaleString('ko-KR')+'만';
 
@@ -183,6 +183,8 @@ export function startHome(doc=document,win=window){
       const dt=el('dt',null,label);if(state==='over')dt.append(el('em',null,'한도 밖'));else if(state==='unknown')dt.append(el('em',null,'미확인'));
       d.append(dt,dd,el('small',null,note));box.append(d);
     };
+    // 한도 상태는 맨 위에서 먼저 알리고, 항목별 숫자는 아래 카드에 둔다.
+    const sum=limitSummary(r.limits);set('h-limit',sum.text);$('h-status').dataset.state=sum.state;
     for(const l of r.limits)cell(l.label,l.text,l.note,l.state);
     const p=r.pace,w=r.worstDay;
     cell('한 달로 바꾼 수익',p.monthly===null?'—':pct(p.monthly),p.note,p.monthly===null?'unknown':'info',p.monthly===null?undefined:tone(p.monthly));

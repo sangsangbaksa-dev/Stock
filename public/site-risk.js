@@ -41,6 +41,15 @@ function limitRows(view,L){
   ];
 }
 
+// 첫 화면 한 줄 요약. 하나라도 한도 밖이면 over, 확인 못 한 것이 있으면 unknown이고 '모두'라고 하지 않는다.
+export function limitSummary(limits){
+  const of=s=>limits.filter(l=>l.state===s),over=of('over'),unknown=of('unknown'),ok=of('ok').length;
+  const list=rows=>rows.map(l=>l.label+(l.text&&l.text!=='—'?' '+l.text:'')).join(', ');
+  if(!over.length&&!unknown.length)return {state:'ok',text:`한도 ${limits.length}개를 모두 지키고 있어요`};
+  return {state:over.length?'over':'unknown',text:[over.length?`한도 밖 ${over.length}개: ${list(over)}`:'',
+    unknown.length?`확인 못 한 한도 ${unknown.length}개: ${list(unknown)}`:'',ok?`지키는 한도 ${ok}개`:''].filter(Boolean).join(' · ')};
+}
+
 export function riskBoard(view,{limits=KRX_PAPER_LIMITS,goal=KRX_GOAL}={}){
   const closes=view?.valued?dailyCloses(view.history):[];
   const rets=closes.map((c,i)=>c.v/(i?closes[i-1].v:view.capital)-1).filter(Number.isFinite);

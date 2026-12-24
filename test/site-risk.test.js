@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {KRX_PAPER_LIMITS,bestTestedMonthly,dailyCloses,dayChange,drawdownNow,holdingDayChange,holdingRows,periodReturn,riskBoard} from '../public/site-risk.js';
+import {KRX_PAPER_LIMITS,bestTestedMonthly,dailyCloses,dayChange,drawdownNow,holdingDayChange,holdingRows,limitSummary,periodReturn,riskBoard} from '../public/site-risk.js';
 import {demoInput,readSiteFile} from '../public/site-data.js';
 
 const at=(day,hh)=>`${day}T${String(hh-9).padStart(2,'0')}:30:00.000Z`;
@@ -127,4 +127,14 @@ test('goal text shows round percentages',()=>{
   const days=Array.from({length:22},(_,i)=>new Date(Date.UTC(2026,10,2+i)).toISOString().slice(0,10));
   const r=riskBoard(base({history:days.map(d=>({t:at(d,15),v:1001})),equity:1001}));
   assert.equal(r.pace.note,'22거래일 기준 · 목표 월 7~10%보다 낮음');
+});
+
+test('the one-line limit summary names every breach and never says all clear with an unknown limit',()=>{
+  const sum=extra=>limitSummary(riskBoard(base(extra)).limits);
+  const fine={holdings:[{symbol:'A',name:'가',sector:'금융업',weight:.2}]};
+  assert.deepEqual(sum(fine),{state:'ok',text:'한도 4개를 모두 지키고 있어요'});
+  assert.deepEqual(sum({cash:180}),{state:'over',text:'한도 밖 2개: 가장 큰 업종 35.0%, 현금 비중 16.4% · 지키는 한도 2개'});
+  const unknown=sum({valued:false,holdings:[{symbol:'A',name:'가',sector:'',weight:null}]});
+  assert.equal(unknown.state,'unknown');assert.match(unknown.text,/^확인 못 한 한도 3개: .*지키는 한도 1개$/);assert.doesNotMatch(unknown.text,/모두/);
+  assert.equal(sum({cash:180,holdings:[{symbol:'A',name:'가',sector:'',weight:.1}]}).state,'over','a breach outranks an unknown');
 });

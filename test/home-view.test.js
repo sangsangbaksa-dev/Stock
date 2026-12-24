@@ -52,6 +52,7 @@ test('hero numbers match their titles: open profit is labeled as open profit and
   assert.ok(Math.abs(view.unrealized+view.realized-view.pnl)<1);
   assert.equal(p.text('k-equity-sub'),`주식 ${won(view.equity-view.cash)} + 현금 ${won(view.cash)}`);
   assert.equal(p.text('k-cost'),signedWon(-view.costs.total));assert.match(p.text('k-cost'),/^−/);
+  assert.equal(p.text('h-limit'),'한도 4개를 모두 지키고 있어요');assert.equal(p.$('h-status').dataset.state,'ok');
   assert.equal(p.text('k-dd'),pct(-view.drawdown));assert.match(p.text('k-dd-sub'),/고점 대비 −\d|가장 높은 평가액/);
 });
 
@@ -133,6 +134,7 @@ test('a file without a shared valuation shows blanks instead of numbers',t=>{
   for(const id of ['h-total','h-day','k-split','k-dd','k-equity'])assert.equal(p.text(id),'—',id);
   assert.equal(p.text('h-period'),'기간 수익 —');assert.equal(p.text('h-day-note'),'평가 기록 없음');
   assert.equal(p.$('h-risk-alert').hidden,true);
+  assert.equal(p.$('h-status').dataset.state,'unknown');assert.doesNotMatch(p.text('h-limit'),/모두/);
 });
 
 test('three losing days in a row bring up the pause notice from the shared circuit rule',t=>{
@@ -171,4 +173,15 @@ test('the engine picture wakes twice a second only while visible, and never with
   eye.f([{isIntersecting:true}]);assert.equal(p.timers.size,1);
   p.doc.hidden=true;p.doc.fire('visibilitychange');assert.equal(p.timers.size,0);
   const q=open({reduce:true});t.after(q.close);q.images[0].naturalWidth=1440;q.images[0].onload();assert.equal(q.timers.size,0);
+});
+
+test('the phone layout keeps name, profit, day change, value and weight, and sends the rest to the detail page',()=>{
+  assert.equal([...css.matchAll(/\{/g)].length,[...css.matchAll(/\}/g)].length,'balanced braces');
+  const phone=css.slice(css.lastIndexOf('@media (max-width:720px)'));
+  assert.match(phone,/\.h-holdings \.h-table td\{display:none/);
+  for(const cls of ['c-pl','c-day','c-value','c-weight'])assert.match(phone,new RegExp(`\\.h-holdings \\.h-table (?:tbody )?td\\.${cls}\\{display:(?:block|flex)`),cls);
+  for(const cls of ['c-units','c-avg','c-mark'])assert.doesNotMatch(phone.split('/* 721~900px')[0],new RegExp('td\\.'+cls),cls);
+  assert.match(phone,/content:attr\(data-label\)/);
+  assert.match(html,/수량·평단·체결 기록까지 볼 수 있어요/);
+  assert.match(phone,/\.h-range button\{min-height:44px\}/);
 });

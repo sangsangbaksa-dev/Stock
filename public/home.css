@@ -37,6 +37,15 @@ main:focus{outline:none}
 .h-keys div.is-key{background:#fbefe9;box-shadow:inset 3px 0 0 var(--s-orange)}
 .h-keys div.is-key dt{color:#8a3315;font-weight:600}
 
+/* 한도 한 줄 요약 */
+.h-status{padding:9px 16px;background:var(--s-card);border:1px solid var(--s-line);border-left:3px solid #a7a29a;font-size:13px;color:var(--s-ink-2)}
+.h-status[data-state=ok]{border-left-color:#2f7d4f}
+.h-status[data-state=over]{border-left-color:var(--s-up);background:#fdf1ec;color:#8a1f19;font-weight:600}
+.h-status p{margin:0}
+.h-status a{margin-left:6px;color:inherit;text-underline-offset:3px}
+.h-status .h-status-alert{margin-top:4px;color:#8a1f19;font-weight:600}
+#h-risk-title{scroll-margin-top:120px}
+
 /* 한도와 위험 */
 .h-risk-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:1px;margin:0;background:var(--s-line-2)}
 .h-risk-grid div{display:grid;align-content:start;gap:5px;padding:12px 16px;background:var(--s-card);border-top:3px solid var(--st,transparent);min-width:0}
@@ -48,7 +57,6 @@ main:focus{outline:none}
 .h-risk-grid div[data-state=over] dt em{color:#a3261e}
 .h-risk-grid dd{margin:0;font:600 clamp(15px,1.4vw,19px)/1.15 var(--s-mono);letter-spacing:-.01em}
 .h-risk-grid small{font-size:12px;line-height:1.45;color:var(--s-ink-2);overflow-wrap:anywhere}
-.h-risk-alert{margin:0;padding:10px 16px;font-size:13px;font-weight:600;color:#8a1f19;background:#fdf1ec;border-bottom:1px solid var(--s-line-2)}
 .h-risk-foot{margin:0;padding:10px 16px 12px;font-size:12px;color:var(--s-ink-2);border-top:1px solid var(--s-line-2)}
 
 /* 카드 */
