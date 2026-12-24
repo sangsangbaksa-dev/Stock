@@ -1,5 +1,6 @@
 import {readFile,stat} from 'node:fs/promises';
 import {runFlowEventStudy} from '../public/krx-flow-events.js';
+import {krxCliMessage} from '../lib/krx-cli-message.js';
 
 try {
   const [file,...extra]=process.argv.slice(2);
@@ -9,6 +10,6 @@ try {
   const input=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(await readFile(file)));
   console.log(JSON.stringify(runFlowEventStudy(input),null,2));
 } catch(error) {
-  console.error(error.message);
+  console.error(krxCliMessage(error));
   process.exitCode=1;
 }

@@ -3,12 +3,13 @@ import {portfolioXray} from './krx-xray.js';
 // 투자 기록의 '포트폴리오 X-ray' 패널을 그린다. 계산은 krx-xray.js에 있다.
 const get=id=>document.getElementById(id);
 const el=(tag,text,cls)=>{const n=document.createElement(tag);if(text!=null)n.textContent=text;if(cls)n.className=cls;return n};
-const won=n=>(n<0?'-':n>0?'+':'')+Math.round(Math.abs(n)).toLocaleString('ko-KR')+'원';
+const minus=text=>String(text).replace(/-(?=\d)/g,'−');
+const won=n=>(n<0?'−':n>0?'+':'')+Math.round(Math.abs(n)).toLocaleString('ko-KR')+'원';
 const plain=n=>Math.round(n).toLocaleString('ko-KR')+'원';
-const pct=(n,d=1)=>(n>0?'+':'')+(n*100).toFixed(d)+'%';
+const pct=(n,d=1)=>minus((n>0?'+':'')+(n*100).toFixed(d)+'%');
 const statusWord={ok:'여유',near:'주의',over:'점검 필요',unknown:'확인 불가'};
 
-export function renderXray(account,{capital=null,circuit=null,historical=false,now=Date.now()}={}) {
+export function renderXray(account,{capital=null,circuit=null,historical=false,names=null,now=Date.now()}={}) {
   const panel=get('xray'), empty=get('xray-empty');
   if (!panel) return null;
   const view=portfolioXray(account,{capital,circuit,now});
@@ -24,7 +25,7 @@ export function renderXray(account,{capital=null,circuit=null,historical=false,n
   flags.replaceChildren(...view.flags.map(f=>{
     const li=el('li',null,'xray-flag');
     li.dataset.state=f.status;
-    li.append(el('span',null,'xray-lamp'),el('b',f.label),el('small',statusWord[f.status]),el('span',f.detail,'xray-flag-detail'));
+    li.append(el('span',null,'xray-lamp'),el('b',f.label),el('small',statusWord[f.status]),el('span',minus(f.detail),'xray-flag-detail'));
     return li;
   }));
 
@@ -35,7 +36,8 @@ export function renderXray(account,{capital=null,circuit=null,historical=false,n
   bars.replaceChildren(...view.positions.map(p=>{
     const li=el('li',null,'xray-bar');
     const label=el('span',null,'xray-bar-name');
-    label.append(el('b',p.symbol),el('small',p.weightBps===null?'평가 보류':(p.weightBps/100).toFixed(1)+'%'));
+    const name=names?.get(p.symbol),share=p.weightBps===null?'평가 보류':(p.weightBps/100).toFixed(1)+'%';
+    label.append(el('b',name||p.symbol),el('small',name?p.symbol+' · '+share:share));
     const track=el('span',null,'xray-track');
     if (p.unrealized!==null) {
       const fill=el('i');
@@ -70,7 +72,7 @@ export function renderXray(account,{capital=null,circuit=null,historical=false,n
   actions.replaceChildren(...view.actions.map(a=>{
     const li=el('li',null,'xray-action');
     li.dataset.state=a.severity;
-    li.append(el('b',a.title),el('p',a.why));
+    li.append(el('b',minus(a.title)),el('p',minus(a.why)));
     return li;
   }));
   return view;

@@ -44,10 +44,11 @@ const fmt=value=>(Math.round(value*100)/100).toFixed(2).replace(/\.?0+$/,'')||'0
 export function underwaterSentence(view,dateText) {
   if (!view) return '평가 기록이 두 번 이상 쌓이면 고점 대비 위치를 보여 드려요.';
   const parts=[];
-  parts.push(view.current.underwater?'지금 고점보다 '+fmt(-view.current.ddPct)+'% 아래':'지금이 이 기간 최고 평가액');
-  if (view.worst) parts.push('가장 깊었던 때 '+dateText(view.worst.at)+' −'+fmt(-view.worst.ddPct)+'%'+
+  const shown=pct=>fmt(-pct)!=='0'; // 0.005%보다 작은 차이는 '0%'로 적지 않는다
+  parts.push(!view.current.underwater?'지금이 이 기간 최고 평가액':shown(view.current.ddPct)?'지금 고점보다 '+fmt(-view.current.ddPct)+'% 아래':'지금 고점과 거의 같음');
+  if (view.worst&&shown(view.worst.ddPct)) parts.push('가장 깊었던 때 '+dateText(view.worst.at)+' −'+fmt(-view.worst.ddPct)+'%'+
     (view.worst.recoveredAt?' (회복 '+dateText(view.worst.recoveredAt)+')':' (미회복)'));
-  else parts.push('기간 안에 고점 아래로 내려간 적 없음');
+  else if (!view.worst) parts.push('기간 안에 고점 아래로 내려간 적 없음');
   if (view.longest&&view.longest.marks>1) parts.push('가장 긴 물속 구간 평가 '+view.longest.marks+'회'+(view.longest.recoveredAt?'':' · 진행 중'));
   if (view.skipped) parts.push('값이 비어 뺀 기록 '+view.skipped+'건');
   return parts.join(' · ');

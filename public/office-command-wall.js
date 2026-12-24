@@ -2,12 +2,32 @@
 // 화면은 승인된 루프백 실행기의 읽기 전용 작업 신호만 표시한다.
 import {ROUTES} from './agents-state.js';
 import {krxReviewRoles} from './krx-review-roles.js';
-import {eventLabels,officeIsLoopback,officeRole,readOfficeSnapshot,officeStaleMs} from './office-state.js';
+import {eventLabels,makeOfficeReplay,officeIsLoopback,officeRole,readOfficeSnapshot,officeStaleMs} from './office-state.js';
 
 const roleKeys=Object.keys(krxReviewRoles);
 const roles=roleKeys.map((key,i)=>({key,no:String(i+1).padStart(2,'0'),...krxReviewRoles[key]}));
 
 function el(doc,tag,cls,text){const n=doc.createElement(tag);if(cls)n.className=cls;if(text!=null)n.textContent=text;return n;}
+
+// 내 PC 관제 서버는 관제 화면만 내준다. 메뉴는 실제 사이트 주소로 바꿔 둔다.
+export function linkWallToSite(doc,location){
+  if(!officeIsLoopback(location))return;
+  for(const link of doc.querySelectorAll('.cw-nav a[href^="/"]'))
+    link.setAttribute('href','https://stock-market-desk-phi.vercel.app'+link.getAttribute('href'));
+}
+
+// 엔진 화면(파일 불러오기)이 읽는 관측 기록. 역할·시각·신호 종류만 담는다.
+export function saveWallReplay(doc,win,snapshot){
+  const file=makeOfficeReplay(snapshot);
+  if(!file)return false;
+  let link,url;
+  try{
+    url=win.URL.createObjectURL(new win.Blob([JSON.stringify(file,null,2)+'\n'],{type:'application/json'}));
+    link=doc.createElement('a');link.href=url;link.download='market-desk-office-replay.json';doc.body.append(link);link.click();
+    return true;
+  }catch{return false;}
+  finally{link?.remove();if(url)win.setTimeout(()=>win.URL.revokeObjectURL(url),1500);}
+}
 
 export function mountOfficeCommandWall(host,{doc=host.ownerDocument,win=doc.defaultView}={}){
   if(!host)return ()=>{};
@@ -35,7 +55,15 @@ export function mountOfficeCommandWall(host,{doc=host.ownerDocument,win=doc.defa
   setup.append(el(doc,'strong',null,'읽기 전용 관제'));
   if(!local)setup.append(el(doc,'p',null,'실행 PC에서 관제 서버를 켠 다음 아래 주소를 여세요.'),
     el(doc,'code',null,'npm run kr:office'),el(doc,'code',null,'http://127.0.0.1:4397/office.html'));
-  else setup.append(el(doc,'p',null,'작업 상태와 시각만 표시합니다. 프롬프트·답변·계좌 자료는 읽거나 전송하지 않습니다.'));
+  else{
+    setup.append(el(doc,'p',null,'작업 상태와 시각만 표시합니다. 프롬프트·답변·계좌 자료는 읽거나 전송하지 않습니다.'));
+    const saveBtn=button('관측 기록 저장','cw-save'),saved=el(doc,'p');
+    saved.setAttribute('role','status');
+    saveBtn.addEventListener('click',()=>{
+      saved.textContent=saveWallReplay(doc,win,latestSnapshot)?'역할·시각·신호만 담아 저장했습니다. 엔진 화면의 파일 불러오기로 열 수 있습니다.':'저장할 신호가 아직 없습니다.';
+    });
+    setup.append(saveBtn,saved);
+  }
   term.append(el(doc,'p','cw-section-label','02   /   EVENT LOG'),welcome,log,setup);
 
   // 가운데: 에이전트 구체
@@ -411,4 +439,4 @@ export function paintInstrument(ctx,scene,w,h,angle,pitch,selected,active){
 }
 
 const wallHost=globalThis.document?.getElementById('office-command-wall');
-if(wallHost)mountOfficeCommandWall(wallHost);
+if(wallHost){linkWallToSite(document,window.location);mountOfficeCommandWall(wallHost);}

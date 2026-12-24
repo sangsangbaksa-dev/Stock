@@ -9,11 +9,12 @@
 
 #lab-status{margin-top:16px;min-height:1.6em;padding-inline:4px;color:var(--ds-text-2);font-size:14px}
 #lab-status[data-error]{color:var(--ds-up)}
-#lab-output{margin-top:24px;padding:clamp(18px,3vw,28px);border:1px solid var(--ds-line);border-radius:var(--ds-r);background:linear-gradient(180deg,var(--ds-surface-2),var(--ds-surface));box-shadow:var(--ds-shadow)}
+#lab-output{margin-top:24px;padding:clamp(18px,3vw,28px);border:1px solid var(--lab-rule);border-radius:7px;background:#161816}
 #lab-output>p{margin-top:10px;font-size:14px;line-height:1.7;color:var(--ds-text-2)}
 #lab-source{color:var(--ds-muted)!important}
 .lab-actions{display:flex;flex-wrap:wrap;gap:8px}
-#lab-demo{background:var(--ds-accent);border-color:var(--ds-accent);color:var(--ds-accent-ink);font-weight:700}
+#lab-demo{background:var(--lab-copper);border-color:var(--lab-copper);color:#22190e;font-weight:700}
+.setup-intro .controls{margin:14px 0 0}
 
 .funnel{display:grid;gap:8px;margin-top:20px;padding:16px;border:1px solid var(--ds-line);border-radius:var(--ds-r);background:var(--ds-bg-2)}
 .funnel-row{display:grid;grid-template-columns:8.5rem minmax(0,1fr) 3rem;align-items:center;gap:12px;font-size:13.5px}
@@ -27,7 +28,7 @@
 
 .lab-sub{margin-top:26px;font-size:1rem;letter-spacing:-.02em}
 .survivors{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:12px;margin-top:12px}
-.survivor{border-color:rgba(110,231,200,.35);background:linear-gradient(180deg,rgba(110,231,200,.07),var(--ds-bg-2))}
+.survivor{border-color:rgba(110,231,200,.35)}
 .survivors .empty{color:var(--ds-muted);font-size:14px}
 .killed{margin-top:22px;padding-top:18px;border-top:1px solid var(--ds-line)}
 #lab-killed{margin-top:12px;max-width:100%;overflow:auto;border:1px solid var(--ds-line);border-radius:10px}

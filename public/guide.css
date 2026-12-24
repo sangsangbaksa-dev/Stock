@@ -67,41 +67,27 @@
 html:has(body > .guide-shell),
 html:has([data-desk-view="guide"]:not([hidden])){scroll-behavior:auto}
 
-/* 단독 지침 페이지(guide.html) 전용 */
-.guide-page{margin:0;font-size:15px;line-height:1.6}
+/* 단독 지침 페이지(guide.html): 새 사이트의 종이색을 쓴다. 머리글·바닥글은 site.css. */
+.guide-page{
+  --ds-text:var(--s-ink);--ds-text-2:#3b3834;--ds-muted:#6b6760;--ds-line:var(--s-line);--ds-line-strong:#a7a29a;
+  --ds-bg-2:var(--s-card);--ds-surface:var(--s-card);--ds-surface-2:var(--s-paper-2);--ds-surface-3:#fff;
+  --ds-accent:#b23c14;--ds-accent-ink:#fff;--ds-accent-soft:#f6dfd4;--ds-r:0px;--ds-mono:var(--s-mono);
+  margin:0;background:var(--s-paper);color:var(--s-ink);font:15px/1.6 var(--s-sans);-webkit-font-smoothing:antialiased}
 .guide-page *,.guide-page *::before,.guide-page *::after{box-sizing:border-box}
 .guide-page a{color:inherit}
 .guide-page p{margin-block:0}
-.guide-page .skip-link{position:fixed;z-index:30;top:10px;left:10px;padding:10px 14px;border-radius:10px;background:var(--ds-accent);color:var(--ds-accent-ink);font-weight:700;text-decoration:none;transform:translateY(-160%)}
+.guide-page .skip-link{position:fixed;z-index:40;top:8px;left:8px;padding:8px 12px;background:var(--s-ink);color:var(--s-paper);text-decoration:none;transform:translateY(-160%)}
 .guide-page .skip-link:focus{transform:none}
-.guide-page .guide-shell{margin-inline:auto}
-.guide-page .eyebrow{font:600 12px/1.2 var(--ds-mono);letter-spacing:.12em;color:var(--ds-accent)}
+.guide-page .guide-shell{margin-inline:auto;padding-top:clamp(28px,5vw,48px)}
+.guide-page .eyebrow{font:600 12.5px/1.4 var(--s-sans);color:#8a3315}
+.guide-page .guide-intro h1{font-size:clamp(28px,4vw,40px);line-height:1.25;letter-spacing:-.03em;margin:8px 0 10px}
+.guide-page .guide-actions a,.guide-page .guide-contents input,.guide-page .guide-text :not(pre)>code{border-radius:0}
+.guide-page .guide-actions a:first-child{background:var(--s-ink);border-color:var(--s-ink);color:var(--s-paper)}
+.guide-page .guide-actions a:first-child:hover{background:var(--s-orange);border-color:var(--s-orange);filter:none}
+.guide-page .guide-contents{background:var(--s-card)}
+.guide-page .guide-contents input{background:#fff}
 .guide-page .guide-text p{margin:14px 0}
-.guide-page .bottom{width:min(var(--ds-max),calc(100% - 64px));margin:24px auto 0;display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px 20px;padding:28px 0 36px;border-top:1px solid var(--ds-line);font:600 12px/1.4 var(--ds-mono);letter-spacing:.06em;color:var(--ds-muted)}
-.guide-page .bottom strong{color:var(--ds-text-2)}
-.guide-page .guide-text [id]{scroll-margin-top:88px}
-@media(max-width:1180px){.guide-page .guide-text [id]{scroll-margin-top:136px}}
-@media(max-width:700px){.guide-page .guide-text [id]{scroll-margin-top:16px}.guide-page .bottom{width:calc(100% - 28px)}}
-/* 공통 머리글 — landing.css · research.css · guide.css가 같은 규칙을 쓴다. */
-.site-head{position:sticky;top:0;z-index:20;border-bottom:1px solid var(--ds-line);background:rgba(10,12,16,.8);backdrop-filter:saturate(1.4) blur(14px);-webkit-backdrop-filter:saturate(1.4) blur(14px)}
-.site-head .wrap{width:min(var(--ds-max),calc(100% - 64px));margin-inline:auto}
-.head-inner{min-height:68px;display:flex;align-items:center;gap:20px}
-.wordmark{display:inline-flex;align-items:center;gap:10px;min-height:44px;color:var(--ds-accent);text-decoration:none;font:700 14px/1 var(--ds-mono);letter-spacing:.08em;white-space:nowrap}
-.wordmark span{color:var(--ds-text)}
-.site-head .product-nav{display:flex;align-items:center;gap:2px;margin-inline:auto;min-width:0;color:var(--ds-text-2);border:0;padding:0}
-.site-head .product-nav a{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:0 12px;border-radius:10px;color:inherit;text-decoration:none;font-size:14px;font-weight:600;white-space:nowrap;transition:background .15s,color .15s}
-.site-head .product-nav a:hover,.site-head .product-nav a.is-active{background:var(--ds-surface-2);color:var(--ds-text)}
-.site-head .head-action{flex:none;min-height:42px;padding:0 16px;text-decoration:none;white-space:nowrap}
-@media (max-width:1180px){
-  .head-inner{flex-wrap:wrap;gap:0 16px;padding-top:8px}
-  .site-head .product-nav{order:3;flex-basis:100%;margin-inline:0;padding-bottom:6px}
-  .site-head .head-action{margin-left:auto}
-}
-@media (max-width:700px){
-  .site-head{position:static}
-  .site-head .wrap{width:calc(100% - 40px)}
-  .site-head .product-nav{display:grid;grid-template-columns:repeat(4,minmax(0,1fr))}
-  .site-head .product-nav a{padding-inline:2px;font-size:clamp(12px,3.4vw,14px)}
-  .site-head .head-action{min-height:40px;padding:0 14px;font-size:13px}
-}
-@media (max-width:380px){.site-head .wrap{width:calc(100% - 28px)}.wordmark{font-size:13px}}
+.guide-page .guide-text a{color:var(--ds-accent);text-decoration-color:#b23c1466}
+.guide-page .guide-text blockquote{background:none;border-radius:0}
+.guide-page .guide-text [id]{scroll-margin-top:72px}
+@media(max-width:720px){.guide-page .guide-text [id]{scroll-margin-top:112px}.guide-page .guide-text pre{font-size:12.5px;white-space:pre-wrap}}

@@ -6,11 +6,11 @@
 import {currentView,demoInput,kst,loadSaved,pct,plain,signedWon,tone,won} from './site-data.js';
 import {parseFlowImport} from './flow-observation.js';
 import {startShell,el} from './site-shell.js';
-import {krxCircuit} from './krx-circuit.js';
-import {krxPostEventLabel} from './krx-event-guard.js';
+import {circuitRules,krxCircuit} from './krx-circuit.js';
+import {koDay,krxPostEventLabel,krxPostEventRelease,krxSessionAfter} from './krx-event-guard.js';
 import {krxReviewRoles} from './krx-review-roles.js';
 import {krxSymbol} from './krx-result.js';
-import {auditKey,auditStrike,drop,isAudit,load,renderFlow,renderMemory,renderPreflight,replayKey,replayKind,replaySummary,startSpec,store} from './engine-tools.js';
+import {auditKey,auditStrike,commandRow,drop,isAudit,load,renderFlow,renderMemory,renderPreflight,replayKey,replayKind,replaySummary,startSpec,store} from './engine-tools.js';
 
 export const planKey='market-desk:engine-plan';
 const slotMs=30*60*1000;
@@ -26,7 +26,7 @@ export const routeLabel={
   ordinary:'일반 심층 검토',urgent:'긴급 독립 위험 검토',hold:'유지 · 검토 열지 않음',
   rules:'규칙 관찰만',['status-only']:'상태 확인만',
 };
-export const scopeLabel={'paper-increase-review':'확대 검토 가능','reduce-only':'축소만'};
+export const scopeLabel={'paper-increase-review':'확대까지','reduce-only':'축소만'};
 const resultRoute={skip:'유지 관찰',debate:'일반 토론',urgent:'긴급 확인'};
 
 // ── 검토 계획 읽기 ────────────────────────────────────────────
@@ -56,7 +56,7 @@ export function readEnginePlan(raw,{now=Date.now()}={}){
   const preparedAt=iso(raw.preparedAt),checkedAt=iso(raw.checkedAt);
   if(preparedAt&&Date.parse(preparedAt)>now+5*60000)throw Error('검토 계획의 작성 시각이 미래예요.');
   const candidates=(Array.isArray(raw.candidates)?raw.candidates:[]).slice(0,20).flatMap(c=>
-    krxSymbol(c?.symbol)&&scopes.has(c.scope)?[{symbol:c.symbol,scope:c.scope,postEvent:postEvent(c.postEvent),
+    krxSymbol(c?.symbol)&&scopes.has(c.scope)?[{symbol:c.symbol,name:text(c.name,60)||null,scope:c.scope,postEvent:postEvent(c.postEvent),
       proof:proofs.has(c.paperChangeProof)?c.paperChangeProof:null,dilution:c.dilution?dilutionOf(c.dilution):null}]:[]);
   const s=raw.threeStrike;
   const strike=s&&strikes.has(s.state)?{state:s.state,streak:int(s.streak,0,999),scored:int(s.scored,0,1e6),limit:int(s.limit,1,99)}:null;
@@ -91,103 +91,186 @@ export function demoPlan(now=Date.now()){
   },{now:Date.parse(checkedAt)});
 }
 
+// 예시 결과의 종목 행. 예시 계획의 후보는 '일반 토론'에 올라온 것으로 맞춰야 두 칸이 어긋나지 않는다.
+export function demoRows(plan,now=Date.now()){
+  const picked=new Set((plan?.candidates||[]).map(c=>c.symbol));
+  return parseFlowImport(demoInput(now)).record.rows.map(r=>({...r,route:picked.has(r.symbol)?'debate':r.route,notes:'예시 데이터',conditions:''}));
+}
+
 // ── 확대를 막는 장치 ─────────────────────────────────────────
 // state: ok(통과) · pause(보류) · stop(축소·유지만) · unknown(확인 못 함 → 통과 아님)
-export function engineGates({history,plan,audit=null}){
-  const c=krxCircuit((history||[]).map(p=>({t:p.t,value:p.v})));
-  const circuit={key:'circuit',title:'낙폭 차단기',
+// blocks: 실제로 걸린 것 하나하나 {who, what, release}. release는 계산할 수 있을 때만 채우고, 아니면 null이다.
+export const commands={
+  review:'npm run --silent kr:agent-review -- 점검.json 감사.json > 계획.json',
+  audit:'npm run --silent kr:audit -- 감사근거.json > 감사.json',
+  backfill:'npm run kr:events -- --backfill',
+};
+const kstDay=ms=>new Date(ms+9*3600000).toISOString().slice(0,10);
+const kstYear=t=>{const n=typeof t==='number'?t:Date.parse(t);return Number.isFinite(n)?new Date(n+9*3600000).getUTCFullYear():null;};
+
+// history가 null이면 결과 파일 자체가 없는 것, 빈 배열이면 파일은 있는데 평가 기록이 없는 것이다.
+export function engineGates({history,plan,audit=null,names=new Map(),now=Date.now()}){
+  const year=kstYear(plan?.checkedAt??plan?.preparedAt);
+  const nameOf=symbol=>names.get(symbol)||(plan?.candidates||[]).find(c=>c.symbol===symbol)?.name||symbol;
+  const points=(history||[]).map(p=>({t:p.t,value:p.v}));
+  const c=krxCircuit(points);
+  const evalDay=c?kstDay(Date.parse(c.at)):null,missed=c?krxSessionAfter(evalDay,1):null;
+  const asOf=c?koDay(evalDay,year)+' 평가 기준이에요. '+(missed&&missed<kstDay(now)?'그 뒤 거래일 평가가 없어 지금과 다를 수 있어요. ':''):'';
+  const back=!c?.release?null:c.release.atLeast?`다음 거래일 평가액이 ${won(Math.ceil(c.release.atLeast))} 이상이면 풀려요.`
+    :`다음 거래일 평가액이 ${won(Math.ceil(c.release.above))}보다 높으면 풀려요.`;
+  const circuit={key:'circuit',title:'낙폭 차단기',scope:'account',
     rule:'하루 −3% · 3거래일 연속 하락이면 쉬어 가기 · 고점 대비 낙폭은 표시만(검산상 멈추면 손해)',
     ...(c?{state:c.state==='halt'?'stop':c.state==='cooldown'?'pause':'ok',headline:c.headline,
-      figure:plain(c.drawdownPct,1)+'%',figureNote:'고점 대비',detail:c.detail}
-      :{state:'unknown',headline:'평가 기록 부족',figure:'—',figureNote:'고점 대비',detail:'공통 평가 시점이 두 번 이상 있어야 계산돼요.'})};
+      figure:drawText(c.drawdownPct),figureNote:'고점 대비',detail:asOf+c.detail,release:back,
+      blocks:c.state==='normal'?[]:[{who:'계좌 전체',what:c.headline+(c.state==='cooldown'?` (${[c.lastDayPct<=-circuitRules.dayLossPct?'하루 '+drawText(c.lastDayPct):'',c.streak>=circuitRules.losingStreak?c.streak+'거래일 연속 하락':''].filter(Boolean).join(' · ')})`:''),release:back}]}
+      :{state:'unknown',headline:history?'평가 기록 부족':'결과 파일 없음',figure:'—',figureNote:'고점 대비',release:null,blocks:[],
+        detail:history?'공통 평가 시점이 두 번 이상 있어야 계산돼요.':'평가 기록이 든 결과 파일을 불러오면 계산해요.'})};
 
   // 계획에 연속 손실 상태가 없으면 직접 불러온 kr:audit 파일로 계산한다.
   const fromAudit=(!plan?.strike||plan.strike.state==='not-provided')?auditStrike(audit):null;
   const s=fromAudit||plan?.strike;
-  const streakFig=s&&s.streak!==null?`${s.streak}/${s.limit??3}`:'—';
+  const limit=s?.limit??3;
+  const streakFig=s&&Number.isInteger(s.streak)?`${s.streak}/${limit}`:'—';
+  const strikeState=s?.state??(plan?'plan-without':'none');
   const strikeText={
-    none:['unknown','계획·감사 파일 없음','검토 계획이나 kr:audit 파일을 불러오면 비용 뺀 성적으로 계산한 상태가 보여요.'],
-    'not-provided':['unknown','감사 결과 미제공','kr:agent-review 두 번째 인자로 kr:audit 결과를 주지 않아 연속 손실을 확인하지 않은 채 계획됐어요.'],
-    unreadable:['stop','감사 파일 읽기 실패','읽지 못한 기록은 깨끗한 기록으로 치지 않아 확대 토론을 열지 않아요.'],
-    'no-data':['ok','채점된 판단 없음','평가 기간이 끝난 판단이 아직 없어요. 성적이 없다는 뜻이지 잘했다는 뜻은 아니에요.'],
-    normal:['ok','정상',`채점 ${s?.scored??'—'}건, 마지막 연속 손실 ${s?.streak??'—'}건이에요.`],
-    watch:['pause','한 건 남음',`비용 차감 후 ${s?.streak}건 연속 손실이에요. 한 건 더 지면 확대 토론을 닫아요.`],
-    safety:['stop','안전 모드',`비용 차감 후 ${s?.streak}건 연속 손실이에요. 다음 채점이 0bp 이상일 때까지 확대 토론을 열지 않고 축소만 봐요.`],
-  }[s?.state??'none'];
-  const strike={key:'strike',title:'3연속 손실 안전 모드',rule:'kr:audit 채점 판단이 비용 차감 후 3건 연속 손실이면 확대 중지',
-    state:strikeText[0],headline:strikeText[1],figure:streakFig,figureNote:'연속 손실 / 기준',detail:strikeText[2]};
+    none:['unknown','계획·감사 파일 없음','검토 계획이나 감사 파일을 불러오면 비용 뺀 성적으로 계산한 상태가 보여요.',null,'미확인'],
+    'plan-without':['unknown','계획에 연속 손실 없음','이 계획은 검토를 열지 않아 연속 손실을 담지 않았어요. 감사 파일을 불러오면 계산해요.',null,'미확인'],
+    'not-provided':['unknown','감사 결과 미제공','감사 파일 없이 만든 계획이라 연속 손실을 확인하지 않았어요. 감사 파일을 불러오면 계산해요.',null,'미확인'],
+    unreadable:['stop','감사 파일 읽기 실패','읽지 못한 기록은 깨끗한 기록으로 치지 않아 확대 토론을 열지 않아요.','감사 파일을 다시 만들고 그 파일로 계획을 새로 만들면 풀려요.','차단'],
+    'no-data':['ok','채점된 판단 없음','평가 기간이 끝난 판단이 아직 없어요. 성적이 없다는 뜻이지 잘했다는 뜻은 아니에요.',null,'해당 없음'],
+    normal:['ok','정상',`채점 ${s?.scored??'—'}건, 마지막 연속 손실 ${s?.streak??'—'}건이에요.`,null,'통과'],
+    watch:['pause','한 건 더 지면 닫힘',`비용 빼고 ${s?.streak??'—'}건 연속 손실이에요. 아직 닫히진 않았고, 다음 채점도 손실이면 확대 토론을 닫아요.`,'다음 채점이 0bp 이상이면 연속 손실이 0건으로 돌아가요.','주의'],
+    safety:['stop','안전 모드',`비용 빼고 ${s?.streak??'—'}건 연속 손실이에요. 확대 토론을 열지 않고 축소만 봐요.`,'다음 채점이 0bp 이상이면 풀려요.','차단'],
+  }[strikeState];
+  const strike={key:'strike',title:'3연속 손실 안전 모드',scope:'account',rule:'채점한 판단이 비용 빼고 3건 연속 손실이면 확대 중지',
+    state:strikeText[0],headline:strikeText[1],figure:streakFig,figureNote:'연속 손실 / 기준',detail:strikeText[2],release:strikeText[3],pill:strikeText[4],
+    blocks:strikeText[3]?[{who:'계좌 전체',what:strikeState==='unreadable'?strikeText[1]:`${s.streak??'—'}건 연속 손실, ${strikeState==='watch'?'한 건 더 지면 확대 중지':'안전 모드'}`,release:strikeText[3],...(strikeState==='watch'?{warn:true}:{})}]:[],
+    commands:['none','plan-without','not-provided','unreadable'].includes(strikeState)?[commands.audit]:[]};
 
   const cands=plan?.candidates||[];
-  const hit=cands.filter(x=>x.postEvent.status==='event'),unknown=cands.filter(x=>x.postEvent.status==='unknown');
-  const event={key:'event',title:'급변 5일 차단',rule:'최근 5거래일 ±4%·거래량 1.5배 또는 ±8% 하루가 있으면 그 종목은 확대 안 함',
-    figure:plan?`${hit.length+unknown.length}/${cands.length}`:'—',figureNote:'막힌 후보 / 후보',
+  const blocked=cands.flatMap(x=>eventBlock(x,nameOf(x.symbol),year));
+  const event={key:'event',title:'급변 5일 차단',scope:'symbol',rule:'최근 5거래일 ±4%·거래량 1.5배 또는 ±8% 하루가 있으면 그 종목은 확대 안 함',
+    figure:cands.length?`${blocked.length}/${cands.length}`:'—',figureNote:'막힌 후보 / 후보',blocks:blocked,release:null,
     ...(!plan?{state:'unknown',headline:'계획 파일 없음',detail:'후보별 일봉 판정은 검토 계획에 들어 있어요.'}
-      :!cands.length?{state:'ok',headline:'후보 없음',detail:'이번 회차에 검토할 후보가 없어요.'}
-      :hit.length||unknown.length?{state:'pause',headline:`${hit.length+unknown.length}종목 확대 차단`,
-        detail:[...hit.map(x=>`${x.symbol} ${krxPostEventLabel(x.postEvent)}`),...unknown.map(x=>`${x.symbol} 일봉 미확인`)].join(' · ')+'. 보유 중이면 축소만 검토해요.'}
+      :!cands.length?{state:'unknown',pill:'대상 없음',headline:'후보 없음',detail:'이번 회차에 검토할 후보가 없어 판정하지 않았어요.'}
+      :blocked.length?{state:'pause',headline:`${blocked.length}종목 확대 차단`,detail:'보유 중이면 축소만 검토해요. 그사이 급변이 또 나오면 그날부터 다시 세요.'}
       :{state:'ok',headline:'급변 없음',detail:`후보 ${cands.length}종목 모두 최근 5거래일 급변이 없어요.`})};
 
   // 희석 차단은 확인된 공시·신주 상장만 막는다. 공시 기록이 빈 날은 '없음'이 아니라 '못 봄'이라 따로 알린다.
-  const w=plan?.dilutionWatch,diluted=cands.filter(x=>x.dilution?.status==='dilution');
-  const coverage=!w?null:w.status==='full'?'최근 180일 공시를 빈 날 없이 확인했어요.'
-    :w.status==='none'?'공시 기록이 없어 희석 공시를 못 봐요. npm run kr:events -- --backfill 을 한 번 실행하세요.'
-    :`공시 기록이 빈 평일 ${w.missingWeekdays}일${w.firstMissing?` (${w.firstMissing}~${w.lastMissing})`:''}. 그날 공시는 못 봤어요. npm run kr:events -- --backfill 로 채울 수 있어요.`;
+  const w=plan?.dilutionWatch,diluted=cands.flatMap(x=>dilutionBlock(x,nameOf(x.symbol),year));
+  const unseen=cands.filter(x=>x.dilution?.status==='unknown');
+  const coverage=!w?'':w.status==='full'?'최근 180일 공시를 빈 날 없이 확인했어요.'
+    :w.status==='none'?'공시 기록이 없어 희석 공시를 못 봐요.'
+    :`공시 기록이 없는 평일이 ${w.missingWeekdays??'—'}일${w.firstMissing?` (${koDay(w.firstMissing,year)}~${koDay(w.lastMissing,year)})`:''} 있어요. 그날 공시는 못 봤어요.`;
   const shares=w&&w.sharesSessions!==null?` 상장주식수 기록 ${w.sharesSessions}/${w.lookbackSessions??120}거래일.`:'';
-  const dilution={key:'dilution',title:'희석 120일 차단',rule:'최근 120거래일 상장주식수 +1% 이상이나 180일 안 유상증자·CB·BW·EB·행사·추가상장 공시가 있으면 확대 안 함',
-    figure:plan?`${diluted.length}/${cands.length}`:'—',figureNote:'막힌 후보 / 후보',
+  const unseenText=unseen.length?` 오늘 상장주식수를 못 본 후보: ${unseen.map(x=>nameOf(x.symbol)).join(', ')}.`:'';
+  const dilution={key:'dilution',title:'희석 120일 차단',scope:'symbol',rule:'최근 120거래일 상장주식수 +1% 이상이나 180일 안 유상증자·CB·BW·EB·행사·추가상장 공시가 있으면 확대 안 함',
+    figure:cands.length?`${diluted.length}/${cands.length}`:'—',figureNote:'막힌 후보 / 후보',blocks:diluted,release:null,
+    commands:w&&w.status!=='full'?[commands.backfill]:[],
     ...(!plan?{state:'unknown',headline:'계획 파일 없음',detail:'후보별 희석 판정은 검토 계획에 들어 있어요.'}
-      :diluted.length?{state:'pause',headline:`${diluted.length}종목 확대 차단`,
-        detail:diluted.map(x=>`${x.symbol} ${x.dilution.date??''} ${x.dilution.source==='filing'?'희석 공시':'신주 상장'}`).join(' · ')+'. 보유 중이면 축소만 검토해요. '+(coverage??'')}
+      :diluted.length?{state:'pause',headline:`${diluted.length}종목 확대 차단`,detail:('보유 중이면 축소만 검토해요. '+coverage+unseenText).trim()}
       :!w?{state:'unknown',headline:'공시 기록 범위 모름',detail:'이 계획에는 공시 감시 범위가 없어요. 새 점검으로 다시 만들면 보여요.'}
-      :w.status==='full'?{state:'ok',headline:'희석 없음',detail:(cands.length?`후보 ${cands.length}종목에 확인된 희석이 없어요. `:'')+coverage+shares}
-      :{state:'unknown',headline:w.status==='none'?'공시 기록 없음':'공시 기록 빈 날 있음',detail:coverage+shares})};
+      :w.status==='full'&&!cands.length?{state:'unknown',pill:'대상 없음',headline:'후보 없음',detail:'이번 회차에 검토할 후보가 없어 판정하지 않았어요. '+coverage+shares}
+      :w.status==='full'&&!unseen.length?{state:'ok',headline:'희석 없음',detail:`후보 ${cands.length}종목에 확인된 희석이 없어요. `+coverage+shares}
+      :{state:'unknown',headline:w.status==='none'?'공시 기록 없음':w.status==='partial'?'공시 기록 빈 날 있음':'상장주식수 미확인',detail:coverage+shares+unseenText})};
 
   const list=[circuit,strike,event,dilution];
-  const any=st=>[circuit,strike].some(g=>g.state===st);
-  const verdict=any('stop')?{state:'stop',headline:'축소·유지만',
-      detail:[circuit,strike].filter(g=>g.state==='stop').map(g=>g.title+' '+g.headline).join(' · ')+'. 새 편입과 확대는 하지 않아요.'}
-    :any('pause')?{state:'pause',headline:'확대 보류',
-      detail:[circuit,strike].filter(g=>g.state==='pause').map(g=>g.title+' '+g.headline).join(' · ')+'. 기존 보유 점검이 먼저예요.'}
-    :any('unknown')?{state:'unknown',headline:'확인 부족',
-      detail:[circuit,strike].filter(g=>g.state==='unknown').map(g=>g.title+' '+g.headline).join(' · ')+'. 확인 전에는 확대하지 않아요.'}
-    :{state:'open',headline:'검토 가능',detail:'가능할 뿐 승인은 아니에요. 위험 배심 동의, kr:approve-scale, 비용 검산을 모두 통과해야 모의 확대가 됩니다.'};
-  return {list,verdict};
+  return {list,verdict:verdictOf(list,plan)};
+}
+const drawText=v=>{const t=plain(Math.abs(v),1);return (v<0&&t!=='0.0'?'−':v>0&&t!=='0.0'?'+':'')+t+'%';};
+
+function eventBlock(x,who,year){
+  if(x.postEvent.status==='unknown')return [{symbol:x.symbol,who,what:'일봉 미확인',release:'완료 일봉 26개가 확인되면 다시 판정해요.'}];
+  if(x.postEvent.status!=='event')return [];
+  const day=krxPostEventRelease(x.postEvent);
+  return [{symbol:x.symbol,who,what:krxPostEventLabel(x.postEvent),
+    release:day?`급변이 더 없으면 ${koDay(day,year)} 점검부터 풀려요.`:'급변이 더 없으면 5거래일이 다 지난 다음 점검부터 풀려요.'}];
+}
+// 희석 공시는 공시일 뒤 180일까지 막는다(KRX_DILUTION_GUARD.lookbackDays와 같아야 하고, 테스트가 맞춰 본다).
+// 신주 상장은 저장한 거래일 수로 세므로 날짜를 만들지 않는다.
+const filingBlockDays=180;
+export function dilutionRelease(d){
+  return d?.status==='dilution'&&d.source==='filing'&&dayIso(d.date)?
+    new Date(Date.parse(d.date+'T00:00:00Z')+(filingBlockDays+1)*864e5).toISOString().slice(0,10):null;
+}
+function dilutionBlock(x,who,year){
+  if(x.dilution?.status!=='dilution')return [];
+  const day=dilutionRelease(x.dilution),at=koDay(x.dilution.date,year);
+  return [{symbol:x.symbol,who,what:(at?at+' ':'')+(x.dilution.source==='filing'?'희석 공시':'신주 상장'),
+    release:day?`새 공시나 신주 상장이 없으면 ${koDay(day,year)}부터 풀려요.`:x.dilution.source==='shares'?'신주 상장 뒤 120거래일 기록이 쌓이면 풀려요.':'공시 뒤 180일이 지나면 풀려요.'}];
+}
+
+// 계좌 전체 판정. 종목 단위 차단(급변·희석)은 계좌 판정을 닫지 않고 개수로만 알린다.
+function verdictOf(list,plan){
+  const account=list.filter(g=>g.scope==='account'),at=st=>account.filter(g=>g.state===st);
+  const join=gs=>gs.map(g=>`${g.title}(${g.headline})`).join(' · ');
+  const blocks=list.flatMap(g=>g.blocks.map(b=>({...b,gate:g.title,scope:g.scope})));
+  const onlyWatch=at('pause').length===1&&at('pause')[0].key==='strike';
+  const base=at('stop').length?{state:'stop',headline:'축소·유지만',detail:'새 편입과 확대는 하지 않아요. 아래 장치가 풀려야 다시 볼 수 있어요.'}
+    :at('pause').length?onlyWatch
+      ?{state:'pause',headline:'확대 주의',detail:'지금 닫힌 건 아니에요. 다음 채점도 손실이면 확대를 닫아요.'}
+      :{state:'pause',headline:'확대 보류',detail:'아래 장치가 풀릴 때까지 기존 보유만 점검해요.'}
+    :at('unknown').length?{state:'unknown',headline:'확인 부족',detail:'아직 확인하지 못했어요: '+join(at('unknown'))+'. 확인 전에는 확대하지 않아요.'}
+    :plan&&plan.stale!==false?{state:'unknown',headline:'새 점검 필요',detail:'점검한 지 30분이 지났거나 시각을 모르는 계획이에요. 새 점검 전에는 확대하지 않아요.'}
+    :plan&&!['ordinary','urgent'].includes(plan.route)?{state:'unknown',headline:'이번 회차엔 없음',detail:'막는 장치는 없지만 계획이 검토를 열지 않았어요. 비중을 유지해요.'}
+    :plan&&!plan.candidates.some(c=>c.scope==='paper-increase-review'&&c.proof!=='missing-pinned-pair')
+      ?{state:'open',headline:'확대할 후보 없음',detail:'계좌를 막는 장치는 없어요. 다만 이번 후보는 축소나 유지만 볼 수 있어요. 여기 표시는 승인은 아니에요.'}
+    :{state:'open',headline:'검토 가능',detail:'가능할 뿐 승인은 아니에요. 위험 배심 동의, 운영자 확인, 비용 검산을 모두 통과해야 모의 확대가 돼요.'};
+  return {...base,blocks,accountOpen:!at('stop').length&&(!at('pause').length||onlyWatch)};
 }
 
 // ── 종목별 판단 ──────────────────────────────────────────────
 const order={'paper-increase-review':0,'reduce-only':1};
 const routeOrder={urgent:2,debate:3,skip:4};
-export function symbolBoard(rows,plan){
-  const by=new Map();
+export function symbolBoard(rows,plan,{verdict=null,names=new Map()}={}){
+  const by=new Map(),year=kstYear(plan?.checkedAt??plan?.preparedAt);
   for(const r of rows||[])by.set(r.symbol,{symbol:r.symbol,name:r.name||r.symbol,route:r.route,note:r.notes||'',
     condition:r.conditions||'',stop:r.stop||null});
   for(const c of plan?.candidates||[]){
-    const row=by.get(c.symbol)||{symbol:c.symbol,name:c.symbol,route:null,note:'',condition:'',stop:null};
+    const row=by.get(c.symbol)||{symbol:c.symbol,name:names.get(c.symbol)||c.name||c.symbol,route:null,note:'',condition:'',stop:null};
     by.set(c.symbol,{...row,scope:c.scope,postEvent:c.postEvent,proof:c.proof,dilution:c.dilution});
   }
-  for(const u of plan?.unverified||[]){const row=by.get(u.symbol);if(row)row.unverified=u.reason||'보유 확인 안 됨';}
-  const list=[...by.values()].map(r=>({...r,next:nextStep(r,plan)}));
+  for(const u of plan?.unverified||[]){
+    const row=by.get(u.symbol)||{symbol:u.symbol,name:names.get(u.symbol)||u.symbol,route:null,note:'',condition:'',stop:null};
+    by.set(u.symbol,{...row,unverified:u.reason||'보유 확인 안 됨'});
+  }
+  const list=[...by.values()].map(r=>({...r,next:nextStep(r,plan,verdict),result:conclusion(r,plan,verdict),
+    blocks:r.postEvent?[...eventBlock(r,r.name,year),...dilutionBlock(r,r.name,year)]:[]}));
   return list.sort((a,b)=>(order[a.scope]??routeOrder[a.route]??5)-(order[b.scope]??routeOrder[b.route]??5)||a.symbol.localeCompare(b.symbol));
 }
-function nextStep(r,plan){
+// 여러 칸을 합친 한 줄 결론. 범위가 '확대까지'여도 근거가 없거나 계좌가 막혀 있으면 확대로 읽히면 안 된다.
+function conclusion(r,plan,verdict){
+  if(r.stop)return {tone:'stop',text:'멈춤'};
+  if(r.unverified)return {tone:'stop',text:'확인 필요'};
+  if(r.scope&&plan?.stale!==false)return {tone:'idle',text:'새 점검 뒤 판단'};
+  if(r.scope&&r.proof==='missing-pinned-pair')return {tone:'idle',text:'유지'};
+  if(r.scope==='paper-increase-review')return verdict&&!verdict.accountOpen?{tone:'warn',text:'확대 보류'}:{tone:'go',text:'확대 검토 가능'};
+  if(r.scope==='reduce-only')return {tone:'warn',text:'축소만 검토'};
+  if(r.route==='urgent')return {tone:'warn',text:'긴급 확인'};
+  if(r.route==='debate')return {tone:'warn',text:'계획 확인'};
+  return {tone:'idle',text:'유지'};
+}
+function nextStep(r,plan,verdict){
   if(r.stop)return {tone:'stop',text:r.stop};
   if(r.unverified)return {tone:'stop',text:'보유 확인 안 됨 · 규칙 관찰만'};
-  if(r.scope&&r.proof==='missing-pinned-pair')return {tone:'stop',text:'공시 근거 없음 · 유지'};
-  if(r.scope==='paper-increase-review')return plan?.route==='urgent'?{tone:'go',text:'긴급 위험 검토'}:{tone:'go',text:'토론·배심 → 위험 배심 동의 + kr:approve-scale'};
-  if(r.scope==='reduce-only')return {tone:'warn',text:plan?.route==='urgent'?'긴급 위험 검토 · 축소만':'축소만 검토 · 비용 검산'};
-  if(r.route==='urgent')return {tone:'warn',text:'긴급 검토권 + kr:start 필요'};
+  if(r.scope&&plan?.stale!==false)return {tone:'idle',text:'점검과 계획을 새로 만들어 확인'};
+  if(r.scope&&r.proof==='missing-pinned-pair')return {tone:'stop',text:'공시 근거가 없어 이번엔 못 바꿔요'};
+  if(r.scope==='paper-increase-review')return verdict&&!verdict.accountOpen?{tone:'warn',text:'계좌 전체 차단이 풀린 뒤 검토'}
+    :plan.route==='urgent'?{tone:'go',text:'긴급 위험 검토'}:{tone:'go',text:'토론·배심 뒤 위험 배심 동의와 운영자 확인(kr:approve-scale)'};
+  if(r.scope==='reduce-only')return {tone:'warn',text:plan.route==='urgent'?'긴급 위험 검토 뒤 비용 검산':'줄이는 쪽만 토론한 뒤 비용 검산'};
+  if(r.route==='urgent')return {tone:'warn',text:'긴급 검토권과 시작 기록(kr:start) 필요'};
   if(r.route==='debate')return {tone:'warn',text:'검토 계획 확인 필요'};
-  return {tone:'idle',text:'유지'};
+  return {tone:'idle',text:'할 일 없음'};
 }
 
 // ── 남은 단계와 확인 ─────────────────────────────────────────
 export function remainingChecks(plan){
   if(!plan||!['ordinary','urgent'].includes(plan.route))return [];
-  const out=['모델 부르기 직전 /usage 실제 수치 저장 (npm run kr:usage)',
-    plan.route==='urgent'?'긴급 검토권 claimed 확인 (npm run kr:claim-fable -- urgent)':'일반 검토권 claimed 확인 (npm run kr:claim-fable -- full)'];
-  if(plan.urgentStart)out.push('호출 직전 시작 기록 (npm run kr:start)');
-  if(plan.candidates.some(c=>c.scope==='paper-increase-review'&&c.proof!=='missing-pinned-pair'))out.push('모의 확대는 위험 배심 동의 + npm run kr:approve-scale');
-  out.push('kr:validate를 통과한 결과만 대시보드에 올리기');
+  const out=[{text:'모델 부르기 직전 /usage에 나온 실제 숫자 저장',cmd:'npm run kr:usage -- 세션 주간 Fable주간'},
+    plan.route==='urgent'?{text:'긴급 검토권을 받았는지(claimed) 확인',cmd:'npm run kr:claim-fable -- urgent 점검.json'}:{text:'일반 검토권을 받았는지(claimed) 확인',cmd:'npm run kr:claim-fable -- full 점검.json'}];
+  if(plan.urgentStart)out.push({text:'호출 직전 시작 기록',cmd:'npm run kr:start -- 검토권ID 점검.json'});
+  if(plan.candidates.some(c=>c.scope==='paper-increase-review'&&c.proof!=='missing-pinned-pair'))out.push({text:'모의 확대는 위험 배심 동의 뒤 운영자 확인',cmd:'npm run kr:approve-scale -- 점검.json 승인정보.json'});
+  out.push({text:'검산을 통과한 결과만 대시보드에 올리기',cmd:'npm run kr:validate -- 결과.json 점검.json'});
   return out;
 }
 
@@ -201,10 +284,10 @@ export function startEngine(doc=document,win=window){
     try{const t=storage?.getItem(planKey);return t?readEnginePlan(JSON.parse(t)):null;}
     catch{try{storage?.removeItem(planKey);}catch{}return null;}
   }
-  let memExample=false,pfExample=null;
+  let memExample=false,pfExample=null,expiry=null;
   function claim(raw,storage){
     if(raw?.kind===replayKind){
-      if(!replaySummary(raw))return '3D 사무실에서 저장한 관측 기록 JSON인지 확인해 주세요.';
+      if(!replaySummary(raw))return '사장실 관제에서 저장한 관측 기록 JSON인지 확인해 주세요.';
       if(!store(storage,replayKey,raw))return '브라우저가 탭 보관을 막아 관측 기록을 저장하지 못했어요.';
       shell?.refresh();return true;
     }
@@ -224,19 +307,34 @@ export function startEngine(doc=document,win=window){
   for(const b of doc.querySelectorAll('[data-pf-demo]'))b.addEventListener('click',()=>{pfExample=b.dataset.pfDemo;shell?.refresh();});
 
   function render(view,source,storage){
-    const saved=savedPlan(storage);
-    const plan=saved||(source==='demo'?demoPlan():null);
+    const saved=savedPlan(storage),rawAudit=load(storage,auditKey),audit=isAudit(rawAudit)?rawAudit:null;
+    // 예시는 내 파일이 하나도 없을 때만 쓴다. 계획·감사·관측 중 하나라도 불러왔으면 나머지 칸은 예시로 채우지 않고 비운다.
+    const mine=source==='file'||!!saved||!!audit||!!replaySummary(load(storage,replayKey));
+    const demo=!mine,partial=mine&&source==='demo';
+    if(mine)memExample=false;
+    // 화면을 켜 둔 채 30분이 지나면 '검토 가능'이 남아 있지 않게 그 순간 다시 그린다.
+    if(expiry!==null)win.clearTimeout(expiry);
+    expiry=saved?.stale===false?win.setTimeout(()=>{expiry=null;shell?.refresh();},Math.max(0,Date.parse(saved.checkedAt)+slotMs-Date.now())+500):null;
+    const plan=saved||(demo?demoPlan():null);
     const planSource=saved?'file':plan?'demo':'none';
     const chip=$('up-plan-chip');chip.dataset.source=planSource;
     chip.textContent=planSource==='file'?'계획 · '+(saved.checkedAt?kst(saved.checkedAt):'시각 없음')+(saved.stale?' · 지남':''):planSource==='demo'?'예시 계획':'계획 없음';
     $('up-plan-forget').hidden=planSource!=='file';
+    if(partial){
+      const c=$('site-chip'),n=$('site-note');
+      c.dataset.source='none';c.textContent='결과 파일 없음';
+      n.textContent='불러온 파일만으로 계산한 화면이에요. 보유와 성적은 결과 파일(market-desk-result.json)을 함께 불러오면 보여요. 예시 숫자는 섞지 않았어요.';
+      n.dataset.tone='info';n.hidden=false;
+    }
 
     // 결과 파일의 종목 경로(대시보드와 같은 파일, 같은 검증기)
     let rows=[];const resultRaw=source==='file'?loadSaved(storage):null;
-    try{const raw=source==='demo'?demoInput():resultRaw;rows=raw?parseFlowImport(raw).record.rows:[];}catch{rows=[];}
-    const audit=load(storage,auditKey);
+    try{rows=demo?demoRows(plan):resultRaw?parseFlowImport(resultRaw).record.rows:[];}catch{rows=[];}
+    const names=new Map(rows.filter(r=>r.name).map(r=>[r.symbol,r.name]));
 
     // 첫 줄: 경로와 확대 판정
+    const reasonCmd=$('up-reason-cmd');reasonCmd.replaceChildren();
+    const warns=[];
     if(plan){
       set('up-route',routeLabel[plan.route]+(plan.route==='ordinary'&&plan.candidates.length?` · 후보 ${plan.candidates.length}종목`:plan.route==='urgent'?' · 1종목':''));
       set('up-reason',plan.reason||(plan.route==='ordinary'?`공시 근거까지 갖춘 토론은 최대 ${plan.maxDebates??0}종목이에요.`:plan.route==='urgent'?'일반 토론·배심 없이 독립 위험 검토 한 번만 거쳐요.':''));
@@ -244,72 +342,98 @@ export function startEngine(doc=document,win=window){
       if(plan.checkedAt)bits.push('점검 '+kst(plan.checkedAt)+' KST');
       if(plan.preparedAt)bits.push('계획 '+kst(plan.preparedAt)+' KST');
       if(plan.checkedHoldings!==null)bits.push(`보유 확인 ${plan.checkedHoldings}/${plan.expectedHoldings??'—'}`);
-      if(plan.stale)bits.push('30분 지난 계획 · 새 점검 전까지 참고만');
-      if(!plan.checkedAt)bits.push('작성 시각이 없는 옛 계획');
-      if(planSource==='file'&&source==='file'&&plan.checkedAt&&view.checkedAt&&plan.checkedAt!==view.checkedAt)bits.push('결과 파일과 점검 시각이 달라요');
       set('up-meta',bits.join(' · '));
+      if(plan.stale)warns.push('점검한 지 30분이 지난 계획이에요. 새 점검 전까지 참고만 하세요.');
+      if(!plan.checkedAt)warns.push('점검 시각이 없는 옛 계획이에요. 새로 만든 계획으로 확인하세요.');
+      if(planSource==='file'&&source==='file'&&plan.checkedAt&&view.checkedAt&&Date.parse(plan.checkedAt)!==Date.parse(view.checkedAt))
+        warns.push(`결과 파일(${kst(view.checkedAt)})과 계획(${kst(plan.checkedAt)})은 서로 다른 회차예요. 아래 표에서 경로는 결과, 결론은 계획 기준이에요.`);
+      // 계획에 담긴 연속 손실과 따로 불러온 감사 파일이 다르면 어느 쪽도 조용히 고르지 않는다.
+      const other=plan.strike&&plan.strike.state!=='not-provided'?auditStrike(audit):null;
+      if(other&&other.state!==plan.strike.state)warns.push(`감사 파일은 ${other.streak}건 연속 손실인데 계획은 ${plan.strike.streak??'—'}건으로 만들어졌어요. 이 감사 파일로 계획을 새로 만들어 확인하세요.`);
     }else{
       set('up-route','검토 계획 없음');
-      set('up-reason','터미널에서 npm run kr:agent-review -- 점검.json 감사.json > 계획.json 으로 만든 파일을 불러오면 이번 회차 경로가 보여요.');
-      set('up-meta',view.checkedAt?'결과 파일 점검 '+kst(view.checkedAt)+' KST':'');
+      set('up-reason','이번 회차 경로와 후보는 검토 계획 파일에 들어 있어요. 터미널에서 만들어 불러오세요. 파일 이름은 내 것으로 바꿔요.');
+      reasonCmd.append(commandRow(commands.review));
+      set('up-meta',source==='file'&&view.checkedAt?'결과 파일 점검 '+kst(view.checkedAt)+' KST':'');
     }
-    const {list,verdict}=engineGates({history:view.history,plan,audit:isAudit(audit)?audit:null});
+    const warn=$('up-warn');warn.textContent=warns.join(' ');warn.hidden=!warns.length;
+
+    const {list,verdict}=engineGates({history:partial?null:view.history,plan,audit,names});
     $('up-verdict').dataset.state=verdict.state;
     set('up-verdict-head',verdict.headline);set('up-verdict-detail',verdict.detail);
+    const parts=[['계좌 차단',verdict.blocks.filter(b=>b.scope==='account'&&!b.warn).length,'건'],
+      ['종목 차단',new Set(verdict.blocks.filter(b=>b.scope==='symbol').map(b=>b.symbol)).size,'개'],
+      ['주의',verdict.blocks.filter(b=>b.warn).length,'건']];
+    set('up-verdict-count',parts.filter(p=>p[1]).map(([k,n,u])=>`${k} ${n}${u}`).join(' · '));
+    const listed=$('up-verdict-blocks');listed.replaceChildren(...verdict.blocks.map(b=>blockRow(b,b.gate)));
+    listed.hidden=!verdict.blocks.length;
 
     const gates=$('up-gates');gates.replaceChildren();
     for(const g of list){
       const li=el('li','up-gate');li.dataset.state=g.state;
-      const head=el('div','up-gate-head');head.append(el('h3',null,g.title),el('span','up-pill',{ok:'통과',pause:'보류',stop:'차단',unknown:'미확인'}[g.state]));
+      const head=el('div','up-gate-head');head.append(el('h3',null,g.title),el('span','up-pill',g.pill||{ok:'통과',pause:'보류',stop:'차단',unknown:'미확인'}[g.state]));
       const fig=el('p','up-gate-fig');fig.append(el('b',null,g.figure),el('small',null,g.figureNote));
-      li.append(head,el('p','up-gate-headline',g.headline),fig,el('p','up-gate-detail',g.detail),el('p','up-gate-rule',g.rule));
+      li.append(head,el('p','up-gate-headline',g.headline),fig);
+      if(g.scope==='symbol'&&g.blocks.length){const ul=el('ul','up-blocks');ul.append(...g.blocks.map(b=>blockRow(b)));li.append(ul);}
+      li.append(el('p','up-gate-detail',g.detail));
+      if(g.release)li.append(el('p','up-gate-release',g.release));
+      for(const cmd of g.commands||[])li.append(commandRow(cmd));
+      li.append(el('p','up-gate-rule',g.rule));
       gates.append(li);
     }
 
     // 종목별 판단
-    const board=symbolBoard(rows,plan),body=$('up-board');body.replaceChildren();
+    const board=symbolBoard(rows,plan,{verdict,names}),body=$('up-board');body.replaceChildren();
     set('up-board-count',String(board.length));
+    const cell=(tag,cls,...kids)=>{const n=el(tag,cls);n.setAttribute('role',tag==='th'?'rowheader':'cell');n.append(...kids);return n;};
     for(const r of board){
-      const tr=el('tr');if(r.scope)tr.dataset.candidate='';
-      const name=el('th');name.scope='row';const a=el('a',null,r.name);a.href='/detail.html?code='+encodeURIComponent(r.symbol);name.append(a,el('small',null,r.symbol));
-      const scope=el('td');scope.append(r.scope?el('span','up-tag',scopeLabel[r.scope]):'—');if(r.scope)scope.firstChild.dataset.scope=r.scope;
-      const ev=el('td','c-event',r.postEvent?r.postEvent.status==='event'?krxPostEventLabel(r.postEvent):r.postEvent.status==='clear'?'없음':'미확인':'—');
-      if(r.postEvent)ev.dataset.state=r.postEvent.status;
-      const next=el('td');const n=el('span','up-next',r.next.text);n.dataset.tone=r.next.tone;next.append(n);
-      const why=el('td','c-why');
-      if(r.note)why.append(el('span',null,r.note));
+      const tr=el('tr');tr.setAttribute('role','row');if(r.scope)tr.dataset.candidate='';
+      const a=el('a',null,r.name);a.href='/detail.html?code='+encodeURIComponent(r.symbol);
+      const name=cell('th',null,a);name.scope='row';if(r.name!==r.symbol)name.append(el('small',null,r.symbol));
+      const tag=el('span','up-tag',r.result.text);tag.dataset.tone=r.result.tone;
+      const next=el('span','up-next',r.next.text);next.dataset.tone=r.next.tone;
+      const blocked=cell('td','c-event');blocked.dataset.state=r.blocks.length?'event':r.postEvent?r.postEvent.status:'none';
+      if(r.blocks.length){const ul=el('ul','up-blocks');ul.append(...r.blocks.map(b=>blockRow({...b,who:null})));blocked.append(ul);}
+      else blocked.append(r.postEvent?'없음':'—');
+      const why=el('td','c-why');why.setAttribute('role','cell');
+      const path=[r.route?'경로 '+(resultRoute[r.route]||r.route):'',r.scope?'계획 범위 '+scopeLabel[r.scope]:''].filter(Boolean).join(' · ');
+      if(path)why.append(el('span','up-path',path));
+      if(r.note)why.append(el('span','up-why-note',r.note));
       if(r.condition&&r.condition!==r.note)why.append(el('small',null,'뒤집는 조건: '+r.condition));
       if(r.unverified)why.append(el('small',null,r.unverified));
-      if(r.dilution?.status==='dilution')why.append(el('small',null,`희석 ${r.dilution.date??''} ${r.dilution.source==='filing'?'공시':'신주 상장'} · 120거래일 확대 안 함`));
       if(!why.childNodes.length)why.textContent='—';
-      tr.append(name,el('td',null,resultRoute[r.route]||'—'),scope,ev,next,why);
+      tr.append(name,cell('td','c-result',tag),cell('td','c-next',next),blocked,why);
       body.append(tr);
     }
-    if(!board.length){const tr=el('tr');const td=el('td','up-empty','결과 파일이나 검토 계획을 불러오면 종목이 보여요.');td.colSpan=6;tr.append(td);body.append(tr);}
+    if(!board.length){const tr=el('tr');tr.setAttribute('role','row');const td=el('td','up-empty',mine?'불러온 파일에 종목이 없어요. 결과 파일이나 검토 계획을 불러오면 보여요.':'결과 파일이나 검토 계획을 불러오면 종목이 보여요.');td.colSpan=5;td.setAttribute('role','cell');tr.append(td);body.append(tr);}
 
     // 검토 흐름과 남은 확인
     renderFlow(doc,{plan,storage});
     const checks=$('up-checks');checks.replaceChildren();
-    for(const c of remainingChecks(plan))checks.append(el('li',null,c));
+    for(const c of remainingChecks(plan)){const li=el('li',null,c.text);li.append(commandRow(c.cmd));checks.append(li);}
     checks.hidden=!checks.childNodes.length;
 
     // 판단 기억 · 출고 전 점검
-    renderMemory(doc,{storage,example:memExample});
+    renderMemory(doc,{storage,example:memExample,offerExample:demo,names,auditCommand:commands.audit});
+    $('up-split').dataset.memory=audit||memExample?'on':'empty';
     if(source==='file'&&Array.isArray((resultRaw?.result??resultRaw)?.rows))pfExample=null;
     renderPreflight(doc,{raw:resultRaw,source,example:pfExample});
 
     // 비용 뺀 성적
-    const v=view.valued;
-    set('p-ai',v?signedWon(view.pnl):'—');$('p-ai').dataset.tone=tone(view.pnl);
-    set('p-ai-sub',v?pct(view.returnPct)+' · 원금 '+won(view.capital):'평가 불가');
-    set('p-base',v?signedWon(view.baseline.pnl):'—');$('p-base').dataset.tone=tone(view.baseline.pnl);
-    set('p-base-sub',v?pct(view.baseline.returnPct)+' · 처음 비중 유지':'평가 불가');
-    set('p-delta',v?signedWon(view.aiDelta):'—');$('p-delta').dataset.tone=tone(view.aiDelta);
-    set('p-delta-sub',v?`AI 판단 ${view.appliedRounds??0}회 반영`:'평가 불가');
-    set('p-cost',won(view.costs.total));
-    set('p-dd',view.drawdown===null?'—':pct(-Math.abs(view.drawdown)));
+    const v=view.valued&&!partial;
+    const shown=(id,value,text)=>{set(id,v?text:'—');$(id).dataset.tone=v?tone(value):'flat';};
+    const none=partial?'결과 파일 없음':'평가 불가';
+    set('up-perf-tag',demo?'예시':'');$('up-perf-tag').hidden=!demo;
+    shown('p-ai',view.pnl,signedWon(view.pnl));
+    set('p-ai-sub',v?pct(view.returnPct)+' · 원금 '+won(view.capital):none);
+    shown('p-base',view.baseline.pnl,signedWon(view.baseline.pnl));
+    set('p-base-sub',v?pct(view.baseline.returnPct)+' · 처음 비중 유지':none);
+    shown('p-delta',view.aiDelta,signedWon(view.aiDelta));
+    set('p-delta-sub',v?`AI 판단 ${view.appliedRounds??0}회 반영`:none);
+    set('p-cost',partial?'—':won(view.costs.total));
+    set('p-dd',partial||view.drawdown===null?'—':pct(-Math.abs(view.drawdown)));
     const n=view.appliedRounds??0;
-    set('up-perf-verdict',!v?'평가 시점이 맞지 않아 비교하지 않았어요.'
+    set('up-perf-verdict',partial?'결과 파일을 불러오면 비용을 뺀 성적을 비교해요.':!v?'평가 시점이 맞지 않아 비교하지 않았어요.'
       :!Number.isFinite(view.aiDelta)?'비교할 단순 보유 기록이 없어요.'
       :(view.aiDelta>0?`AI 판단이 단순 보유보다 ${won(view.aiDelta)} 앞서요.`:view.aiDelta<0?`AI 판단이 단순 보유보다 ${won(-view.aiDelta)} 뒤져요. 안 바꿨으면 더 나았어요.`:'단순 보유와 같아요.')
         +(n<20?` 반영한 판단이 ${n}회뿐이라 실력인지 우연인지 아직 가릴 수 없어요.`:''));
@@ -317,7 +441,17 @@ export function startEngine(doc=document,win=window){
 
   shell=startShell(doc,win,render,{claim});
   startSpec(doc,win);
+  if(win.location?.hash==='#spec')$('spec').open=true;
   spinEngine($('up-engine'),win);
+}
+
+// 걸린 장치 한 줄: 누구에게 무엇이 걸렸고 언제 풀리는지.
+function blockRow(b,gate=null){
+  const li=el('li');
+  if(gate)li.append(el('small','up-block-gate',gate));
+  li.append(el('b',null,[b.who,b.what].filter(Boolean).join(' · ')));
+  if(b.release)li.append(el('span',null,b.release));
+  return li;
 }
 
 // tools/blender/render_engine.py로 렌더한 엔진(6×4 스프라이트). 장식이라 작게, 느리게 돈다.

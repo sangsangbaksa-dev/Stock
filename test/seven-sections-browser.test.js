@@ -21,6 +21,7 @@ test('desktop and phone have seven unclipped links; detail bookmarks select the 
       return route.fulfill({contentType:mime,body:await readFile(new URL('../public/'+file,import.meta.url))});
     });
     const verify=async selector=>{
+      await page.locator(selector).scrollIntoViewIfNeeded();
       const bounds=await page.locator(selector+' > a').evaluateAll(nodes=>nodes.map(n=>{
         const {x,y,right,height,width:w}=n.getBoundingClientRect();
         const hit=document.elementFromPoint(x+w/2,y+height/2);

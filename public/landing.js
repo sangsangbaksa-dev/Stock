@@ -3,6 +3,8 @@
 const legacySections=new Map([
   ['overview','overview'],['performance','overview'],['universe','universe'],['latest-decision','latest-decision'],
   ['comparison','comparison'],['portfolio','portfolio'],['flow','flow'],['team','team'],['ops','ops'],['guide','guide'],['human-guide','human-guide'],['commands','commands'],['account','account'],
+  // 소개 화면이 첫 주소였을 때의 로그인 책갈피(/#member-landing). 지금 첫 주소는 대시보드라 계정 화면으로 보낸다.
+  ['member-landing','account'],
 ]);
 
 export function legacyLandingTarget(href){
@@ -18,24 +20,4 @@ export function legacyLandingTarget(href){
 if(typeof window!=='undefined'){
   const target=legacyLandingTarget(window.location.href);
   if(target) window.location.replace(target);
-}
-
-if(typeof document!=='undefined'){
-  const host=document.getElementById('landing-orbit');
-  if(host) import('./office-orbit.js').then(({mountOfficeOrbit})=>{
-    mountOfficeOrbit(host,{preferences:{speed:'fast'}});
-  }).catch(()=>{host.textContent='클로드 코드 리서치 관제';});
-}
-
-// Rendered images are optional: keep the framed backdrop when a file is absent.
-if(typeof document!=='undefined'){
-  const watch=(img,host)=>{
-    if(!img||!host)return;
-    const missing=()=>{host.dataset.state='missing';};
-    if(img.complete&&!img.naturalWidth)missing();
-    else img.addEventListener('error',missing,{once:true});
-  };
-  const figure=document.querySelector('[data-hero-visual]');
-  watch(figure?.querySelector('img'),figure);
-  for(const icon of document.querySelectorAll('.section-icon'))watch(icon.querySelector('img'),icon);
 }

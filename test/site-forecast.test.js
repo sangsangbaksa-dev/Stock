@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {forecastBand,futureTimes,normalQuantile,volatilityModel} from '../public/site-forecast.js';
+import {forecastBand,futureTimes,krxOpenDay,normalQuantile,tickRange,volatilityModel} from '../public/site-forecast.js';
+import {krxTick} from '../public/site-data.js';
+import {readKrxOperatingCalendar} from '../lib/krx-market-calendar.js';
 
 // 결정적 의사난수(정규)로 만든 가격 경로
 function path(n,sigma,seed=7,start=10000){
@@ -52,4 +54,30 @@ test('80% band covers about 80% of one-step-ahead outcomes on a random walk (wal
   }
   const cover=hit/n;
   assert.ok(cover>.74&&cover<.88,'coverage '+cover);
+});
+
+test('the next session skips Christmas, the year-end closure and New Year, matching the confirmed operating calendar',async()=>{
+  // 12/24(목) 마지막 봉 → 12/25(금) 휴장, 주말 → 12/28(월)
+  const bars=['2026-12-24T05:30:00Z','2026-12-24T06:00:00Z','2026-12-24T06:30:00Z'];
+  assert.equal(futureTimes(bars,1)[0],'2026-12-28T00:30:00.000Z');
+  // 12/30(수) → 12/31(목)·1/1(금) 휴장 → 2027-01-04(월)
+  assert.deepEqual(futureTimes(['2026-12-29T06:30:00Z','2026-12-30T06:30:00Z'],1),['2027-01-04T06:30:00.000Z']);
+  const known=await readKrxOperatingCalendar('/nonexistent-market-desk');
+  for(const [day,v] of Object.entries(known))if(v===null)assert.equal(krxOpenDay(day),false,day);
+  assert.equal(krxOpenDay('2022-12-30'),false,'주말인 12/31은 직전 평일에 쉰다');
+  for(const day of ['2026-12-24','2026-12-28','2026-12-30','2027-01-04'])assert.equal(krxOpenDay(day),true,day);
+});
+
+test('forecast ends snap outward to a real KRX price step and never narrow the range',()=>{
+  assert.deepEqual(tickRange(66882.8,69543.1,krxTick),{lo:66800,hi:69600});
+  assert.deepEqual(tickRange(207727.1,219688.9,krxTick),{lo:207500,hi:220000});
+  assert.deepEqual(tickRange(68200,68200,krxTick),{lo:68200,hi:68200},'이미 호가면 그대로');
+  // 호가 단위가 바뀌는 경계를 걸쳐도 각 끝은 자기 구간의 호가다
+  assert.deepEqual(tickRange(198712,200120,krxTick),{lo:198700,hi:200500});
+  assert.deepEqual(tickRange(1998.4,2003,krxTick),{lo:1998,hi:2005});
+  for(let p=900;p<600000;p=p*1.013+7){
+    const r=tickRange(p,p*1.02,krxTick);
+    assert.ok(r.lo<=p&&r.hi>=p*1.02);assert.equal(r.lo%krxTick(r.lo),0,String(p));assert.equal(r.hi%krxTick(r.hi),0,String(p));
+  }
+  assert.equal(tickRange(NaN,1,krxTick),null);
 });

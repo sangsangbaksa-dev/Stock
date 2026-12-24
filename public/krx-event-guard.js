@@ -6,6 +6,8 @@
 // 두 구간(2013~2019, 2020~2026) 모두 t ≤ -3이었고 사건 뒤 10거래일이 지나도 음수가 남았다.
 // 시총 상위 200개에서는 차이가 0 근처였지만 왕복 비용을 빼면 확대가 이긴 칸이 없었다.
 // 자세한 수치는 docs/krx-event-guard.md에 있다. 이 규칙은 매매 신호가 아니며 확대만 막는다.
+import {isKrxSession,krxKnown} from './krx-sessions.js';
+
 export const KRX_EVENT_GUARD=Object.freeze({
   lookbackSessions:5,
   volumeWindow:20,
@@ -40,10 +42,34 @@ export function krxPostEventStatus(bars,guard=KRX_EVENT_GUARD) {
   return {status:'clear'};
 }
 
+// 화면에 쓰는 날짜. '20261223'과 '2026-12-23' 모두 '12월 23일'로. 기준 연도와 다르면 연도를 붙인다.
+export function koDay(day,baseYear=null) {
+  const m=/^(\d{4})-?(\d{2})-?(\d{2})$/.exec(day??'');
+  if (!m) return '';
+  return (baseYear&&+m[1]!==+baseYear?m[1]+'년 ':'')+(+m[2])+'월 '+(+m[3])+'일';
+}
+
 export function krxPostEventLabel(state) {
   if (state?.status==='event') {
-    const pct=(state.moveBps/100).toFixed(1);
-    return state.date+' '+(state.moveBps>0?'+':'')+pct+'%, 거래량 '+state.volumeRatio+'배';
+    const pct=(Math.abs(state.moveBps)/100).toFixed(1);
+    return koDay(state.date)+' '+(state.moveBps>0?'+':state.moveBps<0?'−':'')+pct+'%, 거래량 '+state.volumeRatio+'배';
   }
   return state?.status==='clear'?'최근 '+KRX_EVENT_GUARD.lookbackSessions+'거래일 급변 없음':'급변 여부 미확인';
 }
+
+// 휴장일을 확인해 둔 기간 밖은 계산하지 않고 null을 돌려준다.
+export function krxSessionAfter(day,n) {
+  const m=/^(\d{4})-?(\d{2})-?(\d{2})$/.exec(day??'');
+  if (!m||!Number.isSafeInteger(n)||n<1) return null;
+  let at=m.slice(1).join('-'),left=n;
+  if (at<krxKnown.from) return null;
+  while (left>0) {
+    at=new Date(Date.parse(at+'T00:00:00Z')+864e5).toISOString().slice(0,10);
+    if (at>krxKnown.to) return null;
+    if (isKrxSession(at)) left--;
+  }
+  return at;
+}
+// 급변이 더 없다고 할 때 차단이 풀리는 첫 점검일. 급변일 뒤 완료 일봉이 lookbackSessions개 쌓인 다음 거래일이다.
+export const krxPostEventRelease=(state,guard=KRX_EVENT_GUARD)=>
+  state?.status==='event'?krxSessionAfter(state.date,guard.lookbackSessions+1):null;

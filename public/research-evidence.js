@@ -2,7 +2,7 @@ const el=(doc,tag,text)=>{const n=doc.createElement(tag);if(text!=null)n.textCon
 const integer=x=>Number.isSafeInteger(x)&&x>=0;
 const finite=x=>typeof x==='number'&&Number.isFinite(x);
 const day=x=>typeof x==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(x);
-const bp=x=>finite(x)?(x>0?'+':'')+x.toFixed(1)+'bp':'—';
+const bp=x=>finite(x)?(x>0?'+':'')+x.toFixed(1).replace('-','−')+'bp':'—';
 
 export function renderTickerWindows(host,result){
   if(!host||result?.kind!=='paper-ticker-window-coverage')return;

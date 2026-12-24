@@ -16,7 +16,7 @@ test('lightweight entries do not start the trading desk or poll, and only retire
     const f=fixture(),run=createDeskRuntime(f.doc,f.win,()=>assert.fail('unexpected load'));
     assert.equal(run(first),null);assert.equal(run('guide'),null);
     assert.deepEqual(f.removed,['market-desk.desktop.v1','market-desk.desktop.debates.v1']);
-    assert.equal(f.mode.textContent,'운용 상태 미조회');assert.equal(f.error.hidden,true);
+    assert.equal(f.mode.textContent,'');assert.equal(f.error.hidden,true);
   }
 });
 
@@ -47,7 +47,7 @@ test('module failure is actionable only on the active operational screen and ret
   f.actions.click();assert.equal(f.actions.reloaded,true);
   const retry=run('flow');assert.equal(run('commands'),null);
   assert.equal(await retry,false);assert.equal(f.error.hidden,true);
-  assert.equal(f.mode.textContent,'운용 상태 미조회');assert.equal(await run('flow'),true);
+  assert.equal(f.mode.textContent,'');assert.equal(await run('flow'),true);
   assert.equal(f.error.hidden,true);assert.equal(attempts,3);
 });
 

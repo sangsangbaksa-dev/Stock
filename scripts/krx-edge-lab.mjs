@@ -1,5 +1,6 @@
 import {readFile,stat} from 'node:fs/promises';
 import {edgeLabReport,runEdgeLab} from '../public/krx-edge-lab.js';
+import {krxCliMessage} from '../lib/krx-cli-message.js';
 
 try {
   const args=process.argv.slice(2);
@@ -11,6 +12,6 @@ try {
   const lab=runEdgeLab(JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(await readFile(file))));
   console.log(markdown?edgeLabReport(lab):JSON.stringify(lab,null,2));
 } catch(error) {
-  console.error(error.message);
+  console.error(krxCliMessage(error));
   process.exitCode=1;
 }

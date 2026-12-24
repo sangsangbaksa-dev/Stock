@@ -1,6 +1,9 @@
 // 연말 배당락 뒤 소형주 반등 창.
 //
-// 근거: 2012~2025년 KRX 전 종목 일봉(상장폐지 포함). 12월 결산 배당기준일(12/31) 직전의
+// 배당을 받으려고 사는 창이 아니다. 배당액을 먼저 정하고 배당기준일을 이듬해 봄으로 옮긴 회사가 많아
+// (금융위 배당절차 개선) 연말에 들고 있어도 결산배당을 못 받을 수 있다. 여기 날짜는 기준일을 12/31로 둔 회사만 해당한다.
+//
+// 근거: 2012~2025년 KRX 전 종목 일봉(상장폐지 포함). 배당기준일 12/31 직전의
 // 배당락일 시가에 시총 200위 밖 적격 종목(20일 거래대금 중앙값 4억 원 이상)을 동일가중으로 사서
 // 10거래일 뒤 종가에 팔면 비용(편도 11.5bp)과 매도세를 빼고 평균 +420bp였다.
 // 14년 중 14번 플러스, 다른 11개 달의 같은 자리보다 평균 409bp 높았다(t 5.3, 13/14년).
@@ -17,6 +20,8 @@ export const KRX_YEAR_END_SEASON=Object.freeze({
     firstHalfBps:474,secondHalfBps:365,doc:'docs/krx-season-edge.md'}),
 });
 
+export const KRX_YEAR_END_DIVIDEND_NOTE='배당기준일은 회사마다 다릅니다. 이듬해 봄으로 옮긴 회사는 연말에 사도 결산배당을 받지 못하니 회사 공시의 배당기준일을 먼저 확인하세요.';
+
 const dayFormat=/^\d{4}-\d{2}-\d{2}$/;
 const iso=ms=>new Date(ms).toISOString().slice(0,10);
 const shift=(day,n)=>iso(Date.parse(day+'T00:00:00Z')+n*864e5);
@@ -29,7 +34,17 @@ function yearEndClosure(year) {
   while (weekend(d)) d=shift(d,-1);
   return d;
 }
-const fixedClosed=day=>/-(12-25|01-01)$/.test(day)||day===yearEndClosure(+day.slice(0,4));
+// 성탄절이 주말이면 다음 월요일이 대체공휴일이다(2023년부터, 관공서의 공휴일에 관한 규정). 2027년이 처음이다.
+function christmasSubstitute(year) {
+  let d=`${year}-12-25`;
+  if (year<2023||!weekend(d)) return null;
+  while (weekend(d)) d=shift(d,1);
+  return d;
+}
+const fixedClosed=day=>{
+  const year=+day.slice(0,4);
+  return /-(12-25|01-01)$/.test(day)||day===yearEndClosure(year)||day===christmasSubstitute(year);
+};
 
 const tradingDay=(day,closed)=>!weekend(day)&&!fixedClosed(day)&&!closed.has(day);
 function step(day,n,closed) {
@@ -67,6 +82,26 @@ export function krxYearEndSeason(day,{closed=[]}={}) {
   return {phase:'none'};
 }
 
+// 화면용 남은 날짜. 창이 끝나지 않았으면 그 창, 끝났으면 다음 창의 날짜를 준다.
+// daysLeft는 달력 날짜, sessionsLeft는 오늘 다음부터 그날까지의 거래일 수(지난 날은 null).
+export function krxYearEndCountdown(day,{closed=[]}={}) {
+  if (!dayFormat.test(day??'')||!Number.isFinite(Date.parse(day+'T00:00:00Z'))) return null;
+  const set=closedSet(closed),year=+day.slice(0,4);
+  const window=[year-1,year].map(y=>krxYearEndWindow(y,closed)).find(w=>w&&day<=w.exitDate);
+  if (!window) return null;
+  const left=date=>{
+    const daysLeft=Math.round((Date.parse(date+'T00:00:00Z')-Date.parse(day+'T00:00:00Z'))/864e5);
+    if (daysLeft<0) return {daysLeft,sessionsLeft:null};
+    let sessionsLeft=0;
+    for (let d=day;d<date;) { d=shift(d,1); if (tradingDay(d,set)) sessionsLeft++; }
+    return {daysLeft,sessionsLeft};
+  };
+  const nextOpen=step(window.lastSession,1,set);
+  const steps=[['lastBuy',window.lastBuyDate],['ex',window.exDate],['lastSession',window.lastSession],
+    ['nextOpen',nextOpen],['exit',window.exitDate]].map(([key,date])=>({key,date,...left(date)}));
+  return {day,phase:krxYearEndSeason(day,{closed}).phase,...window,nextOpen,steps};
+}
+
 // 우선주·리츠 등을 빼고 시가총액 순위를 매긴다(보통주 코드는 끝자리 0).
 export function krxCapRanks(listings) {
   const rows=(Array.isArray(listings)?listings:[])
@@ -83,7 +118,7 @@ export function krxSeasonPacket(day,{closed=[],ranks=new Map(),symbols=[]}={}) {
   const small=symbols.filter(symbol=>ranks.get(symbol)>KRX_YEAR_END_SEASON.smallCapRank);
   return {kind:'year-end-small-cap',phase:season.phase,exDate:season.exDate,exitDate:season.exitDate,
     lastBuyDate:season.lastBuyDate,smallCapRank:KRX_YEAR_END_SEASON.smallCapRank,smallCaps:small,
-    evidence:KRX_YEAR_END_SEASON.evidence,
+    evidence:KRX_YEAR_END_SEASON.evidence,dividendNote:KRX_YEAR_END_DIVIDEND_NOTE,
     note:season.phase==='pre'?'배당락일 시가 전까지 소형주 확대는 서두르지 않아도 됩니다(과거 평균 기준, 차단 아님).':
       '배당락일~10거래일 뒤는 과거 소형주가 분산 바스켓으로 강했던 구간입니다. 한 종목 근거가 아니며 확대는 기존 검토를 그대로 거칩니다.'};
 }
@@ -147,6 +182,7 @@ export function krxSeasonPlan(listings,{year,closed=[],amountKrw,count=KRX_SEASO
     guard:'unchecked',
     notes:[
       '모의 계획표입니다. 실제 주문은 내지 않으며 원장·검토권·kr:validate와 별개입니다.',
+      '배당을 받으려는 계획이 아닙니다. 배당락일에 사면 이번 결산배당은 없고, 과거 수치에도 배당은 들어 있지 않습니다.',
       '배당락일 아침 kr:check 일봉으로 최근 5일 급변(±8%, ±4%+거래량 1.5배)·희석 차단 종목을 빼고 reserve 순서대로 채우세요.',
       '종목을 골라 바꾸지 마세요. 과거에 어떤 선택 규칙도 무작위보다 낫지 않았습니다.',
       '레버리지·신용·미수는 쓰지 않습니다. 현금 20% 이상은 이 금액 밖에 남겨 두세요.',

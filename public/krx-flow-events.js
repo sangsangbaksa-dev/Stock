@@ -93,6 +93,12 @@ function outcome(sessions,event,h,cost) {
   return {state:'scored',grossBps:stockBps-marketBps,netBps:stockBps-marketBps-cost};
 }
 
+// 탐색 사건이라도 청산일이 평가 구간에 들어가면 평가 가격을 미리 본 셈이다. 그런 사건은 탐색에서 뺀다.
+const crossesHoldout=(sessions,event,h,holdoutStart)=>{
+  const exit=sessions[event.index+h];
+  return !!exit&&exit.date>=holdoutStart;
+};
+
 function summarize(values) {
   const n=values.length;
   if (!n) return {n:0,meanBps:null,tStat:null,hitRate:null};
@@ -140,9 +146,10 @@ export function runFlowEventStudy(input) {
     for (const type of TYPES) {
       for (const h of horizons) {
         const byQ={1:[],2:[],3:[],4:[]};
-        let pending=0;
+        let pending=0,purged=0;
         for (const e of pool.filter(x=>x.type===type)) {
           if (!cuts[type]) continue;
+          if (period==='discovery'&&crossesHoldout(sessions,e,h,input.holdoutStart)) {purged+=1;continue;}
           const r=outcome(sessions,e,h,costFor(input.costBps??input.costs,e.symbol));
           if (r.state==='pending') {pending+=1;continue;}
           if (r.state==='missing') {missing[r.reason]=(missing[r.reason]||0)+1;continue;}
@@ -151,7 +158,7 @@ export function runFlowEventStudy(input) {
         const q={};
         for (const k of [1,2,3,4]) q[`Q${k}`]=summarize(byQ[k]);
         const spread=q.Q4.n&&q.Q1.n?Math.round((q.Q4.meanBps-q.Q1.meanBps)*100)/100:null;
-        cells.push({period,type,horizon:h,pending,...q,q4MinusQ1Bps:spread});
+        cells.push({period,type,horizon:h,pending,purged,...q,q4MinusQ1Bps:spread});
       }
     }
   }
@@ -174,6 +181,7 @@ export function runFlowEventStudy(input) {
     quartileCuts:cuts,missing,cells,verdicts,
     caveats:[
       '사분위 경계는 탐색 구간에서만 계산해 평가 구간에 동결했습니다.',
+      '청산일이 평가 구간에 걸치는 탐색 사건은 탐색 성과에서 뺐습니다(purged).',
       '투자자별 수급 자료의 확정·공개 시각을 입력자가 확인해야 합니다. 장중 잠정치는 쓰지 마세요.',
       '세 유형·여러 기간을 함께 보므로 우연히 하나가 통과할 수 있습니다. 통과해도 실전 신호가 아니라 다음 모의 회차에서 따로 검증할 가설입니다.',
       '같은 날 여러 종목 사건은 시장 충격을 공유해 t값이 과대할 수 있습니다.',
@@ -198,14 +206,15 @@ export function collectFlowEvents(input,{volumeRatio=5,horizon=20,costMultiplier
     cuts[type]=values.length>=8?quartileCuts(values):null;
   }
   const scored=[];
-  let pending=0,missing=0;
+  let pending=0,missing=0,purged=0;
   for (const e of events) {
     if (!cuts[e.type]) continue;
+    if (e.date<input.holdoutStart&&crossesHoldout(sessions,e,horizon,input.holdoutStart)) {purged+=1;continue;}
     const r=outcome(sessions,e,horizon,costFor(input.costBps??input.costs,e.symbol)*costMultiplier);
     if (r.state==='pending') {pending+=1;continue;}
     if (r.state==='missing') {missing+=1;continue;}
     scored.push({...e,period:e.date<input.holdoutStart?'discovery':'holdout',quartile:quartileOf(e.intensity,cuts[e.type]),
       netBps:r.netBps,exitIndex:e.index+horizon});
   }
-  return {cuts,events:scored,pending,missing};
+  return {cuts,events:scored,pending,missing,purged};
 }

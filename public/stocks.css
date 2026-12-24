@@ -1,0 +1,56 @@
+/* 종목 검색 본문. 공통 머리는 site.css, 카드 판형은 home.css. */
+.s-main{max-width:920px}
+.s-main .h-card-head h1{margin:0;font:700 clamp(20px,2.4vw,26px)/1.25 var(--s-sans);letter-spacing:-.02em}
+.s-form{padding:14px 16px 0}
+.s-form label{display:block;margin-bottom:6px;font-size:12.5px;color:var(--s-ink-2)}
+.s-field{display:flex;border:1px solid var(--s-ink);background:#fff}
+.s-field:focus-within{outline:2px solid var(--s-orange);outline-offset:1px}
+/* 16px 아래면 아이폰이 입력할 때 화면을 확대한다 */
+.s-field input{appearance:none;flex:1 1 0;min-width:0;height:48px;padding:0 14px;border:0;border-radius:0;background:none;color:var(--s-ink);font:500 16px/1.2 var(--s-sans)}
+.s-field input:focus{outline:none}
+.s-field input::placeholder{color:#76726c}
+.s-field input::-webkit-search-cancel-button{display:none}
+.s-clear{appearance:none;flex:0 0 auto;min-width:64px;border:0;background:none;color:var(--s-ink-2);font:600 13px/1 var(--s-sans);cursor:pointer}
+.s-clear:hover{color:var(--s-orange-ink)}
+.s-filters{display:flex;gap:6px;padding:12px 16px;overflow-x:auto;scrollbar-width:thin}
+.s-filters button{appearance:none;flex:0 0 auto;min-height:40px;padding:0 12px;border:1px solid var(--s-line);background:none;color:var(--s-ink-2);font:600 13px/1 var(--s-sans);cursor:pointer;white-space:nowrap}
+.s-filters button span{margin-left:6px;font:500 12px/1 var(--s-mono)}
+.s-filters button:hover{border-color:var(--s-ink)}
+.s-filters button[aria-pressed=true]{background:var(--s-ink);border-color:var(--s-ink);color:var(--s-paper)}
+.s-count{margin:0;padding:9px 16px;border-top:1px solid var(--s-line-2);border-bottom:1px solid var(--s-line-2);background:var(--s-paper-2);font-size:12.5px;color:var(--s-ink-2)}
+.s-state{display:flex;flex-wrap:wrap;align-items:center;gap:10px 16px;padding:12px 16px;border-bottom:1px solid var(--s-line-2);background:#f6dcd8;color:#8a1f19}
+.s-state p{flex:1 1 220px;margin:0}
+.s-state .site-btn{min-height:44px}
+.s-hint{margin:0;padding:22px 16px;color:var(--s-ink-2)}
+.s-list{margin:0;padding:0;list-style:none}
+.s-row{display:flex;align-items:center;gap:6px 12px;min-height:60px;padding:6px 6px 6px 16px;border-bottom:1px solid var(--s-line-2)}
+.s-row:focus{outline:2px solid var(--s-orange);outline-offset:-2px}
+.s-row:hover{background:#fff}
+.s-name{flex:1 1 auto;min-width:0}
+.s-name b{display:block;font:700 15px/1.35 var(--s-sans);overflow-wrap:anywhere}
+.s-name small{font:12px/1.4 var(--s-mono);color:#6b6761}
+.s-tags{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:4px;max-width:46%}
+.s-tags span{padding:3px 6px;border:1px solid var(--s-line);font:600 11.5px/1.3 var(--s-sans);color:var(--s-ink-2);white-space:nowrap}
+.s-tags [data-level=stop]{border-color:#8a1f19;background:#f6dcd8;color:#8a1f19}
+.s-tags [data-level=warn]{border-color:#c98a1b;color:#7a4f06}
+.s-tags [data-level=held]{border-color:var(--s-orange);background:#fbefe9;color:#8a3315}
+.s-link{display:inline-flex;align-items:center;min-height:44px;font:600 13px/1.2 var(--s-sans);text-underline-offset:3px;white-space:nowrap}
+.s-link:hover{color:var(--s-orange-ink)}
+.s-star{appearance:none;flex:0 0 48px;width:48px;height:48px;border:0;background:none;color:#76726c;font:22px/1 var(--s-sans);cursor:pointer}
+.s-star:hover,.s-star[aria-pressed=true]{color:var(--s-orange-ink)}
+.s-more{appearance:none;display:block;width:100%;min-height:52px;border:0;background:none;color:var(--s-ink);font:600 13.5px/1 var(--s-sans);cursor:pointer}
+.s-more:hover{color:var(--s-orange-ink)}
+.s-info{margin:0}
+.s-info div{display:flex;justify-content:space-between;gap:12px;padding:10px 16px;border-bottom:1px solid var(--s-line-2)}
+.s-info dt{color:var(--s-ink-2)}
+.s-info dd{margin:0;font:500 12.5px/1.5 var(--s-mono);text-align:right}
+.s-info [data-state=missing] dd{color:#8a1f19}
+.s-notes{margin:0;padding:12px 16px 14px 32px;font-size:12.5px;color:var(--s-ink-2)}
+.s-notes li+li{margin-top:4px}
+@media (max-width:480px){
+  .s-form{padding:12px 12px 0}
+  .s-filters{padding:10px 12px}
+  .s-count{padding:9px 12px}
+  .s-row{gap:6px 8px;padding:6px 2px 6px 12px}
+  .s-tags{flex-direction:column;align-items:flex-end}
+}

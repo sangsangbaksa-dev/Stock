@@ -3,6 +3,19 @@ import {join,resolve} from 'node:path';
 import {buildKrxPaperWeekFromCalendar,encodeKrxPaperWeekPlan,parseKrxCalendarDossier} from '../lib/krx-paper-week-calendar.js';
 
 const help='사용법: node scripts/krx-paper-week-calendar.mjs <달력.json> <원본문서폴더> <새출력폴더> <week-id> <evidence-dir> [--grace-hours=24] [--fixture-as-of=UTC]';
+// 오류 코드는 그대로 두고 무엇을 고칠지 앞에 붙인다.
+const hints=[
+  [/^calendar-gap:(.+)$/,m=>m[1]+' 자료가 없거나 미확인이에요. 휴장일도 closed로 참조와 함께 적으세요.'],
+  [/^calendar-source-date-mismatch:(.+)$/,m=>m[1]+'이 참조한 문서의 기간 밖이에요. coversFrom·coversThrough를 확인하세요.'],
+  [/^calendar-source-digest-mismatch$/,()=>'원본 문서와 달력에 적은 SHA-256이 달라요. 문서를 다시 받았다면 해시도 새로 적으세요.'],
+  [/^calendar-not-yet-observed$/,()=>'capturedAt이 지금보다 늦어요. PC 시각과 확인 시각을 살펴보세요.'],
+  [/^five-documented-sessions-unavailable$/,()=>'앞으로 35일 안에 확인된 거래일 5일이 없어요.'],
+  [/^invalid-calendar-/,()=>'달력 파일 형식이 맞지 않아요. docs/krx-paper-week-calendar.md의 예시와 맞춰 보세요.'],
+];
+const explain=message=>{
+  for(const [code,text] of hints){const match=code.exec(message);if(match)return text(match)+' ('+message+')';}
+  return message;
+};
 async function bounded(path,max){
   const s=await lstat(path);
   if(!s.isFile()||!s.size||s.size>max)throw Error('invalid-calendar-file');
@@ -44,4 +57,4 @@ try{
   await writeFile(join(dir,'plan.json'),encodeKrxPaperWeekPlan(plan),{mode:0o600,flag:'wx'});
   console.log(JSON.stringify({mode:'offline-plan-created',source:selection.source,selectedDays:Object.keys(plan.calendar),
     expiresAt:plan.expiresAt,manifestSha256:selection.planSha256,schedulerActivated:false}));
-}catch(e){console.error(e.code==='EEXIST'?'출력 폴더가 이미 있습니다. 새 폴더 이름을 지정하세요.':e.code?'로컬 달력 원본 파일을 확인하세요.':e.message);process.exitCode=1;}
+}catch(e){console.error(e.code==='EEXIST'?'출력 폴더가 이미 있습니다. 새 폴더 이름을 지정하세요.':e.code?'로컬 달력 원본 파일을 확인하세요.':explain(e.message));process.exitCode=1;}

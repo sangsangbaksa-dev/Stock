@@ -126,7 +126,7 @@ export function portfolioXray(account,{capital=null,now=Date.now(),staleMs=36*36
   if (cashBps<krxCaps.cashBps+krxCaps.nearBps) actions.push({severity:cashBps<krxCaps.cashBps?'over':'near',
     title:'현금 여유 확인',why:`현금이 ${(cashBps/100).toFixed(1)}%라 20% 하한에 가까워요. 새 편입보다 기존 축소 검토가 먼저예요.`});
   for (const p of losers.slice(0,2)) actions.push({severity:p.unrealizedPct<=-0.15?'over':'near',
-    title:`${p.symbol} 손실 ${(p.unrealizedPct*100).toFixed(1)}%`,
+    title:`${p.symbol} 손실 −${(-p.unrealizedPct*100).toFixed(1)}%`,
     why:'평균 단가보다 많이 내려왔어요. 처음 편입 이유가 아직 유효한지, 무효 조건(invalidate)에 닿았는지 다시 보세요.'});
   if (cost.ateAllGains) actions.push({severity:'over',title:'거래를 줄이는 편이 낫습니다',
     why:'비용을 빼기 전엔 이익이었는데 비용 때문에 손익이 0 이하가 됐어요. 변경안 문턱을 높이는 게 수익에 직접 도움 돼요.'});

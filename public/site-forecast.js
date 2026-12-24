@@ -2,7 +2,10 @@
 // 2013~2026 KRX 재현에서 모멘텀·반전·LightGBM 5일 예측이 모두 비용 뒤 이득이 없었으므로
 // 중앙선은 마지막 값(변화 없음)이고, 폭만 최근 변동성으로 정한다.
 // 폭: EWMA(λ=0.94) 변동성 × 과거 표준화 수익률의 경험 분위수(표본 40개 미만이면 정규 분위수) × √h.
-// 예측 시각은 KRX 정규장(09:00~15:30 KST, 평일)만 이어 붙인다. 공휴일은 모른다.
+// 예측 시각은 KRX 정규장(09:00~15:30 KST)만 이어 붙인다. 주말, 날짜가 정해진 공휴일,
+// 근로자의 날, 연말 휴장일은 건너뛴다. 설·추석·대체공휴일은 휴장일 목록이 있는 해(krx-sessions.js)만 안다.
+
+import {isKrxSession} from './krx-sessions.js';
 
 const KST=9*3600000, DAY=86400000, OPEN=9*60, CLOSE=15*60+30;
 const finite=Number.isFinite;
@@ -43,7 +46,23 @@ export function volatilityModel(values,{lookback=120,lambda=.94,level=.8}={}){
 }
 
 function minutesKst(t){const d=new Date(t+KST);return d.getUTCHours()*60+d.getUTCMinutes();}
-function weekday(t){const g=new Date(t+KST).getUTCDay();return g!==0&&g!==6;}
+// 날짜가 고정된 휴장일. 연말 휴장은 12/31이고 주말이면 직전 평일(krx-season.js와 같은 규칙).
+const fixedHoliday=/-(01-01|03-01|05-01|05-05|06-06|08-15|10-03|10-09|12-25)$/;
+export function krxOpenDay(day){
+  if(!isKrxSession(day)||fixedHoliday.test(day))return false;
+  let end=Date.parse(day.slice(0,4)+'-12-31T00:00:00Z');
+  while([0,6].includes(new Date(end).getUTCDay()))end-=DAY;
+  return day!==new Date(end).toISOString().slice(0,10);
+}
+const openDay=t=>krxOpenDay(new Date(t+KST).toISOString().slice(0,10));
+
+// 예측 범위를 실제로 낼 수 있는 호가로 맞춘다. 하한은 내리고 상한은 올려 범위가 좁아지지 않게 한다.
+// tick(가격) → 호가 단위(원)
+export function tickRange(lo,hi,tick){
+  if(!(lo>0&&hi>=lo))return null;
+  const a=tick(lo),b=tick(hi);
+  return {lo:Math.max(tick(1),Math.floor(lo/a+1e-9)*a),hi:Math.ceil(hi/b-1e-9)*b};
+}
 function kstMidnight(t){return Math.floor((t+KST)/DAY)*DAY-KST;}
 
 // 마지막 시각 뒤로 같은 간격의 정규장 시각 n개
@@ -55,13 +74,13 @@ export function futureTimes(times,n){
   const step=gaps[Math.floor(gaps.length/2)];
   const out=[];let t=ms.at(-1);
   if(step>=DAY*.9){
-    while(out.length<n){t+=DAY;if(weekday(t))out.push(t);}
+    while(out.length<n){t+=DAY;if(openDay(t))out.push(t);}
   }else{
     const first=OPEN+step/60000; // 첫 봉의 표시 시각(봉 끝 기준)과 맞춘다
     while(out.length<n){
       let next=t+step;
       if(minutesKst(next)>CLOSE||minutesKst(next)<OPEN||kstMidnight(next)!==kstMidnight(t)){
-        let day=kstMidnight(t)+DAY;while(!weekday(day+12*3600000))day+=DAY;
+        let day=kstMidnight(t)+DAY;while(!openDay(day+12*3600000))day+=DAY;
         next=day+Math.min(first,CLOSE)*60000;
       }
       t=next;out.push(t);

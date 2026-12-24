@@ -14,7 +14,8 @@ function el(tag,props={},...children) {
   for (const c of children) node.append(c instanceof Node?c:String(c));
   return node;
 }
-const bp=v=>v===null||v===undefined?'—':`${v>0?'+':''}${Number(v).toLocaleString('ko-KR',{maximumFractionDigits:1})}bp`;
+const bp=v=>v===null||v===undefined?'—':`${v>0?'+':''}${Number(v).toLocaleString('ko-KR',{maximumFractionDigits:1}).replace('-','−')}bp`;
+const num=v=>v===null||v===undefined?'—':String(v).replace('-','−');
 const label=r=>`${TYPE[r.type]} 순매수 · 거래량 ${r.volumeRatio}배 · ${r.horizon}일`;
 
 function status(text,error=false) {
@@ -29,7 +30,7 @@ function busy(on) {
 
 function render(lab,sourceText) {
   last=lab;
-  $('lab-summary').textContent=`변형 ${lab.variantsTested}개 중 ${lab.survived}개가 모든 관문을 통과했습니다. 평가 시작일 ${lab.holdoutStart}, 다중검정 t 문턱 ${lab.tHurdle}, 평가 구간 폭락 거래일 ${lab.crashSessionsInHoldout}일.`;
+  $('lab-summary').textContent=`변형 ${lab.variantsTested}개 중 ${lab.survived}개가 모든 관문을 통과했습니다. 평가 기간은 ${lab.holdoutStart}~${lab.holdoutEnd}(${lab.holdoutSessions}거래일)이고 비용은 빼고 배당은 넣지 않았습니다. 변형 수로 높인 t 문턱은 ${lab.tHurdle}부터이며 사건일이 적으면 더 높습니다. 평가 구간 폭락 거래일은 ${lab.crashSessionsInHoldout}일입니다.`;
   $('lab-source').textContent=sourceText;
   // 관문별 깔때기: 들어온 수와 떨어진 수
   const funnel=$('lab-funnel');
@@ -61,7 +62,8 @@ function render(lab,sourceText) {
       el('p',{},'다음 모의 회차에서 따로 확인할 후보입니다. 매매 승인이 아닙니다.'),
       el('dl',{},
         metric('평가 구간 평균(비용 차감)',bp(r.holdoutMeanBps)),
-        metric('t값 / 표본',`${r.holdoutT} / ${r.holdoutN}건`),
+        metric('t값 / 문턱',`${num(r.holdoutT)} / ${num(r.hurdleT)}`),
+        metric('표본',`${r.holdoutN}건 · 사건일 ${r.holdoutDays}일`),
         metric('비용 2배',bp(r.stressedMeanBps)),
         metric('상위 10% 제외',bp(r.trimmedMeanBps)),
         metric('폭락 주간 겹침',`${r.crashOverlapN}건 · ${bp(r.crashOverlapMeanBps)}`),
@@ -86,6 +88,8 @@ function download(name,text,type) {
 
 async function run(getInput,sourceText) {
   busy(true);
+  // 새 판정이 실패했을 때 앞 결과가 새 결과처럼 남지 않게 먼저 비운다.
+  last=null;$('lab-output').hidden=true;
   status('판정 중입니다…');
   await new Promise(r=>setTimeout(r,30));
   try {
@@ -106,8 +110,9 @@ $('lab-demo').addEventListener('click',()=>run(async()=>{
 
 $('lab-file').addEventListener('change',event=>{
   const file=event.target.files?.[0];
+  event.target.value=''; // 고친 파일을 같은 이름으로 다시 골라도 바로 판정한다.
   if (!file) return;
-  if (file.size>MAX_BYTES) {status('48 MB 이하 JSON만 판정합니다.',true);return;}
+  if (!file.size||file.size>MAX_BYTES) {last=null;$('lab-output').hidden=true;status('내용이 있는 48 MB 이하 JSON만 판정합니다.',true);return;}
   run(async()=>{
     let text;
     try {text=new TextDecoder('utf-8',{fatal:true}).decode(await file.arrayBuffer());}
@@ -116,5 +121,5 @@ $('lab-file').addEventListener('change',event=>{
   },'불러온 파일로 이 탭에서만 계산했습니다. 자료의 출처·시점·이용 권한은 이 도구가 확인하지 않습니다.');
 });
 
-$('lab-report').addEventListener('click',()=>last&&download(`edge-lab-${last.generatedAt.slice(0,10)}.md`,edgeLabReport(last),'text/markdown'));
-$('lab-json').addEventListener('click',()=>last&&download(`edge-lab-${last.generatedAt.slice(0,10)}.json`,JSON.stringify(last,null,2),'application/json'));
+$('lab-report').addEventListener('click',()=>last&&download(`edge-lab-${last.reportDay}.md`,edgeLabReport(last),'text/markdown'));
+$('lab-json').addEventListener('click',()=>last&&download(`edge-lab-${last.reportDay}.json`,JSON.stringify(last,null,2),'application/json'));

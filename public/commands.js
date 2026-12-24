@@ -1,12 +1,14 @@
-import {confirmPasskeyTransition,passkeyError,requestOwner,runOwnerPasskey,supportsPasskeys} from './owner-passkey-client.js';
+import {confirmPasskeyTransition,passkeyError,requestOwner,runOwnerPasskey,setupNeeded,supportsPasskeys} from './owner-passkey-client.js';
 
 const key='market-desk-command-draft-v1';
 const modes=new Set(['normal','urgent-only','observe-only']);
 const modeText={normal:'기본 정책대로','urgent-only':'긴급만 허용','observe-only':'시세 관찰만'};
 const formatter=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Seoul',year:'numeric',month:'2-digit',day:'2-digit'});
 const kstReadTime=new Intl.DateTimeFormat('ko-KR',{dateStyle:'medium',timeStyle:'short',timeZone:'Asia/Seoul'});
+const lastDay='2099-12-31';
 const blank=()=>({version:1,mode:'normal',untilDate:null,note:''});
 const commandRevision=value=>typeof value==='string'&&value!=='empty'&&/^(?:"[\w.-]{1,128}"|[\w.-]{1,128})$/.test(value);
+const sameCommand=(a,b)=>!!a&&!!b&&a.mode===b.mode&&(a.untilDate??null)===(b.untilDate??null)&&a.note.trim()===b.note.trim();
 export const koreanCommandDay=(now=new Date())=>formatter.format(now);
 function calendarDay(day) {
   if (typeof day!=='string' || !/^\d{4}-\d{2}-\d{2}$/.test(day) || day.startsWith('0000-')) return false;
@@ -20,6 +22,8 @@ export function commandRecord(mode,untilDate,note,{today=koreanCommandDay(),allo
   if (mode==='normal') return {version:1,mode,untilDate:null,note};
   if (!calendarDay(untilDate)) throw Error('한국시간 기준 종료일을 선택하세요.');
   if (!allowExpired && untilDate<today) throw Error('종료일은 오늘 또는 이후여야 합니다.');
+  // The server and the terminal accept 20xx dates only.
+  if (!allowExpired && untilDate>lastDay) throw Error('종료일은 2099년까지 고를 수 있습니다.');
   return {version:1,mode,untilDate,note};
 }
 
@@ -54,6 +58,15 @@ export function startCommandForm(doc,win) {
   let session=null, syncing=false, dirty=false, staleDraft=false, editRevision=null, lastChecked=0, polling=false;
   let draft=blank(), editBase=null;
   let healthyStorage=true, hasLocalDraft=false;
+  // Listen only while an edit is unsaved, so that a clean page stays eligible for the back/forward cache.
+  let guarded=false;
+  const warnLeaving=event=>{event.preventDefault();event.returnValue=true;};
+  const guardEdits=()=>{
+    if(dirty===guarded)return;
+    guarded=dirty;
+    if(dirty)win.addEventListener?.('beforeunload',warnLeaving);
+    else win.removeEventListener?.('beforeunload',warnLeaving);
+  };
   const setStatus=(message,error=false)=>{
     status.textContent=message;
     status.dataset.error=String(error);
@@ -74,6 +87,7 @@ export function startCommandForm(doc,win) {
     until.disabled=!restricted || session?.role==='reader';
     until.required=restricted;
     until.min=koreanCommandDay();
+    until.max=lastDay;
   }
   dates();
   if (healthyStorage && draft.untilDate && draft.untilDate<until.min) {
@@ -104,6 +118,7 @@ export function startCommandForm(doc,win) {
     dates();
     if(!dirty) rememberEditBase();
     dirty=true;
+    guardEdits();
     setStatus('변경사항이 아직 저장되지 않았습니다.');
   });
   mode.addEventListener('change',dates);
@@ -115,6 +130,7 @@ export function startCommandForm(doc,win) {
       draft=record;
       hasLocalDraft=true;
       dirty=false;
+      guardEdits();
       clearEditBase();
       staleDraft=false;
       setStatus('이 브라우저에만 저장했습니다. 터미널에는 아직 적용되지 않았습니다.');
@@ -139,6 +155,8 @@ export function startCommandForm(doc,win) {
       pcStatus=el('pc-status'), pcDetail=el('pc-detail'), pcExport=el('pc-export'),
       lastRead=el('last-read'), readState=el('read-state');
     let pcReceipt=null, pcGeneration=0, sharedRead=null, sharedReadFailed=false, sharedRevisionMismatch=false;
+    // A save whose outcome is unknown: the reply was lost after the request left this device.
+    let unconfirmed=null, retryLater=false;
     let accountInfo;
     async function loadAccount(){
       if (!accountEntry) return;
@@ -246,20 +264,29 @@ export function startCommandForm(doc,win) {
       }
       paintRead(endPassed);
       paintPc();
+      guardEdits();
+    }
+    const timed=()=>{
+      const signal=win.AbortSignal?.timeout?.(30000);
+      return signal?{signal}:{};
+    };
+    async function rejected(response,label){
+      const code=await response.json().then(value=>value?.error,()=>undefined);
+      return Object.assign(Error(label),{status:response.status,code});
     }
     async function query(method,body,etag) {
       const response=await win.fetch('/api/operator-command',{
-        method,cache:'no-store',credentials:'same-origin',
+        method,cache:'no-store',credentials:'same-origin',...timed(),
         headers:{...(body?{'Content-Type':'application/json'}:{}),...(etag?{'If-Match':etag}:{})},
         ...(body?{body:JSON.stringify(body)}:{})
       });
-      if(!response.ok) throw Object.assign(Error('sync'),{status:response.status});
+      if(!response.ok) throw await rejected(response,'sync');
       return response.json();
     }
     async function pcQuery(method,body){
-      const response=await win.fetch('/api/operator-command-receipt',{method,cache:'no-store',credentials:'same-origin',
+      const response=await win.fetch('/api/operator-command-receipt',{method,cache:'no-store',credentials:'same-origin',...timed(),
         ...(body?{headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{})});
-      if(!response.ok)throw Object.assign(Error('receipt'),{status:response.status});
+      if(!response.ok)throw await rejected(response,'receipt');
       return response.json();
     }
     async function refreshPc(){
@@ -283,10 +310,14 @@ export function startCommandForm(doc,win) {
       }catch{if(stillCurrent())pcReceipt={onRevision:requested,failed:true};}
       finally{if(stillCurrent())paint();}
     }
-    const failure=(error)=>error.status===401?'계정으로 로그인하세요. 입력한 읽기 코드가 있다면 다시 확인하세요.':
+    const failure=(error)=>error.code==='not-configured'?setupNeeded+' 이 기기의 초안과 JSON은 지금도 쓸 수 있습니다.':
+      error.unconfirmed?'저장됐는지 확인하지 못했습니다. 편집한 내용은 그대로 있고, 연결되면 공유본을 다시 확인합니다.':
+      error.status===401?'계정으로 로그인하세요. 입력한 읽기 코드가 있다면 다시 확인하세요.':
       error.status===409?'다른 기기에서 먼저 저장했습니다. 공유본을 다시 불러온 뒤 수정하세요.':
-      error.status===503?'공유 설정을 사용할 수 없습니다. 이 기기의 초안과 JSON은 사용할 수 있습니다.':
-      error.status===400?'명령 형식과 종료일을 확인하세요.':'공유 명령에 연결하지 못했습니다.';
+      error.status===403&&error.code==='origin'?'이 주소에서는 저장하거나 로그인할 수 없습니다. https://stock-market-desk-phi.vercel.app/ 에서 여세요.':
+      error.status>=500?'공유 저장소가 응답하지 않습니다. 잠시 후 다시 시도하세요. 이 기기의 초안과 JSON은 사용할 수 있습니다.':
+      error.status===400?'명령 형식과 종료일을 확인하세요.':
+      '공유 명령에 연결하지 못했습니다. 인터넷 연결을 확인하세요.';
     function loseSession(){
       const keep=session?.role==='owner'&&dirty;
       session=null;
@@ -314,7 +345,7 @@ export function startCommandForm(doc,win) {
           await loadAccount();
         } else {
           if(error.status===409) staleDraft=true;
-          updateSync(failure(error),true);
+          updateSync(failure(error),error.code!=='not-configured');
         }
       }
       finally {syncing=false;paint();}
@@ -322,7 +353,17 @@ export function startCommandForm(doc,win) {
     function applySession(next,{keepDraft=false}={}){
       session=next;
       if(session.role!=='owner')sharedRevisionMismatch=false;
-      const keep=keepDraft&&dirty&&session.role==='owner';
+      let keep=keepDraft&&dirty&&session.role==='owner', settled=false;
+      if(keep&&sameCommand(unconfirmed,session.command)) {
+        // Our own save did arrive. Edits made since then continue from that version.
+        rememberEditBase();
+        settled=true;
+      }
+      unconfirmed=null;
+      if(keep&&sameCommand({mode:mode.value,untilDate:mode.value==='normal'?null:until.value||null,note:note.value},session.command)) {
+        keep=false;
+        settled=true;
+      }
       // Keep the revision the draft was based on separate from the current shared revision.
       if(keep&&editRevision===null) editRevision=session.revision;
       staleDraft=!!keep&&editRevision!==session.revision;
@@ -334,9 +375,12 @@ export function startCommandForm(doc,win) {
       } else if (!staleDraft) {
         setStatus('이 기기에서 편집 중인 내용은 아직 공유되지 않았습니다.');
       }
-      if (staleDraft) updateSync('다른 기기에서 공유 명령을 변경했습니다. 현재 공유 명령을 확인하세요. 편집 중인 내용은 그대로 두었습니다.',true);
+      if (settled) updateSync(keep?'앞서 보낸 저장이 완료됐습니다. 그 뒤에 고친 내용은 아직 공유되지 않았습니다.':
+        '편집한 내용이 공유본에 저장돼 있습니다.');
+      else if (staleDraft) updateSync('다른 기기에서 공유 명령을 변경했습니다. 현재 공유 명령을 확인하세요. 편집 중인 내용은 그대로 두었습니다.',true);
       else updateSync(session.role==='owner'?'계정이 연결되었습니다. 공유 저장을 누르면 다른 기기에서 읽을 수 있습니다.':
         '읽기 전용입니다. 공유 명령을 수정할 수 없습니다.');
+      return settled;
     }
     async function refresh(options){
       lastChecked=Date.now();
@@ -404,6 +448,7 @@ export function startCommandForm(doc,win) {
         sharedRevisionMismatch=false;
         dirty=false;
         staleDraft=false;
+        unconfirmed=null;
         clearEditBase();
         show(draft);
         await loadAccount();
@@ -416,6 +461,7 @@ export function startCommandForm(doc,win) {
       show(draft);
       rememberEditBase();
       dirty=true;
+      guardEdits();
       const expired=draft.untilDate&&draft.untilDate<koreanCommandDay();
       setStatus(expired?'이 기기의 초안이 만료됐습니다. 종료일을 고친 뒤 공유 저장하세요.':
         '이 기기의 초안을 편집기에 불러왔습니다. 공유 저장 전에는 다른 기기에 보이지 않습니다.',!!expired);
@@ -456,13 +502,20 @@ export function startCommandForm(doc,win) {
         }
         try {session=await query('PUT',record,editRevision);}
         catch(error){
-          if(error.status!==409) throw error;
+          if(error.status!==409) {
+            if(!error.status||error.status>=500&&error.code!=='not-configured') {
+              unconfirmed=record;
+              error.unconfirmed=true;
+            }
+            throw error;
+          }
           staleDraft=true;
           try {await refresh({keepDraft:true});}
           catch(reloadError) {if(reloadError.status===401) throw reloadError;updateSync(failure(error),true);}
           return;
         }
         dirty=false;
+        unconfirmed=null;
         clearEditBase();
         show(session.command);
         sharedReadFailed=false;
@@ -478,16 +531,28 @@ export function startCommandForm(doc,win) {
       if(session)paint();
       if(polling||(!session&&dirty)||Date.now()-lastChecked<15000) return;
       busy(async()=>{
+        retryLater=false;
         try {await refresh({keepDraft:true});}
         catch(error) {
-          if(error.status!==401||session) throw error;
+          if(error.status!==401||session) {
+            retryLater=error.code!=='not-configured';
+            throw error;
+          }
           await loadAccount();
-          updateSync(canSignIn()?'패스키로 로그인하면 최신 공유본이 열립니다.':'공유 명령을 열려면 운영자 계정에 로그인하세요.');
+          updateSync(canSignIn()?'패스키로 로그인하면 최신 공유본이 열립니다.':
+            (accountInfo?.active||accountInfo?.pending)&&!supportsPasskeys(win)?
+              '이 브라우저는 패스키를 지원하지 않습니다. 최신 Chrome, Edge, Safari에서 열어 주세요.':
+              '공유 명령을 열려면 운영자 계정에 로그인하세요.');
         }
       });
     }
     async function poll(){
-      if(!visible()||!session||syncing||polling) return;
+      if(!visible()||syncing||polling) return;
+      if(!session) {
+        // There is no refresh button before the first successful read.
+        if(retryLater) checkVisible();
+        return;
+      }
       paint();
       if(Date.now()-lastChecked<25000)return;
       const previous=session;
@@ -503,8 +568,10 @@ export function startCommandForm(doc,win) {
             await busy(async()=>{loseSession();await loadAccount();});
             return;
           }
-          applySession(next,{keepDraft:true});
-          if(!staleDraft) updateSync('다른 기기의 변경사항 또는 만료 상태를 반영했습니다.');
+          const settled=applySession(next,{keepDraft:true});
+          if(!staleDraft&&!settled) updateSync('다른 기기의 변경사항 또는 만료 상태를 반영했습니다.');
+        } else if(unconfirmed) {
+          updateSync('앞서 보낸 저장은 공유본에 반영되지 않았습니다. 공유 저장을 다시 누르세요.',true);
         }
         paint();
         void refreshPc();
@@ -523,6 +590,10 @@ export function startCommandForm(doc,win) {
     if(panel&&win.MutationObserver) new win.MutationObserver(checkVisible).observe(panel,{attributes:true,attributeFilter:['hidden']});
     doc.addEventListener('visibilitychange',checkVisible);
     win.setInterval?.(poll,30000);
+    win.addEventListener?.('online',()=>{
+      lastChecked=0;
+      void poll();
+    });
   }
   download.addEventListener('click',()=>{
     const record=read();

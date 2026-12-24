@@ -36,7 +36,10 @@
     <a href="/office.html">사장실 관제</a>
     <a data-desk-route="guide" href="/?view=guide">운영·지침</a>
   </nav>
-  <span id="mode" class="mode">연결 확인</span>
+  <div class="desk-mast-end">
+    <a class="desk-home" href="/">새 대시보드</a>
+    <span id="mode" class="mode" role="status"></span>
+  </div>
 </header>
 <main id="desk-main" tabindex="-1">
   <div class="desk-subnav">
@@ -64,10 +67,10 @@
   <p id="desk-runtime-error" role="status" hidden>운용 화면을 불러오지 못했습니다. <button id="desk-runtime-reload" type="button">다시 불러오기</button></p>
   <div class="desk-view" data-desk-view="overview">
   <section class="hero">
-    <div><div class="eyebrow">CLAUDE RESEARCH DESK</div><h1 data-view-heading tabindex="-1">운용 현황<span>.</span></h1><p>한국 주식 전체를 대상으로 한 원화 모의 운용 성과입니다. 거래비용을 뺀 뒤에도 AI 판단이 단순 보유보다 나았는지 먼저 보여 드려요.</p></div>
-    <div class="clock"><small>서울 · KST</small><strong id="clock">--:--:--</strong><span id="heartbeat">최근 확인 기록 대기</span></div>
+    <div><div class="eyebrow">CLAUDE RESEARCH DESK</div><h1 data-view-heading tabindex="-1">운용 현황<span>.</span></h1><p>거래비용을 뺀 원화 모의 운용 성과예요. AI 판단이 단순 보유보다 나았는지 먼저 보여 드려요.</p></div>
+    <div class="clock" id="desk-clock" data-pending><small>서울 · KST</small><strong id="clock"></strong><span id="heartbeat"></span></div>
   </section>
-  <section id="performance" class="performance" aria-label="모의 운용 수익 현황">
+  <section id="performance" class="performance" aria-label="모의 운용 수익 현황" data-empty="pending">
     <div class="metrics">
       <div class="metric"><small id="valuation-label">모의 평가액</small><strong id="equity">—</strong><small id="valuation-asof" hidden></small></div>
       <div class="metric"><small>누적 손익</small><strong id="pnl">—</strong></div>
@@ -81,8 +84,11 @@
       <a href="/?view=portfolio" data-desk-route="portfolio">포트폴리오 X-ray</a>
     </div>
     <div id="performance-empty" class="ds-empty perf-empty" hidden>
-      <strong>아직 집계된 모의 성과가 없어요</strong>
-      <span>터미널에서 <code>npm run kr:check</code>로 점검한 뒤, 결과 파일을 <a href="/?view=latest-decision" data-desk-route="latest-decision">최근 판단</a>에서 불러오면 평가액과 손익이 여기에 채워집니다.</span>
+      <strong id="performance-empty-title">아직 불러온 모의 운용 기록이 없어요</strong>
+      <span id="performance-empty-text">결과 파일(market-desk-result.json)을 열면 평가액과 손익, AI 판단 비교, 자산 추이가 이 자리에 나와요. 파일은 이 탭에서만 읽습니다.</span>
+      <div class="empty-actions"><button class="ds-btn" data-variant="primary" type="button" data-import-file>결과 파일 불러오기</button><a class="ds-btn" href="/?view=latest-decision" data-desk-route="latest-decision">최근 판단 보기</a></div>
+      <p class="import-echo" role="status" data-import-feedback></p>
+      <small>결과 파일이 없다면 Stock 폴더의 터미널에서 <code>npm run kr:check</code>부터 시작하세요. 순서는 <a href="/?view=guide" data-desk-route="guide">운영 지침</a>에 있어요.</small>
     </div>
     <section class="chart-panel attribution" aria-labelledby="attribution-title">
       <div class="chart-head"><div><div class="eyebrow">AI vs 단순 보유 · 비용 차감 후</div><h2 id="attribution-title">AI 판단 성과 분리</h2><p id="attribution-note">같은 종목·시세·비용의 비교 기록이 있어야 기여도를 계산할 수 있습니다.</p></div><span id="attribution-verdict" class="ds-chip" hidden></span></div>
@@ -95,10 +101,10 @@
       <p id="attribution-empty" class="ds-empty attribution-empty" hidden>비교 기록이 쌓이면 AI 판단과 초기 배분 유지의 순손익을 나란히 보여 드려요. <span><code>npm run kr:check</code> → 검토 → <code>npm run kr:validate</code>를 거친 결과 파일을 불러오세요.</span></p>
     </section>
     <div class="chart-panel equity-panel">
-      <div class="chart-head"><div><h2>포트폴리오 자산 추이</h2><p id="source">연결 확인 중</p></div><div class="switch" aria-label="조회 기간"><button data-range="7" aria-pressed="false">7일</button><button data-range="30" aria-pressed="true">30일</button><button data-range="0" aria-pressed="false">전체</button></div></div>
+      <div class="chart-head"><div><h2>포트폴리오 자산 추이</h2><p id="source">연결 확인 중</p></div><div class="switch" role="group" aria-label="조회 기간"><button data-range="7" aria-pressed="false">7일</button><button data-range="30" aria-pressed="true">30일</button><button data-range="0" aria-pressed="false">전체</button></div></div>
       <div class="plot"><canvas id="chart" aria-label="모의 계좌 평가액 추이" role="img"></canvas><output id="tooltip" hidden></output></div>
-      <div class="underwater" aria-labelledby="underwater-label"><div class="underwater-head"><img src="assets/underwater-tank.webp" width="32" height="20" alt="" loading="lazy" decoding="async"><span id="underwater-label">고점 대비</span><small>선택 기간</small></div><canvas id="underwater" aria-label="선택 기간의 고점 대비 낙폭 추이" role="img"></canvas><p id="underwater-note" class="underwater-note">평가 기록이 두 번 이상 쌓이면 고점 대비 위치를 보여 드려요.</p></div>
-      <div class="daygrid" aria-labelledby="daygrid-label" hidden><div class="underwater-head"><img src="assets/daygrid-tiles.webp" width="32" height="20" alt="" loading="lazy" decoding="async"><span id="daygrid-label">일별 손익</span><small>한국시간 그날 마지막 평가 · 직전 기록일 대비</small></div><div class="daygrid-scroll"><table id="daygrid" class="daygrid-table"><caption class="daygrid-caption">선택 기간의 날짜별 모의 평가액 등락</caption><thead><tr><th scope="col">주</th><th scope="col">월</th><th scope="col">화</th><th scope="col">수</th><th scope="col">목</th><th scope="col">금</th></tr></thead><tbody></tbody></table></div><p id="daygrid-note" class="underwater-note">평가 기록이 쌓이면 하루 단위 등락을 달력으로 보여 드려요.</p></div>
+      <div class="underwater" role="group" aria-labelledby="underwater-label"><div class="underwater-head"><img src="assets/underwater-tank.webp" width="32" height="20" alt="" loading="lazy" decoding="async"><span id="underwater-label">고점 대비</span><small>선택 기간</small></div><canvas id="underwater" aria-label="선택 기간의 고점 대비 낙폭 추이" role="img"></canvas><p id="underwater-note" class="underwater-note">평가 기록이 두 번 이상 쌓이면 고점 대비 위치를 보여 드려요.</p></div>
+      <div class="daygrid" role="group" aria-labelledby="daygrid-label" hidden><div class="underwater-head"><img src="assets/daygrid-tiles.webp" width="32" height="20" alt="" loading="lazy" decoding="async"><span id="daygrid-label">일별 손익</span><small>한국시간 그날 마지막 평가 · 직전 기록일 대비</small></div><div class="daygrid-scroll"><table id="daygrid" class="daygrid-table"><caption class="daygrid-caption">선택 기간의 날짜별 모의 평가액 등락</caption><thead><tr><th scope="col">주</th><th scope="col">월</th><th scope="col">화</th><th scope="col">수</th><th scope="col">목</th><th scope="col">금</th></tr></thead><tbody></tbody></table></div><p id="daygrid-note" class="underwater-note">평가 기록이 쌓이면 하루 단위 등락을 달력으로 보여 드려요.</p></div>
       <footer class="chart-footer"><span id="capital-label">가상 원금 미입력 · KRW</span><span id="cost-label">모의 운용</span></footer>
     </div>
   </section>
@@ -114,8 +120,8 @@
   </section>
   </div>
   <div class="desk-view" data-desk-view="latest-decision" hidden>
-  <section id="latest-decision" class="decision-desk" aria-labelledby="desk-title">
-    <div class="desk-head"><div><h2 data-view-heading tabindex="-1" id="desk-title">최근 판단</h2><p id="desk-status" role="status">연결 상태 확인 중</p><p id="desktop-file-scope">기록은 이 탭에만 표시됩니다. 새로고침하거나 닫으면 사라집니다.</p></div>
+  <section id="latest-decision" class="decision-desk" aria-labelledby="desk-title" data-empty="true">
+    <div class="desk-head"><div><h2 data-view-heading tabindex="-1" id="desk-title">최근 판단</h2><p id="desk-status" role="status"></p><p id="desktop-file-scope">기록은 이 탭에만 표시됩니다. 새로고침하거나 닫으면 사라집니다.</p></div>
       <div class="import-actions"><label class="import-button" for="desktop-file">터미널 기록 불러오기</label><input id="desktop-file" type="file" accept=".json,application/json" aria-describedby="desktop-file-scope"><button id="desktop-clear" type="button" hidden>불러온 기록 닫기</button></div>
     </div>
     <p id="import-feedback" role="status" hidden></p>
@@ -152,8 +158,8 @@
   </section>
   </div>
   <div class="desk-view" data-desk-view="portfolio" hidden>
-  <section id="portfolio" class="portfolio" aria-labelledby="portfolio-title">
-    <div class="heading"><h2 data-view-heading tabindex="-1" id="portfolio-title">투자 기록</h2><span id="publication-time" class="decision">게시 대기</span></div>
+  <section id="portfolio" class="portfolio" aria-labelledby="portfolio-title" data-empty="true">
+    <div class="heading"><h2 data-view-heading tabindex="-1" id="portfolio-title">투자 기록</h2><span id="publication-time" class="decision"></span></div>
     <section id="xray" class="xray chart-panel" aria-labelledby="xray-title" hidden>
       <div class="chart-head"><div><div class="eyebrow">PORTFOLIO X-RAY · 비용 차감 후</div><h3 id="xray-title">포트폴리오 X-ray</h3><p>모의 장부의 체결 기록으로 종목별 평균 단가 손익, 거래비용이 가져간 몫, 한도·낙폭 신호를 한 번에 봅니다. 주문이나 비중 변경을 만들지 않아요.</p></div><span id="xray-verdict" class="ds-chip"></span></div>
       <ul id="xray-flags" class="xray-flags" aria-label="위험 신호등"></ul>
@@ -164,7 +170,12 @@
       <h4>오늘 확인할 것</h4>
       <ol id="xray-actions" class="xray-actions"></ol>
     </section>
-    <p id="xray-empty" class="ds-empty xray-empty">모의 평가 기록이 있어야 X-ray를 그릴 수 있어요. <a href="/?view=latest-decision" data-desk-route="latest-decision">최근 판단</a>에서 터미널 기록을 불러오세요.</p>
+    <div id="xray-empty" class="ds-empty xray-empty">
+      <strong id="xray-empty-title">아직 불러온 투자 기록이 없어요</strong>
+      <span id="xray-empty-text">결과 파일을 열면 보유 종목, 체결, 종목별 손익과 비용이 이 자리에 나와요.</span>
+      <div class="empty-actions"><button class="ds-btn" data-variant="primary" type="button" data-import-file>결과 파일 불러오기</button></div>
+      <p class="import-echo" role="status" data-import-feedback></p>
+    </div>
     <div class="portfolio-grid">
       <article class="portfolio-card">
         <h3>집중 검토 종목</h3>
@@ -189,7 +200,7 @@
   <section id="flow" class="flow">
     <div class="heading"><div><div class="eyebrow">AGENT NETWORK</div><h2 data-view-heading tabindex="-1">에이전트 연결도</h2></div><span id="flow-state" class="decision"></span></div>
     <div class="flow-board">
-      <div id="flow-map" class="flow-map" aria-label="모델 간 분석 전달 경로"></div>
+      <div id="flow-map" class="flow-map" role="group" aria-label="모델 간 분석 전달 경로"></div>
       <div class="flow-legend"><span>실선 · 입력 또는 검토 전달</span><span>점선 · 선택 단계의 추가 전달 경로</span><a href="/upgrade.html#flow">엔진 화면의 검토 흐름에서 보기 →</a></div>
       <div id="flow-details" class="flow-details" aria-live="polite"></div>
     </div>
@@ -439,7 +450,7 @@ npm run kr:schedule -- --status</code></pre>
       <header class="commands-intro">
         <p class="eyebrow">MARKET DESK / ACCESS</p>
         <h2 id="account-title" data-view-heading tabindex="-1">계정<span>.</span></h2>
-        <p>리서치 계정은 랜딩에서 아이디·비밀번호로 만들 수 있습니다. 운영 명령을 관리하는 기존 운영자 계정은 아래에서 패스키로 확인합니다.</p>
+        <p>새 가입은 닫혀 있고, 기존 리서치 계정은 소개 화면에서 로그인합니다. 운영 명령을 관리하는 기존 운영자 계정은 아래에서 패스키로 확인합니다.</p>
         <div class="commands-actions">
           <a class="account-link" href="/landing.html#member-landing">기존 리서치 계정으로 로그인</a>
           <a class="account-link" href="/?view=human-guide" data-desk-route="human-guide">Made by human 지침</a>
@@ -469,6 +480,6 @@ npm run kr:schedule -- --status</code></pre>
   </div>
   <noscript><p class="desk-no-script">화면 전환과 분석 결과를 보려면 JavaScript를 켜세요. <a href="/guide.html">운영 지침 원본 열기</a></p></noscript>
 </main>
-<footer class="bottom">MARKET DESK <span>Claude Research · KST</span></footer>
+<footer class="bottom"><a href="/">새 대시보드로 돌아가기</a> <span>이전 운영 화면 · KST</span></footer>
 </body>
 </html>

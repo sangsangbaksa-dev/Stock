@@ -15,6 +15,8 @@ export const circuitRules=Object.freeze({
   losingStreak:3,          // 3거래일 연속 하락이면 쉬어 가기
 });
 const on=n=>Number.isFinite(n)&&n>0;
+// 화면 음수 부호는 −(U+2212). 반올림해서 0이면 부호를 붙이지 않는다.
+const pct1=n=>{const t=Math.abs(n).toFixed(1);return (n<0&&t!=='0.0'?'−':'')+t+'%';};
 
 const kstDay=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Seoul',year:'numeric',month:'2-digit',day:'2-digit'});
 const valid=point=>point&&Number.isFinite(Date.parse(point.t))&&Number.isFinite(point.value)&&point.value>0;
@@ -44,17 +46,22 @@ export function krxCircuit(history,rules=circuitRules) {
   let state='normal';
   if (on(rules.haltDrawdownPct)&&drawdownPct<=-rules.haltDrawdownPct) {
     state='halt';
-    reasons.push(`고점 대비 ${drawdownPct.toFixed(1)}%로 -${rules.haltDrawdownPct}% 선을 넘었어요`);
+    reasons.push(`고점 대비 ${pct1(drawdownPct)}로 −${rules.haltDrawdownPct}% 선을 넘었어요`);
   } else {
-    if (on(rules.cooldownDrawdownPct)&&drawdownPct<=-rules.cooldownDrawdownPct) reasons.push(`고점 대비 ${drawdownPct.toFixed(1)}%`);
-    if (lastDayPct!==null&&lastDayPct<=-rules.dayLossPct) reasons.push(`마지막 거래일 ${lastDayPct.toFixed(1)}%`);
+    if (on(rules.cooldownDrawdownPct)&&drawdownPct<=-rules.cooldownDrawdownPct) reasons.push(`고점 대비 ${pct1(drawdownPct)}`);
+    if (lastDayPct!==null&&lastDayPct<=-rules.dayLossPct) reasons.push(`마지막 거래일 ${pct1(lastDayPct)}`);
     if (streak>=rules.losingStreak) reasons.push(`${streak}거래일 연속 하락`);
     if (reasons.length) state='cooldown';
   }
   const headline=state==='halt'?'확대 중지':state==='cooldown'?'쉬어 가기':'정상';
   const detail=state==='halt'?reasons[0]+'. 회복 전까지 새 편입·확대는 하지 않고 축소·유지만 검토해요.':
     state==='cooldown'?reasons.join(' · ')+'. 다음 거래일까지 확대는 미루고 기존 보유 점검이 먼저예요.':
-    `고점 대비 ${drawdownPct.toFixed(1)}% · 연속 하락 ${streak}일. 낙폭만으로는 멈추지 않고 평소 규칙대로 검토해요.`;
-  return {state,headline,detail,drawdownPct,lastDayPct,streak,peakAt,at:last.t,
+    `고점 대비 ${pct1(drawdownPct)} · 연속 하락 ${streak}일. 낙폭만으로는 멈추지 않고 평소 규칙대로 검토해요.`;
+  // 쉬어 가기가 풀리는 다음 거래일 평가액. 위 두 기준을 그대로 뒤집어 구한다.
+  // atLeast: 이 값 이상이면 연속 하락이 끊긴다. above: 이 값보다 높으면 하루 손실 선에 닿지 않는다.
+  const base=days.at(-1);
+  const release=state!=='cooldown'||on(rules.cooldownDrawdownPct)?null:
+    streak+1>=rules.losingStreak?{atLeast:base}:{above:base*(1-rules.dayLossPct/100)};
+  return {state,headline,detail,drawdownPct,lastDayPct,streak,peakAt,at:last.t,release,
     toHalt:!on(rules.haltDrawdownPct)?null:drawdownPct>-rules.haltDrawdownPct?drawdownPct+rules.haltDrawdownPct:0};
 }

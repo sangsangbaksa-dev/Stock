@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {KRX_YEAR_END_SEASON,krxCapRanks,krxSeasonPacket,krxSeasonTag,krxYearEndSeason,krxYearEndWindow} from '../public/krx-season.js';
+import {KRX_YEAR_END_SEASON,krxCapRanks,krxSeasonPacket,krxSeasonTag,krxYearEndCountdown,krxYearEndSeason,krxYearEndWindow} from '../public/krx-season.js';
 
 test('year-end ex-dividend dates match the KRX daily record, including weekend year-end closures',()=>{
   // 2012~2025 일봉의 마지막 거래일 전날과 그 10거래일 뒤(tools/research/krx-edge-2026-12b)에서 고른 해
@@ -49,4 +49,39 @@ test('cap ranks use common direct equities only and mark only ranked small caps'
   assert.equal(krxSeasonTag(packet,'D'),null);   // 순위를 모르면 표시하지 않는다
   assert.equal(krxSeasonPacket('2026-12-10',{ranks:many,symbols:['B']}),null);
   assert.equal(krxSeasonTag({},'B'),null);
+});
+
+test('countdown counts trading sessions, skipping Christmas and the year-end closure',()=>{
+  // KRX: 마지막 거래일 12/30, 연말 휴장 12/31, 새해 첫 거래일 2027-01-04
+  const today=krxYearEndCountdown('2026-12-24');
+  assert.equal(today.phase,'pre');
+  assert.equal(today.nextOpen,'2027-01-04');
+  assert.deepEqual(today.steps.map(s=>[s.key,s.date,s.daysLeft,s.sessionsLeft]),[
+    ['lastBuy','2026-12-28',4,1],['ex','2026-12-29',5,2],['lastSession','2026-12-30',6,3],
+    ['nextOpen','2027-01-04',11,4],['exit','2027-01-14',21,12]]);
+  // 휴장일(성탄절·주말)에 봐도 같은 날짜와 남은 거래일이다.
+  assert.equal(krxYearEndCountdown('2026-12-25').steps[0].sessionsLeft,1);
+  assert.equal(krxYearEndCountdown('2026-12-27').steps[0].sessionsLeft,1);
+  const buy=krxYearEndCountdown('2026-12-28').steps[0];
+  assert.deepEqual([buy.daysLeft,buy.sessionsLeft],[0,0]);
+  const ex=krxYearEndCountdown('2026-12-29');
+  assert.equal(ex.phase,'rebound');
+  assert.ok(ex.steps[0].daysLeft<0&&ex.steps[0].sessionsLeft===null);
+  // 새해에도 끝날 때까지는 같은 창, 끝나면 다음 해 창으로 넘어간다.
+  assert.equal(krxYearEndCountdown('2027-01-14').exDate,'2026-12-29');
+  const after=krxYearEndCountdown('2027-01-15');
+  assert.equal(after.phase,'none');
+  assert.equal(after.exDate,'2027-12-29');
+  assert.equal(krxYearEndCountdown('어제'),null);
+});
+
+test('season packet says year-end holding does not guarantee a dividend',()=>{
+  for (const day of ['2026-12-24','2026-12-29']) assert.match(krxSeasonPacket(day,{}).dividendNote,/배당기준일.*회사마다|회사마다.*배당기준일/);
+});
+
+test('a weekend Christmas closes the following Monday from 2023 on',()=>{
+  // 2027-12-25는 토요일이라 12/27(월)이 대체공휴일이다. 2022년(일요일)에는 이 규정이 없었다.
+  assert.equal(krxYearEndWindow(2027).preStart,'2027-12-21');
+  assert.equal(krxYearEndWindow(2027).exDate,'2027-12-29');
+  assert.equal(krxYearEndWindow(2022).preStart,'2022-12-21');
 });

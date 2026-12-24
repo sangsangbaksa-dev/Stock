@@ -80,7 +80,9 @@ test('no consent origin or invalid session can write; existing operator name sta
   assert.equal((await a('POST',{action:'guide-save',accountId:'another',text:'private',revision:'fake'},'__Host-md-member=forged')).status,401);
   assert.equal((await a('GET',null,'__Host-md-member=forged')).body.status,'signed-out');
   assert.deepEqual([...store.rows.keys()],[]);
-  assert.equal((await server(store,{configured:false})('GET')).status,503);
+  const unset=await server(store,{configured:false})('GET');
+  assert.equal(unset.status,503);
+  assert.deepEqual(unset.body,{error:'not-configured'});
 });
 test('password attempts throttle across instances, and a partial signup cannot overwrite an existing record',async()=>{
   const store=memory(),a=server(store),b=server(store);
@@ -129,4 +131,11 @@ test('concurrent device saves pick one writer and retrying the same accepted tex
   assert.equal(retried.status,200);
   assert.equal(retried.body.revision,saved.body.revision);
   assert.equal((await b('GET',null,token(signed))).body.text,saved.body.text);
+});
+test('malformed JSON is the caller\'s 400, not a storage outage',async()=>{
+  const handler=memberAccountHandler({store:memory(),config:()=>secret});
+  const out={};
+  const res={status(v){out.status=v;return res;},json(v){out.body=v;return out;},setHeader(){}};
+  await handler({method:'POST',get body(){throw Error('Invalid JSON');},headers:browserHeaders},res);
+  assert.deepEqual(out,{status:400,body:{error:'invalid'}});
 });

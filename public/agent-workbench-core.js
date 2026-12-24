@@ -4,15 +4,17 @@ import {edgeBufferBps,krxBarMs,krxReviewPolicy,priceOrigin,validKrxCost,validate
 import {tradeHurdle} from './krx-hurdle.js';
 import {normalInv} from './krx-quant-stats.js';
 
+const specLabels={name:'전략 이름',hypothesis:'가설',universe:'대상',entry:'진입 조건',horizon:'평가 기간',cost:'왕복 비용',
+  edge:'예상 이점',variants:'변형 수',basis:'이점 추정 근거',kill:'폐기 조건'};
 export function specVerdict(v) {
-  const missing=['name','hypothesis','universe','entry','basis','kill','horizon','cost','edge','variants'].filter(k=>!String(v[k]??'').trim());
+  const missing=Object.keys(specLabels).filter(k=>!String(v[k]??'').trim()),filled=k=>!missing.includes(k);
   const horizon=Number(v.horizon),cost=Number(v.cost),edge=Number(v.edge),variants=Number(v.variants);
   const problems=[];
-  if (missing.length) problems.push('빈 칸이 있습니다');
-  if (!Number.isSafeInteger(horizon)||horizon<1||horizon>20) problems.push('평가 기간은 1~20 거래일');
-  if (!validKrxCost(cost)) problems.push('왕복 비용은 1~1000bp 정수');
-  if (!Number.isSafeInteger(edge)||Math.abs(edge)>10000) problems.push('예상 이점은 정수 bp');
-  if (!Number.isSafeInteger(variants)||variants<1||variants>500) problems.push('변형 수는 1~500');
+  if (missing.length) problems.push('아직 빈 칸: '+missing.map(k=>specLabels[k]).join(', '));
+  if (filled('horizon')&&(!Number.isSafeInteger(horizon)||horizon<1||horizon>20)) problems.push('평가 기간은 1~20 거래일');
+  if (filled('cost')&&!validKrxCost(cost)) problems.push('왕복 비용은 1~1000bp 정수');
+  if (filled('edge')&&(!Number.isSafeInteger(edge)||Math.abs(edge)>10000)) problems.push('예상 이점은 정수 bp');
+  if (filled('variants')&&(!Number.isSafeInteger(variants)||variants<1||variants>500)) problems.push('변형 수는 1~500');
   if (problems.length) return {ok:false,stage:'incomplete',problems};
   const buffer=edgeBufferBps(cost),threshold=cost+buffer,margin=edge-threshold;
   // 엣지 랩과 같은 방식: 가족 유의수준 5%를 변형 수로 나눈 양측 문턱.
@@ -34,6 +36,10 @@ export function dangerKeys(value,path='',out=[]) {
   return out;
 }
 
+const elapsed=ms=>{
+  const m=Math.max(0,Math.floor(ms/60000)),h=Math.floor(m/60);
+  return m<60?m+'분':h<48?`${h}시간 ${m%60}분`:Math.floor(h/24)+'일';
+};
 export function preflight(result,now=Date.now()) {
   const checks=[],add=(name,ok,detail)=>checks.push({name,ok,detail});
   const shape=result&&typeof result==='object'&&result.market==='KRX'&&Array.isArray(result.rows)&&result.rows.length>0;
@@ -41,10 +47,10 @@ export function preflight(result,now=Date.now()) {
   if (!shape) return {ok:false,checks,hurdles:[]};
   const danger=dangerKeys(result);
   add('위험 필드 차단',!danger.length,danger.length?`실주문·계좌로 보이는 필드: ${danger.join(', ')}`:'주문·계좌·키 필드 없음');
-  add('검토 정책',result.reviewPolicy===krxReviewPolicy,`reviewPolicy=${result.reviewPolicy??'없음'} (필요: ${krxReviewPolicy})`);
+  add('검토 정책',result.reviewPolicy===krxReviewPolicy,result.reviewPolicy===krxReviewPolicy?`검토 규칙 버전 ${krxReviewPolicy}`:`검토 규칙 버전 ${result.reviewPolicy??'없음'} (reviewPolicy ${krxReviewPolicy} 필요)`);
   const checked=Date.parse(result.checkedAt);
   const age=Number.isFinite(checked)?now-checked:NaN;
-  add('점검 신선도',age>=0&&age<krxBarMs,Number.isFinite(age)?`점검 후 ${Math.max(0,Math.round(age/60000))}분 (새 판정 기록은 30분 미만)`:'checkedAt 시각이 없습니다.');
+  add('점검 신선도',age>=0&&age<krxBarMs,Number.isFinite(age)?`점검 후 ${elapsed(age)} (새 판정 기록은 30분 미만)`:'checkedAt 시각이 없습니다.');
   try {
     validateKrxTargets(result.rows,result.checkedAt,result.state,result.reviewPolicy);
     add('운용 규칙 검산',true,'비중 한도·배심·근거·시세 시각 규칙 통과 (kr:validate와 같은 함수)');

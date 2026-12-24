@@ -21,7 +21,7 @@ const assets=[
   ...['overview','search','records','research','agents','office','guide'].map(name=>`assets/icons/${name}.webp`),'assets/icons/clawd.webp',
   'research-evidence.js','krx-ticker-window-coverage.js','krx-quant-stats.js','krx-factor-check.js','research-quant.js','research-quant.css','agents-state.js',
   'upgrade.html','upgrade.css','upgrade.js','engine-tools.js','agent-workbench-core.js','krx-three-strike.js','agent-upgrade-data.js','assets/engine-sprite.webp','site.css',
-  'site-shell.js','site-data.js','krx-event-guard.js',
+  'site-shell.js','site-data.js','krx-sessions.js','krx-event-guard.js','research-season.js','krx-season.js',
 ];
 const base='/Stock/',prod='https://stock-market-desk-phi.vercel.app/';
 const status='GitHub Pages 미러 · 정적 읽기 전용';
@@ -99,6 +99,8 @@ function transform(file,value){
     // Pages project paths share an origin: keep loaded files in this page's memory only.
     value=unique(value,'try{return win.sessionStorage;}catch{return null;}',
       'const m=new Map();return {getItem:k=>m.get(k)??null,setItem:(k,v)=>{m.set(k,v);},removeItem:k=>{m.delete(k);}};');
+    // 같은 이유로 '이 기기에 계속 보관'도 끈다(보관 선택이 화면에 나오지 않는다).
+    value=unique(value,'try{return win.localStorage;}catch{return null;}','return null;');
   }else if(file==='universe.js'){
     value=between(value,'  async function load() {','  retry.onclick=',
       "  async function load() {\n    state='unavailable'; search.disabled=true; retry.hidden=true;\n    status.textContent='정적 미러에서는 종목 조회를 하지 않습니다. 아래 공식 자료를 이용하세요.';\n    drawScope();show();count.textContent='검증된 종목 목록을 불러오지 않았습니다.';\n  }");
