@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {edgeLabReport,runEdgeLab} from '../public/krx-edge-lab.js';
+import {clusteredT,edgeLabReport,runEdgeLab} from '../public/krx-edge-lab.js';
+import {studentTInv} from '../public/krx-quant-stats.js';
 
 const day=i=>new Date(Date.UTC(2023,0,2+i)).toISOString().slice(0,10);
 function rng(seed) {let s=seed;return ()=>((s=(s*1103515245+12345)%2147483648)/2147483648);}
@@ -76,4 +77,40 @@ test('names that fall far harder than the market in an unseen crash week are kil
   const calm=runEdgeLab({sessions:build({drift:(t,x)=>t==='institution'&&x>0.004?40:0}),holdoutStart:day(220),costBps:30,
     minEvents:10,variants:[variants[0]],crashFloorBps:-300});
   assert.equal(calm.results[0].state,'survived',calm.results[0].reason);
+});
+
+test('events entered on the same day count as one market draw, and few days raise the t hurdle',()=>{
+  // 하루 한 건이면 보통의 t와 같다.
+  const x=[10,-5,20,8,-2,14];
+  const m=x.reduce((a,b)=>a+b)/x.length,sd=Math.sqrt(x.reduce((a,b)=>a+(b-m)**2,0)/(x.length-1));
+  const plain=clusteredT(x.map((netBps,index)=>({netBps,index})));
+  assert.ok(Math.abs(plain.t-m/sd*Math.sqrt(x.length))<1e-9);
+  assert.equal(plain.days,6);
+  // 같은 날 같은 결과를 열 번 복사해도 근거가 늘지 않는다.
+  const copied=clusteredT(x.flatMap((netBps,index)=>Array.from({length:10},()=>({netBps,index}))));
+  assert.ok(Math.abs(copied.t-plain.t)<1e-9);
+  assert.equal(copied.days,6);
+  assert.equal(clusteredT([{netBps:5,index:1},{netBps:9,index:1}]).t,null);
+  assert.equal(clusteredT([]).t,null);
+  const lab=runEdgeLab({sessions:build({drift:(t,v)=>t==='institution'&&v>0.004?20:0}),holdoutStart:day(220),costBps:30,minEvents:10,variants});
+  const inst=lab.results.find(r=>r.type==='institution');
+  assert.equal(inst.hurdleT,Math.round(studentTInv(1-0.05/(2*2),inst.holdoutDays-1)*100)/100);
+  assert.ok(inst.hurdleT>lab.tHurdle);
+  assert.ok(lab.holdoutEnd>lab.holdoutStart&&lab.holdoutSessions===200);
+});
+
+test('unusable files get a Korean reason instead of an internal error',()=>{
+  for (const bad of [null,[],{},{holdoutStart:day(10)},'x'])
+    assert.throws(()=>runEdgeLab(bad),error=>/[가-힣]/.test(error.message)&&!/undefined|null|reading/.test(error.message));
+});
+
+test('negative numbers in reasons use the same minus sign as the rest of the screen',()=>{
+  const lab=runEdgeLab({sessions:build({drift:()=>-3}),holdoutStart:day(220),costBps:30,minEvents:10},{now:new Date('2026-12-09T00:00:00Z')});
+  assert.ok(lab.results.every(r=>!/-\d/.test(r.reason)),lab.results.map(r=>r.reason).join('|'));
+});
+
+test('the morning report is dated in Korean time, not the previous UTC day',()=>{
+  const lab=runEdgeLab({sessions:build({days:120,names:5}),holdoutStart:day(80),costBps:30,variants},{now:new Date('2026-12-08T22:30:00Z')});
+  assert.equal(lab.reportDay,'2026-12-09');
+  assert.match(edgeLabReport(lab),/아침 폐기 보고서 \(2026-12-09\)/);
 });

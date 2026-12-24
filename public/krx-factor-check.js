@@ -9,7 +9,7 @@
 // is a price a paper order could have used. A halt, corporate action, missing
 // quote or roster exit inside the window makes that name's outcome missing;
 // it is counted, never filled with 0%.
-import {benjaminiHochberg,normalCdf} from './krx-quant-stats.js';
+import {benjaminiHochberg,studentTCdf} from './krx-quant-stats.js';
 
 export const FACTOR_HORIZONS=Object.freeze([1,5,20]);
 export const FACTOR_QUANTILES=5;
@@ -95,7 +95,7 @@ function summarize(rows,h,stepSessions){
     const q=r.quantileCoverage?.[b];
     return q?{expected:a.expected+q.expected,observed:a.observed+q.observed}:a;
   },{expected:0,observed:0}));
-  return {observed:n,scheduled:rows.length,pending:rows.length-resolved.length,quantileCoverage:coverage,
+  return {observed:n,effective:n/overlap,scheduled:rows.length,pending:rows.length-resolved.length,quantileCoverage:coverage,
     completeSpreadSnapshots:spreads.length,completeQuantileSnapshots:matched.length,
     icMean:m,icStd:s,icir:s>0?m/s:null,tStat:t,hitRate:n?ics.filter(x=>x>0).length/n:null,
     spreadMean:mean(spreads),quantileMeans:qm,
@@ -164,7 +164,8 @@ export function krxFactorCheck(config){
   const tests=[];
   for(const f of Object.keys(results))for(const h of FACTOR_HORIZONS){
     const c=results[f][h].confirmation;
-    tests.push([f,h,c.tStat===null?null:2*(1-normalCdf(Math.abs(c.tStat)))]);
+    // 확인 회차가 몇 번뿐이면 정규분포 p값은 지나치게 작다. 겹친 기간을 뺀 회차 수의 t분포를 쓴다.
+    tests.push([f,h,c.tStat===null?null:c.effective>1?2*(1-studentTCdf(Math.abs(c.tStat),c.effective-1)):1]);
   }
   const q=benjaminiHochberg(tests.map(t=>t[2]));
   const roundTripBps=2*(feeBps+slippageBps);
@@ -177,8 +178,8 @@ export function krxFactorCheck(config){
       const sameSign=Math.sign(d.icMean)===Math.sign(c.icMean)&&c.icMean!==0;
       verdict=sameSign&&Math.abs(c.tStat)>=2&&q[k]!==null&&q[k]<0.1?'consistent':'not-confirmed';
     }
-    // Spread minus a full round trip of fee+slippage (sell tax excluded here, shown separately).
-    const netSpread=c.spreadMean===null?null:c.spreadMean-roundTripBps/10000;
+    // Both legs trade, so the spread pays a round trip of fee+slippage twice (sell tax excluded here).
+    const netSpread=c.spreadMean===null?null:c.spreadMean-2*roundTripBps/10000;
     Object.assign(entry,{direction:Math.sign(c.icMean??0),pValue:p,qValue:q[k],verdict,reasons,netSpreadAfterCosts:netSpread});
   });
   return {kind:'factor-check',horizons:FACTOR_HORIZONS,quantiles:FACTOR_QUANTILES,

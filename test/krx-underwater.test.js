@@ -41,3 +41,10 @@ test('기록이 두 개 미만이면 계산하지 않는다', () => {
   assert.equal(underwater(null),null);
   assert.match(underwaterSentence(null),/두 번 이상/);
 });
+
+test('a dip too small to print is not shown as 0% below the peak',()=>{
+  const view=underwater([{t:'2026-12-01T06:30:00Z',value:1e7},{t:'2026-12-02T06:30:00Z',value:1e7-100}]);
+  const text=underwaterSentence(view,()=>'12.02');
+  assert.doesNotMatch(text,/[^.\d]0%/);
+  assert.match(text,/고점과 거의 같음/);
+});

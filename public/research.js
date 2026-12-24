@@ -23,8 +23,9 @@ const pairedAgreement={
 };
 const number=new Intl.NumberFormat('ko-KR');
 const money=new Intl.NumberFormat('ko-KR',{maximumFractionDigits:0});
-const points=n=>(Math.abs(n)<0.005?'0.00':(n>0?'+':'')+n.toFixed(2))+'%p';
-const pct=n=>n===null?'평가 불가':(Math.abs(n)<0.005?'0.00':n.toFixed(2))+'%';
+const minus=text=>text.replace('-','−');
+const points=n=>minus(Math.abs(n)<0.005?'0.00':(n>0?'+':'')+n.toFixed(2))+'%p';
+const pct=n=>n===null?'평가 불가':minus(Math.abs(n)<0.005?'0.00':n.toFixed(2))+'%';
 let active=null,currentReport=null;
 
 function append(parent,tag,text,cls){
@@ -66,7 +67,7 @@ function render(result){
     if(!row.values){append(block,'span','비교 보류 · '+row.reasons.map(reason=>pairedReason[reason]).join(' · '));continue;}
     append(block,'span','비용 차감 가격 수익률 차이 '+points(row.values.netGapPp));
     append(block,'span','평균 주식 비중 차이 '+points(row.values.stockExposureGapPp));
-    append(block,'span','거래비용 차이 '+money.format(row.values.costGapKrw)+'원');
+    append(block,'span','거래비용 차이 '+minus(money.format(row.values.costGapKrw))+'원');
   }
   e('research-pair-note').textContent=pairedAgreement[paired.costAgreement];
   results.replaceChildren();
@@ -75,14 +76,14 @@ function render(result){
       const variant=variants[key+'-'+cost];
       const card=append(results,'article',undefined,'variant');
       append(card,'h3',labels[key]);
-      append(card,'p',cost===1?'기본 비용':'비용 2배');
+      append(card,'p',(cost===1?'기본 비용':'비용 2배')+' 차감 · 평가 '+holdout.commonFrames+'거래일 · 배당 제외');
       const list=append(card,'dl');
       const detail=append(card,'details',undefined,'metric-extra');
       append(detail,'summary','체결·비용 세부 지표');
       const extra=append(detail,'dl');
       for(const [i,[name,value]] of [
         ['비용 차감 가격 수익률',pct(variant.returnPct)],['최대 낙폭',pct(variant.maxDrawdownPct)],
-        ['연율 샤프 (무위험 0%)',variant.annualSharpe===null?'평가 불가':variant.annualSharpe.toFixed(2)],
+        ['연율 샤프 (무위험 0%)',variant.annualSharpe===null?'평가 불가':minus(variant.annualSharpe.toFixed(2))],
         ['누적 거래비용',money.format(variant.costKrw)+'원'],['거래대금 / 원금',pct(variant.turnoverPct)],
         ['평균 주식 비중',pct(variant.meanStockWeightPct)],['전액 현금인 공통 종가',variant.zeroStockCloses+'일'],
         ['체결 기록',number.format(variant.fills)+'건'],['미체결 / 부분체결',variant.blockedRounds+' / '+variant.partialRounds+'회'],
@@ -114,14 +115,14 @@ function render(result){
   const detail=append(tableParent,'details');
   const {scheduled,observed,omitted,positive,negative,neutral,median}=weeklyRankSummary;
   append(detail,'summary','주간 신호 순위 검산 · '+observed+' / '+scheduled+'회 계산');
-  append(detail,'p','중앙값 '+(median===null?'없음':median.toFixed(3))+' · 양 '+positive+'회 · 음 '+negative+'회 · 0 '+neutral+'회 · 보류 '+omitted+'회. 같은 비중으로 회차를 비교하며 통계적 유의성 검정은 아닙니다.');
+  append(detail,'p','중앙값 '+(median===null?'없음':minus(median.toFixed(3)))+' · 양 '+positive+'회 · 음 '+negative+'회 · 0 '+neutral+'회 · 보류 '+omitted+'회. 같은 비중으로 회차를 비교하며 통계적 유의성 검정은 아닙니다.');
   append(detail,'p','매주 첫 평가일의 직전 거래일에 정한 모멘텀 순위와 평가일 시가에서 종가까지의 가격 변화 순위를 비교합니다. +1은 같은 순서, −1은 반대 순서입니다. 계좌 수익률이나 매수 신호가 아닙니다.');
   append(detail,'p','적격 → 신호 계산 → 가격 확인은 종목 수입니다. 신호가 적격 종목의 90% 미만이거나 3종목 미만이면 보류합니다. 신호 종목 중 하나라도 다음 장의 가격·종목 기록이 빠지거나 거래정지·기업행사가 있으면 그 회차를 계산하지 않습니다. 비용·배당·체결 가능 수량은 이 가격 지표에 포함하지 않습니다.');
   const why={'small-cohort':'3종목 미만','signal-coverage':'신호 자료 부족','outcome-coverage':'평가일 자료 불완전','constant-ranks':'순위 차이 없음'};
   const list=append(detail,'ul');
   for(const {signalDate,outcomeDate,eligible,scorable,observed,ic,reasons} of weeklyRankIC){
     append(list,'li',signalDate+' 신호 → '+outcomeDate+' 평가 · '+eligible+' → '+scorable+' → '+observed+'종목 · '+
-      (ic===null?'보류: '+reasons.map(r=>why[r]).join(', '):'순위 상관 '+ic.toFixed(3)));
+      (ic===null?'보류: '+reasons.map(r=>why[r]).join(', '):'순위 상관 '+minus(ic.toFixed(3))));
   }
   renderResearchQuant(result,output);
   renderTickerWindows(e('research-ticker-window'),result.tickerWindowCoverage);

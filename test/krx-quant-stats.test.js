@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {tearSheet,returnsFromMarks,probabilisticSharpe,deflatedSharpe,signFlipPValue,benjaminiHochberg,
-  walkForward,robustnessGate,normalCdf,normalInv} from '../public/krx-quant-stats.js';
+  walkForward,robustnessGate,normalCdf,normalInv,studentTCdf,studentTInv} from '../public/krx-quant-stats.js';
 import {krxFactorCheck,spearman} from '../public/krx-factor-check.js';
 import {compareKrxResearch} from '../public/krx-research.js';
 import {makeKrxResearchDemo} from '../public/krx-research-demo.js';
@@ -240,4 +240,40 @@ test('backtest overfitting (CSCV) is low for a persistent edge and near a coin f
   assert.equal(backtestOverfitting(noiseOnly.map(s=>s.slice(0,60))).available,false);
   assert.equal(backtestOverfitting([[...noiseOnly[0].slice(0,99),NaN,...noiseOnly[0].slice(100)],noiseOnly[1]]).available,false);
   assert.equal(backtestOverfitting(noiseOnly.slice(0,3),{blocks:6}).splits,20,'all C(6,3) splits when small');
+});
+
+test('Student t helpers match published critical values and approach the normal curve',()=>{
+  near(studentTInv(0.975,4),2.776445,1e-5);near(studentTInv(0.975,10),2.228139,1e-5);near(studentTInv(0.999,29),3.396240,1e-5);
+  near(studentTCdf(2,10),0.963306,1e-5);near(studentTCdf(-2,10),1-0.963306,1e-5);
+  near(studentTCdf(1.96,1e6),normalCdf(1.96),1e-5);
+  assert.equal(studentTCdf(0,5),0.5);
+  assert.ok(Number.isNaN(studentTCdf(1,0)));
+});
+
+test('factor p-values use the number of confirmation snapshots, not a large-sample normal curve',()=>{
+  const r=krxFactorCheck({...makeKrxResearchDemo(),cutoff:63});
+  let checked=0;
+  for(const row of Object.values(r.factors))for(const e of Object.values(row)){
+    const {tStat,observed,effective}=e.confirmation;
+    assert.ok(effective<=observed); // 겹치는 보유 기간은 독립 회차로 세지 않는다
+    if(tStat===null){assert.equal(e.pValue,null);continue;}
+    near(e.pValue,effective>1?2*(1-studentTCdf(Math.abs(tStat),effective-1)):1,1e-9);
+    if(tStat)assert.ok(e.pValue>2*(1-normalCdf(Math.abs(tStat))));
+    checked++;
+  }
+  assert.ok(checked>0);
+});
+
+test('identical daily returns have no measurable Sharpe instead of an astronomically large one',()=>{
+  for(const r of [0.001,0.0003,-0.002]){
+    const rs=Array(75).fill(r),sheet=tearSheet({returns:rs.map((x,i)=>({date:'d'+i,r:x})),gaps:0,sessions:75});
+    assert.equal(sheet.sharpe,null);
+    assert.equal(probabilisticSharpe(rs),null);
+    assert.equal(deflatedSharpe(rs),null);
+  }
+});
+
+test('a top-minus-bottom spread pays a round trip on both legs',()=>{
+  const r=krxFactorCheck({...makeKrxResearchDemo(),cutoff:63}),e=r.factors.momentum63[1];
+  near(e.netSpreadAfterCosts,e.confirmation.spreadMean-2*r.roundTripBps/10000,1e-12);
 });
