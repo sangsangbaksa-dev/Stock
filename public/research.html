@@ -3,19 +3,20 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; worker-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; worker-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <title>전략 실험실 · Market Desk</title>
 <link rel="stylesheet" href="/research.css">
 <link rel="stylesheet" href="/ds.css">
 <link rel="stylesheet" href="/mobile.css">
 <script type="module" src="/research.js"></script>
+<script type="module" src="/research-season.js"></script>
 </head>
 <body class="research-page">
 <a class="skip" href="#research-main">본문으로 건너뛰기</a>
 <header class="site-head">
   <div class="wrap head-inner">
-    <a class="wordmark" href="/">
+    <a class="wordmark" href="/" aria-label="Market Desk 대시보드">
       <svg viewBox="0 0 30 28" width="26" height="24" aria-hidden="true"><path d="m3 23 4-9h4l-4 9zm7 0 6-15h4l-6 15zm7 0 8-21h4l-8 21z" fill="currentColor"/></svg>
       <span>MARKET DESK</span>
     </a>
@@ -28,13 +29,13 @@
     <a href="/office.html">사장실 관제</a>
     <a href="/?view=guide">운영·지침</a>
     </nav>
-    <a class="ds-btn head-action" data-variant="primary" href="/?view=overview">데스크 열기 <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M4 12 12 4m-6 0h6v6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></a>
+    <a class="ds-btn head-action" data-variant="primary" href="/">대시보드 <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M7 3 2.5 8 7 13M3 8h10.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></a>
   </div>
 </header>
 <main id="research-main">
   <header class="research-mast">
     <div class="page-intro">
-      <p class="eyebrow"><a href="/?view=comparison">전략 연구</a><span aria-hidden="true">/</span> 한국 현물 · 모의 전용</p>
+      <p class="eyebrow"><a href="/">대시보드</a><span aria-hidden="true">/</span><a href="/?view=comparison">전략 연구</a><span aria-hidden="true">/</span> 한국 현물 · 모의 전용</p>
       <h1>전략 실험실</h1>
       <p class="lead">같은 기간과 비용으로 네 전략을 비교합니다. 수익률을 보기 전에 표본 수와 체결 조건부터 확인하세요.</p>
     </div>
@@ -45,6 +46,20 @@
       <a href="#source-notes"><span>04</span>근거 자료<span aria-hidden="true">↘</span></a>
     </nav>
   </header>
+  <section class="season" id="season-window" aria-labelledby="season-heading" hidden>
+    <div class="season-head">
+      <h2 id="season-heading">연말 배당락 창</h2>
+      <p id="season-headline"></p>
+    </div>
+    <ol class="season-dates" id="season-dates"></ol>
+    <p class="season-warn"><strong>연말에 사도 결산배당을 못 받을 수 있어요.</strong> 배당액을 먼저 정하고 배당기준일을 이듬해 봄으로 옮긴 회사가 많아요. 위 매수일과 배당락일은 기준일을 12월 31일로 둔 회사만 해당하니, 회사 공시에서 배당기준일을 먼저 확인하세요.</p>
+    <details>
+      <summary>왜 이 기간을 보나요</summary>
+      <p>2012~2025년 14번을 보면, 시가총액 200위 밖에서 거래가 충분한 종목을 배당락일 시가에 모두 고르게 사서 10거래일 뒤 종가에 판 경우 비용을 빼고 평균 +4.2%였어요. 배당은 빼고 가격만 센 값이에요. 14번뿐인 과거 기록이라 앞으로의 수익을 뜻하지 않아요.</p>
+      <p>종목 수가 적으면 크게 흔들려요. 무작위로 50종목만 담았을 때 운이 나쁜 5%에 들면 14년 중 3년은 손실이었고, 가장 나빴던 해는 −2.45%였어요. 10종목이면 14년 중 8년이 손실이었어요.</p>
+      <p>그래서 30종목 이상을 무작위로 담는 모의 계획표만 만들어요. 종목을 골라 바꾸지 않고, 주문은 내지 않아요. <code>npm run kr:season -- --amount 금액</code></p>
+    </details>
+  </section>
   <section class="setup" aria-labelledby="input-heading">
     <div class="setup-intro">
       <p class="lab-kicker">01 / 비교 설계</p>
@@ -81,7 +96,7 @@
       <div><span>사용한 표본</span><p id="research-coverage"></p></div>
       <div><span>입력에 기록된 출처 · 독립 확인 아님</span><p id="research-input-source"></p></div>
     </div>
-    <p id="research-return-basis">수익률과 낙폭은 배당·예수금 이자를 제외하고 거래비용을 차감한 가격 기준입니다. 총수익률이 아닙니다.</p>
+    <p id="research-return-basis">수익률과 낙폭은 배당·예수금 이자를 제외하고 거래비용을 차감한 가격 기준입니다. 총수익률이 아닙니다. 지난 기간을 다시 계산한 값이라 앞으로의 수익을 뜻하지 않습니다.</p>
     <p id="research-evidence">결과를 본 뒤 조건을 바꿔 같은 기간으로 다시 평가하면 탐색용입니다. 이 도구는 이전 평가 이력을 추적하거나 독립 검증을 인증하지 않습니다.</p>
     <p id="research-quality" hidden></p>
     <section class="paired" aria-labelledby="research-pair-heading">
@@ -95,7 +110,7 @@
     <details class="monthly">
       <summary>월별 수익률과 자료 범위</summary>
       <p>기본 비용 기준입니다. 공통 종가 또는 월초 비교 기준이 빠지면 그 구간은 평가하지 않습니다. 첫 달과 마지막 달은 평가 기간에 들어온 날만 포함합니다.</p>
-      <div id="research-months" role="region" aria-label="월별 결과 표" tabindex="0"></div>
+      <div id="research-months"></div>
     </details>
   </section>
   <div class="archive-head"><p class="lab-kicker">02—04 / 검증 자료</p><h2>어떤 자료로 검증했나</h2></div>
@@ -155,6 +170,7 @@
     <p>전략 가설: <a href="https://www.reddit.com/r/algotrading/comments/1v42762/regime_filters_matter_more_than_your_entry_rule/">시장 상황 필터 제안</a> · <a href="https://www.reddit.com/r/algotrading/comments/1skdizm/most_regime_filters_dont_improve_trading/">반대 사례</a> · <a href="https://www.nber.org/papers/w22208">변동성 관리 연구</a></p>
   </details>
   <p class="caution">실주문 또는 Claude 호출과 연결되지 않습니다. 모의 결과로 수익이나 원금 보전을 보장할 수 없습니다.</p>
+  <p class="lab-back"><a href="/">대시보드로 돌아가기</a></p>
   <noscript>파일을 이 기기에서 계산하려면 JavaScript가 필요합니다.</noscript>
 </main>
 </body>

@@ -45,7 +45,7 @@ test('portfolio X-ray and the drawdown circuit read the imported paper ledger on
         const bars=await page.locator('#xray-bars').innerText();
         assert.match(bars,/000660[\s\S]*-1,082,535원 · -8\.7%/);
         assert.match(await page.locator('#xray-cost').innerText(),/누적 거래비용\s*86,020원/);
-        assert.match(await page.locator('#xray-actions').innerText(),/확대는 다음 거래일 이후로[\s\S]*000660 손실 -8\.7%/);
+        assert.match(await page.locator('#xray-actions').innerText(),/확대는 다음 거래일 이후로[\s\S]*000660 손실 −8\.7%/);
         assert.equal(await page.locator('#xray-verdict').textContent(),'주의 신호 있음');
         const overflow=await page.evaluate(()=>document.documentElement.scrollWidth-document.documentElement.clientWidth);
         assert.ok(overflow<=1,'X-ray must not widen the page at '+width+'px');

@@ -2,6 +2,7 @@
 // compareKrxResearch. DOM only, no network. Every number is local arithmetic
 // on the research file; verdicts are filters, never return forecasts.
 import {FACTORS} from './krx-factor-check.js';
+import {QUANT_PERIODS} from './krx-quant-stats.js';
 
 const NS='http://www.w3.org/2000/svg';
 const labels={fixed:'첫 바스켓 보유',momentum:'모멘텀',matched:'편입 수 맞춘 모멘텀',filtered:'위험 필터 추가'};
@@ -11,9 +12,13 @@ const reasonText={'short-sample':'관측 40일 미만','missing-closes':'공통 
 
 function el(tag,cls,text){const n=document.createElement(tag);if(cls)n.className=cls;if(text!==undefined)n.textContent=text;return n;}
 function svg(tag,attrs){const n=document.createElementNS(NS,tag);for(const [k,v] of Object.entries(attrs))n.setAttribute(k,String(v));return n;}
-const f=(x,d=2)=>typeof x==='number'&&Number.isFinite(x)?x.toFixed(d):'—';
-const pct=(x,d=2)=>typeof x==='number'&&Number.isFinite(x)?(x*100).toFixed(d)+'%':'—';
-const signedPct=(x,d=2)=>typeof x==='number'&&Number.isFinite(x)?(x>0?'+':'')+(x*100).toFixed(d)+'%':'—';
+const minus=text=>/^-0(\.0+)?$/.test(text)?text.slice(1):text.replace('-','−');
+const f=(x,d=2)=>typeof x==='number'&&Number.isFinite(x)?minus(x.toFixed(d)):'—';
+const pct=(x,d=2)=>typeof x==='number'&&Number.isFinite(x)?minus((x*100).toFixed(d))+'%':'—';
+const signedPct=(x,d=2)=>typeof x==='number'&&Number.isFinite(x)?(x>0?'+':'')+minus((x*100).toFixed(d))+'%':'—';
+// 몇 달 치 수익률을 1년으로 늘리면 실제보다 커 보인다. 1년(252거래일)이 안 되면 연환산 수익률은 적지 않는다.
+const fullYear=s=>s.observations>=QUANT_PERIODS;
+export const annualized=(s,text)=>fullYear(s)?text:'1년 미만 · 보류';
 const tone=x=>typeof x==='number'&&x!==0?(x>0?'ds-up':'ds-down'):'';
 function chip(text,t){const c=el('span','ds-chip',text);if(t)c.dataset.tone=t;return c;}
 
@@ -54,15 +59,15 @@ function renderGate(rows){
   return s;
 }
 
-const sheetRows=[
+export const sheetRows=[
   ['비용 차감 누적 수익률',s=>signedPct(s.totalReturn),s=>s.totalReturn],
-  ['연환산 수익률 (CAGR)',s=>signedPct(s.cagr),s=>s.cagr],
+  ['연환산 수익률 (CAGR)',s=>annualized(s,signedPct(s.cagr)),s=>fullYear(s)?s.cagr:null],
   ['연환산 변동성',s=>pct(s.volatility)],
   ['샤프 (무위험 0%)',s=>f(s.sharpe)],
   ['소르티노',s=>f(s.sortino)],
   ['최대 낙폭',s=>pct(s.maxDrawdown)],
   ['최장 낙폭 기간',s=>s.longestDrawdownSessions+'거래일'],
-  ['칼마',s=>f(s.calmar)],
+  ['칼마',s=>annualized(s,f(s.calmar))],
   ['일간 VaR 95%',s=>pct(s.var95)],
   ['일간 CVaR 95%',s=>pct(s.cvar95)],
   ['상승일 비율',s=>pct(s.winRate,1)],
@@ -70,14 +75,16 @@ const sheetRows=[
   ['왜도 / 초과첨도',s=>f(s.skew)+' / '+f(s.excessKurtosis)],
   ['첫 바스켓 대비 초과 누적',s=>signedPct(s.versus?.excessTotal),s=>s.versus?.excessTotal],
   ['베타',s=>f(s.versus?.beta)],
-  ['연환산 알파',s=>signedPct(s.versus?.alphaAnnual),s=>s.versus?.alphaAnnual],
+  ['연환산 알파',s=>annualized(s,signedPct(s.versus?.alphaAnnual)),s=>fullYear(s)?s.versus?.alphaAnnual:null],
   ['정보비율',s=>f(s.versus?.informationRatio)],
   ['상승 / 하락 포착률',s=>s.versus?f(s.versus.upCapture)+' / '+f(s.versus.downCapture):'—'],
   ['관측일 / 누락',s=>s.observations+' / '+s.gaps],
 ];
 function renderSheet(sheets,cost){
-  const s=section('rq-sheet-h','Tear sheet','성과 지표 '+(cost===1?'· 기본 비용':'· 비용 2배'),
-    '같은 공통 종가에서 계산한 일별 비용 차감 수익률 기준입니다. 종가가 빠진 날은 0%로 채우지 않고 그 구간을 끊어 셉니다.');
+  const days=sheets['fixed-'+cost]?.observations??0;
+  const s=section('rq-sheet-h'+cost,'Tear sheet','성과 지표 '+(cost===1?'· 기본 비용':'· 비용 2배'),
+    '평가 '+days+'거래일의 비용 차감 가격 수익률입니다(배당 제외). 종가가 빠진 날은 0%로 채우지 않고 그 구간을 끊어 셉니다.'+
+    (days<QUANT_PERIODS?' 1년이 안 되는 기록이라 연환산 수익률은 적지 않고, 샤프·변동성도 표본이 짧아 크게 흔들릴 수 있습니다.':' 과거 기록이며 앞으로의 수익을 뜻하지 않습니다.'));
   const wrap=el('div','rq-table');wrap.tabIndex=0;wrap.setAttribute('role','region');wrap.setAttribute('aria-label','성과 지표 표');
   const table=el('table');const tr=el('tr');tr.append(el('th',undefined,'지표'));
   const keys=Object.keys(labels).map(k=>k+'-'+cost);
