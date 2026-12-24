@@ -147,16 +147,19 @@ test('주소의 검색어와 종류로 바로 열리고, 없는 종류는 전체
   assert.equal(other.rows().length,15);
 });
 
-test('처음에는 40종목만 그리고 더 보기는 이어 붙이며 새로 나온 첫 줄로 초점을 옮긴다',async()=>{
+test('처음에는 30종목만 그리고 더 보기는 이어 붙이며 새로 나온 첫 줄로 초점을 옮긴다',async()=>{
   const p=page(),many=Array.from({length:95},(_,i)=>[String(100000+i*10),'종목'+i]);
   await startStocks(p.doc,p.win,reply(payload({rows:{KOSPI:many,KOSDAQ:[['200000','하나']],KONEX:[['300000','둘']]}})));
-  assert.equal(p.rows().length,40);
-  assert.equal(p.get('s-count').textContent,'97종목 중 40종목 표시');
+  assert.equal(p.rows().length,30);
+  assert.equal(p.get('s-count').textContent,'97종목 중 30종목 표시');
   const first=p.get('s-list').children[0];
   p.get('s-more').fire('click');
-  assert.equal(p.rows().length,80);
+  assert.equal(p.rows().length,60);
   assert.equal(p.get('s-list').children[0],first);
-  assert.equal(p.get('s-list').children[40].focused,1);
+  assert.equal(p.get('s-list').children[30].focused,1);
+  p.get('s-more').fire('click');
+  assert.equal(p.rows().length,90);
+  assert.equal(p.get('s-more').textContent,'7종목 더 보기');
   p.get('s-more').fire('click');
   assert.equal(p.rows().length,97);
   assert.equal(p.get('s-more').hidden,true);
