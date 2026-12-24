@@ -1,6 +1,6 @@
 // 종목 검색: 상장 목록을 한 번 받아 이 화면 안에서 이름·초성·코드로 찾는다.
 // 현재가는 한국투자증권 연결이 있을 때만 보이는 줄에 덧붙이고, 없으면 목록만 그대로 둔다.
-import {currentView} from './site-data.js';
+import {currentView,recordStore,storageKey} from './site-data.js';
 import {exchangeBoards} from './market-scope.js';
 import {loadMarket,marketQuery,marketTime,maxCodes,quoteOf} from './market-live.js';
 
@@ -147,10 +147,11 @@ export function watchStore(getStorage){
   return {read,toggle,isBlocked:()=>blocked};
 }
 
-// 내 결과 파일을 불러온 탭에서만 보유로 표시한다. 예시 데이터의 종목은 보유가 아니다.
+// 대시보드와 같은 기록(이 탭, 또는 이 기기에 계속 보관한 것)이 있을 때만 보유로 표시한다. 예시 데이터의 종목은 보유가 아니다.
 export function heldStocks(win){
+  const area=name=>{try{return win[name];}catch{return null;}};
   try{
-    const {view,source}=currentView(win.sessionStorage);
+    const {view,source}=currentView(recordStore(area('sessionStorage'),area('localStorage')));
     return source==='file'?view.holdings.map(({symbol,name})=>({symbol,name})):[];
   }catch{return [];}
 }
@@ -162,7 +163,9 @@ export function startStocks(doc,win,get=win.fetch.bind(win),{now=Date.now}={}){
   const input=$('s-q'),clear=$('s-clear'),filters=$('s-filters'),count=$('s-count'),list=$('s-list'),more=$('s-more');
   const stateBox=$('s-state'),stateText=$('s-state-text'),retry=$('s-retry'),hint=$('s-hint'),source=$('s-source');
   const watch=watchStore(()=>win.localStorage);
-  const held=heldStocks(win),heldSet=new Set(held.map(row=>row.symbol));
+  let held=[],heldSet=new Set();
+  const readHeld=()=>{held=heldStocks(win);heldSet=new Set(held.map(row=>row.symbol));};
+  readHeld();
   let universe=null,phase='loading',filter='all',limit=pageSize,matches=[],drawTimer=0,urlTimer=0,chips=new Map(),busy=false;
   let slots=new Map(),quoteTimer=0,asking=false,connected=false,noKeys=false,restUntil=0;
   const quotes=new Map();
@@ -362,7 +365,10 @@ export function startStocks(doc,win,get=win.fetch.bind(win),{now=Date.now}={}){
     if(win.matchMedia?.('(pointer: coarse)').matches)input.blur();});
   clear.addEventListener('click',()=>{input.value='';limit=pageSize;draw();writeUrl();input.focus();});
   win.addEventListener('popstate',()=>{readUrl();limit=pageSize;draw();});
-  win.addEventListener('storage',event=>{if(event.key===watchKey||event.key===null)draw();});
+  win.addEventListener('storage',event=>{
+    if(event.key===storageKey||event.key===null)readHeld();else if(event.key!==watchKey)return;
+    draw();
+  });
 
   function drawInfo(){
     const box=$('s-info');box.replaceChildren();

@@ -185,4 +185,8 @@ test('화면 문구는 시세가 있을 때나 없을 때나 맞고, 가격 칸�
   const css=await readFile(new URL('../public/stocks.css',import.meta.url),'utf8');
   assert.match(css,/^\.s-quote\{display:none\}/m);
   assert.match(css,/\.s-list\[data-quotes\] \.s-quote\{display:block;flex:0 0 \d+px/);
+  // 360px에서 보유·거래정지·리츠·인프라처럼 표시가 셋이면, 둘째 칸이 0까지 줄어 상세항목 링크가 가격 위로 넘쳤다.
+  const narrow=css.match(/@media \(max-width:480px\)\{[\s\S]*?\n\}/)[0];
+  assert.match(narrow,/\.s-link\{grid-area:2\/2\/3\/3/);
+  assert.match(narrow,/grid-template-columns:auto minmax\(min-content,1fr\) \d+px 48px/);
 });
