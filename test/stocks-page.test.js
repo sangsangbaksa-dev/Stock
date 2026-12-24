@@ -198,6 +198,20 @@ test('내 결과 파일의 종목만 보유와 상세항목 링크가 붙고, �
   assert.ok(p.chip('보유'));
 });
 
+test('대시보드에서 이 기기에 계속 보관을 켜면 기록이 탭에서 옮겨 가도 보유 표시가 남고, 다른 탭에서 지우면 함께 사라진다',async()=>{
+  const p=page({local:new Map([[storageKey,JSON.stringify(demoInput())]])});
+  await startStocks(p.doc,p.win,reply(payload()));
+  const held=()=>p.get('s-list').children.find(item=>item.dataset.symbol==='005930');
+  assert.ok(p.chip('보유'));
+  assert.equal(p.parts(held(),'s-link').href,'/detail.html?code=005930');
+  p.chip('보유').fire('click');
+  p.local.delete(storageKey);p.emit('storage',{key:storageKey});
+  assert.equal(p.chip('보유'),undefined);
+  assert.equal(p.parts(held(),'s-link'),undefined);
+  assert.equal(p.chip('전체').attributes['aria-pressed'],'true');
+  assert.match(await readFile(new URL('../public/stocks.html',import.meta.url),'utf8'),/보유 표시는[^<]*계속 보관/);
+});
+
 test('실패, 오프라인, 일부 시장 누락을 구분해 알리고 다시 시도하면 회복한다',async()=>{
   const p=page({online:false});let calls=0;
   const get=async()=>{calls++;if(calls===1)throw TypeError('offline');
