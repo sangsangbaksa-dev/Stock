@@ -1,4 +1,5 @@
 import {krxSymbol} from './krx-result.js';
+import {readJsonText} from './file-json-text.js';
 const el=(doc,tag,text)=>{const n=doc.createElement(tag);if(text!=null)n.textContent=text;return n;};
 const integer=x=>Number.isSafeInteger(x)&&x>=0;
 const finite=x=>typeof x==='number'&&Number.isFinite(x);
@@ -44,7 +45,7 @@ export function disclosureStudySummary(report){
   if(report?.kind!=='krx-disclosure-study-v1'||!calendarDay(report.observationDay)||!['synthetic','historical-unverified'].includes(report.inputKind)||
     !Array.isArray(report.events)||report.events.length>10000||!report.counts||!report.coverage)return null;
   const fields=['input','exactDuplicates','quarantined','events'];
-  if(!fields.every(x=>integer(report.counts[x]))||report.counts.events!==report.events.length||report.counts.input>10000||report.counts.input<report.counts.events+report.counts.exactDuplicates+report.counts.quarantined)return null;
+  if(!fields.every(x=>integer(report.counts[x]))||report.counts.events!==report.events.length||report.counts.input>10000||report.counts.input!==report.counts.events+report.counts.exactDuplicates+report.counts.quarantined)return null;
   const coverage=[1,5,20].map(h=>{
     const c=report.coverage[h];
     if(!c||!['events','scored','pending','unavailable','excluded'].every(k=>integer(c[k]))||
@@ -52,25 +53,32 @@ export function disclosureStudySummary(report){
     return {h,scored:c.scored,pending:c.pending,unavailable:c.unavailable,excluded:c.excluded};
   });
   if(coverage.some(x=>!x))return null;
-  const events=[],actual={scored:0,pending:0,unavailable:0,excluded:0};
+  const horizons=[1,5,20],statuses=['scored','pending','unavailable','excluded'];
+  const empty=()=>Object.fromEntries(horizons.map(h=>[h,{events:0,scored:0,pending:0,unavailable:0,excluded:0}]));
+  const actual=empty(),groups=new Map(),events=[];
   for(const item of report.events){
-    if(!item||!krxSymbol(item.symbol)||typeof item.category!=='string'||typeof item.title!=='string')return null;
-    const v=item.outcomes?.['1'];
-    if(!v||!Object.hasOwn(actual,v.status))return null;
-    actual[v.status]++;
-    const entry=calendarDay(v.entryDay)&&v.entryDay>report.observationDay?v.entryDay:null;
-    // A scored observation must have a real later trading day, and a one-day
-    // observation cannot use a different exit day. A stock price cannot fall past zero.
-    if(v.status==='scored'&&(!entry||v.exitDay!=null&&v.exitDay!==entry||!finite(v.grossBps)||v.grossBps< -10000))return null;
-    if(events.length<25)events.push({symbol:item.symbol,category:item.category.slice(0,45),title:item.title.slice(0,120),
-      entryDay:entry,grossBps:v.status==='scored'?v.grossBps:null});
+    if(!item||!krxSymbol(item.symbol)||typeof item.category!=='string'||!item.category.trim()||typeof item.title!=='string')return null;
+    const group=groups.get(item.category)??empty();groups.set(item.category,group);
+    for(const h of horizons){
+      const v=item.outcomes?.[h];
+      if(!v||!statuses.includes(v.status))return null;
+      const entry=calendarDay(v.entryDay)&&v.entryDay>report.observationDay?v.entryDay:null;
+      const exit=calendarDay(v.exitDay)&&v.exitDay>report.observationDay?v.exitDay:null;
+      if(v.entryDay!=null&&!entry||v.exitDay!=null&&!exit||exit&&!entry||entry&&exit&&(h===1?exit!==entry:exit<=entry))return null;
+      if(v.status==='scored'&&(!entry||!exit||!finite(v.grossBps)||v.grossBps< -10000)||
+         v.status!=='scored'&&v.grossBps!=null)return null;
+      for(const totals of [actual[h],group[h]]){totals.events++;totals[v.status]++;}
+      if(h===1&&events.length<25)events.push({symbol:item.symbol,category:item.category.slice(0,45),title:item.title.slice(0,120),
+        entryDay:entry,grossBps:v.status==='scored'?v.grossBps:null});
+    }
   }
-  if(Object.keys(actual).some(k=>actual[k]!==coverage[0][k]))return null;
-  const categories=Object.entries(report.byCategory??{}).slice(0,20).flatMap(([name,counts])=>{
-    const day=counts?.['1'];
-    if(!day||!integer(day.events)||!integer(day.scored)||day.scored>day.events||day.events>report.events.length)return [];
-    return [{name:name.slice(0,60),events:day.events,scored:day.scored}];
-  });
+  const agrees=(claimed,observed)=>claimed&&['events',...statuses].every(k=>claimed[k]===observed[k]);
+  if(horizons.some(h=>!agrees(report.coverage[h],actual[h])))return null;
+  if(report.byCategory!=null){
+    if(typeof report.byCategory!=='object'||Array.isArray(report.byCategory)||Object.keys(report.byCategory).length!==groups.size)return null;
+    for(const [name,counts] of groups)if(!Object.hasOwn(report.byCategory,name)||horizons.some(h=>!agrees(report.byCategory[name]?.[h],counts[h])))return null;
+  }
+  const categories=[...groups].sort(([a],[b])=>a.localeCompare(b)).slice(0,20).map(([name,c])=>({name:name.slice(0,60),events:c[1].events,scored:c[1].scored}));
   return {observationDay:report.observationDay,counts:report.counts,coverage,categories,events,synthetic:report.inputKind==='synthetic'};
 }
 
@@ -84,7 +92,7 @@ export function mountDisclosureStudyReport(input,status,host){
     if(!file)return;
     try{
       if(file.size>4*1024*1024)throw Error('size');
-      const view=disclosureStudySummary(JSON.parse(await file.text()));
+      const view=disclosureStudySummary(JSON.parse(await readJsonText(file)));
       if(serial!==version)return;
       if(!view)throw Error('shape');
       status.textContent=(view.synthetic?'가상 가격 자료 · 실적 아님':'로컬 보고서 · 원본 독립 미검증')+' · 관측일 '+view.observationDay;
@@ -148,7 +156,7 @@ export function mountPortfolioBenchmark(input,status,host){
     if(!file)return;
     try{
       if(file.size>128*1024)throw Error('size');
-      const r=portfolioBenchmarkSummary(JSON.parse(await file.text()));
+      const r=portfolioBenchmarkSummary(JSON.parse(await readJsonText(file)));
       if(serial!==version)return;
       if(!r)throw Error('shape');
       status.textContent=(r.synthetic?'가상 자료 · 실적 아님':'로컬 과거 결과 · 원본 독립 미검증')+' · '+(r.comparable?'공통 기간 비교 가능':'비교 보류 · 확인되지 않은 시세');

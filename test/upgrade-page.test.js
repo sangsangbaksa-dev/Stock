@@ -67,10 +67,17 @@ test('drawdown, three-strike and post-event gates never count missing evidence a
 
 test('dilution gate names blocked candidates and treats empty disclosure days as unseen, not clean',()=>{
   const flat=history([100,101,102,103]);
-  const full={status:'full',from:'2026-06-13',to:'2026-12-10',missingWeekdays:0,sharesSessions:3,lookbackSessions:120,
+  const full={status:'full',from:'2026-06-13',to:'2026-12-10',missingWeekdays:0,sharesSessions:120,lookbackSessions:120,
     backfill:{from:'2026-06-13',to:'2026-12-10',count:41}};
-  const ok=engineGates({history:flat,plan:readEnginePlan(plan({dilutionWatch:full}),{now})}).list[3];
-  assert.equal(ok.state,'ok');assert.match(ok.detail,/빈 날 없이/);assert.match(ok.detail,/3\/120거래일/);
+  const candidate={symbol:'005930',scope:'paper-increase-review',postEvent:'clear',dilution:{status:'clear'}};
+  const gate=(watch,candidates=[candidate])=>engineGates({history:flat,plan:readEnginePlan(plan({dilutionWatch:watch,candidates}),{now})}).list[3];
+  const ok=gate(full);
+  assert.equal(ok.state,'ok');assert.match(ok.detail,/빈 날 없이/);assert.match(ok.detail,/120\/120거래일/);
+  for(const candidatePatch of [{dilution:null},{dilution:{status:'partial'}},{dilution:{status:'unknown'}}])assert.equal(gate(full,[{...candidate,...candidatePatch}]).state,'unknown');
+  assert.equal(gate({...full,sharesSessions:3}).state,'unknown');
+  assert.equal(gate({...full,missingWeekdays:7}).state,'unknown');
+  assert.doesNotMatch(gate({...full,missingWeekdays:7}).detail,/빈 날 없이/);
+  for(const patch of [{from:'2026-02-30'},{from:'2026-12-09'},{to:'2026-12-09'},{firstMissing:'2026-06-14'}])assert.equal(gate({...full,...patch}).state,'unknown');
   const gap=engineGates({history:flat,plan:readEnginePlan(plan({dilutionWatch:{...full,status:'partial',missingWeekdays:7,
     firstMissing:'2026-06-15',lastMissing:'2026-07-01'}}),{now})}).list[3];
   assert.equal(gap.state,'unknown');assert.match(gap.detail,/없는 평일이 7일 \(6월 15일~7월 1일\)/);

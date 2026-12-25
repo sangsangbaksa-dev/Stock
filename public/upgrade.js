@@ -36,15 +36,18 @@ function postEvent(v){
     return {status:'event',date:v.date,moveBps:v.moveBps,volumeRatio:v.volumeRatio};
   return {status:'unknown'};
 }
-const dayIso=v=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v)?v:null;
+const dayIso=v=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&Number.isFinite(Date.parse(v+'T00:00:00Z'))&&new Date(v+'T00:00:00Z').toISOString().slice(0,10)===v?v:null;
 function dilutionOf(v){
   if(v?.status==='dilution')return {status:'dilution',source:v.source==='filing'?'filing':'shares',date:dayIso(v.date)};
   return {status:['clear','partial'].includes(v?.status)?v.status:'unknown'};
 }
-function watchOf(v){
+function watchOf(v,checkedAt){
   if(!v||typeof v!=='object'||!['none','partial','full'].includes(v.status))return null;
-  const b=v.backfill;
-  return {status:v.status,from:dayIso(v.from),to:dayIso(v.to),missingWeekdays:int(v.missingWeekdays,0,400),
+  const b=v.backfill,from=dayIso(v.from),to=dayIso(v.to),missing=int(v.missingWeekdays,0,400);
+  const checkedDay=checkedAt?new Date(Date.parse(checkedAt)+9*3600000).toISOString().slice(0,10):null;
+  const full=v.status==='full',rangeValid=from&&to&&to===checkedDay&&Date.parse(to)-Date.parse(from)===180*86400000;
+  const status=full&&missing>0?'partial':full&&(!rangeValid||missing!==0||v.firstMissing!=null||v.lastMissing!=null)?'unknown':v.status;
+  return {status,from,to,missingWeekdays:missing,
     firstMissing:dayIso(v.firstMissing),lastMissing:dayIso(v.lastMissing),lastCheckedAt:iso(v.lastCheckedAt),
     backfill:b&&typeof b==='object'?{from:dayIso(b.from),to:dayIso(b.to),count:int(b.count,0,1e5)}:null,
     sharesSessions:int(v.sharesSessions,0,400),lookbackSessions:int(v.lookbackSessions,1,400)};
@@ -67,7 +70,7 @@ export function readEnginePlan(raw,{now=Date.now()}={}){
     route:raw.route,reason:text(raw.reason)||null,preparedAt,checkedAt,
     stale:checkedAt?now-Date.parse(checkedAt)>=slotMs:null,
     checkedHoldings:int(raw.checkedHoldings,0,99),expectedHoldings:int(raw.expectedHoldings,0,99),
-    maxDebates:int(raw.maxDebates,0,5),candidates,strike,stages,dilutionWatch:watchOf(raw.dilutionWatch),
+    maxDebates:int(raw.maxDebates,0,5),candidates,strike,stages,dilutionWatch:watchOf(raw.dilutionWatch,checkedAt),
     urgentStart:raw.requiresExplicitUrgentStart===true,
     unverified:(Array.isArray(alerts?.unverified)?alerts.unverified:[]).filter(a=>krxSymbol(a?.symbol)).slice(0,10)
       .map(a=>({symbol:a.symbol,reason:text(a.reason,160)})),
@@ -158,12 +161,14 @@ export function engineGates({history,plan,audit=null,names=new Map(),now=Date.no
 
   // 희석 차단은 확인된 공시·신주 상장만 막는다. 공시 기록이 빈 날은 '없음'이 아니라 '못 봄'이라 따로 알린다.
   const w=plan?.dilutionWatch,diluted=cands.flatMap(x=>dilutionBlock(x,nameOf(x.symbol),year));
-  const unseen=cands.filter(x=>x.dilution?.status==='unknown');
+  const unseen=cands.filter(x=>x.dilution?.status!=='clear'&&x.dilution?.status!=='dilution');
+  const sharesComplete=w?.sharesSessions!==null&&w?.lookbackSessions===120&&w.sharesSessions>=w.lookbackSessions;
   const coverage=!w?'':w.status==='full'?'최근 180일 공시를 빈 날 없이 확인했어요.'
     :w.status==='none'?'공시 기록이 없어 희석 공시를 못 봐요.'
+    :w.status==='unknown'?'공시 확인 범위나 기록 건수가 일치하지 않아 확인할 수 없어요.'
     :`공시 기록이 없는 평일이 ${w.missingWeekdays??'—'}일${w.firstMissing?` (${koDay(w.firstMissing,year)}~${koDay(w.lastMissing,year)})`:''} 있어요. 그날 공시는 못 봤어요.`;
   const shares=w&&w.sharesSessions!==null?` 상장주식수 기록 ${w.sharesSessions}/${w.lookbackSessions??120}거래일.`:'';
-  const unseenText=unseen.length?` 오늘 상장주식수를 못 본 후보: ${unseen.map(x=>nameOf(x.symbol)).join(', ')}.`:'';
+  const unseenText=unseen.length?` 상장주식수 확인 범위가 부족하거나 미확인인 후보: ${unseen.map(x=>nameOf(x.symbol)).join(', ')}.`:'';
   const dilution={key:'dilution',title:'희석 120일 차단',scope:'symbol',rule:'최근 120거래일 상장주식수 +1% 이상이나 180일 안 유상증자·CB·BW·EB·행사·추가상장 공시가 있으면 확대 안 함',
     figure:cands.length?`${diluted.length}/${cands.length}`:'—',figureNote:'막힌 후보 / 후보',blocks:diluted,release:null,
     commands:w&&w.status!=='full'?[commands.backfill]:[],
@@ -171,8 +176,8 @@ export function engineGates({history,plan,audit=null,names=new Map(),now=Date.no
       :diluted.length?{state:'pause',headline:`${diluted.length}종목 확대 차단`,detail:('보유 중이면 축소만 검토해요. '+coverage+unseenText).trim()}
       :!w?{state:'unknown',headline:'공시 기록 범위 모름',detail:'이 계획에는 공시 감시 범위가 없어요. 새 점검으로 다시 만들면 보여요.'}
       :w.status==='full'&&!cands.length?{state:'unknown',pill:'대상 없음',headline:'후보 없음',detail:'이번 회차에 검토할 후보가 없어 판정하지 않았어요. '+coverage+shares}
-      :w.status==='full'&&!unseen.length?{state:'ok',headline:'희석 없음',detail:`후보 ${cands.length}종목에 확인된 희석이 없어요. `+coverage+shares}
-      :{state:'unknown',headline:w.status==='none'?'공시 기록 없음':w.status==='partial'?'공시 기록 빈 날 있음':'상장주식수 미확인',detail:coverage+shares+unseenText})};
+      :w.status==='full'&&sharesComplete&&!unseen.length?{state:'ok',headline:'희석 없음',detail:`후보 ${cands.length}종목에 확인된 희석이 없어요. `+coverage+shares}
+      :{state:'unknown',headline:w.status==='none'?'공시 기록 없음':w.status==='partial'?'공시 기록 빈 날 있음':w.status==='unknown'?'공시 확인 범위 불일치':'상장주식수 미확인',detail:coverage+shares+unseenText})};
 
   const list=[circuit,strike,event,dilution];
   return {list,verdict:verdictOf(list,plan)};

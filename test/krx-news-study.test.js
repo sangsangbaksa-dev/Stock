@@ -116,8 +116,8 @@ test('CLI accepts exactly two local files and runs with fetch disabled',async()=
 const viewReport=()=>{
   const totals={events:1,scored:1,pending:0,unavailable:0,excluded:0};
   return {kind:'krx-disclosure-study-v1',observationDay:'2026-12-01',inputKind:'synthetic',counts:{input:2,events:1,exactDuplicates:1,quarantined:0},
-    coverage:{1:{...totals},5:{...totals},20:{...totals}},byCategory:{earnings:{1:{...totals}}},
-    events:[{symbol:'00A001',category:'earnings',title:'가상 공시',outcomes:{1:{status:'scored',entryDay:'2026-12-02',exitDay:'2026-12-02',grossBps:50}}}]};
+    coverage:{1:{...totals},5:{...totals},20:{...totals}},byCategory:{earnings:{1:{...totals},5:{...totals},20:{...totals}}},
+    events:[{symbol:'00A001',category:'earnings',title:'가상 공시',outcomes:{1:{status:'scored',entryDay:'2026-12-02',exitDay:'2026-12-02',grossBps:50},5:{status:'scored',entryDay:'2026-12-02',exitDay:'2026-12-08',grossBps:75},20:{status:'scored',entryDay:'2026-12-02',exitDay:'2026-12-29',grossBps:100}}}]};
 };
 test('disclosure viewer keeps valid alphanumeric codes and refuses contradictory report metadata',()=>{
   assert.equal(disclosureStudySummary(viewReport()).events[0]?.symbol,'00A001');
@@ -136,4 +136,20 @@ test('unverified report never displays same-day or impossible-date result as an 
 test('the actual report generator and viewer agree on classified and quarantined events',()=>{
   const r=study([makeAlert(1),makeAlert(1),makeAlert(2,{title:'[기재정정] 회생절차개시신청'}),makeAlert(3,{url:'https://example.com'})]);
   const view=disclosureStudySummary(r);assert.ok(view);assert.deepEqual(view.counts,r.counts);assert.equal(view.events.length,r.events.length);
+});
+
+
+test('disclosure viewer validates every horizon and category against actual event outcomes',()=>{
+  const make=()=>viewReport();
+  for(const edit of [
+    x=>delete x.events[0].outcomes[5],
+    x=>{x.events[0].outcomes[5]={status:'pending',entryDay:'2026-12-02',exitDay:null,grossBps:null}},
+    x=>{x.events[0].outcomes[20].exitDay='2026-12-02'},
+    x=>{x.events[0].outcomes[20].grossBps=-10001},
+    x=>{x.byCategory.wrong=x.byCategory.earnings;delete x.byCategory.earnings},
+    x=>{x.byCategory.earnings[20].scored=0;x.byCategory.earnings[20].pending=1},
+    x=>{x.counts.input++},
+  ]){const x=make();edit(x);assert.equal(disclosureStudySummary(x),null);}
+  const x=make();delete x.byCategory;
+  assert.deepEqual(disclosureStudySummary(x).categories,[{name:'earnings',events:1,scored:1}]);
 });
