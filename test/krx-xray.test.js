@@ -131,3 +131,14 @@ test('missing valuation history cannot be summarized as no anomaly, even for an 
   const over=portfolioXray({...account,cash:1000000},{capital:10000000,circuit});
   assert.equal(over.worst,'over','confirmed excessive risk still takes precedence');
 });
+
+test('circuit includes known capital in observed peak without fabricating an extra daily return',()=>{
+  const history=[day('23',8500000),day('24',8500000)];
+  const c=krxCircuit(history,undefined,{initialCapital:10000000});
+  assert.ok(Math.abs(c.drawdownPct+15)<1e-9);assert.equal(c.peakAt,null);assert.equal(c.streak,0);assert.equal(c.lastDayPct,0);
+  assert.equal(c.state,'normal');assert.equal(c.peakBasis,'initial-capital-and-marks');
+  assert.equal(krxCircuit(history,{...circuitRules,haltDrawdownPct:10},{initialCapital:10000000}).state,'halt');
+  const unknown=krxCircuit(history);assert.equal(unknown.drawdownPct,0);assert.match(unknown.detail,/기록 내 고점/);
+  const holiday=krxCircuit([...history,day('25',20000000),day('28',8500000)],undefined,{initialCapital:10000000});
+  assert.ok(Math.abs(holiday.drawdownPct+15)<1e-9);
+});

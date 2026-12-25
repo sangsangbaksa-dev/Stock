@@ -71,7 +71,7 @@ function render() {
   get('underwater').closest('.underwater').hidden=!chartData.length;
   get('underwater-note').textContent=underwaterSentence(waterView,t=>shortDate.format(new Date(t))+' '+shortTime.format(new Date(t)));
   renderDayGrid(dayGrid(history,cutoff));
-  const circuit=krxCircuit(history);
+  const circuit=krxCircuit(history,undefined,{initialCapital:capital});
   renderCircuit(circuit);
   describeChart();
   const hasEquity=paper.canShowValuation&&Number.isFinite(capital)&&capital>0;
@@ -683,9 +683,9 @@ startDesktopFileImport({
   apply:parsed=>applyImport(parsed,'file'),
   reset(){
     // 여기서 따로 고른 파일을 닫을 때는 새 대시보드의 기록을 지우지 않는다.
-    const shared=importSource==='shared'&&forgetShared();
+    const shared=importSource==='shared',removed=shared&&forgetShared();
     clearImport();
-    return shared?'새 대시보드도 예시 데이터로 돌아갑니다.':'';
+    return removed?'새 대시보드도 예시 데이터로 돌아갑니다.':shared?'새 대시보드의 보관 파일을 완전히 지우지 못했습니다. 브라우저 설정에서 사이트 데이터를 확인해 주세요.':'';
   },
 });
 renderKrxObservationPolicy(document);

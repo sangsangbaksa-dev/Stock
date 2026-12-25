@@ -14,7 +14,10 @@ const plan=(extra={})=>({version:1,kind:'krx-agent-review-plan',market:'KRX',mod
   candidates:[{symbol:'005930',scope:'paper-increase-review',postEvent:'clear',paperChangeProof:'pinned-pair'}],
   stages:[{name:'debate-triage',label:'일반 토론 선별',model:'Opus',effort:'high'}],...extra});
 // 고점 100에서 days일 동안 평가액이 움직인 기록(30분 간격 대신 하루 한 점)
-const history=values=>values.map((v,i)=>({t:new Date(Date.parse('2026-12-01T06:00:00Z')+i*86400000).toISOString(),v}));
+const history=values=>values.map((v,i)=>({t:['2026-12-04','2026-12-07','2026-12-08','2026-12-09'].slice(-values.length)[i]+'T06:30:00.000Z',v}));
+const historical=values=>values.map((v,i)=>({t:new Date(Date.parse('2026-12-01T06:30:00Z')+i*86400000).toISOString(),v}));
+
+const currentGate=args=>engineGates({now,...args});
 
 test('only a kr:agent-review plan is accepted, and its timestamps decide freshness',()=>{
   assert.throws(()=>readEnginePlan({kind:'krx-agent-review-plan',market:'KRX',mode:'live',noLiveOrders:true,route:'ordinary'}));
@@ -31,31 +34,31 @@ test('only a kr:agent-review plan is accepted, and its timestamps decide freshne
 
 test('drawdown, three-strike and post-event gates never count missing evidence as a pass',()=>{
   const flat=history([100,101,102,103]);
-  const open=engineGates({history:flat,plan:readEnginePlan(plan(),{now})});
+  const open=currentGate({history:flat,plan:readEnginePlan(plan(),{now})});
   assert.deepEqual(open.list.map(g=>g.state),['ok','ok','ok','unknown'],'a plan without disclosure coverage is not a dilution pass');
   assert.equal(open.verdict.state,'open');
   assert.match(open.verdict.detail,/승인은 아니에요/);
 
-  const none=engineGates({history:flat,plan:null});
+  const none=currentGate({history:flat,plan:null});
   assert.deepEqual(none.list.map(g=>g.state),['ok','unknown','unknown','unknown']);
   assert.equal(none.verdict.state,'unknown');
-  assert.equal(engineGates({history:flat,plan:readEnginePlan(plan({threeStrike:{state:'not-provided'}}),{now})}).verdict.state,'unknown');
-  assert.equal(engineGates({history:[],plan:readEnginePlan(plan(),{now})}).list[0].headline,'평가 기록 부족');
-  assert.equal(engineGates({history:null,plan:readEnginePlan(plan(),{now})}).list[0].headline,'결과 파일 없음');
-  assert.equal(engineGates({history:[],plan:readEnginePlan(plan(),{now})}).list[0].state,'unknown');
+  assert.equal(currentGate({history:flat,plan:readEnginePlan(plan({threeStrike:{state:'not-provided'}}),{now})}).verdict.state,'unknown');
+  assert.equal(currentGate({history:[],plan:readEnginePlan(plan(),{now})}).list[0].headline,'평가 기록 부족');
+  assert.equal(currentGate({history:null,plan:readEnginePlan(plan(),{now})}).list[0].headline,'결과 파일 없음');
+  assert.equal(currentGate({history:[],plan:readEnginePlan(plan(),{now})}).list[0].state,'unknown');
   // 12/4까지 평가한 기록을 12/10에 보면 그 사이 평가가 없다고 알린다
-  assert.match(engineGates({history:flat,plan:null,now}).list[0].detail,/12월 4일 평가 기준이에요\. 그 뒤 거래일 평가가 없어/);
-  assert.doesNotMatch(engineGates({history:flat,plan:null,now:Date.parse('2026-12-07T02:00:00Z')}).list[0].detail,/평가가 없어/);
+  assert.match(currentGate({history:historical([100,101,102,103]),plan:null,now}).list[0].detail,/12월 4일 평가 기준이에요\. 그 뒤 거래일 평가/);
+  assert.doesNotMatch(currentGate({history:historical([100,101,102,103]),plan:null,now:Date.parse('2026-12-07T02:00:00Z')}).list[0].detail,/평가가 없어/);
 
   // −11% 낙폭만으로는 멈추지 않지만(검산상 손해, docs/krx-season-edge.md 3절) 연속 하락이라 쉬어 가기, 3연속 손실이면 안전 모드
-  assert.equal(engineGates({history:history([100,95,92,89]),plan:null}).verdict.state,'pause');
-  const safety=engineGates({history:flat,plan:readEnginePlan(plan({threeStrike:{state:'safety',streak:3,scored:7,limit:3}}),{now})});
+  assert.equal(currentGate({history:history([100,95,92,89]),plan:null}).verdict.state,'pause');
+  const safety=currentGate({history:flat,plan:readEnginePlan(plan({threeStrike:{state:'safety',streak:3,scored:7,limit:3}}),{now})});
   assert.equal(safety.list[1].state,'stop');assert.equal(safety.verdict.headline,'축소·유지만');
-  assert.equal(engineGates({history:flat,plan:readEnginePlan(plan({threeStrike:{state:'unreadable'}}),{now})}).verdict.state,'stop');
-  assert.equal(engineGates({history:flat,plan:readEnginePlan(plan({threeStrike:{state:'watch',streak:2,scored:5,limit:3}}),{now})}).verdict.state,'pause');
+  assert.equal(currentGate({history:flat,plan:readEnginePlan(plan({threeStrike:{state:'unreadable'}}),{now})}).verdict.state,'stop');
+  assert.equal(currentGate({history:flat,plan:readEnginePlan(plan({threeStrike:{state:'watch',streak:2,scored:5,limit:3}}),{now})}).verdict.state,'pause');
 
   // 급변 차단은 종목 단위: 후보를 막지만 계좌 판정은 바꾸지 않는다
-  const ev=engineGates({history:flat,plan:readEnginePlan(plan({candidates:[
+  const ev=currentGate({history:flat,plan:readEnginePlan(plan({candidates:[
     {symbol:'005930',scope:'reduce-only',postEvent:{date:'20261208',moveBps:-650,volumeRatio:2.4}},
     {symbol:'000660',scope:'reduce-only',postEvent:'unknown'}]}),{now})});
   assert.equal(ev.list[2].state,'pause');
@@ -70,7 +73,7 @@ test('dilution gate names blocked candidates and treats empty disclosure days as
   const full={status:'full',from:'2026-06-13',to:'2026-12-10',missingWeekdays:0,sharesSessions:120,lookbackSessions:120,
     backfill:{from:'2026-06-13',to:'2026-12-10',count:41}};
   const candidate={symbol:'005930',scope:'paper-increase-review',postEvent:'clear',dilution:{status:'clear'}};
-  const gate=(watch,candidates=[candidate])=>engineGates({history:flat,plan:readEnginePlan(plan({dilutionWatch:watch,candidates}),{now})}).list[3];
+  const gate=(watch,candidates=[candidate])=>engineGates({now,history:flat,plan:readEnginePlan(plan({dilutionWatch:watch,candidates}),{now})}).list[3];
   const ok=gate(full);
   assert.equal(ok.state,'ok');assert.match(ok.detail,/빈 날 없이/);assert.match(ok.detail,/120\/120거래일/);
   for(const candidatePatch of [{dilution:null},{dilution:{status:'partial'}},{dilution:{status:'unknown'}}])assert.equal(gate(full,[{...candidate,...candidatePatch}]).state,'unknown');
@@ -78,13 +81,13 @@ test('dilution gate names blocked candidates and treats empty disclosure days as
   assert.equal(gate({...full,missingWeekdays:7}).state,'unknown');
   assert.doesNotMatch(gate({...full,missingWeekdays:7}).detail,/빈 날 없이/);
   for(const patch of [{from:'2026-02-30'},{from:'2026-12-09'},{to:'2026-12-09'},{firstMissing:'2026-06-14'}])assert.equal(gate({...full,...patch}).state,'unknown');
-  const gap=engineGates({history:flat,plan:readEnginePlan(plan({dilutionWatch:{...full,status:'partial',missingWeekdays:7,
+  const gap=currentGate({history:flat,plan:readEnginePlan(plan({dilutionWatch:{...full,status:'partial',missingWeekdays:7,
     firstMissing:'2026-06-15',lastMissing:'2026-07-01'}}),{now})}).list[3];
   assert.equal(gap.state,'unknown');assert.match(gap.detail,/없는 평일이 7일 \(6월 15일~7월 1일\)/);
   assert.ok(gap.commands.some(c=>/--backfill/.test(c)));assert.doesNotMatch(gap.detail,/npm run/,'명령은 문장에 섞지 않는다');
-  const none=engineGates({history:flat,plan:readEnginePlan(plan({dilutionWatch:{status:'none',missingWeekdays:129}}),{now})}).list[3];
+  const none=currentGate({history:flat,plan:readEnginePlan(plan({dilutionWatch:{status:'none',missingWeekdays:129}}),{now})}).list[3];
   assert.equal(none.headline,'공시 기록 없음');
-  const hit=engineGates({history:flat,plan:readEnginePlan(plan({dilutionWatch:full,candidates:[
+  const hit=currentGate({history:flat,plan:readEnginePlan(plan({dilutionWatch:full,candidates:[
     {symbol:'005930',scope:'reduce-only',postEvent:'clear',dilution:{status:'dilution',source:'filing',date:'2026-11-20'}}]}),{now})});
   assert.equal(hit.list[3].state,'pause');assert.equal(hit.list[3].blocks[0].who+' '+hit.list[3].blocks[0].what,'005930 11월 20일 희석 공시');
   // 공시일 + 180일까지 막히므로 2027-05-20부터
@@ -142,11 +145,11 @@ test('a loaded kr:audit fills the three-strike gate only when the plan did not',
   assert.ok(isAudit(audit));assert.equal(isAudit({rows:[],rounds:[]}),false);
   assert.equal(auditStrike(audit).state,'safety');
   const flat=history([100,101,102,103]);
-  const g=engineGates({history:flat,plan:readEnginePlan(plan({threeStrike:{state:'not-provided'}}),{now}),audit});
+  const g=currentGate({history:flat,plan:readEnginePlan(plan({threeStrike:{state:'not-provided'}}),{now}),audit});
   assert.equal(g.list[1].state,'stop');assert.equal(g.verdict.state,'stop');
   // 계획에 이미 상태가 있으면 계획을 따른다
-  assert.equal(engineGates({history:flat,plan:readEnginePlan(plan(),{now}),audit}).list[1].state,'ok');
-  assert.equal(engineGates({history:flat,plan:null,audit}).list[1].state,'stop');
+  assert.equal(currentGate({history:flat,plan:readEnginePlan(plan(),{now}),audit}).list[1].state,'ok');
+  assert.equal(currentGate({history:flat,plan:null,audit}).list[1].state,'stop');
 });
 
 test('verdict lists every tripped guard with when it lifts, and never promises an uncomputable date',()=>{
@@ -154,7 +157,7 @@ test('verdict lists every tripped guard with when it lifts, and never promises a
     {symbol:'035420',scope:'reduce-only',postEvent:{date:'20261209',moveBps:-640,volumeRatio:2.1}},
     {symbol:'005380',scope:'reduce-only',postEvent:'clear',dilution:{status:'dilution',source:'shares',date:'2026-12-01'}}]}),{now});
   const names=new Map([['035420','NAVER'],['005380','현대차']]);
-  const {verdict,list}=engineGates({history:history([100,99,98,97]),plan:p,names});
+  const {verdict,list}=currentGate({history:history([100,99,98,97]),plan:p,names});
   assert.deepEqual(verdict.blocks.map(b=>[b.scope,b.who]),[['account','계좌 전체'],['account','계좌 전체'],['symbol','NAVER'],['symbol','현대차']]);
   assert.equal(verdict.headline,'확대 보류');
   // 3거래일 연속 하락은 마지막 평가액 이상이면 끊긴다
@@ -164,12 +167,12 @@ test('verdict lists every tripped guard with when it lifts, and never promises a
   assert.doesNotMatch(verdict.blocks[3].release,/월 \d+일/,'신주 상장은 저장된 거래일 수로 세므로 날짜를 만들지 않는다');
   assert.equal(list[0].figure,'−3.0%');
   // 연속 손실 경고만 있으면 아직 닫힌 게 아니다: 계획도 확대 검토를 그대로 준다
-  const watch=engineGates({history:history([100,101,102,103]),plan:p}).verdict;
+  const watch=currentGate({history:history([100,101,102,103]),plan:p}).verdict;
   assert.equal(watch.state,'pause');assert.match(watch.detail,/닫힌 건 아니에요/);
 });
 
 test('the cooldown release level is exactly where the circuit turns normal again',()=>{
-  const read=values=>engineGates({history:history(values),plan:null}).list[0];
+  const read=values=>currentGate({history:history(values),plan:null}).list[0];
   const level=text=>Number(/([\d,]+)원/.exec(text)[1].replaceAll(',',''));
   // 하루 −4%: 다음 날 다시 3% 빠지지만 않으면 풀린다
   const drop=read([1000000,1010000,969600]),above=level(drop.release);
@@ -196,13 +199,13 @@ test('a dilutive filing lifts on the first day the guard itself stops counting i
 
 test('an old or closed plan never reads as open for increases',()=>{
   const flat=history([100,101,102,103]);
-  const stale=engineGates({history:flat,plan:readEnginePlan(plan(),{now:now+40*60000})}).verdict;
+  const stale=currentGate({history:flat,plan:readEnginePlan(plan(),{now:now+40*60000})}).verdict;
   assert.equal(stale.state,'unknown');assert.equal(stale.headline,'새 점검 필요');
-  assert.equal(engineGates({history:flat,plan:readEnginePlan(plan({checkedAt:undefined}),{now})}).verdict.state,'unknown');
-  const hold=engineGates({history:flat,plan:readEnginePlan(plan({route:'hold',candidates:[],stages:[]}),{now})});
+  assert.equal(currentGate({history:flat,plan:readEnginePlan(plan({checkedAt:undefined}),{now})}).verdict.state,'unknown');
+  const hold=currentGate({history:flat,plan:readEnginePlan(plan({route:'hold',candidates:[],stages:[]}),{now})});
   assert.equal(hold.verdict.state,'unknown');assert.equal(hold.list[2].pill,'대상 없음');
   // 검토를 열지 않은 계획에는 연속 손실 칸이 없다. '파일 없음'이라고 하면 안 된다
-  const rules=engineGates({history:flat,plan:readEnginePlan(plan({route:'rules',threeStrike:undefined,candidates:[],stages:[]}),{now})});
+  const rules=currentGate({history:flat,plan:readEnginePlan(plan({route:'rules',threeStrike:undefined,candidates:[],stages:[]}),{now})});
   assert.equal(rules.list[1].headline,'계획에 연속 손실 없음');
 });
 
@@ -210,18 +213,18 @@ test('a loss-streak warning never hides an unverified account guard or an old pl
   const watch={state:'watch',streak:2,scored:5,limit:3},flat=history([100,101,102,103]);
   const fresh=readEnginePlan(plan({threeStrike:watch}),{now});
   // 결과 파일이 없으면 낙폭 차단기를 못 봤다. '지금 닫힌 건 아니에요'라고 하면 안 된다
-  const unseen=engineGates({history:null,plan:fresh}).verdict;
+  const unseen=currentGate({history:null,plan:fresh}).verdict;
   assert.equal(unseen.state,'unknown');assert.match(unseen.detail,/낙폭 차단기/);
   assert.ok(unseen.blocks.some(b=>b.warn),'경고는 목록에 그대로 남는다');
-  const old=engineGates({history:flat,plan:readEnginePlan(plan({threeStrike:watch}),{now:now+40*60000})}).verdict;
+  const old=currentGate({history:flat,plan:readEnginePlan(plan({threeStrike:watch}),{now:now+40*60000})}).verdict;
   assert.equal(old.headline,'새 점검 필요');
-  assert.equal(engineGates({history:flat,plan:fresh}).verdict.headline,'확대 주의');
+  assert.equal(currentGate({history:flat,plan:fresh}).verdict.headline,'확대 주의');
   // 확인 못 한 계좌 장치가 있으면 종목 표도 확대를 초록으로 권하지 않는다
   for(const q of [fresh,readEnginePlan(plan(),{now})]){
-    const row=symbolBoard([],q,{verdict:engineGates({history:null,plan:q}).verdict})[0];
+    const row=symbolBoard([],q,{verdict:currentGate({history:null,plan:q}).verdict})[0];
     assert.equal(row.result.text,'확대 보류');assert.equal(row.next.text,'확인 안 된 계좌 장치를 확인한 뒤 검토');
   }
-  assert.equal(symbolBoard([],fresh,{verdict:engineGates({history:flat,plan:fresh}).verdict})[0].result.text,'확대 검토 가능');
+  assert.equal(symbolBoard([],fresh,{verdict:currentGate({history:flat,plan:fresh}).verdict})[0].result.text,'확대 검토 가능');
 });
 
 test('one conclusion per symbol: proof, account blocks and plan age all override the plan scope',()=>{
@@ -230,7 +233,7 @@ test('one conclusion per symbol: proof, account blocks and plan age all override
     {symbol:'000660',scope:'paper-increase-review',postEvent:'clear',paperChangeProof:'missing-pinned-pair'},
     {symbol:'035420',scope:'reduce-only',postEvent:'clear',paperChangeProof:'pinned-pair'}]}),{now});
   const read=(q,opts)=>Object.fromEntries(symbolBoard([],q,opts).map(r=>[r.symbol,r.result.text]));
-  const verdictOf=(values,audit=null)=>engineGates({history:history(values),plan:p,audit}).verdict;
+  const verdictOf=(values,audit=null)=>currentGate({history:history(values),plan:p,audit}).verdict;
   assert.deepEqual(read(p,{verdict:verdictOf([100,101,102,103])}),{'005930':'확대 검토 가능','000660':'유지','035420':'축소만 검토'});
   assert.equal(read(p,{verdict:verdictOf([100,99,98,97])})['005930'],'확대 보류');
   const held=symbolBoard([],p,{verdict:verdictOf([100,99,98,97])}).find(r=>r.symbol==='005930');
@@ -410,7 +413,7 @@ test('engine page shows route, gates, board and cost-adjusted record on desktop 
 });
 
 test('missing exchange-day evidence is not an open account circuit gate',()=>{
-  const result=engineGates({history:[{t:'2026-12-21T06:30:00.000Z',v:100},{t:'2026-12-24T06:30:00.000Z',v:96}],plan:null});
+  const result=currentGate({history:[{t:'2026-12-21T06:30:00.000Z',v:100},{t:'2026-12-24T06:30:00.000Z',v:96}],plan:null});
   const circuit=result.list[0];
   assert.equal(circuit.state,'unknown');
   assert.equal(circuit.headline,'기록 부족');
@@ -429,4 +432,19 @@ test('engine plan rejects future or reversed check times and impossible calendar
   assert.equal(readEnginePlan(plan({checkedAt:undefined}),{now}).stale,null);
   const invalid=readEnginePlan(plan({candidates:[{symbol:'005930',scope:'reduce-only',postEvent:{date:'20260230',moveBps:450,volumeRatio:2}}]}),{now});
   assert.equal(invalid.candidates[0].postEvent.status,'unknown');
+});
+
+test('stale or incomplete account valuation does not pass a fresh review plan',()=>{
+  const p=readEnginePlan(plan(),{now}),old=historical([100,101,102,103]);
+  const stale=currentGate({history:old,plan:p,initialCapital:100});
+  assert.equal(stale.list[0].state,'unknown');assert.equal(stale.list[0].headline,'최근 평가 미확인');
+  assert.equal(stale.verdict.state,'unknown');assert.match(stale.list[0].detail,/평가.*없어/);
+  const current=currentGate({history:history([100,101,102,103]),plan:p,initialCapital:100});
+  assert.equal(current.list[0].state,'ok');assert.equal(current.verdict.state,'open');
+  const incomplete=history([100,101,102,103]);incomplete.at(-1).t='2026-12-09T06:00:00Z';
+  assert.equal(currentGate({history:incomplete,plan:p}).list[0].state,'unknown');
+  // A known old halt/cooldown is not converted to an open verdict by age.
+  assert.equal(currentGate({history:historical([100,99,98,97]),plan:p}).list[0].state,'pause');
+  const capital=currentGate({history:history([8500000,8500000]),plan:p,initialCapital:10000000});
+  assert.equal(capital.list[0].figure,'−15.0%');assert.equal(capital.list[0].figureNote,'고점 대비');
 });

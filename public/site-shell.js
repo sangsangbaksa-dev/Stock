@@ -41,10 +41,10 @@ export function startShell(doc,win,render,{claim=null,clock=Date.now}={}){
     const now=clock(),{view,source,dropped}=currentView(storage,{now});
     const place=source==='file'?storage.place():null,age=source==='file'?recordAge(view,now):null;
     shownDay=kst(new Date(now).toISOString(),{time:false,now});
-    if(dropped&&!flash)flash='저장해 둔 기록을 읽을 수 없어 지웠어요. '+resultFile+'을 다시 불러와 주세요.';
+    if(dropped&&!flash)flash=storage.warning()?'읽을 수 없는 저장본을 화면에서 숨겼어요.': '저장해 둔 기록을 읽을 수 없어 지웠어요. '+resultFile+'을 다시 불러와 주세요.';
     chip.dataset.source=source;
     chip.textContent=source==='demo'?'예시 데이터':(view.demo?'예시 파일 · ':'내 기록 · ')+kst(view.checkedAt,{now});
-    reset.hidden=source==='demo';
+    reset.hidden=source==='demo'&&!storage.warning();
     if(keep){keep.hidden=source==='demo'||!storage.canKeep;keepInput.checked=place==='device';}
     if(foot)foot.textContent=place&&footText[place]?footText[place]+(foot.dataset.also?' · '+foot.dataset.also:''):footDefault;
     let text,tone='info';
@@ -64,6 +64,7 @@ export function startShell(doc,win,render,{claim=null,clock=Date.now}={}){
       }
       lines.push(placeText[place]);text=lines.join(' ');
     }
+    const storageWarning=storage.warning();if(storageWarning){text=storageWarning+' '+text;tone='error';}
     if(flash){text=flash+' '+text;tone='error';}
     say(text,tone);
     render(view,source,storage);
@@ -81,12 +82,12 @@ export function startShell(doc,win,render,{claim=null,clock=Date.now}={}){
     if(claim){const taken=claim(raw,storage);if(taken){if(typeof taken==='string')say(taken,'error');return;}}
     const hint=wrongFileHint(raw);if(hint)return say(hint,'error');
     try{readSiteFile(raw,{now:clock()});}catch(error){return say(korean(error?.message)||'한국장 결과 파일의 형식과 점검 시각을 확인해 주세요.','error');}
-    const before=storage.place();save(storage,raw);
-    show(before==='device'&&storage.place()!=='device'?'이 기기에 보관할 자리가 모자라 계속 보관을 껐어요.':'');
+    const before=storage.place(),saved=save(storage,raw);
+    show(!saved?'새 파일을 화면에 보존하지 못했어요. 다시 불러와 주세요.':before==='device'&&storage.place()!=='device'?'이 기기에 보관할 자리가 모자라 계속 보관을 껐어요.':'');
   }
   // 고르자마자 비워야 같은 파일을 다시 골라도 change가 온다.
   input.addEventListener('change',()=>{const file=input.files?.[0];input.value='';return take(file);});
-  reset.addEventListener('click',()=>{turn++;forget(storage);show();});
+  reset.addEventListener('click',()=>{turn++;const done=forget(storage);show(done?'':'보관 기록을 모두 지우지 못했어요. 브라우저 설정을 확인해 주세요.');});
   keepInput?.addEventListener('change',()=>{
     const on=keepInput.checked,done=storage.keep(on);
     show(done?'':on?'브라우저가 막아서 이 기기에 보관하지 못했어요.':'이 기기에서 지우지 못했어요. 브라우저 설정에서 사이트 데이터를 지워 주세요.');

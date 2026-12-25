@@ -95,9 +95,10 @@ export function readSiteFile(raw,{now=Date.now()}={}){
   return portfolioView(parsed.state,body,{now,demo:raw?.demo===true||body?.demo===true});
 }
 
-export function priceSeries(frames,symbol,calendar){
+export function priceSeries(frames,symbol,calendar,{markAt=null,fillAt=null}={}){
   if(!Array.isArray(frames))return [];
-  const out=[];
+  const segments=[{from:-Infinity,to:Infinity,points:[]}];
+  let segment=segments[0];
   for(const f of frames){
     const t=krxPaperTime(f?.at);
     if(!Number.isFinite(t))continue;
@@ -108,11 +109,18 @@ export function priceSeries(frames,symbol,calendar){
     const q=f.quotes?.[symbol]??(f.quotes===undefined?{close:f.close?.[symbol],halted:f.halted?.[symbol],corporateAction:f.corporateAction?.[symbol]}:null);
     // No independently adjusted prices: the replay halts on a held corporate action.
     // Do not join the pre-action and post-action price bases.
-    if(q?.corporateAction===true)break;
+    if(q?.corporateAction===true){
+      segment.to=t;segment={from:t+barMs,to:Infinity,points:[]};segments.push(segment);continue;
+    }
     if(q?.halted!==false||q?.corporateAction!==false||!krxPaperPrice(q?.close))continue;
-    out.push({t:new Date(t+barMs).toISOString(),v:q.close});
+    segment.points.push({t:new Date(t+barMs).toISOString(),v:q.close});
   }
-  return out;
+  // The holding chart must use the independently marked price basis, not
+  // necessarily the first segment in the file (action may predate ownership).
+  const mark=Date.parse(markAt),fill=Date.parse(fillAt);
+  if(Number.isFinite(mark))return segments.find(s=>s.points.some(p=>Date.parse(p.t)===mark))?.points??[];
+  if(Number.isFinite(fill))return segments.find(s=>fill>=s.from&&fill<s.to)?.points??[];
+  return segments.at(-1)?.points??[];
 }
 
 // 체결 기록으로 종목별 평단(수수료·슬리피지 포함)과 실현 손익을 다시 계산한다.
@@ -168,11 +176,11 @@ export function portfolioView(state,body,{now=Date.now(),demo=false}={}){
     return {symbol,name:names.get(symbol)?.name||symbol,sector:names.get(symbol)?.sector||'',sectorCode:names.get(symbol)?.sectorCode??null,sectorSource:names.get(symbol)?.sectorSource??null,units:p.units,mark:p.mark,markAt:p.at,
       value,weight:!paper.valuationGap&&value!==null&&equity>0?value/equity:null,avgCost:avg,basis:avg===null?null:b.basis,
       unrealized,unrealizedPct:unrealized!==null&&b.basis>0?unrealized/b.basis:null,realized:b.realized,
-      fee:b.fee,tax:b.tax,slippage:b.slippage,fills:b.fills,series:priceSeries(frames,symbol,calendar)};
+      fee:b.fee,tax:b.tax,slippage:b.slippage,fills:b.fills,series:priceSeries(frames,symbol,calendar,{markAt:p.at})};
   }).sort((a,b)=>(b.value??-1)-(a.value??-1));
   const held=new Set(holdings.map(h=>h.symbol));
   const closed=[...basis.values()].filter(b=>!held.has(b.symbol)).map(b=>({symbol:b.symbol,name:names.get(b.symbol)?.name||b.symbol,
-    sector:names.get(b.symbol)?.sector||'',realized:b.realized,fee:b.fee,tax:b.tax,slippage:b.slippage,fills:b.fills,series:priceSeries(frames,b.symbol,calendar)}));
+    sector:names.get(b.symbol)?.sector||'',realized:b.realized,fee:b.fee,tax:b.tax,slippage:b.slippage,fills:b.fills,series:priceSeries(frames,b.symbol,calendar,{fillAt:b.fills.at(-1)?.at})}));
   const fills=ai?.fills||[];
   // 모의 계좌가 없는 파일은 비용도 0원이 아니라 빈칸이다.
   const sum=k=>!ai?null:fills.reduce((n,f)=>n+(Number.isFinite(f[k])?f[k]:0),0);
@@ -205,41 +213,70 @@ export function loadSaved(storage){
 }
 export function save(storage,raw){
   if(!storage)return false;
-  try{storage.setItem(storageKey,JSON.stringify(raw));return true;}catch{return false;}
+  try{const text=JSON.stringify(raw);storage.setItem(storageKey,text);return storage.getItem(storageKey)===text;}catch{return false;}
 }
-export function forget(storage){try{storage?.removeItem(storageKey);}catch{}}
+export function forget(storage){try{return !!storage&&storage.removeItem(storageKey)!==false&&storage.getItem(storageKey)===null;}catch{return false;}}
 
 // 결과 기록을 한 곳에만 둔다: 이 탭(tab), 사용자가 켠 이 기기(device), 둘 다 막히면 이 화면(memory).
 // 저장소와 같은 모양(getItem·setItem·removeItem)이라 화면 코드는 그대로 쓴다. 다른 키(계획·감사)는 늘 탭에만 둔다.
 export function recordStore(tab,device=null){
-  let memory=null;
-  const read=s=>{try{return s?.getItem(storageKey)??null;}catch{return null;}};
-  const drop=s=>{try{s?.removeItem(storageKey);}catch{}};
-  // 새 기록을 못 넣으면 옛 기록도 지운다. 남겨 두면 다음에 열 때 옛 숫자가 새 기록처럼 보인다.
-  const put=(s,text)=>{if(!s)return false;try{s.setItem(storageKey,text);return true;}catch{drop(s);return false;}};
-  const place=()=>memory!==null?'memory':read(device)!==null?'device':read(tab)!==null?'tab':null;
-  const inTab=text=>{if(put(tab,text))memory=null;else memory=text;};
+  const scopeKey=storageKey+':local-override';
+  let memory=null,failedCleanup=false,scopePersisted=true;
+  const read=(s,key=storageKey)=>{try{return s?.getItem(key)??null;}catch{return null;}};
+  const drop=(s,key=storageKey)=>{if(!s)return true;try{s.removeItem(key);return s.getItem(key)===null;}catch{return false;}};
+  const put=(s,text,key=storageKey)=>{if(!s)return false;try{s.setItem(key,text);return s.getItem(key)===text;}catch{return false;}};
+  let mode=read(tab,scopeKey);if(!['tab','hidden'].includes(mode))mode=null;
+  // Failed replacement/deletion must never make the older device copy
+  // silently outrank the new local record. Remember the exception in this tab
+  // only so navigation/new store instances cannot resurrect that old file.
+  const select=value=>{mode=value;scopePersisted=value?put(tab,value,scopeKey):drop(tab,scopeKey);};
+  const place=()=>memory!==null?'memory':mode==='hidden'?null:mode==='tab'?(read(tab)!==null?'tab':null):read(device)!==null?'device':read(tab)!==null?'tab':null;
+  const inTab=(text,hideDevice=false)=>{
+    if(put(tab,text)){memory=null;select(hideDevice?'tab':null);}
+    else{const removed=drop(tab);failedCleanup||=!removed;memory=text;select(hideDevice||!removed?'hidden':null);}
+  };
   const store={
     place,
     canKeep:!!device,
-    getItem:key=>key===storageKey?memory??read(device)??read(tab):tab?tab.getItem(key):null,
+    warning(){
+      if(mode||failedCleanup||!scopePersisted)return '이전 보관 기록을 완전히 지우거나 보관 위치를 확인하지 못했을 수 있어요. 이 화면에서는 옛 기록을 숨겼습니다. 브라우저 설정에서 사이트 데이터를 확인하고 지워 주세요.'+(!scopePersisted?' 새로고침하면 이전 파일이 다시 나타날 수 있습니다.':'');
+      return '';
+    },
+    getItem:key=>key===storageKey?memory??(mode==='hidden'?null:mode==='tab'?read(tab):read(device)??read(tab)):tab?tab.getItem(key):null,
     setItem(key,value){
       if(key!==storageKey){if(!tab)throw Error('탭 보관소를 쓸 수 없어요.');tab.setItem(key,value);return;}
-      const text=String(value);
-      if(place()==='device'&&put(device,text)){drop(tab);return;}
-      inTab(text);
+      const text=String(value),wasDevice=place()==='device';failedCleanup=false;
+      if(wasDevice&&put(device,text)){memory=null;failedCleanup=!drop(tab);select(null);return;}
+      // Only remove a device copy we were actively replacing. Another tab's
+      // record appeared while our own memory/tab copy was active: hide it
+      // here instead of deleting another tab's retained result.
+      const removed=wasDevice?drop(device):read(device)===null;
+      failedCleanup||=!removed;
+      inTab(text,!removed||mode!==null&&read(device)!==null);
     },
     removeItem(key){
       if(key!==storageKey){tab?.removeItem(key);return;}
-      memory=null;drop(device);drop(tab);
+      memory=null;const removedDevice=drop(device),removedTab=drop(tab);
+      failedCleanup=!removedDevice||!removedTab;select(failedCleanup?'hidden':null);
+      return !failedCleanup;
     },
-    // 지금 보이는 한 벌만 버린다(깨진 저장값). 뒤에 멀쩡한 탭 기록이 있으면 그것이 다시 보인다.
-    discard(){const at=place();if(at==='memory')memory=null;else drop(at==='device'?device:tab);},
-    // 켜면 이 기기로 옮기고, 끄면 기기에서 바로 지우고 이 탭에만 남긴다. 되면 true.
+    // Discard a damaged selected copy without accepting an inaccessible old
+    // one; a valid tab copy is still usable if the damaged device won't clear.
+    discard(){
+      const at=place();
+      if(at==='memory'){memory=null;select(mode?'hidden':null);return;}
+      const removed=drop(at==='device'?device:tab);failedCleanup||=!removed;
+      if(!removed)select(at==='device'&&read(tab)!==null?'tab':'hidden');
+      else if(mode==='tab'&&at==='tab')select('hidden');
+    },
     keep(on){
       const text=store.getItem(storageKey);if(text===null)return false;
-      if(on){if(!put(device,text))return false;memory=null;drop(tab);return true;}
-      drop(device);inTab(text);return read(device)===null;
+      if(on){
+        if(!put(device,text)){if(read(device)!==null){failedCleanup=true;if(place()!=='memory')select('tab');else select('hidden');}return false;}
+        memory=null;failedCleanup=!drop(tab);select(null);return true;
+      }
+      const removed=drop(device);failedCleanup=!removed;
+      inTab(text,!removed);return removed;
     },
   };
   return store;

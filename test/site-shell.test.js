@@ -314,3 +314,33 @@ test('dashboard file importer accepts the same BOM JSON as the Desktop and opera
   assert.equal(nameIn(p.last().view),'UTF16 fixture');
   assert.equal(p.last().source,'file');
 });
+
+test('readable but unwritable device copy cannot hide a newly imported tab file or resurrect after reset',async()=>{
+  const tab=area(),device=area();device.setItem(storageKey,JSON.stringify(record('기기 예전')));
+  device.full=true;device.removeItem=()=>{throw Error('blocked deletion');};
+  const p=page({tab,device});
+  assert.equal(nameIn(p.last().view),'기기 예전');
+  await p.load(record('새 파일'));
+  assert.equal(nameIn(p.last().view),'새 파일');assert.equal(p.shell.storage.place(),'tab');
+  assert.match(p.note(),/이전 보관 기록.*브라우저 설정/);
+  assert.equal(nameIn(currentView(recordStore(tab,device),{now}).view),'새 파일','same-tab navigation must not restore old device file');
+  assert.equal(JSON.parse(device.getItem(storageKey)).rows[0].name,'기기 예전','blocked deletion is not falsely claimed');
+  p.ui['site-reset'].events.click();assert.equal(p.last().source,'demo');assert.match(p.note(),/지우지 못/);
+  assert.equal(currentView(recordStore(tab,device),{now}).source,'demo','reset hides the old device file for this tab');
+});
+test('memory recovery and another tab retaining a file does not replace the newer local import',()=>{
+  const tab=area({full:true}),device=area(),local=recordStore(tab,device);
+  local.setItem(storageKey,'memory-first');assert.equal(local.place(),'memory');
+  device.setItem(storageKey,'other-tab');
+  tab.full=false;local.setItem(storageKey,'new-file');
+  assert.equal(local.place(),'tab');assert.equal(local.getItem(storageKey),'new-file');
+  assert.equal(recordStore(tab,device).getItem(storageKey),'new-file');
+  assert.equal(device.getItem(storageKey),'other-tab','do not remove another tab record');
+  assert.match(local.warning(),/이전 보관 기록/);
+});
+test('a damaged undeletable device copy permits a valid tab record without claiming deletion',()=>{
+  const tab=area(),device=area();device.setItem(storageKey,'{broken');device.removeItem=()=>{throw Error('blocked deletion');};
+  tab.setItem(storageKey,JSON.stringify(record('정상 탭')));
+  const p=page({tab,device});assert.equal(nameIn(p.last().view),'정상 탭');assert.match(p.note(),/숨겼/);
+  assert.equal(nameIn(currentView(recordStore(tab,device),{now}).view),'정상 탭');
+});

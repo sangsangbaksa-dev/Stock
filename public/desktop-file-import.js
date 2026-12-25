@@ -25,8 +25,8 @@ export function forgetSharedFile(getSession) {
   try {
     const session=getSession();
     if(!session?.getItem(sharedFileKey)) return false;
-    session.removeItem(sharedFileKey);
-    return true;
+    const removed=session.removeItem(sharedFileKey);
+    return removed!==false&&session.getItem(sharedFileKey)===null;
   } catch {return false;}
 }
 

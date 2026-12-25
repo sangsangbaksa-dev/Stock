@@ -3,11 +3,11 @@
 //  - 결과 파일(market-desk-result.json): 대시보드·상세항목과 같은 검증기를 거친다.
 //  - 검토 계획(npm run kr:agent-review 출력): 경로·후보 범위·급변 차단·3연속 손실 상태·단계.
 // 파일이 없으면 '예시'라고 밝힌 데이터만 쓰고, 확인하지 못한 항목은 통과로 표시하지 않는다.
-import {currentView,demoInput,kst,loadSaved,pct,plain,signedWon,tone,won} from './site-data.js';
+import {currentView,demoInput,kst,loadSaved,pct,plain,signedWon,tone,won,lastKrxSession} from './site-data.js';
 import {parseFlowImport} from './flow-observation.js';
 import {startShell,el} from './site-shell.js';
 import {circuitRules,krxCircuit} from './krx-circuit.js';
-import {koDay,krxPostEventLabel,krxPostEventRelease,krxSessionAfter} from './krx-event-guard.js';
+import {koDay,krxPostEventLabel,krxPostEventRelease} from './krx-event-guard.js';
 import {isKrxSession} from './krx-sessions.js';
 import {krxReviewRoles} from './krx-review-roles.js';
 import {krxSymbol} from './krx-result.js';
@@ -121,19 +121,24 @@ const kstDay=ms=>new Date(ms+9*3600000).toISOString().slice(0,10);
 const kstYear=t=>{const n=typeof t==='number'?t:Date.parse(t);return Number.isFinite(n)?new Date(n+9*3600000).getUTCFullYear():null;};
 
 // history가 null이면 결과 파일 자체가 없는 것, 빈 배열이면 파일은 있는데 평가 기록이 없는 것이다.
-export function engineGates({history,plan,audit=null,names=new Map(),now=Date.now()}){
+export function engineGates({history,plan,audit=null,names=new Map(),now=Date.now(),initialCapital=null}){
   const year=kstYear(plan?.checkedAt??plan?.preparedAt);
   const nameOf=symbol=>names.get(symbol)||(plan?.candidates||[]).find(c=>c.symbol===symbol)?.name||symbol;
   const points=(history||[]).map(p=>({t:p.t,value:p.v}));
-  const c=krxCircuit(points);
-  const evalDay=c?kstDay(Date.parse(c.at)):null,missed=c?krxSessionAfter(evalDay,1):null;
-  const asOf=c?koDay(evalDay,year)+' 평가 기준이에요. '+(missed&&missed<kstDay(now)?'그 뒤 거래일 평가가 없어 지금과 다를 수 있어요. ':''):'';
+  const c=krxCircuit(points,undefined,{initialCapital});
+  const evalAt=c?Date.parse(c.at):null,evalDay=c?kstDay(evalAt):null,last=lastKrxSession(now);
+  // Prior observations remain visible, but cannot pass today's account gate
+  // once a completed exchange session (including its closing mark) is missing.
+  const missingCurrent=!!c&&(evalAt>now||evalDay<last||(evalDay===last&&evalAt<Date.parse(last+'T15:30:00+09:00')));
+  const staleNormal=missingCurrent&&c.state==='normal';
+  const asOf=c?koDay(evalDay,year)+' 평가 기준이에요. '+(missingCurrent?'그 뒤 거래일 평가 또는 마지막 마감 평가가 없어 지금과 다를 수 있어요. ':''):'';
+
   const back=!c?.release?null:c.release.atLeast?`다음 거래일 평가액이 ${won(Math.ceil(c.release.atLeast))} 이상이면 풀려요.`
     :`다음 거래일 평가액이 ${won(Math.ceil(c.release.above))}보다 높으면 풀려요.`;
   const circuit={key:'circuit',title:'낙폭 차단기',scope:'account',
     rule:'하루 −3% · 3거래일 연속 하락이면 쉬어 가기 · 고점 대비 낙폭은 표시만(검산상 멈추면 손해)',
-    ...(c?{state:c.state==='halt'?'stop':c.state==='cooldown'?'pause':c.state==='unknown'?'unknown':'ok',headline:c.headline,
-      figure:drawText(c.drawdownPct),figureNote:'고점 대비',detail:asOf+c.detail,release:back,
+    ...(c?{state:c.state==='halt'?'stop':c.state==='cooldown'?'pause':c.state==='unknown'||staleNormal?'unknown':'ok',headline:staleNormal?'최근 평가 미확인':c.headline,
+      figure:drawText(c.drawdownPct),figureNote:c.peakBasis==='recorded-marks'?'기록 내 고점 대비':'고점 대비',detail:asOf+(staleNormal?'최근 계좌 위험을 확인하지 못했습니다. 새 평가 기록이 필요해요.':c.detail),release:back,
       blocks:['normal','unknown'].includes(c.state)?[]:[{who:'계좌 전체',what:c.headline+(c.state==='cooldown'?` (${[c.lastDayPct<=-circuitRules.dayLossPct?'하루 '+drawText(c.lastDayPct):'',c.streak>=circuitRules.losingStreak?c.streak+'거래일 연속 하락':''].filter(Boolean).join(' · ')})`:''),release:back}]}
       :{state:'unknown',headline:history?'평가 기록 부족':'결과 파일 없음',figure:'—',figureNote:'고점 대비',release:null,blocks:[],
         detail:history?'공통 평가 시점이 두 번 이상 있어야 계산돼요.':'평가 기록이 든 결과 파일을 불러오면 계산해요.'})};
@@ -373,7 +378,7 @@ export function startEngine(doc=document,win=window){
     }
     const warn=$('up-warn');warn.textContent=warns.join(' ');warn.hidden=!warns.length;
 
-    const {list,verdict}=engineGates({history:partial?null:view.history,plan,audit,names});
+    const {list,verdict}=engineGates({history:partial?null:view.history,plan,audit,names,initialCapital:view.capital});
     $('up-verdict').dataset.state=verdict.state;
     set('up-verdict-head',verdict.headline);set('up-verdict-detail',verdict.detail);
     const parts=[['계좌 차단',verdict.blocks.filter(b=>b.scope==='account'&&!b.warn).length,'건'],

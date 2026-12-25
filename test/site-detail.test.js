@@ -289,3 +289,18 @@ test('halted, corporate-action and out-of-session raw prices never become a veri
     }
   }
 });
+
+test('a corporate action before acquisition keeps later verified chart prices without bridging bases',t=>{
+  const A='900001',B='900002',at=i=>new Date(Date.parse('2026-12-24T00:00:00Z')+i*1800000).toISOString();
+  const q=(price,corporateAction=false)=>({open:price,close:price,openVolume:100000,halted:false,corporateAction});
+  const raw={version:1,market:'KRX',state:'complete',checkedAt:at(3),
+    rows:[A,B].map(s=>({symbol:s,name:s,route:'skip',currentBps:s===A?800:0,quoteAt:at(3),reason:'합성',invalidate:'기록'})),
+    comparison:{symbols:[A,B],initialWeights:{[A]:800},initialKrw:10000000,feeBps:0,slippageBps:0,sellTaxBps:{[A]:0,[B]:0},participationBps:100,frames:[
+      {at:at(0),quotes:{[A]:q(10000),[B]:q(10000,true)},ai:{[A]:0,[B]:800},decidedAt:'2026-12-24T00:31:00.000Z'},
+      {at:at(1),quotes:{[A]:q(10000),[B]:q(5000)}},
+      {at:at(2),quotes:{[A]:q(10000),[B]:q(5000)}}]}};
+  const view=readSiteFile(raw,{now}),b=view.holdings.find(h=>h.symbol===B);
+  assert.equal(view.valued,true);assert.equal(view.valuationGap,false);assert.equal(b.mark,5000);
+  assert.ok(b.fills.some(f=>f.side==='buy'));assert.deepEqual(b.series,[{t:at(2),v:5000},{t:at(3),v:5000}]);
+  const p=openDetail(t,raw,'?code='+B);assert.match(p.text('d-name'),new RegExp(B));
+});
