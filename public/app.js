@@ -48,7 +48,7 @@ function render() {
   shownKey=viewKey();
   const capital=state.comparison?.initialCapital ?? null;
   get('capital-label').textContent=(capital?'가상 원금 '+money.format(capital):'가상 원금 미입력')+' · KRW';
-  get('cost-label').textContent='모의 비교 · 입력한 수수료·매도세·슬리피지 기준';
+  get('cost-label').textContent='모의 비교 · 입력한 수수료·매도세·슬리피지 기준'+(state.comparison?.calendarBasis==='weekday-approximation'?' · 거래일 일부 평일 가정':'');
   const stored = state.snapshot;
   const current = Array.isArray(stored?.publication?.routing);
   const snapshot = current ? stored : null;

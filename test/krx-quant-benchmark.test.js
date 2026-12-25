@@ -62,3 +62,16 @@ test('research universe supports the same six-character Korean code throughout b
   assert.ok(portfolioBenchmarkSummary(result));
   assert.throws(()=>runKrxQuantBenchmark(input,{...opts,symbols:opts.symbols.map(x=>x===old?'ABCDEF':x)}),/종목코드/);
 });
+
+test('covariance training and frozen holdout must observe the symbol in that session roster',()=>{
+  const base=runKrxQuantBenchmark(fixture(),opts),symbol=base.exact.basket[0];
+  const training=fixture();delete training.sessions[0].universe[symbol];
+  assert.throws(()=>runKrxQuantBenchmark(training,opts),/종목 목록.*시세/);
+  const holdout=fixture();delete holdout.sessions.at(-1).universe[symbol];
+  const missing=runKrxQuantBenchmark(holdout,opts);
+  assert.equal(missing.comparable,false);assert.equal(missing.exact.holdout,null);
+  assert.equal(missing.exact.missingDate,holdout.sessions.at(-1).date);assert.deepEqual(missing.exact.basket,base.exact.basket);
+  // A present but excluded symbol is still an observed price for a frozen holding.
+  const excluded=fixture();excluded.sessions.at(-1).universe[symbol].state='excluded';
+  assert.equal(runKrxQuantBenchmark(excluded,opts).comparable,true);
+});

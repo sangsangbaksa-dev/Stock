@@ -1,6 +1,6 @@
 import {isUsEquity} from './us-equities.js';
 import {krxPaperTime,krxPaperPrice,krxPaperRate,krxPaperObject,krxOrderWindow,krxReplaySession,krxCanTry,
-  krxPaperCanMark,rebalanceKrxPaper,reconcileKrxPaper} from './krx-paper-execution.js';
+  krxPaperCanMark,rebalanceKrxPaper,reconcileKrxPaper,krxCalendarBasis} from './krx-paper-execution.js';
 import {krxSubintervalTracker} from './krx-subinterval-drawdown.js';
 
 export const comparisonCapital = 10000;
@@ -171,7 +171,7 @@ function runKoreanComparison(input,expectedSymbols) {
       drawdown:equity===null?null:b.drawdown,intrabarDrawdown:equity===null?null:drawdowns?.[name]??null,cost:b.cost,history:b.history,fills:b.fills,notional:b.notional,
       valuationCurrent:asOf===new Date(cutoff).toISOString(),reconciled:reconcileKrxPaper(b,capital)}];
   }));
-  return {market:'KRX',initialCapital:capital,startedAt:new Date(records[0].open).toISOString(),asOf,
+  return {market:'KRX',calendarBasis:krxCalendarBasis(records.map(r=>r.open),calendar),initialCapital:capital,startedAt:new Date(records[0].open).toISOString(),asOf,
     replayThrough:new Date(cutoff).toISOString(),symbolCount:symbols.length,initialStatus,observations:books.ai.history.length,pairedRounds,appliedRounds,appliedDecisions,supersededRounds,
     pendingRounds:plans.length-next+(pending?1:0),expiredRounds,unverifiedRounds,partialRounds,unmarkedFrames,
     liquidityConfigured:participationBps>0,halted,peerUnavailable,intrabar,strategies};

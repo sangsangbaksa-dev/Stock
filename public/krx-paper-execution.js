@@ -1,4 +1,5 @@
 // Shared browser/CLI paper execution. No price or liquidity is inferred from other candles.
+import {isKrxSession,krxOpenAt,krxKnown} from './krx-sessions.js';
 const minute=60000, offset=9*60*minute, clock=/^(?:[01]\d|2[0-3]):[0-5]\d$/;
 const evidenceTime=/^(\d{4}-\d{2}-\d{2})T(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d{1,3})?)?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)$/;
 export function krxPaperTime(value) {
@@ -11,6 +12,7 @@ export function krxPaperTime(value) {
   return Date.parse(value);
 }
 export const krxPaperDay=stamp=>new Date(stamp+offset).toISOString().slice(0,10);
+export const krxCalendarBasis=(stamps,calendar)=>calendar!==undefined?'explicit-input':stamps.every(stamp=>{const day=krxPaperDay(stamp);return day>=krxKnown.from&&day<=krxKnown.to;})?'known-table':'weekday-approximation';
 export const krxPaperFillPriceBasis=Object.freeze({price:"slippage-adjusted-cost-equivalent",referencePrice:"input-opening-print",actualExecution:false});
 export const krxPaperPrice=n=>Number.isSafeInteger(n)&&n>0&&n<=100000000;
 export const krxPaperRate=n=>Number.isSafeInteger(n)&&n>=0&&n<=1000;
@@ -24,9 +26,10 @@ export function krxReplaySession(at,sessions) {
     if(!krxPaperObject(sessions)||!Object.hasOwn(sessions,date)||sessions[date]===null) return null;
     entry=sessions[date];
   } else {
-    const weekday=new Date(date+'T00:00:00Z').getUTCDay();
-    if(weekday===0||weekday===6) return null;
-    entry={open:'09:00',close:'15:30'};
+    // Use the known exchange calendar when no explicit replay calendar was supplied.
+    // Years outside its coverage retain the documented weekday approximation.
+    if(!isKrxSession(date))return null;
+    entry={open:krxOpenAt(date),close:'15:30'};
   }
   if(!krxPaperObject(entry)||typeof entry.open!=='string'||typeof entry.close!=='string'||
      !clock.test(entry.open)||!clock.test(entry.close)) return null;
