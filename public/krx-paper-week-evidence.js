@@ -21,7 +21,7 @@ const reasons=new Map([
 export const krxPaperDayReasonLabel=code=>reasons.get(code)?.[1]??null;
 
 const stamp=/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
-const date=/^\d{4}-\d{2}-\d{2}$/;
+const date=/^20\d{2}-\d{2}-\d{2}$/;
 const exact=(value,fields)=>value&&typeof value==='object'&&!Array.isArray(value)&&
   Object.keys(value).length===fields.length&&fields.every(key=>Object.hasOwn(value,key));
 const invalid=()=>Error('모의 5거래일 상태 JSON 형식이 아닙니다.');
@@ -45,6 +45,7 @@ export function parseKrxPaperWeekEvidence(value,{now=Date.now()}={}){
     if(actual.toISOString().slice(0,10)!==day||[0,6].includes(actual.getUTCDay()))throw invalid();
     return day;
   });
+  if(Date.parse(expectedDays[4])-Date.parse(expectedDays[0])>=21*86400000)throw invalid();
   const days=value.days.map((record,index)=>{
     if(!exact(record,detailed?['day','state','reasonCode']:['day','state'])||
       record.day!==expectedDays[index]||!dayStates.has(record.state)||

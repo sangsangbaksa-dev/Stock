@@ -146,13 +146,13 @@ test('a full or blocked store never leaves an older record behind',()=>{
   device.full=true;store.setItem(storageKey,'new');
   assert.equal(store.place(),'tab');assert.equal(device.m.size,0,'기기에 옛 기록이 남지 않는다');
   tab.full=true;store.setItem(storageKey,'newer');
-  assert.equal(store.place(),'memory');assert.equal(tab.m.size,0);assert.equal(store.getItem(storageKey),'newer');
+  assert.equal(store.place(),'memory');assert.equal(tab.getItem(storageKey),null);assert.equal(store.getItem(storageKey),'newer');
   device.full=true;assert.equal(store.keep(true),false);assert.equal(store.place(),'memory');
   const blocked=recordStore(null,null);blocked.setItem(storageKey,'x');
   assert.equal(blocked.place(),'memory');
 });
 
-test('a damaged device copy is dropped with a notice, and a good tab copy behind it is still used',()=>{
+test('a selected damaged device copy is dropped, but an existing private tab never touches an unselected device copy',()=>{
   const tab=area(),device=area();
   device.setItem(storageKey,'{broken');
   const p=page({tab,device});
@@ -161,7 +161,8 @@ test('a damaged device copy is dropped with a notice, and a good tab copy behind
   device.setItem(storageKey,JSON.stringify({version:1,market:'US'}));
   tab.setItem(storageKey,JSON.stringify(record('탭 기록')));
   const got=currentView(recordStore(tab,device),{now});
-  assert.equal(got.source,'file');assert.equal(got.dropped,true);assert.equal(nameIn(got.view),'탭 기록');
+  assert.equal(got.source,'file');assert.equal(got.dropped,false);assert.equal(nameIn(got.view),'탭 기록');
+  assert.deepEqual(JSON.parse(device.getItem(storageKey)),{version:1,market:'US'});
 });
 
 test('the notice and footer always name where the record really is',async()=>{
@@ -343,4 +344,57 @@ test('a damaged undeletable device copy permits a valid tab record without claim
   tab.setItem(storageKey,JSON.stringify(record('정상 탭')));
   const p=page({tab,device});assert.equal(nameIn(p.last().view),'정상 탭');assert.match(p.note(),/숨겼/);
   assert.equal(nameIn(currentView(recordStore(tab,device),{now}).view),'정상 탭');
+});
+
+test('private tab records remain private when another tab opts in to shared device storage',()=>{
+ const ta=area(),tb=area(),device=area(),A=recordStore(ta,device),B=recordStore(tb,device);
+ A.setItem(storageKey,'A-private');B.setItem(storageKey,'B-private');assert.equal(A.place(),'tab');assert.equal(B.place(),'tab');
+ assert.equal(B.keep(true),true);assert.equal(B.place(),'device');
+ assert.equal(A.place(),'tab');assert.equal(A.getItem(storageKey),'A-private');
+ assert.equal(recordStore(ta,device).getItem(storageKey),'A-private');assert.equal(recordStore(area(),device).getItem(storageKey),'B-private');
+ A.setItem(storageKey,'A-new-private');assert.equal(A.place(),'tab');assert.equal(device.getItem(storageKey),'B-private');assert.equal(B.getItem(storageKey),'B-private');
+ assert.equal(A.keep(false),true);assert.equal(B.getItem(storageKey),'B-private');
+ assert.equal(A.removeItem(storageKey),true);assert.equal(A.getItem(storageKey),null);
+ assert.equal(recordStore(ta,device).getItem(storageKey),null);assert.equal(B.getItem(storageKey),'B-private');
+ // Existing pre-marker tab records are private as well.
+ const legacy=area();legacy.setItem(storageKey,'legacy-private');assert.equal(recordStore(legacy,device).getItem(storageKey),'legacy-private');
+});
+test('dashboard tabs display their own files and do not convert them to device storage on another tab retention',async()=>{
+ const device=area(),a=page({device}),b=page({device});
+ await a.load(record('가상 A 탭'));await b.load(record('가상 B 탭'));
+ b.keep(true);a.win.events.storage({key:storageKey});
+ assert.equal(nameIn(a.last().view),'가상 A 탭');assert.equal(a.ui['site-keep-input'].checked,false);
+ await a.load(record('가상 A 교체'));assert.equal(nameIn(a.last().view),'가상 A 교체');
+ b.win.events.storage({key:storageKey});assert.equal(nameIn(b.last().view),'가상 B 탭');
+ a.ui['site-reset'].events.click();assert.equal(a.last().source,'demo');assert.equal(nameIn(b.last().view),'가상 B 탭');
+ assert.equal(JSON.parse(device.getItem(storageKey)).rows[0].name,'가상 B 탭');
+});
+
+const scopeDriver=process.env.MARKET_DESK_PLAYWRIGHT_MODULE;
+test('real Chromium separate tabs preserve tab ownership during successful shared device changes',{skip:!scopeDriver,timeout:60000},async t=>{
+ const {chromium}=await import(scopeDriver),browser=await chromium.launch({...process.env.MARKET_DESK_CHROMIUM&&{executablePath:process.env.MARKET_DESK_CHROMIUM}});
+ t.after(()=>browser.close());const ctx=await browser.newContext(),a=await ctx.newPage(),b=await ctx.newPage(),errors=[];
+ for(const p of [a,b])p.on('pageerror',e=>errors.push(e.message));
+ await ctx.route('**/*',async r=>{
+   const u=new URL(r.request().url());if(u.origin!=='https://desk.test')return r.abort();
+   if(u.pathname==='/')return r.fulfill({contentType:'text/html',body:'<!doctype html><title>Storage fixture</title>'});
+   if(!/^[\/a-z0-9-]+\.js$/.test(u.pathname))return r.fulfill({status:404,body:''});
+   const body=await readFile(new URL('../public'+u.pathname,import.meta.url)).catch(()=>null);
+   return body?r.fulfill({contentType:'text/javascript',body}):r.fulfill({status:404,body:''});
+ });
+ const open=async p=>{await p.goto('https://desk.test/');await p.evaluate(async()=>{
+   const mod=await import('/site-data.js');window.key=mod.storageKey;window.recordStore=()=>mod.recordStore(sessionStorage,localStorage);window.localRecord=window.recordStore();
+   window.lastShared=null;window.addEventListener('storage',e=>{if(e.key===window.key)window.lastShared=e.newValue;});
+ });};
+ await open(a);await open(b);
+ await a.evaluate(()=>localRecord.setItem(key,'A private'));
+ await b.evaluate(()=>{localRecord.setItem(key,'B private');localRecord.keep(true);});
+ await a.waitForFunction(()=>window.lastShared==='B private');
+ assert.deepEqual(await a.evaluate(()=>[localRecord.place(),localRecord.getItem(key)]),['tab','A private']);
+ await open(a);assert.deepEqual(await a.evaluate(()=>[localRecord.place(),localRecord.getItem(key)]),['tab','A private']);
+ await a.evaluate(()=>localRecord.setItem(key,'A newer'));
+ assert.deepEqual(await b.evaluate(()=>[localRecord.place(),localRecord.getItem(key)]),['device','B private']);
+ await a.evaluate(()=>localRecord.removeItem(key));assert.equal(await a.evaluate(()=>localRecord.getItem(key)),null);
+ await open(a);assert.equal(await a.evaluate(()=>localRecord.getItem(key)),null);
+ assert.equal(await b.evaluate(()=>localRecord.getItem(key)),'B private');assert.deepEqual(errors,[]);await ctx.close();
 });

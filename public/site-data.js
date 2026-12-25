@@ -225,56 +225,68 @@ export function recordStore(tab,device=null){
   const read=(s,key=storageKey)=>{try{return s?.getItem(key)??null;}catch{return null;}};
   const drop=(s,key=storageKey)=>{if(!s)return true;try{s.removeItem(key);return s.getItem(key)===null;}catch{return false;}};
   const put=(s,text,key=storageKey)=>{if(!s)return false;try{s.setItem(key,text);return s.getItem(key)===text;}catch{return false;}};
-  let mode=read(tab,scopeKey);if(!['tab','hidden'].includes(mode))mode=null;
+  let mode=read(tab,scopeKey);if(!['private','tab','hidden','device'].includes(mode))mode=null;
   // Failed replacement/deletion must never make the older device copy
   // silently outrank the new local record. Remember the exception in this tab
   // only so navigation/new store instances cannot resurrect that old file.
   const select=value=>{mode=value;scopePersisted=value?put(tab,value,scopeKey):drop(tab,scopeKey);};
-  const place=()=>memory!==null?'memory':mode==='hidden'?null:mode==='tab'?(read(tab)!==null?'tab':null):read(device)!==null?'device':read(tab)!==null?'tab':null;
+  // An explicitly tab-local record owns this tab even if another tab
+  // later elects to keep a different record on the shared device.
+  const place=()=>memory!==null?'memory':mode==='hidden'?null:mode==='private'||mode==='tab'?(read(tab)!==null?'tab':null):mode==='device'?(read(device)!==null?'device':null):read(tab)!==null?'tab':read(device)!==null?'device':null;
   const inTab=(text,hideDevice=false)=>{
-    if(put(tab,text)){memory=null;select(hideDevice?'tab':null);}
-    else{const removed=drop(tab);failedCleanup||=!removed;memory=text;select(hideDevice||!removed?'hidden':null);}
+    if(put(tab,text)){memory=null;select(hideDevice?'tab':'private');}
+    else{const removed=drop(tab);failedCleanup||=!removed;memory=text;select(hideDevice||!removed?'hidden':'private');}
   };
   const store={
     place,
     canKeep:!!device,
     warning(){
-      if(mode||failedCleanup||!scopePersisted)return '이전 보관 기록을 완전히 지우거나 보관 위치를 확인하지 못했을 수 있어요. 이 화면에서는 옛 기록을 숨겼습니다. 브라우저 설정에서 사이트 데이터를 확인하고 지워 주세요.'+(!scopePersisted?' 새로고침하면 이전 파일이 다시 나타날 수 있습니다.':'');
+      if(['tab','hidden','device'].includes(mode)||failedCleanup||!scopePersisted)return '이전 보관 기록을 완전히 지우거나 보관 위치를 확인하지 못했을 수 있어요. 이 화면에서는 옛 기록을 숨겼습니다. 브라우저 설정에서 사이트 데이터를 확인하고 지워 주세요.'+(!scopePersisted?' 새로고침하면 이전 파일이 다시 나타날 수 있습니다.':'');
+      if(mode===null&&read(tab)!==null&&read(device)!==null)return '이전 보관 기록과 탭 기록이 함께 있어 이 탭 파일을 우선 표시하고 기기 파일은 숨겼습니다.';
       return '';
     },
-    getItem:key=>key===storageKey?memory??(mode==='hidden'?null:mode==='tab'?read(tab):read(device)??read(tab)):tab?tab.getItem(key):null,
+    getItem:key=>key===storageKey?memory??(place()==='tab'?read(tab):place()==='device'?read(device):null):tab?tab.getItem(key):null,
     setItem(key,value){
       if(key!==storageKey){if(!tab)throw Error('탭 보관소를 쓸 수 없어요.');tab.setItem(key,value);return;}
-      const text=String(value),wasDevice=place()==='device';failedCleanup=false;
-      if(wasDevice&&put(device,text)){memory=null;failedCleanup=!drop(tab);select(null);return;}
-      // Only remove a device copy we were actively replacing. Another tab's
-      // record appeared while our own memory/tab copy was active: hide it
-      // here instead of deleting another tab's retained result.
-      const removed=wasDevice?drop(device):read(device)===null;
-      failedCleanup||=!removed;
-      inTab(text,!removed||mode!==null&&read(device)!==null);
+      const text=String(value),prior=place(),wasDevice=prior==='device';failedCleanup=false;
+      if(wasDevice&&put(device,text)){memory=null;const removed=drop(tab);failedCleanup=!removed;select(removed?null:'device');return;}
+      if(wasDevice){
+        const removed=drop(device);failedCleanup=!removed;inTab(text,!removed);return;
+      }
+      // A different tab may have kept its own file since ours was opened.
+      // Do not delete or overwrite that device record from private mode.
+      const warn=read(device)!==null&&(['tab','hidden'].includes(mode)||prior==='memory');
+      failedCleanup=warn;inTab(text,warn);
     },
     removeItem(key){
       if(key!==storageKey){tab?.removeItem(key);return;}
-      memory=null;const removedDevice=drop(device),removedTab=drop(tab);
-      failedCleanup=!removedDevice||!removedTab;select(failedCleanup?'hidden':null);
+      const at=place(),oldFailed=['tab','hidden'].includes(mode)&&read(device)!==null;
+      memory=null;
+      const removedDevice=at==='device'?drop(device):!oldFailed,removedTab=drop(tab);
+      failedCleanup=!removedDevice||!removedTab;
+      // Clearing a private tab does not revoke another tab's opt-in. Keep
+      // the shared file hidden here until an explicit new selection.
+      select(failedCleanup?'hidden':read(device)!==null?'private':null);
       return !failedCleanup;
     },
     // Discard a damaged selected copy without accepting an inaccessible old
     // one; a valid tab copy is still usable if the damaged device won't clear.
     discard(){
       const at=place();
-      if(at==='memory'){memory=null;select(mode?'hidden':null);return;}
+      if(at==='memory'){memory=null;select(['tab','hidden'].includes(mode)?'hidden':read(device)!==null?'private':null);return;}
       const removed=drop(at==='device'?device:tab);failedCleanup||=!removed;
       if(!removed)select(at==='device'&&read(tab)!==null?'tab':'hidden');
-      else if(mode==='tab'&&at==='tab')select('hidden');
+      else if(at==='tab')select(['tab','hidden'].includes(mode)?'hidden':read(device)!==null?'private':null);
+      else select(null);
     },
     keep(on){
       const text=store.getItem(storageKey);if(text===null)return false;
       if(on){
+        if(place()==='device')return true;
         if(!put(device,text)){if(read(device)!==null){failedCleanup=true;if(place()!=='memory')select('tab');else select('hidden');}return false;}
-        memory=null;failedCleanup=!drop(tab);select(null);return true;
+        memory=null;const removed=drop(tab);failedCleanup=!removed;select(removed?null:'device');return true;
       }
+      if(place()!=='device')return true;
       const removed=drop(device);failedCleanup=!removed;
       inTab(text,!removed);return removed;
     },

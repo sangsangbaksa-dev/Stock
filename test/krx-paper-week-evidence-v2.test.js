@@ -133,3 +133,19 @@ test('a legacy five-day count is historical and cannot seed v2 verification hist
   assert.equal(rows.children[0].dataset.healthState,'verified');
   assert.doesNotMatch(summary.textContent,/이전 파일 대비 미확인/);
 });
+
+test('public five-day receipts cannot span three weeks or use dates outside the CLI plan century',()=>{
+ const fixture=aggregate('complete','complete');
+ const remap=days=>({...fixture,expectedDays:days,days:days.map(day=>({day,state:'verified',reasonCode:null})),generatedAt:'2026-11-28T07:00:00.000Z'});
+ const good=['2026-11-02','2026-11-03','2026-11-06','2026-11-13','2026-11-20'];
+ assert.equal(parse(remap(good)).verifiedDays,5);
+ for(const bad of [
+   ['2026-11-02','2026-11-03','2026-11-06','2026-11-13','2026-11-23'],
+   ['2026-10-01','2026-10-02','2026-11-02','2026-11-23','2026-11-24'],
+   ['1900-01-01','1900-01-02','1900-01-03','1900-01-04','1900-01-05']
+ ]){
+   assert.throws(()=>parse(remap(bad)),rejected);
+   const {comparisonState,...legacy}=remap(bad);legacy.version=1;legacy.days=legacy.days.map(({reasonCode,...row})=>row);
+   assert.throws(()=>parse(legacy),rejected);
+ }
+});
