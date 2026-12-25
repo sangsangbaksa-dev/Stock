@@ -112,7 +112,7 @@ test('previous/next and arrow keys move between symbols, keep focus, center the 
 test('the forecast is shown as a real price step with its date and stays direction-free',t=>{
   const page=openDetail(t,null,'?code=005930');
   const row=page.byId('d-stats').children.find(d=>/예측 범위/.test(d.textContent));
-  assert.match(row.textContent,/^다음 장\(12\.24\) 예측 범위 80%/);
+  assert.match(row.textContent,/^향후 13봉\(12\.24\) 예측 범위 80%/);
   const [lo,hi]=row.children[1]._text.split(' ~ ').map(s=>Number(s.replaceAll(',','')));
   assert.ok(lo%100===0&&hi%100===0&&lo<hi,row.textContent);
   const labels=page.byId('d-chart').ctx.texts.map(x=>x.s);

@@ -108,3 +108,21 @@ test('whole-book rules preserve a 9/10 sweep and distinguish urgent facts from a
   assert.deepEqual(missing.holdingSweep.unverified,[{symbol:symbols[1],reason:'목록에서 누락'}]);
   assert.ok(!missing.rows.some(row=>row.symbol===symbols[1]));
 });
+
+test('configured sweep cannot claim whole-book completion above the 100% portfolio budget',()=>{
+  const symbols=['000001','000002','000003','000004'];
+  const at='2026-12-04T00:32:00.000Z', now=new Date('2026-12-04T00:34:00.000Z');
+  const packet=extra=>({mode:'data',draft:{version:1,market:'KRX',reviewPolicy:4,state:'complete',checkedAt:at,
+    rows:symbols.map((symbol,i)=>({symbol,route:'skip',quoteAt:at,currentBps:2500+(i===3?extra:0)}))},
+    portfolioBaseline:{version:1,source:'configured',symbols},
+    facts:symbols.map(symbol=>({symbol,fresh:true})),daily:symbols.map(symbol=>({symbol,sessions:20}))});
+  const valid=buildRuleObservation(packet(0),{now});
+  assert.equal(valid.ruleReport.portfolioSweep.complete,true);
+  assert.equal(parseFlowImport(valid,{now:+now}).record.holdingSweep.complete,true);
+  const invalid=buildRuleObservation(packet(1),{now});
+  assert.equal(invalid.ruleReport.portfolioSweep.complete,false);
+  assert.equal(parseFlowImport(invalid,{now:+now}).record.holdingSweep.complete,false);
+  const contradictory={...invalid,ruleReport:{...invalid.ruleReport,
+    portfolioSweep:{...invalid.ruleReport.portfolioSweep,complete:true}}};
+  assert.equal(parseFlowImport(contradictory,{now:+now}).record.holdingSweep,undefined);
+});

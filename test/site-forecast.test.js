@@ -81,3 +81,13 @@ test('forecast ends snap outward to a real KRX price step and never narrow the r
   }
   assert.equal(tickRange(NaN,1,krxTick),null);
 });
+
+test('delayed 2027 opening uses only completed bars and rolls the remaining 13-step horizon to the next day',()=>{
+  const afterClose=futureTimes(['2026-12-30T06:00:00Z','2026-12-30T06:30:00Z'],13);
+  assert.equal(afterClose.length,13);
+  assert.equal(afterClose[0],'2027-01-04T01:30:00.000Z');
+  assert.equal(afterClose[10],'2027-01-04T06:30:00.000Z');
+  assert.deepEqual(afterClose.slice(11),['2027-01-05T00:30:00.000Z','2027-01-05T01:00:00.000Z']);
+  assert.deepEqual(futureTimes(['2027-01-04T01:30:00Z','2027-01-04T02:00:00Z'],1),['2027-01-04T02:30:00.000Z']);
+  assert.deepEqual(futureTimes(['2027-01-04T02:00:00Z','2027-01-04T02:00:00Z'],1),[]);
+});

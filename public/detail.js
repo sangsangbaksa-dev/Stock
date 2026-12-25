@@ -227,7 +227,7 @@ export function startDetail(doc=document,win=window){
     const c=$('d-change');c.textContent=(days?days+'일 ':'기간 ')+pct(change);c.dataset.tone=tone(change);
     $('d-range').textContent=seen?monthDay(seen.first.t)+' ~ '+monthDay(seen.last.t)+' 종가 · 최고 '+plain(seen.high.v)+' ('+kst(seen.high.t)+') · 최저 '+plain(seen.low.v)+' ('+kst(seen.low.t)+')':'';
     const markers=h.fills.map(f=>{const t=new Date(Date.parse(f.at)+30*60*1000).toISOString();return {t,v:f.referencePrice??f.price,side:f.side};});
-    // 다음 정규장 한 번(30분봉 13개) 예측 범위. 변동성은 보이는 기간과 상관없이 전체 기록으로 잡고, 중앙선은 '변화 없음'.
+    // 향후 30분봉 13개 예측 범위. 변동성은 보이는 기간과 상관없이 전체 기록으로 잡고, 중앙선은 '변화 없음'.
     const fc=open?forecastBand(h.series,{horizon:13}):null;
     const day=fc?monthDay(fc.band.at(-1).t):'';
     const range=(lo,hi)=>{const r=tickRange(lo,hi,krxTick);return r?plain(r.lo)+' ~ '+plain(r.hi):'—';};
@@ -257,7 +257,7 @@ export function startDetail(doc=document,win=window){
     row((days?days+'일':'기간')+' 고점 대비',fromPeak===null?'—':pct(fromPeak),fromPeak<0?'down':undefined);
     if(open)row('마지막 평가',h.markAt?kst(h.markAt)+' KST':'—');
     const end=fc&&tickRange(fc.band.at(-1).lo,fc.band.at(-1).hi,krxTick),base=fc?.center[0].v;
-    if(open)row('다음 장'+(day?'('+day+')':'')+' 예측 범위 80%',end?plain(end.lo)+' ~ '+plain(end.hi):'—',undefined,end?pct(end.lo/base-1)+' ~ '+pct(end.hi/base-1):'');
+    if(open)row('향후 13봉'+(day?'('+day+')':'')+' 예측 범위 80%',end?plain(end.lo)+' ~ '+plain(end.hi):'—',undefined,end?pct(end.lo/base-1)+' ~ '+pct(end.hi/base-1):'');
     const body=$('d-fills');body.replaceChildren();
     for(const f of [...h.fills].reverse()){
       const tr=el('tr');

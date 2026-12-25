@@ -135,7 +135,7 @@ export function startHome(doc=document,win=window){
     if(!view)return;
     const ai=lastSessions(view.history,prefs.days),base=lastSessions(view.baselineHistory,prefs.days);
     const up=(ai.at(-1)?.v??0)>=(view.capital??0);
-    // 변동성은 전체 기록으로 잡고, 다음 정규장 한 번만큼만 그린다. 중앙선은 '변화 없음'.
+    // 변동성은 전체 기록으로 잡고, 향후 관측 구간 13개만 그린다. 중앙선은 '변화 없음'.
     const fc=ai.length>1?forecastBand(view.history,{horizon:13}):null;
     chart.set({band:fc?{points:fc.band,name:'예측 80%',color:'rgba(228,87,42,.12)'}:null,series:[
       {name:'단순 보유',points:base,color:chartColors.GREY,width:1.3,dash:[4,3]},

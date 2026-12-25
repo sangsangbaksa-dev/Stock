@@ -5,9 +5,9 @@
 // 예측 시각은 KRX 정규장(09:00~15:30 KST)만 이어 붙인다. 주말, 날짜가 정해진 공휴일,
 // 근로자의 날, 연말 휴장일은 건너뛴다. 설·추석·대체공휴일은 휴장일 목록이 있는 해(krx-sessions.js)만 안다.
 
-import {isKrxSession} from './krx-sessions.js';
+import {isKrxSession,krxOpenAt} from './krx-sessions.js';
 
-const KST=9*3600000, DAY=86400000, OPEN=9*60, CLOSE=15*60+30;
+const KST=9*3600000, DAY=86400000, CLOSE=15*60+30;
 const finite=Number.isFinite;
 
 // 표준정규 분위수(Acklam 근사, 오차 1e-9 수준)
@@ -45,7 +45,6 @@ export function volatilityModel(values,{lookback=120,lambda=.94,level=.8}={}){
   return {sigma,zLo,zHi,samples:r.length,method,level};
 }
 
-function minutesKst(t){const d=new Date(t+KST);return d.getUTCHours()*60+d.getUTCMinutes();}
 // 날짜가 고정된 휴장일. 연말 휴장은 12/31이고 주말이면 직전 평일(krx-season.js와 같은 규칙).
 const fixedHoliday=/-(01-01|03-01|05-01|05-05|06-06|08-15|10-03|10-09|12-25)$/;
 export function krxOpenDay(day){
@@ -54,7 +53,9 @@ export function krxOpenDay(day){
   while([0,6].includes(new Date(end).getUTCDay()))end-=DAY;
   return day!==new Date(end).toISOString().slice(0,10);
 }
-const openDay=t=>krxOpenDay(new Date(t+KST).toISOString().slice(0,10));
+const dayKst=t=>new Date(t+KST).toISOString().slice(0,10);
+const openDay=t=>krxOpenDay(dayKst(t));
+const openingMinutes=t=>{const [h,m]=krxOpenAt(dayKst(t)).split(':').map(Number);return h*60+m;};
 
 // 예측 범위를 실제로 낼 수 있는 호가로 맞춘다. 하한은 내리고 상한은 올려 범위가 좁아지지 않게 한다.
 // tick(가격) → 호가 단위(원)
@@ -72,16 +73,19 @@ export function futureTimes(times,n){
   const gaps=[];for(let i=1;i<ms.length;i++){const g=ms[i]-ms[i-1];if(g>0)gaps.push(g);}
   gaps.sort((a,b)=>a-b);
   const step=gaps[Math.floor(gaps.length/2)];
+  if(!finite(step)||step<=0)return [];
   const out=[];let t=ms.at(-1);
   if(step>=DAY*.9){
     while(out.length<n){t+=DAY;if(openDay(t))out.push(t);}
   }else{
-    const first=OPEN+step/60000; // 첫 봉의 표시 시각(봉 끝 기준)과 맞춘다
+    // 개장 지연일은 실제 개장 이후 첫 완결 봉부터 시작합니다.
+    const first=day=>day+Math.min(openingMinutes(day)+step/60000,CLOSE)*60000;
     while(out.length<n){
-      let next=t+step;
-      if(minutesKst(next)>CLOSE||minutesKst(next)<OPEN||kstMidnight(next)!==kstMidnight(t)){
-        let day=kstMidnight(t)+DAY;while(!openDay(day+12*3600000))day+=DAY;
-        next=day+Math.min(first,CLOSE)*60000;
+      let day=kstMidnight(t),start=first(day);
+      let next=t<start?start:start+(Math.floor((t-start)/step)+1)*step;
+      if(!openDay(day)||next>day+CLOSE*60000){
+        day+=DAY;while(!openDay(day))day+=DAY;
+        next=first(day);
       }
       t=next;out.push(t);
     }
