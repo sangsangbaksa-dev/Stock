@@ -87,9 +87,14 @@ test('dashboard opens with labeled demo data, takes a terminal file, and the det
   for(const width of [390,1440]){
     const context=await browser.newContext({viewport:{width,height:900},reducedMotion:'reduce'});
     const page=await context.newPage();
-    const errors=[];page.on('pageerror',e=>errors.push(e.message));page.on('console',m=>{if(m.type()==='error')errors.push(m.text());});
+    const errors=[],marketRequests=[],external=[];page.on('pageerror',e=>errors.push(e.message));page.on('console',m=>{if(m.type()==='error')errors.push(m.text());});
+    await context.route('**/*',route=>{external.push(route.request().url());return route.abort();});
     await context.route('https://desk.test/**',async route=>{
-      let path=new URL(route.request().url()).pathname;if(path==='/')path='/home.html';
+      const url=new URL(route.request().url());let path=url.pathname;if(path==='/')path='/home.html';
+      if(path==='/api/market'){
+        marketRequests.push({method:route.request().method(),query:url.search,body:route.request().postData()});
+        return route.fulfill({status:200,json:{state:'off',reason:'keys'}});
+      }
       if(!/^\/(?:assets\/)?[\w.-]+\.(html|css|js|svg|webp)$/.test(path))return route.abort();
       const type={html:'text/html',js:'text/javascript',css:'text/css',svg:'image/svg+xml',webp:'image/webp'}[path.split('.').at(-1)];
       const body=await readFile(new URL('../public'+path,import.meta.url)).catch(()=>null);
@@ -119,7 +124,9 @@ test('dashboard opens with labeled demo data, takes a terminal file, and the det
     await page.locator('#site-reset').click();
     assert.equal(await page.locator('#site-chip').textContent(),'예시 데이터');
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,'no sideways scroll on detail');
-    assert.deepEqual(errors,[]);
+    assert.deepEqual(errors,[]);assert.deepEqual(external,[]);
+    assert.ok(marketRequests.some(q=>q.query===''));assert.ok(marketRequests.some(q=>q.query==='?codes=005930'));
+    assert.ok(marketRequests.every(q=>q.method==='GET'&&q.body===null&&(q.query===''||q.query==='?codes=005930')),'only ticker codes, never the imported file or account data, reach the market fixture');
     await context.close();
   }
 });
