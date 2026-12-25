@@ -3,6 +3,7 @@
 // 여기서는 그 결과로 보유 종목·평단·비용·가격 흐름만 다시 계산한다. 화면 코드는 DOM만 만진다.
 import {parseFlowImport} from './flow-observation.js';
 import {isKrxSession} from './krx-sessions.js';
+import {cleanIndustryLabel,canonicalIndustryCode} from './krx-industry.js';
 import {paperPerformancePresentation,performanceAttribution} from './performance-attribution.js';
 
 export const storageKey='market-desk:site-file';
@@ -88,7 +89,7 @@ export function readSiteFile(raw,{now=Date.now()}={}){
   const parsed=parseFlowImport(raw,{now});
   if(!parsed.state) throw Error('이 파일에는 보유 기록이 없어요. 결과 파일(market-desk-result.json)을 골라 주세요.');
   const body=raw&&Object.hasOwn(raw,'recordedAt')&&Object.hasOwn(raw,'result')?raw.result:raw;
-  return portfolioView(parsed.state,body,{now,demo:raw?.demo===true});
+  return portfolioView(parsed.state,body,{now,demo:raw?.demo===true||body?.demo===true});
 }
 
 const closeOf=(frame,s)=>frame?.quotes?frame.quotes[s]?.close:frame?.close?.[s];
@@ -126,9 +127,17 @@ export function portfolioView(state,body,{now=Date.now(),demo=false}={}){
   const attribution=performanceAttribution(paper.canShowValuation?comparison:null,ai,{throughLastMark:paper.valuationGap});
   const capital=comparison?.initialCapital??null;
   const valued=paper.canShowValuation&&Number.isFinite(capital)&&capital>0;
-  const names=new Map((body?.rows||[]).map(r=>[r.symbol,{name:typeof r.name==='string'?r.name.trim().slice(0,60):'',
-    sector:typeof r.sector==='string'?r.sector.trim().slice(0,60):''}]));
-  for(const row of state.snapshot?.publication?.routing||[])if(!names.get(row.symbol)?.name&&row.name)names.set(row.symbol,{name:row.name,sector:row.sector||''});
+  const identity=r=>({name:typeof r.name==='string'?r.name.trim().slice(0,60):'',
+    sector:cleanIndustryLabel(r.sector)||'',sectorCode:canonicalIndustryCode(r.sectorCode),
+    sectorSource:r.sectorSource==='KRX KIND'?'KRX KIND':null});
+  const names=new Map((body?.rows||[]).map(r=>[r.symbol,identity(r)]));
+  for(const row of state.snapshot?.publication?.routing||[]){
+    const old=names.get(row.symbol)||{},next=identity(row);
+    // Keep the canonical supplier code/source pair together; display names are independent.
+    names.set(row.symbol,{name:old.name||next.name,sector:old.sector||next.sector,
+      sectorCode:next.sectorSource&&next.sectorCode?next.sectorCode:old.sectorCode??null,
+      sectorSource:next.sectorSource&&next.sectorCode?next.sectorSource:old.sectorSource??null});
+  }
   const frames=body?.comparison?.frames;
   const basis=costBasis(ai?.fills);
   const equity=valued?ai.equity:null;
@@ -140,7 +149,7 @@ export function portfolioView(state,body,{now=Date.now(),demo=false}={}){
     const value=Number.isFinite(p.mark)?p.units*p.mark:null;
     const avg=b.units>0&&Number.isFinite(b.basis)?b.basis/b.units:null;
     const unrealized=value!==null&&avg!==null?value-b.basis:null;
-    return {symbol,name:names.get(symbol)?.name||symbol,sector:names.get(symbol)?.sector||'',units:p.units,mark:p.mark,markAt:p.at,
+    return {symbol,name:names.get(symbol)?.name||symbol,sector:names.get(symbol)?.sector||'',sectorCode:names.get(symbol)?.sectorCode??null,sectorSource:names.get(symbol)?.sectorSource??null,units:p.units,mark:p.mark,markAt:p.at,
       value,weight:!paper.valuationGap&&value!==null&&equity>0?value/equity:null,avgCost:avg,basis:avg===null?null:b.basis,
       unrealized,unrealizedPct:unrealized!==null&&b.basis>0?unrealized/b.basis:null,realized:b.realized,
       fee:b.fee,tax:b.tax,slippage:b.slippage,fills:b.fills,series:priceSeries(frames,symbol)};

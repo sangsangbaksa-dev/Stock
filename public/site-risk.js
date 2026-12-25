@@ -1,4 +1,5 @@
 import {isKrxSession,adjacentKrxSessions} from './krx-sessions.js';
+import {cleanIndustryLabel,groupKrxSectors} from './krx-industry.js';
 
 // 대시보드 '한도와 위험' 칸: 운영 규칙 한도(종목 수·종목 비중·업종 비중·현금)와
 // 목표 대비 속도, 가장 나빴던 하루, 하루 변동성, 비용 부담을 결과 파일에서 다시 계산한다.
@@ -32,9 +33,17 @@ function limitRows(view,L){
   const H=view.holdings||[],eq=view.valued&&!view.valuationGap?view.equity:null;
   const weighted=!view.valuationGap&&H.every(h=>Number.isFinite(h.weight));
   const top=weighted&&H.length?[...H].sort((a,b)=>b.weight-a.weight)[0]:null;
-  const sectors=new Map();let unknownSector=false;
-  for(const h of H){if(!h.sector)unknownSector=true;sectors.set(h.sector||'업종 미상',(sectors.get(h.sector||'업종 미상')??0)+(h.weight??0));}
-  const topSector=[...sectors].sort((a,b)=>b[1]-a[1])[0]??null;
+  // Use the same canonical group keys as the portfolio exposure guard.
+  // Unknown sectors are not a single proven group and cannot be declared safe.
+  const sectors=new Map(),keys=groupKrxSectors(H);let unknownSector=false;
+  H.forEach((h,i)=>{
+    const key=keys[i];if(!key){unknownSector=true;return;}
+    const label=cleanIndustryLabel(h.sector);
+    const group=sectors.get(key)??{label:label||'업종 코드 '+h.sectorCode,weight:0};
+    if(label&&group.label.startsWith('업종 코드 '))group.label=label;
+    group.weight+=h.weight??0;sectors.set(key,group);
+  });
+  const topSector=[...sectors.values()].sort((a,b)=>b.weight-a.weight||a.label.localeCompare(b.label,'ko'))[0]??null;
   const cash=eq>0&&Number.isFinite(view.cash)?view.cash/eq:null;
   return [
     {key:'count',label:'보유 종목 수',value:H.length,limit:L.maxHoldings,state:H.length<=L.maxHoldings?'ok':'over',
@@ -42,10 +51,10 @@ function limitRows(view,L){
     {key:'symbol',label:'가장 큰 종목',value:top?.weight??null,limit:L.maxSymbolWeight,
       state:!H.length?'ok':!top?'unknown':top.weight<=L.maxSymbolWeight+1e-9?'ok':'over',
       text:!H.length?'보유 없음':top?(top.weight*100).toFixed(1)+'%':'—',note:top?`${top.name} · 한도 ${pctNum(L.maxSymbolWeight)}%`:`한도 ${pctNum(L.maxSymbolWeight)}%`},
-    {key:'sector',label:'가장 큰 업종',value:weighted?topSector?.[1]??null:null,limit:L.maxSectorWeight,
-      state:!H.length?'ok':!weighted?'unknown':topSector[1]>L.maxSectorWeight+1e-9?'over':unknownSector?'unknown':'ok',
-      text:!H.length?'보유 없음':weighted?(topSector[1]*100).toFixed(1)+'%':'—',
-      note:topSector?`${topSector[0]} · 한도 ${pctNum(L.maxSectorWeight)}%`+(unknownSector?' · 업종 미상 종목 있음':''):`한도 ${pctNum(L.maxSectorWeight)}%`},
+    {key:'sector',label:'가장 큰 업종',value:weighted?topSector?.weight??null:null,limit:L.maxSectorWeight,
+      state:!H.length?'ok':!weighted?'unknown':topSector?.weight>L.maxSectorWeight+1e-9?'over':unknownSector||!topSector?'unknown':'ok',
+      text:!H.length?'보유 없음':weighted&&topSector?(topSector.weight*100).toFixed(1)+'%':'—',
+      note:(topSector?`${topSector.label} · 한도 ${pctNum(L.maxSectorWeight)}%`:`한도 ${pctNum(L.maxSectorWeight)}%`)+(unknownSector?' · 업종 미상 종목 있음':'')},
     {key:'cash',label:'현금 비중',value:cash,limit:L.minCash,state:cash===null?'unknown':cash>=L.minCash-1e-9?'ok':'over',
       text:cash===null?'—':(cash*100).toFixed(1)+'%',note:`최소 ${pctNum(L.minCash)}%`},
   ];

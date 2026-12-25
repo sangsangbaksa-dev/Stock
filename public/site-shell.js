@@ -56,6 +56,7 @@ export function startShell(doc,win,render,{claim=null,clock=Date.now}={}){
     if(source==='demo'){text='지금 보이는 계좌와 종목 숫자는 화면 확인용 예시예요. 실제 계좌가 아닙니다. 터미널에서 만든 결과 파일(market-desk-result.json)을 불러오면 내 모의 운용 기록으로 바뀝니다.';tone='demo';}
     else{
       const lines=[];
+      if(view.demo){lines.push('예시 결과 파일입니다. 실제 사용자 계좌 기록이 아닙니다.');tone='demo';}
       if(view.capital===null){lines.push('이 결과 파일에는 모의 계좌 기록이 없어 평가액과 수익이 비어 있어요.');tone='error';}
       else if(Date.parse(view.checkedAt)>now){lines.push('파일의 점검 시각('+kst(view.checkedAt,{now})+' KST)이 지금보다 뒤예요. 이 기기의 날짜와 시각을 확인해 주세요.');tone='error';}
       else if(view.openingUnverified){lines.push('초기 편입 체결이 확인되지 않아 평가액과 수익을 계산하지 않았어요.');tone='error';}
