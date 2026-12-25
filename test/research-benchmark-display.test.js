@@ -92,3 +92,12 @@ test('PC and phone: evidence index opens reachable panels, compares local report
   }
   assert.ok(calls.every(([method])=>method==='GET'));
 });
+
+test('fixed cash and initial high-water mark bound every imported benchmark outcome',()=>{
+ const low=make();low.greedy.holdout.endValueMultiple=.1;low.greedy.holdout.maxDrawdown=.9;assert.equal(portfolioBenchmarkSummary(low),null);
+ const loss=make();loss.exact.holdout.endValueMultiple=.8;loss.exact.holdout.maxDrawdown=.05;assert.equal(portfolioBenchmarkSummary(loss),null);
+ const exact=make();exact.exact.holdout.endValueMultiple=.8;exact.exact.holdout.maxDrawdown=.2-2e-15;assert.ok(portfolioBenchmarkSummary(exact));
+ const wrong=make();wrong.cashFraction=.1;assert.equal(portfolioBenchmarkSummary(wrong),null);
+ const one=make();one.greedy.holdout.days=one.exact.holdout.days=1;one.greedy.holdout.maxDrawdown=0;one.exact.holdout.maxDrawdown=.01;assert.ok(portfolioBenchmarkSummary(one));
+ one.exact.holdout.maxDrawdown=.05;assert.equal(portfolioBenchmarkSummary(one),null);
+});

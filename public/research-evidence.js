@@ -46,6 +46,20 @@ export function disclosureStudySummary(report){
     !Array.isArray(report.events)||report.events.length>10000||!report.counts||!report.coverage)return null;
   const fields=['input','exactDuplicates','quarantined','events'];
   if(!fields.every(x=>integer(report.counts[x]))||report.counts.events!==report.events.length||report.counts.input>10000||report.counts.input!==report.counts.events+report.counts.exactDuplicates+report.counts.quarantined)return null;
+  // New producers retain one diagnostic per blocked receipt but count
+  // each quarantined nonduplicate input row. Legacy one-row diagnostics
+  // remain readable when the declared totals agree.
+  if(report.quarantine!=null){
+    if(!Array.isArray(report.quarantine)||report.quarantine.length>report.counts.input)return null;
+    let quarantined=0;
+    for(const q of report.quarantine){
+      const rows=q?.rowCount??1;
+      if(!q||!['invalid-alert','conflicting-receipt','conflicting-issuer'].includes(q.reason)||
+         q.filingId!=null&&(typeof q.filingId!=='string'||!/^\d{14}$/.test(q.filingId))||!integer(rows)||rows<1)return null;
+      quarantined+=rows;
+    }
+    if(quarantined!==report.counts.quarantined)return null;
+  }
   const coverage=[1,5,20].map(h=>{
     const c=report.coverage[h];
     if(!c||!['events','scored','pending','unavailable','excluded'].every(k=>integer(c[k]))||
@@ -96,7 +110,7 @@ export function mountDisclosureStudyReport(input,status,host){
       if(serial!==version)return;
       if(!view)throw Error('shape');
       status.textContent=(view.synthetic?'가상 가격 자료 · 실적 아님':'로컬 보고서 · 원본 독립 미검증')+' · 관측일 '+view.observationDay;
-      host.append(el(d,'p','확인된 사건 '+view.counts.events+'건 · 중복 '+view.counts.exactDuplicates+'건 · 충돌 격리 '+view.counts.quarantined+'건.'));
+      host.append(el(d,'p','확인된 사건 '+view.counts.events+'건 · 중복 '+view.counts.exactDuplicates+'건 · 검증 제외 입력 '+view.counts.quarantined+'건.'));
       const outcomes=el(d,'ul');
       for(const x of view.coverage)outcomes.append(el(d,'li',x.h+'거래일: 평가 '+x.scored+'건 · 대기 '+x.pending+'건 · 자료 부족 '+x.unavailable+'건 · 제외 '+x.excluded+'건'));
       host.append(outcomes,el(d,'p','가격 변동은 거래비용 전이며, 사건의 인과 효과나 매수 신호가 아닙니다.'));
@@ -121,7 +135,7 @@ export function portfolioBenchmarkSummary(data){
     typeof data.source!=='string'||!data.source.trim()||data.source.length>160||
     !calendarDay(data.trainingEnd)||!calendarDay(data.holdoutStart)||data.trainingEnd>=data.holdoutStart||
     !Number.isInteger(data.chosenCount)||data.chosenCount<3||data.chosenCount>10||
-    !integer(data.feasibleBaskets)||data.feasibleBaskets<1||!fraction(data.cashFraction)||!fraction(data.sectorCap))return null;
+    !integer(data.feasibleBaskets)||data.feasibleBaskets<1||!fraction(data.cashFraction)||!fraction(data.sectorCap)||!approx(data.cashFraction,.20)||!approx(data.sectorCap,.30))return null;
   const entries=[];
   for(const [key,name] of [['greedy','single-name-rank'],['exact','exact-covariance-search']]){
     const row=data[key];
@@ -134,6 +148,13 @@ export function portfolioBenchmarkSummary(data){
       entries.push({key,basket:row.basket,missingDate:row.missingDate,holdout:null});continue;
     }
     if(!h||!integer(h.days)||h.days<1||h.days>1500||!finite(h.endValueMultiple)||h.endValueMultiple<0||!fraction(h.maxDrawdown))return null;
+    // The producer holds fixed nonnegative cash and strictly positive
+    // stock prices; its high-water mark starts at 1. Thus the terminal
+    // value cannot fall below cash, and the final loss bounds drawdown.
+    const minimumDrawdown=Math.max(0,1-h.endValueMultiple);
+    if(h.endValueMultiple<data.cashFraction&&!approx(h.endValueMultiple,data.cashFraction)||
+       h.maxDrawdown<minimumDrawdown&&!approx(h.maxDrawdown,minimumDrawdown)||
+       h.days===1&&!approx(h.maxDrawdown,minimumDrawdown))return null;
     entries.push({key,basket:row.basket,holdout:{days:h.days,endValueMultiple:h.endValueMultiple,maxDrawdown:h.maxDrawdown}});
   }
   const comparable=entries.every(e=>e.holdout!==null);

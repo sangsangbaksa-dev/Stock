@@ -54,7 +54,8 @@ test('strict metadata, contradictory receipt and issuer mappings never bind an i
   assert.equal(report.counts.exactDuplicates,1);
   assert.deepEqual(report.events.map(e=>e.filingId),[primary.filingId,makeAlert(5).filingId]);
   assert.equal(report.quarantine.find(q=>q.filingId===makeAlert(2).filingId).reason,'conflicting-receipt');
-  assert.equal(report.counts.quarantined,3);
+  assert.equal(report.counts.quarantined,4);
+  assert.ok(disclosureStudySummary(report));
   assert.deepEqual(study([...inputs].reverse()),report);
   assert.equal(study([primary,makeAlert(6,{corpCode:'00000666'})]).counts.quarantined,2);
 });
@@ -152,4 +153,15 @@ test('disclosure viewer validates every horizon and category against actual even
   ]){const x=make();edit(x);assert.equal(disclosureStudySummary(x),null);}
   const x=make();delete x.byCategory;
   assert.deepEqual(disclosureStudySummary(x).categories,[{name:'earnings',events:1,scored:1}]);
+});
+
+test('distinct blocked receipts account for all quarantined input rows without inflating unique diagnostics',()=>{
+ const a=makeAlert(1),b=makeAlert(1,{symbol:'000660'}),invalid=makeAlert(2,{url:'https://example.com'});
+ for(const inputs of [[a,b],[invalid,invalid],[a,a,b],[a,b,b,invalid,invalid]]){
+  const report=study(inputs),view=disclosureStudySummary(report);
+  assert.ok(view);assert.equal(report.counts.input,report.counts.events+report.counts.exactDuplicates+report.counts.quarantined);
+  assert.equal(report.counts.quarantined,report.quarantine.reduce((n,r)=>n+r.rowCount,0));
+  assert.deepEqual(study([...inputs].reverse()),report);
+  const broken=structuredClone(report);broken.quarantine[0].rowCount++;assert.equal(disclosureStudySummary(broken),null);
+ }
 });
