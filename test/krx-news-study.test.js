@@ -188,3 +188,23 @@ test('canonical disclosure receipts cannot be duplicated, quarantined and active
  }
  assert.equal(disclosureStudySummary(viewReport()).identityBound,false);
 });
+
+test('explicit missing roster membership cannot be replaced by an orphan quote in any horizon',async()=>{
+ const {compactValidatedKrxResearch}=await import('../public/krx-research-format.js');
+ const alert=makeAlert(1),rostered=priceFile();
+ for(const row of rostered.sessions)row.universe={'005930':{state:'eligible',sector:'가상',sellTaxBps:20}};
+ const original=study([alert],rostered);assert.equal(original.rosterBasis,'session-roster');assert.equal(original.events[0].outcomes[5].status,'scored');
+ for(const missing of ['2026-11-10','2026-11-12','2026-11-16']){
+   const prices=structuredClone(rostered),row=prices.sessions.find(x=>x.date===missing);delete row.universe['005930'];
+   assert.ok(row.quotes['005930']);
+   for(const input of [prices,compactValidatedKrxResearch(prices)]){
+     const report=study([alert],input),out=report.events[0].outcomes[5];
+     assert.equal(out.status,'unavailable');assert.equal(out.reason,'missing-session-roster');assert.equal(out.grossBps,null);
+     assert.equal(disclosureStudySummary(report).rosterBasis,'session-roster');
+   }
+ }
+ const incomplete=structuredClone(rostered);delete incomplete.sessions.find(x=>x.date==='2026-11-12').universe;
+ assert.equal(study([alert],incomplete).events[0].outcomes[5].reason,'missing-session-roster');
+ const legacy=study([alert]);assert.equal(legacy.rosterBasis,'price-only-unverified');assert.equal(legacy.events[0].outcomes[5].status,'scored');
+ assert.equal(disclosureStudySummary(legacy).rosterBasis,'price-only-unverified');
+});

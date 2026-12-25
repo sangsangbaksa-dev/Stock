@@ -43,7 +43,7 @@ export function renderTickerWindows(host,result){
 }
 
 export function disclosureStudySummary(report){
-  if(report?.kind!=='krx-disclosure-study-v1'||!calendarDay(report.observationDay)||!['synthetic','historical-unverified'].includes(report.inputKind)||
+  if(report?.kind!=='krx-disclosure-study-v1'||(report.rosterBasis!=null&&!['session-roster','price-only-unverified'].includes(report.rosterBasis))||!calendarDay(report.observationDay)||!['synthetic','historical-unverified'].includes(report.inputKind)||
     !Array.isArray(report.events)||report.events.length>10000||!report.counts||!report.coverage)return null;
   const fields=['input','exactDuplicates','quarantined','events'];
   if(!fields.every(x=>integer(report.counts[x]))||report.counts.events!==report.events.length||report.counts.input>10000||report.counts.input!==report.counts.events+report.counts.exactDuplicates+report.counts.quarantined)return null;
@@ -120,7 +120,7 @@ export function disclosureStudySummary(report){
     for(const [name,counts] of groups)if(!Object.hasOwn(report.byCategory,name)||horizons.some(h=>!agrees(report.byCategory[name]?.[h],counts[h])))return null;
   }
   const categories=[...groups].sort(([a],[b])=>a.localeCompare(b)).slice(0,20).map(([name,c])=>({name:name.slice(0,60),events:c[1].events,scored:c[1].scored}));
-  return {observationDay:report.observationDay,counts:report.counts,coverage,categories,events,identityBound:canonical,synthetic:report.inputKind==='synthetic'};
+  return {observationDay:report.observationDay,counts:report.counts,coverage,categories,events,identityBound:canonical,rosterBasis:report.rosterBasis??'price-only-unverified',synthetic:report.inputKind==='synthetic'};
 }
 
 export function mountDisclosureStudyReport(input,status,host){
@@ -138,6 +138,7 @@ export function mountDisclosureStudyReport(input,status,host){
       if(!view)throw Error('shape');
       status.textContent=(view.synthetic?'가상 가격 자료 · 실적 아님':'로컬 보고서 · 원본 독립 미검증')+' · 관측일 '+view.observationDay;
       host.append(el(d,'p',(view.identityBound?'접수번호가 구분된 사건 ':'접수번호 확인 불가 · 참고 사건 ')+view.counts.events+'건 · 중복 '+view.counts.exactDuplicates+'건 · 검증 제외 입력 '+view.counts.quarantined+'건.'));
+      host.append(el(d,'p',view.rosterBasis==='session-roster'?'일별 종목 명단이 있는 날짜만 평가하는 자료입니다. 원본은 독립 검증하지 않았습니다.':'시세 전용 또는 이전 형식 · 일별 종목 명단은 확인하지 못했습니다.'));
       if(!view.identityBound)host.append(el(d,'p','이전 형식은 접수번호·발행 주체의 중복을 확인할 수 없어 독립 사건 근거로 사용할 수 없습니다.'));
       const outcomes=el(d,'ul');
       for(const x of view.coverage)outcomes.append(el(d,'li',x.h+'거래일: 평가 '+x.scored+'건 · 대기 '+x.pending+'건 · 자료 부족 '+x.unavailable+'건 · 제외 '+x.excluded+'건'));

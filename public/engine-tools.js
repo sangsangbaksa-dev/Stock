@@ -149,7 +149,7 @@ export function renderMemory(doc,{storage,example=false,offerExample=true,names=
   pips.setAttribute('role','img');pips.setAttribute('aria-label',`연속 손실 ${strike.streak}건 / 기준 ${strike.limit}건`);
   const head=el('div','up-mem-head');head.append(el('b',null,{safety:'안전 모드',watch:'한 건 더 지면 닫힘',normal:'정상','no-data':'채점 전'}[strike.state]),pips);
   card.append(head,el('p',null,{
-    safety:`비용 빼고 ${strike.streak}건 연속 손실이에요. 확대를 닫고 유지를 먼저 봐요. 다음 채점이 0bp 이상이면 풀려요.`,
+    safety:`비용 빼고 ${strike.streak}건 연속 손실이에요. 확대를 닫고 유지를 먼저 봐요. 더 늦게 확정된 묶음의 손익이 모두 0bp 이상이면 풀려요.`,
     watch:`비용 빼고 ${strike.streak}건 연속 손실이에요. 다음 채점도 손실이면 안전 모드로 들어가요.`,
     normal:`마지막 연속 손실은 ${strike.streak}건이에요. ${strike.limit}건이 되면 확대를 닫아요.`,
     'no-data':'평가 기간이 끝난 판단이 아직 없어요. 감사 근거에 시세를 넣으면 계산돼요.'}[strike.state]));
@@ -159,6 +159,8 @@ export function renderMemory(doc,{storage,example=false,offerExample=true,names=
       :edge.verdict==='edge-observed'?'비용 뺀 우위가 보이지만 수익성 증명은 아니에요.':'비용 뺀 우위는 아직 안 보여요.')
     :'채점된 판단이 없어요.';
   out.append(card,el('p','up-mem-edge',summary));
+  if(strike.mixedCohorts)out.append(el('p','up-empty-note','동시 확정된 손익은 순서를 만들지 않고 손실을 보수적으로 집계해요.'));
+  if(edge.unverifiedEconomics)out.append(el('p','up-empty-note',`과거 형식 ${edge.unverifiedEconomics}건은 가격·비용 검산이 불가능한 참고용 결과예요. 새 감사 파일에서 다시 확인하세요.`));
   if(memory.length){
     const wrap=el('div','up-table-wrap'),t=el('table','up-table up-mem-table');
     const hr=el('tr');for(const h of ['종목','채점','합계','마지막']){const c=el('th',null,h);c.scope='col';hr.append(c);}

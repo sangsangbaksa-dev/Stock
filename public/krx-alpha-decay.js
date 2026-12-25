@@ -3,7 +3,7 @@
 // 모델이 학습 기간의 실제 결과를 기억하면 과거 재생에서는 성과가 좋고 기준일 이후에는 사라진다.
 // 과거 재생 성과를 근거로 쓰기 전에, 기준일 이후 구간에서도 같은 크기의 우위가 남는지 확인한다.
 
-import {normaliseAuditDecisions} from './krx-three-strike.js';
+import {normaliseAuditDecisions,hasAuditEconomics} from './krx-three-strike.js';
 import {krxSymbol} from './krx-result.js';
 const finite=value=>typeof value==='number'&&Number.isFinite(value);
 const isDate=value=>typeof value==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(value)&&Number.isFinite(Date.parse(value+'T00:00:00Z'))&&new Date(value+'T00:00:00Z').toISOString().slice(0,10)===value;
@@ -29,7 +29,7 @@ export function auditSamples(audit,basis='nextSessionOpen') {
       const s=row?.[basis];
       if(!s)continue;
       if(s.state==='scored'&&(s.exitDay==null||round.checkedAt==null)){
-        if(Object.hasOwn(round,'recordedAt'))throw Error('감사 판정의 날짜 또는 같은 판단의 근거가 충돌합니다. 감사 파일을 다시 확인하세요.');
+        if(Object.hasOwn(round,'recordedAt')||hasAuditEconomics(row,s))throw Error('감사 판정의 날짜 또는 같은 판단의 근거가 충돌합니다. 감사 파일을 다시 확인하세요.');
         // Older reports may have entry-only evidence. It is descriptive,
         // not an independent inference unit, and cannot be given a made-up exit.
         if(krxSymbol(row.symbol)&&['change','hold','skip'].includes(row.decision)&&isDate(s.entryDay)&&finite(s.netBps))

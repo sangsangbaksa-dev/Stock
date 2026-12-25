@@ -339,7 +339,7 @@ function windowSignTest(means){
 // repeated overlapping scores on a symbol, then gives nonoverlapping market
 // windows equal weight. Distinct windows may still share regime exposure.
 export function decisionEdge(rounds,{basis='nextSessionOpen',minSample=20,evidenceAsOf=null,now=Date.now()}={}){
-  const {list,invalid,conflicts,duplicates}=normaliseAuditDecisions(Array.isArray(rounds)?rounds:[],{basis,evidenceAsOf,now});
+  const {list,invalid,conflicts,duplicates,unverifiedEconomics}=normaliseAuditDecisions(Array.isArray(rounds)?rounds:[],{basis,evidenceAsOf,now});
   const unreadable=invalid>0||conflicts>0||!Array.isArray(rounds);
   const rows=list.map(d=>({symbol:d.symbol,decision:d.decision,entry:d.entryDay,exit:d.exitDay,netBps:d.netBps}));
   rows.sort((a,b)=>a.entry<b.entry?-1:a.entry>b.entry?1:a.exit<b.exit?-1:a.exit>b.exit?1:String(a.symbol).localeCompare(String(b.symbol)));
@@ -358,8 +358,8 @@ export function decisionEdge(rounds,{basis='nextSessionOpen',minSample=20,eviden
   };
   const all=summarize(kept),change=summarize(kept.filter(r=>r.decision==='change')),hold=summarize(kept.filter(r=>r.decision!=='change'));
   const verdict=unreadable?'unreadable':all.blockCount<minSample?'insufficient-sample':all.blockMeanBps>0&&finite(all.pValue)&&all.pValue<0.05?'edge-observed':'edge-not-shown';
-  return {basis,verdict,minSample,invalid,conflicts,duplicates,overlappingSkipped:overlapping,all,change,hold,
-    note:'평균 bp와 적중률은 비용 차감 후 건별 결과입니다. 검정은 기간이 겹치는 종목을 한 묶음으로 보며 각 기간에 같은 비중을 줍니다. 연속해서 겹치면 전체가 한 기간입니다. 서로 다른 기간도 같은 시장 흐름을 탈 수 있어, 관찰 결과는 수익성의 증명이 아닙니다.'};
+  return {basis,verdict,minSample,invalid,conflicts,duplicates,unverifiedEconomics,overlappingSkipped:overlapping,all,change,hold,
+    note:(unverifiedEconomics?'과거 형식 '+unverifiedEconomics+'건은 시세·비용을 다시 계산할 수 없는 참고값입니다. ':'')+'평균 bp와 적중률은 비용 차감 후 건별 결과입니다. 검정은 기간이 겹치는 종목을 한 묶음으로 보며 각 기간에 같은 비중을 줍니다. 연속해서 겹치면 전체가 한 기간입니다. 서로 다른 기간도 같은 시장 흐름을 탈 수 있어, 관찰 결과는 수익성의 증명이 아닙니다.'};
 }
 
 // Probability of Backtest Overfitting by combinatorially symmetric cross-validation

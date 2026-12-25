@@ -88,8 +88,8 @@ test('canonical audit evidence requires entry after the archived final decision 
  const opts={basis:'afterDecision',now:Date.parse('2026-12-25T10:00:00Z'),evidenceAsOf:'2026-12-25T08:00:00Z'};
  const series=Array.from({length:20},(_,i)=>{
    const date=new Date(Date.UTC(2026,6,6+i*7)).toISOString().slice(0,10);
-   return {checkedAt:date+'T00:25:00Z',recordedAt:date+'T00:45:00Z',rows:[{symbol:'900001',decision:'change',
-    afterDecision:{state:'scored',entryAt:date+'T00:30:00Z',entryDay:date,exitAt:date+'T06:30:00Z',exitDay:date,netBps:50+i%3}}]};
+   return {checkedAt:date+'T00:25:00Z',recordedAt:date+'T00:45:00Z',rows:[{symbol:'900001',decision:'change',currentBps:0,comparisonBps:800,horizonSessions:1,roundTripCostBps:20,
+    afterDecision:{state:'scored',entryAt:date+'T00:30:00Z',entryDay:date,exitAt:date+'T06:30:00Z',exitDay:date,netBps:50+i%3,entryPrice:100,exitPrice:100*(1+(70+i%3)/10000),portfolioBps:(50+i%3)*.08}}]};
  });
  assert.equal(normaliseAuditDecisions(series,opts).invalid,20);
  assert.equal(normaliseAuditDecisions(series,opts).list.length,0);
@@ -110,4 +110,57 @@ test('canonical audit evidence requires entry after the archived final decision 
  assert.equal(normaliseAuditDecisions([a,price],opts).conflicts,1);
  const tz={...a,checkedAt:date+'T09:25:00+09:00',recordedAt:date+'T09:45:00+09:00'};
  assert.equal(normaliseAuditDecisions([a,tz],opts).duplicates,1);
+});
+
+test('canonical audit recomputes price direction, costs and portfolio impact instead of trusting imported profits',async()=>{
+ const {decisionEdge}=await import('../public/krx-quant-stats.js');
+ const {auditSamples}=await import('../public/krx-alpha-decay.js');
+ const options={now:Date.parse('2026-12-25T10:00:00Z')};
+ const make=(i,decision='change',from=0,to=800,exit=100)=>{
+   const d=new Date(Date.UTC(2026,6,6+i*7)).toISOString().slice(0,10);
+   const e=new Date(Date.UTC(2026,6,7+i*7)).toISOString().slice(0,10);
+   const alternative=Math.sign(to-from)*(exit/100-1)*10000-20,net=decision==='change'?alternative:-alternative;
+   return {checkedAt:d+'T00:25:00Z',recordedAt:d+'T00:26:00Z',rows:[{symbol:'900001',decision,currentBps:from,comparisonBps:to,horizonSessions:1,roundTripCostBps:20,nextSessionOpen:{state:'scored',entryDay:e,exitDay:e,entryAt:e+'T00:00:00Z',exitAt:e+'T06:30:00Z',entryPrice:100,exitPrice:exit,netBps:net,portfolioBps:net*Math.abs(to-from)/10000,...(decision==='change'?{}:{alternativeNetBps:alternative})}}]};
+ };
+ const flat=Array.from({length:20},(_,i)=>make(i));
+ assert.equal(normaliseAuditDecisions(flat,options).list.length,20);
+ assert.equal(decisionEdge(flat,options).verdict,'edge-not-shown');
+ assert.equal(threeStrike(flat,options).streak,20);
+ const fake=structuredClone(flat);for(const [i,r] of fake.entries()){r.rows[0].nextSessionOpen.netBps=100+i%2;r.rows[0].nextSessionOpen.portfolioBps=(100+i%2)*.08;}
+ assert.equal(normaliseAuditDecisions(fake,options).invalid,20);
+ assert.equal(decisionEdge(fake,options).verdict,'unreadable');
+ assert.throws(()=>auditSamples({rounds:fake}),/충돌/);
+ for(const [i,decision] of ['hold','skip','change'].entries()){
+   const round=make(i,decision,800,0,98);
+   assert.equal(normaliseAuditDecisions([round],options).list.length,1);
+   for(const key of ['entryPrice','exitPrice','portfolioBps',...(decision==='change'?[]:['alternativeNetBps'])]){
+     const invalid=structuredClone(round);delete invalid.rows[0].nextSessionOpen[key];
+     assert.equal(normaliseAuditDecisions([invalid],options).invalid,1,key);
+   }
+ }
+ const a=make(0),b=structuredClone(a);b.rows[0].nextSessionOpen.entryPrice=101;b.rows[0].nextSessionOpen.exitPrice=101;
+ assert.equal(normaliseAuditDecisions([a,b],options).conflicts,1);
+ const partial=structuredClone(a);delete partial.recordedAt;delete partial.rows[0].nextSessionOpen.exitDay;
+ assert.throws(()=>auditSamples({rounds:[partial]}),/충돌/);
+ const older=rounds([scored('900001','change','2026-11-06',10)]);
+ assert.equal(normaliseAuditDecisions(older,options).unverifiedEconomics,1);
+});
+
+test('coincident audit outcomes cannot release safety by ticker order or import order',()=>{
+ const date='2026-12-22',base={checkedAt:'2026-12-21T05:00:00Z',recordedAt:'2026-12-21T05:05:00Z'};
+ const row=(symbol,exit,at=date+'T06:30:00Z')=>{
+   const net=(exit/100-1)*10000-20;
+   return {symbol,decision:'change',currentBps:0,comparisonBps:800,horizonSessions:1,roundTripCostBps:20,nextSessionOpen:{state:'scored',entryDay:date,exitDay:date,entryAt:date+'T00:00:00Z',exitAt:at,netBps:net,portfolioBps:net*.08,entryPrice:100,exitPrice:exit}};
+ };
+ const rows=[row('000001',102),row('000002',99),row('000003',99),row('000004',99)];
+ for(const sample of [rows,[...rows].reverse(),rows.map((r,i)=>({...r,symbol:'00000'+(4-i)}))]){
+   const s=threeStrike([{...base,rows:sample}]);assert.equal(s.state,'safety');assert.equal(s.streak,3);assert.equal(s.mixedCohorts,1);
+ }
+ const later=rows.map((r,i)=>i===0?row('000001',102,date+'T07:00:00Z'):r);
+ assert.equal(threeStrike([{...base,rows:later}]).streak,0);
+ const older=rows.map(r=>({symbol:r.symbol,decision:r.decision,nextSessionOpen:{state:'scored',entryDay:date,exitDay:date,netBps:r.nextSessionOpen.netBps}}));
+ const legacy={checkedAt:base.checkedAt,rows:older};
+ assert.equal(threeStrike([legacy]).streak,3);
+ const next={checkedAt:base.checkedAt,rows:[scored('000005','hold','2026-12-23',0,date)]};
+ assert.equal(threeStrike([legacy,next]).streak,0);
 });

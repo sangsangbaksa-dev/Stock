@@ -156,8 +156,8 @@ export function engineGates({history,plan,audit=null,names=new Map(),now=Date.no
     unreadable:['stop','감사 파일 읽기 실패','읽지 못한 기록은 깨끗한 기록으로 치지 않아 확대 토론을 열지 않아요.','감사 파일을 다시 만들고 그 파일로 계획을 새로 만들면 풀려요.','차단'],
     'no-data':['ok','채점된 판단 없음','평가 기간이 끝난 판단이 아직 없어요. 성적이 없다는 뜻이지 잘했다는 뜻은 아니에요.',null,'해당 없음'],
     normal:['ok','정상',`채점 ${s?.scored??'—'}건, 마지막 연속 손실 ${s?.streak??'—'}건이에요.`,null,'통과'],
-    watch:['pause','한 건 더 지면 닫힘',`비용 빼고 ${s?.streak??'—'}건 연속 손실이에요. 아직 닫히진 않았고, 다음 채점도 손실이면 확대 토론을 닫아요.`,'다음 채점이 0bp 이상이면 연속 손실이 0건으로 돌아가요.','주의'],
-    safety:['stop','안전 모드',`비용 빼고 ${s?.streak??'—'}건 연속 손실이에요. 확대 토론을 열지 않고 축소만 봐요.`,'다음 채점이 0bp 이상이면 풀려요.','차단'],
+    watch:['pause','한 건 더 지면 닫힘',`비용 빼고 ${s?.streak??'—'}건 연속 손실이에요. 아직 닫히진 않았고, 다음 채점도 손실이면 확대 토론을 닫아요.`,'더 늦게 확정된 묶음의 손익이 모두 0bp 이상이면 연속 손실이 0건으로 돌아가요.','주의'],
+    safety:['stop','안전 모드',`비용 빼고 ${s?.streak??'—'}건 연속 손실이에요. 확대 토론을 열지 않고 축소만 봐요.`,'더 늦게 확정된 묶음의 손익이 모두 0bp 이상이면 풀려요.','차단'],
   }[strikeState];
   const strike={key:'strike',title:'3연속 손실 안전 모드',scope:'account',rule:'채점한 판단이 비용 빼고 3건 연속 손실이면 확대 중지',
     state:strikeText[0],headline:strikeText[1],figure:streakFig,figureNote:'연속 손실 / 기준',detail:strikeText[2],release:strikeText[3],pill:strikeText[4],
