@@ -59,3 +59,26 @@ test('artifact crash ordering and post-commit corruption cannot produce usable r
   await writeFile(m,Buffer.concat([x.metricsBytes,Buffer.from(' ')]));
   await assert.rejects(read(root,options),/commit/);
 });
+
+test('rehashed no-fill paper cash claims obey cost, drawdown and shared initial capital',()=>{
+  function cash(x,side,value=10000){
+    Object.assign(x.m[side],{fills:0,costKrw:0,maxDrawdownPct:0,markedEquityKrw:value});
+    x.m.latestAligned[side+'Krw']=value;x.m.latestAligned[side+'CostKrw']=0;
+    x.m.latestAligned.differenceKrw=x.m.latestAligned.strategyKrw-x.m.latestAligned.baselineKrw;
+  }
+  const good=trial();cash(good,'strategy');cash(good,'baseline');
+  assert.deepEqual(verify(good.derive()),good.m);
+  const mixed=trial();cash(mixed,'strategy');assert.deepEqual(verify(mixed.derive()),mixed.m);
+  const free=trial();free.m.strategy.costKrw=0;free.m.latestAligned.strategyCostKrw=0;
+  assert.deepEqual(verify(free.derive()),free.m);
+  for(const side of ['strategy','baseline']){
+    const cost=trial();cash(cost,side);cost.m[side].costKrw=1;cost.m.latestAligned[side+'CostKrw']=1;
+    assert.throws(()=>verify(cost.derive()),/commit/);
+    const loss=trial();cash(loss,side);loss.m[side].maxDrawdownPct=.01;
+    assert.throws(()=>verify(loss.derive()),/commit/);
+    const low=trial();cash(low,side,9999);assert.throws(()=>verify(low.derive()),/commit/);
+    const high=trial();cash(high,side,1e12+1);assert.throws(()=>verify(high.derive()),/commit/);
+  }
+  const diverge=trial();cash(diverge,'strategy',10001);cash(diverge,'baseline');
+  assert.throws(()=>verify(diverge.derive()),/commit/);
+});

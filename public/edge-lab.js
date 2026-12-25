@@ -31,7 +31,7 @@ function busy(on) {
 function render(lab,sourceText) {
   last=lab;
   $('lab-summary').textContent=`변형 ${lab.variantsTested}개 중 ${lab.survived}개가 모든 관문을 통과했습니다. 평가 기간은 ${lab.holdoutStart}~${lab.holdoutEnd}(${lab.holdoutSessions}거래일)이고 비용은 빼고 배당은 넣지 않았습니다. 변형 수로 높인 t 문턱은 ${lab.tHurdle}부터이며 사건일이 적으면 더 높습니다. 평가 구간 폭락 거래일은 ${lab.crashSessionsInHoldout}일입니다.`;
-  $('lab-source').textContent=sourceText;
+  $('lab-source').textContent=[lab.provenanceNotice,lab.inputSource?'입력자가 표시한 출처(미검증): '+lab.inputSource:'',sourceText].filter(Boolean).join(' ');
   // 관문별 깔때기: 들어온 수와 떨어진 수
   const funnel=$('lab-funnel');
   funnel.replaceChildren();
@@ -54,7 +54,7 @@ function render(lab,sourceText) {
   const survivors=$('lab-survivors');
   survivors.replaceChildren();
   const kept=lab.results.filter(r=>r.state==='survived');
-  if (!kept.length) survivors.append(el('p',{class:'empty'},'없습니다. 새 근거가 없으면 기존 보유 유지가 기본입니다.'));
+  if (!kept.length) survivors.append(el('p',{class:'empty'},'없습니다. 이 판정에서 추가 모의 검증을 통과한 후보가 없습니다.'));
   for (const r of kept) {
     const metric=(k,v)=>el('div',{class:'metric'},el('dt',{},k),el('dd',{},v));
     survivors.append(el('article',{class:'variant survivor'},

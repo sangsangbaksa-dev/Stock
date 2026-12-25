@@ -133,6 +133,16 @@ function quartileCuts(values) {
 }
 const quartileOf=(value,cuts)=>1+cuts.filter(c=>value>=c).length;
 
+// These labels are claims from the input only, not independently verified market provenance.
+export function flowInputProvenance(input) {
+  const inputKind=['synthetic','historical-unverified'].includes(input?.inputKind)?input.inputKind:'unknown-unverified';
+  const inputSource=typeof input?.source==='string'?Array.from(input.source.replace(/[\p{Cc}\p{Cf}]/gu,' ').replace(/\s+/g,' ').trim()).slice(0,160).join(''):'';
+  const provenanceNotice=inputKind==='synthetic'?'가상 자료입니다. 실제 시장 성과나 실전 매매 근거가 아닙니다.':
+    inputKind==='historical-unverified'?'과거 자료로 표시된 입력입니다. 출처·시점·이용 권한과 실제 시장 성과는 독립적으로 확인하지 않았습니다.':
+    '입력 출처·자료 종류가 확인되지 않았습니다. 실제 시장 성과로 해석할 수 없습니다.';
+  return {inputKind,inputSource,provenanceNotice};
+}
+
 export function runFlowEventStudy(input) {
   const horizons=validate(input);
   const ratio=input.volumeRatio??5;
@@ -192,6 +202,7 @@ export function runFlowEventStudy(input) {
   });
   return {
     method:'abnormal-volume investor-flow event study',
+    ...flowInputProvenance(input),
     source:'Kang (2025) arXiv:2512.14134 가설을 국내 입력으로 재검증',
     volumeRatio:ratio,lookback:LOOKBACK,horizons,holdoutStart:input.holdoutStart,
     entry:'사건 다음 거래일 시가',adjustment:'지수 종가 기준 시장 조정, 고정 왕복 비용 차감',

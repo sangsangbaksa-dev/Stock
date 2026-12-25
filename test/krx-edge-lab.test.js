@@ -136,3 +136,23 @@ test('crash coverage excludes training dates even when the rolling shock spans t
   const wider=runEdgeLab({sessions,holdoutStart:day(35),costBps:30,variants:[variants[0]]});
   assert.equal(wider.crashSessionsInHoldout,5);
 });
+
+test('actual planted demo and legacy exports retain explicit unverified input provenance',async()=>{
+  const {edgeLabDemoInput}=await import('../public/krx-edge-lab-demo.js');
+  const {runFlowEventStudy}=await import('../public/krx-flow-events.js');
+  const demo=edgeLabDemoInput(),lab=runEdgeLab(demo);
+  assert.equal(lab.inputKind,'synthetic');
+  assert.equal(lab.inputSource,demo.source);
+  assert.match(lab.provenanceNotice,/실제 시장 성과나 실전 매매 근거가 아닙니다/);
+  assert.match(edgeLabReport(lab),/가상 자료입니다.*실제 시장 성과/);
+  assert.equal(JSON.parse(JSON.stringify(lab)).inputKind,'synthetic');
+  const legacy=runEdgeLab({sessions:demo.sessions,holdoutStart:demo.holdoutStart,costBps:demo.costBps,variants:[variants[0]]});
+  assert.equal(legacy.inputKind,'unknown-unverified');assert.match(edgeLabReport(legacy),/입력 출처·자료 종류가 확인되지 않았습니다/);
+  const claimed=runEdgeLab({...demo,inputKind:'historical-unverified',source:'[claim](https://example.invalid)\n# fake',variants:[variants[0]]});
+  assert.match(edgeLabReport(claimed),/독립적으로 확인하지 않았습니다/);
+  assert.ok(!edgeLabReport(claimed).includes('\n# fake'));
+  assert.ok(!edgeLabReport(claimed).includes('[claim](https://example.invalid)'));
+  const flow=runFlowEventStudy({...demo,horizons:[5]});
+  assert.equal(flow.inputKind,'synthetic');assert.equal(flow.inputSource,demo.source);
+  assert.match(flow.provenanceNotice,/가상 자료/);
+});

@@ -33,6 +33,19 @@ test('edge lab renders the kill report from synthetic data without leaving the p
     assert.equal(await page.locator('#lab-funnel .funnel-row').count(),7);
     const overflow=await page.evaluate(()=>document.documentElement.scrollWidth-document.documentElement.clientWidth);
     assert.ok(overflow<=1,`horizontal overflow ${overflow}px at ${width}`);
+    if(width===320){
+      const {edgeLabDemoInput}=await import('../public/krx-edge-lab-demo.js');
+      const demo=edgeLabDemoInput();
+      await page.locator('#lab-file').setInputFiles({name:'synthetic.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(demo))});
+      await page.locator('#lab-output').waitFor({state:'visible',timeout:30_000});
+      assert.match(await page.locator('#lab-source').innerText(),/가상 자료입니다.*실제 시장 성과/);
+      for(const id of ['lab-json','lab-report']){
+        const pending=page.waitForEvent('download');await page.locator('#'+id).click();const download=await pending;
+        const value=await readFile(await download.path(),'utf8');
+        if(id==='lab-json')assert.equal(JSON.parse(value).inputKind,'synthetic');
+        else assert.match(value,/가상 자료입니다.*실제 시장 성과/);
+      }
+    }
     assert.deepEqual(errors,[]);
     await context.close();
   }
