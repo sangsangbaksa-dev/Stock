@@ -114,3 +114,15 @@ test('the morning report is dated in Korean time, not the previous UTC day',()=>
   assert.equal(lab.reportDay,'2026-12-09');
   assert.match(edgeLabReport(lab),/아침 폐기 보고서 \(2026-12-09\)/);
 });
+
+test('invalid configured decision thresholds are rejected even when no event survives',()=>{
+ const input={sessions:build({days:40,names:1}),holdoutStart:day(30),costBps:30,variants:[variants[0]]};
+ for(const patch of [{minEvents:0},{minEvents:1.5},{costStress:-2},{costStress:0.5},{trimTop:-0.1},{trimTop:1},{crashBps:0},{maxEventsPerMonth:0},{familyAlpha:1},{familyAlpha:0}]){
+  assert.throws(()=>runEdgeLab({...input,...patch}),/판정 기준/);
+ }
+});
+
+test('custom stress and trim parameters are described truthfully in the saved report',()=>{
+ const lab=runEdgeLab({sessions:build({days:40,names:1}),holdoutStart:day(30),costBps:30,variants:[variants[0]],costStress:3,trimTop:.2});
+ assert.match(edgeLabReport(lab),/비용 스트레스 3배, 상위 20% 제외/);
+});

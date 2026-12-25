@@ -98,3 +98,33 @@ test('discovery outcomes that end inside the holdout are purged, so holdout pric
   assert.deepEqual(cell(changed),cell(sessions));
   assert.ok(cell(sessions).some(c=>c.purged>0));
 });
+
+
+test('flat prices cannot gain from negative scalar or mapped costs, including empty event samples',async()=>{
+ const {edgeLabDemoInput}=await import('../public/krx-edge-lab-demo.js');
+ const input=edgeLabDemoInput({names:12,days:160});
+ for(const session of input.sessions){session.marketClose=100;for(const row of Object.values(session.symbols)){row.open=10000;row.close=10000;}}
+ const opts={volumeRatio:3,horizon:1};
+ for(const [costBps,costMultiplier,expected] of [[0,1,0],[35,1,-35],[35,2,-70]]){
+   const r=collectFlowEvents({...input,costBps},{...opts,costMultiplier});
+   assert.ok(r.events.length);assert.ok(r.events.every(e=>e.netBps===expected));
+ }
+ const noEvents={...input,sessions:input.sessions.map(x=>({...x,symbols:{}}))};
+ for(const bad of [-35,2001,Infinity,{default:-35},{default:35,symbols:{900001:-1}}])for(const src of [input,noEvents]){
+   assert.throws(()=>collectFlowEvents({...src,costBps:bad},opts),/비용/);
+   assert.throws(()=>runFlowEventStudy({...src,costBps:bad,horizons:[1]}),/비용/);
+ }
+ for(const costMultiplier of [-2,0,0.5,Infinity,11])assert.throws(()=>collectFlowEvents(noEvents,{...opts,costMultiplier}),/비용 배수/);
+});
+test('halted or price-less days anywhere inside an event horizon never yield a scored return',async()=>{
+ const {edgeLabDemoInput}=await import('../public/krx-edge-lab-demo.js');
+ const input=edgeLabDemoInput({names:40,days:260}),opts={volumeRatio:3,horizon:5};
+ const baseline=collectFlowEvents(input,opts),event=baseline.events[0];
+ assert.ok(event&&event.exitIndex>=event.index+2);
+ for(const [at,patch] of [[event.exitIndex,{halted:true}],[event.index+2,{close:null}],[event.index+2,{corporateAction:true}],[event.exitIndex,{close:0}]]){
+  const changed=structuredClone(input);Object.assign(changed.sessions[at].symbols[event.symbol],patch);
+  const result=collectFlowEvents(changed,opts);
+  assert.ok(!result.events.some(e=>e.symbol===event.symbol&&e.index===event.index));
+  assert.ok(result.missing>baseline.missing);
+ }
+});

@@ -9,12 +9,22 @@ const DEFAULT_HORIZONS=[5,20,50];
 const LOOKBACK=20;
 
 const finite=value=>typeof value==='number'&&Number.isFinite(value);
-const isDate=value=>typeof value==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(value);
+const isDate=value=>typeof value==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(value)&&Number.isFinite(Date.parse(value+'T00:00:00Z'))&&new Date(value+'T00:00:00Z').toISOString().slice(0,10)===value;
+const validCost=v=>finite(v)&&v>=0&&v<=2000;
+const positive=v=>finite(v)&&v>0;
+const flagged=(row,key)=>Object.hasOwn(row,key)&&row[key]!==false;
+const blocked=row=>!row||flagged(row,'halted')||flagged(row,'corporateAction');
+function validateCosts(costs){
+  if(costs==null)return; // legacy, no-event reports can still say no sample
+  if(finite(costs)){if(!validCost(costs))throw Error('왕복 비용(bp)은 0~2000이어야 합니다.');return;}
+  if(!costs||typeof costs!=='object'||Array.isArray(costs)||
+     (Object.hasOwn(costs,'default')&&!validCost(costs.default))||
+     (Object.hasOwn(costs,'symbols')&&(!costs.symbols||typeof costs.symbols!=='object'||Array.isArray(costs.symbols)||Object.values(costs.symbols).some(v=>!validCost(v)))))throw Error('왕복 비용(bp)은 0~2000이어야 합니다.');
+}
 
 function costFor(costs,symbol) {
-  if (finite(costs)) return costs;
-  const value=costs?.symbols?.[symbol]??costs?.default;
-  if (!finite(value)||value<0||value>2000) throw Error(`${symbol}의 왕복 비용(bp)을 확인하세요.`);
+  const value=finite(costs)?costs:costs?.symbols?.[symbol]??costs?.default;
+  if (!validCost(value)) throw Error(`${symbol}의 왕복 비용(bp)을 확인하세요.`);
   return value;
 }
 
@@ -33,6 +43,7 @@ function validate(input) {
   const horizons=input.horizons??DEFAULT_HORIZONS;
   if (!Array.isArray(horizons)||!horizons.length||horizons.some(h=>!Number.isInteger(h)||h<1||h>120))
     throw Error('horizons는 1~120 거래일 정수 목록이어야 합니다.');
+  validateCosts(input.costBps??input.costs);
   return [...new Set(horizons)].sort((a,b)=>a-b);
 }
 
@@ -56,11 +67,11 @@ function detectEvents(sessions,ratio) {
   for (const symbol of symbols) {
     for (let t=LOOKBACK;t<sessions.length-1;t+=1) {
       const row=sessions[t].symbols[symbol];
-      if (!row||row.halted||!finite(row.volume)) continue;
+      if (blocked(row)||!positive(row.volume)) continue;
       const prior=[];
       for (let k=t-LOOKBACK;k<t;k+=1) {
-        const v=sessions[k].symbols[symbol]?.volume;
-        if (!finite(v)||sessions[k].symbols[symbol]?.halted) break;
+        const priorRow=sessions[k].symbols[symbol],v=priorRow?.volume;
+        if (!positive(v)||blocked(priorRow)) break;
         prior.push(v);
       }
       if (prior.length<LOOKBACK) continue;
@@ -84,7 +95,9 @@ function outcome(sessions,event,h,cost) {
   if (!finite(open)||open<=0||entry.symbols[event.symbol]?.halted) return {state:'missing',reason:'진입 시가 없음'};
   for (let k=event.index+1;k<=event.index+h;k+=1) {
     const row=sessions[k].symbols[event.symbol];
-    if (!row||row.corporateAction) return {state:'missing',reason:row?'기업행사':'시세 누락'};
+    if (!row||!positive(row.close)) return {state:'missing',reason:'시세 누락'};
+    if (flagged(row,'halted')) return {state:'missing',reason:'거래정지 또는 거래 상태 미확인'};
+    if (flagged(row,'corporateAction')) return {state:'missing',reason:'기업행사 또는 행사 상태 미확인'};
   }
   const close=exit.symbols[event.symbol]?.close;
   if (!finite(close)||close<=0) return {state:'missing',reason:'청산 종가 없음'};
@@ -122,6 +135,7 @@ export function runFlowEventStudy(input) {
   const ratio=input.volumeRatio??5;
   if (!finite(ratio)||ratio<1.5) throw Error('volumeRatio는 1.5 이상이어야 합니다.');
   const minEvents=input.minEvents??30;
+  if(!Number.isSafeInteger(minEvents)||minEvents<1)throw Error('minEvents는 양의 정수여야 합니다.');
   const sessions=input.sessions;
   const all=detectEvents(sessions,ratio);
   const main=horizons.at(-1);
@@ -183,6 +197,7 @@ export function runFlowEventStudy(input) {
       '사분위 경계는 탐색 구간에서만 계산해 평가 구간에 동결했습니다.',
       '청산일이 평가 구간에 걸치는 탐색 사건은 탐색 성과에서 뺐습니다(purged).',
       '투자자별 수급 자료의 확정·공개 시각을 입력자가 확인해야 합니다. 장중 잠정치는 쓰지 마세요.',
+      '거래정지·기업행사 표시가 없는 구형 입력은 시세만으로 계산한 연구 자료이며, 실제 거래 가능성을 확인한 것은 아닙니다.',
       '세 유형·여러 기간을 함께 보므로 우연히 하나가 통과할 수 있습니다. 통과해도 실전 신호가 아니라 다음 모의 회차에서 따로 검증할 가설입니다.',
       '같은 날 여러 종목 사건은 시장 충격을 공유해 t값이 과대할 수 있습니다.',
     ],
@@ -192,6 +207,8 @@ export function runFlowEventStudy(input) {
 // 여러 라운드 판정용: 한 변형(거래량 배수·기간)의 사건별 비용 차감 결과를 그대로 돌려준다.
 export function collectFlowEvents(input,{volumeRatio=5,horizon=20,costMultiplier=1}={}) {
   validate({...input,horizons:[horizon]});
+  if(!finite(volumeRatio)||volumeRatio<1.5)throw Error('volumeRatio는 1.5 이상이어야 합니다.');
+  if(!finite(costMultiplier)||costMultiplier<1||costMultiplier>10)throw Error('비용 배수는 1~10이어야 합니다.');
   const sessions=input.sessions;
   const lastUsed=new Map();
   const events=detectEvents(sessions,volumeRatio).filter(e=>{

@@ -1,7 +1,7 @@
 import {edgeLabReport,runEdgeLab} from './krx-edge-lab.js';
 
 const $=id=>document.getElementById(id);
-const ROUNDS=['표본','탐색 비용','처음 보는 구간','비용 2배','대박 의존','폭락 주간','회전율'];
+const ROUNDS=['표본','탐색 비용','처음 보는 구간','비용 스트레스','대박 의존','폭락 주간','회전율'];
 const TYPE={institution:'기관',foreign:'외국인',retail:'개인'};
 const MAX_BYTES=48*1024*1024;
 let last=null;
@@ -64,8 +64,8 @@ function render(lab,sourceText) {
         metric('평가 구간 평균(비용 차감)',bp(r.holdoutMeanBps)),
         metric('t값 / 문턱',`${num(r.holdoutT)} / ${num(r.hurdleT)}`),
         metric('표본',`${r.holdoutN}건 · 사건일 ${r.holdoutDays}일`),
-        metric('비용 2배',bp(r.stressedMeanBps)),
-        metric('상위 10% 제외',bp(r.trimmedMeanBps)),
+        metric(`비용 ${lab.rules.costStress}배`,bp(r.stressedMeanBps)),
+        metric(`상위 ${Math.round(lab.rules.trimTop*10000)/100}% 제외`,bp(r.trimmedMeanBps)),
         metric('폭락 주간 겹침',`${r.crashOverlapN}건 · ${bp(r.crashOverlapMeanBps)}`),
         metric('월 사건 수',`${r.eventsPerMonth}건`))));
   }
