@@ -8,7 +8,23 @@ const num=n=>typeof n==='number'&&Number.isFinite(n);
 export function validMarketMove(q){
   if(!q||![q.price,q.change,q.rate].every(num)||q.price<=0||q.price-q.change<=0)return false;
   const expected=q.change/(q.price-q.change)*100;
-  return Number.isFinite(expected)&&Math.abs(expected-q.rate)<=.06;
+  // Rate is in percentage points and reported to two decimals. Allow a
+  // rounding/truncation tick, never a contrary sign or a nonzero rate for
+  // zero won change. A nonzero small change may round to zero.
+  if(q.change===0&&q.rate!==0||q.change!==0&&q.rate!==0&&Math.sign(q.change)!==Math.sign(q.rate))return false;
+  return Number.isFinite(expected)&&Math.abs(expected-q.rate)<=.010000001;
+}
+// Optional OHLC can be missing at pre-open. Validate its internal range
+// independently of the current-price basis; no extended-hours assumption.
+export function cleanMarketAuxiliary(q){
+  const keys=['open','high','low'],out={};
+  for(const k of keys)if(Object.hasOwn(q,k))out[k]=num(q[k])&&q[k]>0?q[k]:null;
+  const {open,high,low}=out,has=n=>num(n);
+  if(has(high)&&has(low)&&high<low||has(open)&&has(high)&&open>high||has(open)&&has(low)&&open<low){
+    for(const k of keys)if(Object.hasOwn(q,k))out[k]=null;
+  }
+  if(Object.hasOwn(q,'volume'))out.volume=Number.isSafeInteger(q.volume)&&q.volume>=0?q.volume:null;
+  return out;
 }
 const stamp=iso=>{
   const m=typeof iso==='string'&&iso.match(/^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.(\d{1,3}))?Z$/);
@@ -59,5 +75,5 @@ export function marketReason(data){
 export const quoteOf=(data,code)=>{
   if(!codeOk(code))return null;
   const q=data?.quotes?.[code];
-  return validMarketMove(q)&&(!Object.hasOwn(q,'prevClose')||num(q.prevClose)&&q.prevClose===q.price-q.change)?q:null;
+  return validMarketMove(q)&&(!Object.hasOwn(q,'prevClose')||num(q.prevClose)&&q.prevClose===q.price-q.change)?{...q,...cleanMarketAuxiliary(q)}:null;
 };

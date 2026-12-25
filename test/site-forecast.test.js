@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {forecastBand,futureTimes,krxOpenDay,normalQuantile,tickRange,volatilityModel} from '../public/site-forecast.js';
-import {krxTick} from '../public/site-data.js';
+import {krxTick,demoInput,readSiteFile} from '../public/site-data.js';
 import {readKrxOperatingCalendar} from '../lib/krx-market-calendar.js';
 
 // 결정적 의사난수(정규)로 만든 가격 경로
@@ -90,4 +90,22 @@ test('delayed 2027 opening uses only completed bars and rolls the remaining 13-s
   assert.deepEqual(afterClose.slice(11),['2027-01-05T00:30:00.000Z','2027-01-05T01:00:00.000Z']);
   assert.deepEqual(futureTimes(['2027-01-04T01:30:00Z','2027-01-04T02:00:00Z'],1),['2027-01-04T02:30:00.000Z']);
   assert.deepEqual(futureTimes(['2027-01-04T02:00:00Z','2027-01-04T02:00:00Z'],1),[]);
+});
+
+test('30 minute forecast requires adjacent intraday observations rather than daily sparse frames',()=>{
+  const now=Date.parse('2026-12-24T07:00:00Z'),input=demoInput(now,18);
+  const sparse=structuredClone(input);sparse.comparison.frames=sparse.comparison.frames.filter(f=>f.at.slice(11,16)==='06:00');
+  const h=readSiteFile(sparse,{now}).holdings[0];
+  assert.equal(h.series.length,18);assert.equal(forecastBand(h.series,{horizon:13,cadence:'30min'}),null);
+  const dense=readSiteFile(input,{now}).holdings[0].series,fc=forecastBand(dense,{horizon:13,cadence:'30min'});
+  assert.ok(fc&&fc.samples>=10);assert.equal(fc.center.length,14);
+  assert.equal(fc.center[1].t,'2026-12-24T00:30:00.000Z');assert.equal(fc.center.at(-1).t,'2026-12-24T06:30:00.000Z');
+  const recent=[...dense.slice(-30),{t:'2027-01-04T01:30:00Z',v:dense.at(-1).v}];
+  assert.equal(forecastBand(recent,{cadence:'30min'}),null,'old intraday volatility is not relabelled as a fresh forecast');
+  const bars=Array.from({length:13},(_,i)=>({t:new Date(Date.parse('2026-12-30T00:30:00Z')+i*1800000).toISOString(),v:10000+(i%2)*100+i}));
+  const late=forecastBand(bars,{cadence:'30min',horizon:13});
+  assert.equal(late.samples,12);assert.equal(late.center[1].t,'2027-01-04T01:30:00.000Z');
+  assert.equal(late.center.at(-1).t,'2027-01-05T01:00:00.000Z');
+  const broken=bars.filter((_,i)=>i!==6);assert.equal(forecastBand(broken,{cadence:'30min'}).samples,10);
+  const hole=[...dense.slice(-30,-4),dense.at(-1)];assert.equal(forecastBand(hole,{cadence:'30min'}),null,'a long missing tail cannot be forecast as current');
 });

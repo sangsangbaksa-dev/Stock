@@ -5,7 +5,7 @@
 // 예측 시각은 KRX 정규장(09:00~15:30 KST)만 이어 붙인다. 주말, 날짜가 정해진 공휴일,
 // 근로자의 날, 연말 휴장일은 건너뛴다. 설·추석·대체공휴일은 휴장일 목록이 있는 해(krx-sessions.js)만 안다.
 
-import {isKrxSession,krxOpenAt} from './krx-sessions.js';
+import {isKrxSession,krxOpenAt,adjacentKrxSessions} from './krx-sessions.js';
 
 const KST=9*3600000, DAY=86400000, CLOSE=15*60+30;
 const finite=Number.isFinite;
@@ -33,6 +33,9 @@ function quantile(sorted,p){
 export function volatilityModel(values,{lookback=120,lambda=.94,level=.8}={}){
   const v=values.filter(x=>finite(x)&&x>0).slice(-(lookback+1));
   const r=[];for(let i=1;i<v.length;i++)r.push(Math.log(v[i]/v[i-1]));
+  return volatilityReturns(r,{lambda,level});
+}
+function volatilityReturns(r,{lambda=.94,level=.8}={}){
   if(r.length<10)return null;
   // 첫 10개 표본분산으로 시작하는 EWMA. 표준화는 그 시점 이전 분산으로만 한다(미래 누수 없음).
   let s2=r.slice(0,10).reduce((n,x)=>n+x*x,0)/10;
@@ -67,12 +70,12 @@ export function tickRange(lo,hi,tick){
 function kstMidnight(t){return Math.floor((t+KST)/DAY)*DAY-KST;}
 
 // 마지막 시각 뒤로 같은 간격의 정규장 시각 n개
-export function futureTimes(times,n){
+export function futureTimes(times,n,{stepMs=null}={}){
   const ms=times.map(t=>typeof t==='number'?t:Date.parse(t)).filter(finite).sort((a,b)=>a-b);
   if(ms.length<2||!(n>0))return [];
   const gaps=[];for(let i=1;i<ms.length;i++){const g=ms[i]-ms[i-1];if(g>0)gaps.push(g);}
   gaps.sort((a,b)=>a-b);
-  const step=gaps[Math.floor(gaps.length/2)];
+  const step=stepMs??gaps[Math.floor(gaps.length/2)];
   if(!finite(step)||step<=0)return [];
   const out=[];let t=ms.at(-1);
   if(step>=DAY*.9){
@@ -94,11 +97,33 @@ export function futureTimes(times,n){
 }
 
 // points: [{t,v}] → {center:[{t,v}], band:[{t,lo,hi}], sigma, method} | null
-export function forecastBand(points,{horizon=13,level=.8,lookback=120,lambda=.94}={}){
+const halfHour=30*60000;
+function intradayModel(clean,{lookback,lambda,level}){
+  // A missing/opening/overnight interval is not a thirty-minute return.
+  // The latest completed session must still have adjacent samples, or
+  // the immediately previous completed session. No stale daily compression.
+  const sample=clean.slice(-(lookback+1)),returns=[];let lastPair=null;
+  for(let i=1;i<sample.length;i++){
+    const a=sample[i-1],b=sample[i],end=Date.parse(b.t),prior=Date.parse(a.t);
+    if(end-prior!==halfHour||dayKst(end)!==dayKst(prior))continue;
+    returns.push(Math.log(b.v/a.v));lastPair=end;
+  }
+  const last=Date.parse(sample.at(-1)?.t),lastDay=dayKst(last);
+  if(lastPair===null)return null;
+  const pairDay=dayKst(lastPair);
+  if(pairDay===lastDay){
+    if(last-lastPair>2*halfHour)return null;
+  }else if(!adjacentKrxSessions(pairDay,lastDay)||lastPair<kstMidnight(lastPair)+(CLOSE-90)*60000||
+    last>kstMidnight(last)+(openingMinutes(last)+60)*60000)return null;
+  return volatilityReturns(returns,{lambda,level});
+}
+export function forecastBand(points,{horizon=13,level=.8,lookback=120,lambda=.94,cadence=null}={}){
   const clean=(points||[]).filter(p=>p&&finite(p.v)&&p.v>0&&finite(Date.parse(p.t)));
-  const model=volatilityModel(clean.map(p=>p.v),{lookback,lambda,level});
+  if(clean.length<2)return null;
+  const intraday=cadence==='30min';
+  const model=intraday?intradayModel(clean,{lookback,lambda,level}):volatilityModel(clean.map(p=>p.v),{lookback,lambda,level});
   if(!model||!(model.sigma>0))return null;
-  const times=futureTimes(clean.map(p=>p.t),horizon);
+  const times=futureTimes(clean.map(p=>p.t),horizon,{stepMs:intraday?halfHour:null});
   if(!times.length)return null;
   const last=clean.at(-1);
   const center=[{t:last.t,v:last.v}],band=[{t:last.t,lo:last.v,hi:last.v}];

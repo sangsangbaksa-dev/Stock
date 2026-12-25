@@ -4,7 +4,7 @@ import {readFile} from 'node:fs/promises';
 import {createKisMarket,krxSession,kisQuoteConfig,openToken,readDays,readIndex,readPrice,reuseSeconds,routes,sealToken} from '../lib/krx-kis-market.js';
 import {createMarketHandler} from '../api/market.js';
 import {nextQuoteAt} from '../public/krx-sessions.js';
-import {loadMarket,marketQuery,marketReason,marketTime,quoteOf} from '../public/market-live.js';
+import {loadMarket,marketQuery,marketReason,marketTime,quoteOf,validMarketMove} from '../public/market-live.js';
 
 const env={KIS_APP_KEY:'demo-key',KIS_APP_SECRET:'demo-secret',KIS_MODE:'real'};
 const at=s=>Date.parse(s+'+09:00');
@@ -276,4 +276,34 @@ test('the browser rejects impossible quote arithmetic and malformed market dates
   assert.equal(marketTime({fetchedAt:'+275760-09-12T23:59:59Z',session:'open'}),'');
   assert.doesNotThrow(()=>marketQuery({codes:{symbol:'005930'}}));
   assert.equal(marketQuery({codes:{symbol:'005930'}}),null);
+});
+
+test('won change and rate must agree before accepting KRX prices',()=>{
+  const make=(price,change,rate,sign='2')=>readPrice({stck_prpr:String(price),prdy_vrss:String(change),prdy_ctrt:String(rate),prdy_vrss_sign:sign});
+  assert.equal(make(10000,0,.05),null);
+  assert.equal(make(5001000,1000,.07),null);
+  assert.ok(make(5001000,1000,.02));assert.ok(make(5001000,1,0));
+  assert.ok(make(4999999,1,0,'5'));
+  for(const q of [{price:10000,change:0,rate:.05},{price:5001000,change:1000,rate:-.02},{price:5001000,change:1000,rate:.07}]){
+    assert.equal(validMarketMove(q),false);assert.equal(quoteOf({quotes:{'900001':q}},'900001'),null);
+  }
+  assert.equal(validMarketMove({price:5001000,change:1000,rate:.02}),true);
+  assert.equal(validMarketMove({price:5001000,change:1,rate:0}),true);
+});
+
+test('provider daily rows exclude KRX closures and weekends',()=>{
+  const raw=['20261224','20261225','20261226','20261228'].map((date,i)=>({stck_bsop_date:date,stck_oprc:'10000',stck_hgpr:'20000',stck_lwpr:'9000',stck_clpr:String(10000+i*1000),acml_vol:'100'}));
+  assert.deepEqual(readDays(raw).map(x=>x.day),['2026-12-24','2026-12-28']);
+});
+test('contradictory optional quote OHLC is withheld, independent current price remains',()=>{
+  const raw={stck_prpr:'10000',prdy_vrss:'0',prdy_ctrt:'0.00',prdy_vrss_sign:'3',stck_oprc:'10000',stck_hgpr:'9000',stck_lwpr:'11000',acml_vol:'100'};
+  const got=readPrice(raw);assert.equal(got.price,10000);assert.equal(got.open,null);assert.equal(got.high,null);assert.equal(got.low,null);assert.equal(got.volume,100);
+  const valid=readPrice({...raw,stck_hgpr:'11000',stck_lwpr:'9000'});assert.equal(valid.open,10000);assert.equal(valid.high,11000);
+  const partial=readPrice({...raw,stck_oprc:'0',stck_lwpr:'0',stck_hgpr:'11000'});assert.equal(partial.open,null);assert.equal(partial.high,11000);assert.equal(partial.low,null);
+  const fromUi=quoteOf({state:'ok',quotes:{'900001':{...got,open:10000,high:9000,low:11000}}},'900001');
+  assert.deepEqual([fromUi.open,fromUi.high,fromUi.low,fromUi.price,fromUi.volume],[null,null,null,10000,100]);
+  const outside=quoteOf({quotes:{'900001':{...got,open:12000,high:11000,low:9000}}},'900001');
+  assert.deepEqual([outside.open,outside.high,outside.low],[null,null,null]);
+  const noExtendedAssumption=quoteOf({quotes:{'900001':{...got,open:8000,high:9000,low:7000}}},'900001');
+  assert.equal(noExtendedAssumption.high,9000);
 });
