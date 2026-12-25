@@ -128,3 +128,21 @@ test('halted or price-less days anywhere inside an event horizon never yield a s
   assert.ok(result.missing>baseline.missing);
  }
 });
+
+test('the newest observed event is detected and pending until its next-session outcome arrives',()=>{
+ const dates=[];for(let i=0;dates.length<36;i++){const d=new Date(Date.UTC(2026,9,1+i));if(d.getUTCDay()!==0&&d.getUTCDay()!==6)dates.push(d.toISOString().slice(0,10));}
+ const sessions=dates.map((date,t)=>({date,marketClose:100,symbols:Object.fromEntries(Array.from({length:9},(_,i)=>[String(900001+i),{
+  open:100,close:100,volume:(i<8&&t===21||i===8&&t===34)?600:100,marketCapKrw:1000000,netBuyKrw:{institution:100+i*10,foreign:0,retail:-10},halted:false,corporateAction:false
+ }]))}));
+ const input={sessions:sessions.slice(0,35),holdoutStart:dates[30],costBps:30,horizons:[1],volumeRatio:3};
+ const before=runFlowEventStudy(input),after=runFlowEventStudy({...input,sessions});
+ const cell=r=>r.cells.find(c=>c.period==='holdout'&&c.type==='institution');
+ assert.equal(before.events.detected,9);assert.equal(before.events.holdout,1);assert.equal(after.events.detected,9);
+ assert.equal(cell(before).pending,1);assert.equal(cell(before).Q4.n,0);
+ assert.equal(cell(after).pending,0);assert.equal(cell(after).Q4.n,1);assert.equal(cell(after).Q4.meanBps,-30);
+ const a=collectFlowEvents(input,{volumeRatio:3,horizon:1}),b=collectFlowEvents({...input,sessions},{volumeRatio:3,horizon:1});
+ assert.equal(a.pending,1);assert.equal(b.pending,0);assert.equal(b.events.length,a.events.length+1);
+ // A valid newest event remains pending even when there is no quartile baseline.
+ const noTraining={...input,sessions:input.sessions.map((s,t)=>t!==21?s:{...s,symbols:Object.fromEntries(Object.entries(s.symbols).map(([id,q])=>[id,{...q,volume:100}]))})};
+ assert.equal(runFlowEventStudy(noTraining).cells.find(c=>c.period==='holdout'&&c.type==='institution').pending,1);
+});

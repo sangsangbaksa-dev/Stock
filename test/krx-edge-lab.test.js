@@ -126,3 +126,13 @@ test('custom stress and trim parameters are described truthfully in the saved re
  const lab=runEdgeLab({sessions:build({days:40,names:1}),holdoutStart:day(30),costBps:30,variants:[variants[0]],costStress:3,trimTop:.2});
  assert.match(edgeLabReport(lab),/비용 스트레스 3배, 상위 20% 제외/);
 });
+
+test('crash coverage excludes training dates even when the rolling shock spans the boundary',()=>{
+  const sessions=build({days:40,names:1});
+  sessions.at(-1).marketClose=900;
+  const lab=runEdgeLab({sessions,holdoutStart:day(39),costBps:30,variants:[variants[0]]});
+  assert.equal(lab.holdoutSessions,1);
+  assert.equal(lab.crashSessionsInHoldout,1);
+  const wider=runEdgeLab({sessions,holdoutStart:day(35),costBps:30,variants:[variants[0]]});
+  assert.equal(wider.crashSessionsInHoldout,5);
+});

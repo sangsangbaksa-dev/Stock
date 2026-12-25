@@ -6,6 +6,8 @@
 // Missing closes are never filled with 0%: a gap ends the return series
 // segment and is counted, so a strategy cannot look calmer than it was.
 
+import {normaliseAuditDecisions} from './krx-three-strike.js';
+
 export const QUANT_PERIODS=252;
 const EULER=0.5772156649015329;
 
@@ -333,19 +335,13 @@ function windowSignTest(means){
   visit(0,0);return hits/2**means.length;
 }
 
-const validEdgeDay=d=>typeof d==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(d)&&
-  Number.isFinite(Date.parse(d))&&new Date(d).toISOString().slice(0,10)===d;
-
 // Descriptive fields are per paper decision. Inference first removes
 // repeated overlapping scores on a symbol, then gives nonoverlapping market
 // windows equal weight. Distinct windows may still share regime exposure.
-export function decisionEdge(rounds,{basis='nextSessionOpen',minSample=20}={}){
-  const rows=[];
-  for(const round of Array.isArray(rounds)?rounds:[])for(const row of round?.rows??[]){
-    const s=row?.[basis];
-    if(s?.state==='scored'&&finite(s.netBps)&&validEdgeDay(s.entryDay)&&validEdgeDay(s.exitDay)&&s.exitDay>=s.entryDay)
-      rows.push({symbol:row.symbol,decision:row.decision,entry:s.entryDay,exit:s.exitDay,netBps:s.netBps});
-  }
+export function decisionEdge(rounds,{basis='nextSessionOpen',minSample=20,evidenceAsOf=null,now=Date.now()}={}){
+  const {list,invalid,conflicts,duplicates}=normaliseAuditDecisions(Array.isArray(rounds)?rounds:[],{basis,evidenceAsOf,now});
+  const unreadable=invalid>0||conflicts>0||!Array.isArray(rounds);
+  const rows=list.map(d=>({symbol:d.symbol,decision:d.decision,entry:d.entryDay,exit:d.exitDay,netBps:d.netBps}));
   rows.sort((a,b)=>a.entry<b.entry?-1:a.entry>b.entry?1:a.exit<b.exit?-1:a.exit>b.exit?1:String(a.symbol).localeCompare(String(b.symbol)));
   const lastExit=new Map(),kept=[];let overlapping=0;
   for(const r of rows){
@@ -358,11 +354,11 @@ export function decisionEdge(rounds,{basis='nextSessionOpen',minSample=20}={}){
     const sorted=[...x].sort((a,b)=>a-b);
     const blocks=decisionWindowMeans(list),blockCount=blocks.length,blockMeanBps=mean(blocks),s=sd(blocks);
     return {n,meanBps:mean(x),medianBps:quantile(sorted,0.5),hitRate:x.filter(v=>v>0).length/n,
-      blockCount,blockMeanBps,tStat:s>0&&blockCount>=3?blockMeanBps/s*Math.sqrt(blockCount):null,pValue:windowSignTest(blocks)};
+      blockCount,blockMeanBps,tStat:!unreadable&&s>0&&blockCount>=3?blockMeanBps/s*Math.sqrt(blockCount):null,pValue:unreadable?null:windowSignTest(blocks)};
   };
   const all=summarize(kept),change=summarize(kept.filter(r=>r.decision==='change')),hold=summarize(kept.filter(r=>r.decision!=='change'));
-  const verdict=all.blockCount<minSample?'insufficient-sample':all.blockMeanBps>0&&finite(all.pValue)&&all.pValue<0.05?'edge-observed':'edge-not-shown';
-  return {basis,verdict,minSample,overlappingSkipped:overlapping,all,change,hold,
+  const verdict=unreadable?'unreadable':all.blockCount<minSample?'insufficient-sample':all.blockMeanBps>0&&finite(all.pValue)&&all.pValue<0.05?'edge-observed':'edge-not-shown';
+  return {basis,verdict,minSample,invalid,conflicts,duplicates,overlappingSkipped:overlapping,all,change,hold,
     note:'평균 bp와 적중률은 비용 차감 후 건별 결과입니다. 검정은 기간이 겹치는 종목을 한 묶음으로 보며 각 기간에 같은 비중을 줍니다. 연속해서 겹치면 전체가 한 기간입니다. 서로 다른 기간도 같은 시장 흐름을 탈 수 있어, 관찰 결과는 수익성의 증명이 아닙니다.'};
 }
 
@@ -374,11 +370,12 @@ export function decisionEdge(rounds,{basis='nextSessionOpen',minSample=20}={}){
 // the median. Above 0.5 means picking the backtest winner did worse than chance.
 // Independent JavaScript implementation; QuantDinger (Apache-2.0) was read for comparison.
 export function backtestOverfitting(series,{blocks=16,maxSplits=5000,seed=20261209}={}){
-  const n=series.length;
-  if(n<2||blocks<4||blocks%2)return {available:false,reason:'전략 2개 이상과 4 이상의 짝수 구간이 필요합니다.'};
-  const T=Math.min(...series.map(s=>s.length));
-  if(!(T>=blocks*5)||series.some(s=>s.slice(0,T).some(x=>!finite(x))))
-    return {available:false,reason:'구간마다 5개 이상의 유한한 수익률이 필요합니다.'};
+  const n=Array.isArray(series)?series.length:0;
+  if(n<2||!Number.isInteger(blocks)||blocks<4||blocks>20||blocks%2||!Number.isInteger(maxSplits)||maxSplits<1||maxSplits>200000)
+    return {available:false,reason:'전략 2개 이상, 4~20의 짝수 구간, 유효한 분할 수가 필요합니다.'};
+  const T=series[0]?.length;
+  if(!(T>=blocks*5)||series.some(s=>!Array.isArray(s)||s.length!==T||s.some(x=>!finite(x))))
+    return {available:false,reason:'같은 기간 길이와 구간마다 5개 이상의 유한한 수익률이 필요합니다.'};
   const size=Math.floor(T/blocks);
   const stats=series.map(s=>Array.from({length:blocks},(_,b)=>{
     const part=s.slice(b*size,b===blocks-1?T:(b+1)*size);
@@ -399,16 +396,29 @@ export function backtestOverfitting(series,{blocks=16,maxSplits=5000,seed=202612
     const next=rng(seed);used=[];const taken=new Set();
     while(used.length<maxSplits){const i=Math.floor(next()*splits.length);if(!taken.has(i)){taken.add(i);used.push(splits[i]);}}
   }
-  const logits=[];let below=0;
+  const logits=[];let below=0,tiedSplits=0;
   for(const train of used){
     const inTrain=new Set(train),test=[...Array(blocks).keys()].filter(b=>!inTrain.has(b));
-    let best=0,bestIs=-Infinity;
-    for(let i=0;i<n;i++){const s=sharpe(i,train);if(s>bestIs){bestIs=s;best=i;}}
-    const oos=Array.from({length:n},(_,i)=>sharpe(i,test));
-    const rank=oos.filter(x=>x<oos[best]).length+1+(oos.filter(x=>x===oos[best]).length-1)/2;
-    const w=rank/(n+1),logit=Math.log(w/(1-w));
-    logits.push(logit);if(logit<=0)below++;
+    const ins=Array.from({length:n},(_,i)=>sharpe(i,train)), bestIs=Math.max(...ins);
+    const winners=ins.flatMap((x,i)=>x===bestIs?[i]:[]);
+    if(winners.length>1)tiedSplits++;
+    const oos=Array.from({length:n},(_,i)=>sharpe(i,test)), weight=1/winners.length;
+    const splitLogits=[];
+    for(const best of winners){
+      const rank=oos.filter(x=>x<oos[best]).length+1+(oos.filter(x=>x===oos[best]).length-1)/2;
+      const w=rank/(n+1),logit=Math.log(w/(1-w));
+      splitLogits.push(logit);
+    }
+    splitLogits.sort((a,b)=>a-b);
+    logits.push(...splitLogits.map(logit=>({logit,weight})));
+    below+=splitLogits.filter(logit=>logit<=0).length*weight;
   }
-  logits.sort((a,b)=>a-b);
-  return {available:true,strategies:n,blocks,splits:used.length,probability:below/used.length,medianLogit:quantile(logits,.5)};
+  logits.sort((a,b)=>a.logit-b.logit||a.weight-b.weight);
+  const middle=used.length/2;let acc=0, medianLogit=logits.at(-1).logit;
+  for(let i=0;i<logits.length;i++){
+    acc+=logits[i].weight;
+    if(acc>middle+1e-9){medianLogit=logits[i].logit;break;}
+    if(Math.abs(acc-middle)<=1e-9){medianLogit=(logits[i].logit+(logits[i+1]?.logit??logits[i].logit))/2;break;}
+  }
+  return {available:true,strategies:n,blocks,splits:used.length,tiedSplits,probability:below/used.length,medianLogit};
 }

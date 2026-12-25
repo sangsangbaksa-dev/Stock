@@ -92,6 +92,6 @@ export function demoAudit() {
     ['A00003','change',-22],['A00005','change',35],['A00002','change',-15],['A00003','hold',-4],['A00006','change',-27]];
   const rows=plan.map(([symbol,decision,netBps],i)=>({symbol,decision,route:decision==='change'?'debate':'skip',
     nextSessionOpen:{state:'scored',entryDay:day(i*3),exitDay:day(i*3+5),netBps}}));
-  return {version:2,market:'KRX',rounds:rows.map((row,i)=>({checkedAt:day(i*3)+'T00:30:00Z',rows:[row]}))};
+  return {version:2,market:'KRX',rounds:rows.map((row,i)=>({checkedAt:day(i*3-1)+'T00:30:00Z',rows:[row]}))};
 }
 

@@ -185,7 +185,7 @@ test('three cost-adjusted losses in a row stop increase debates but keep reducti
   packet.priceEvidenceIds=Object.fromEntries(ids.map(symbol=>[symbol,priceOrigin(symbol)]));
   packet.independentEvidence=Object.fromEntries(ids.map((symbol,i)=>[symbol,[disclosure(symbol,'2026120400000'+(i+1),quote)]]));
   packet.daily=ids.map(symbol=>quietDaily(symbol));
-  const scored=(day,netBps)=>({checkedAt:day+'T01:00:00.000Z',rows:[{symbol:ids[0],decision:'change',
+  const scored=(day,netBps)=>({checkedAt:({'2026-11-30':'2026-11-27','2026-12-01':'2026-11-30','2026-12-02':'2026-12-01','2026-12-03':'2026-12-02'}[day])+'T01:00:00.000Z',rows:[{symbol:ids[0],decision:'change',
     nextSessionOpen:{state:'scored',netBps,entryDay:day,exitDay:day}}]});
   const losing={rounds:[scored('2026-11-30',-12),scored('2026-12-01',-30),scored('2026-12-02',-5)]};
   const safe=prepareKrxAgentReview(packet,command,now,{audit:losing});

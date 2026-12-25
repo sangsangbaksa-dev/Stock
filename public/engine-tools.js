@@ -5,7 +5,7 @@ import {STATIONS,stationById,STATUS_TEXT,stateAt,liveStationStatus} from './agen
 import {readOfficeReplay} from './office-state.js';
 import {demoAudit,demoResult,preflight,specVerdict} from './agent-workbench-core.js';
 import {decisionEdge} from './krx-quant-stats.js';
-import {decisionMemory,scoredDecisions,threeStrike} from './krx-three-strike.js';
+import {decisionMemory,threeStrike} from './krx-three-strike.js';
 import {koDay} from './krx-event-guard.js';
 import {el} from './site-shell.js';
 
@@ -142,8 +142,7 @@ export function renderMemory(doc,{storage,example=false,offerExample=true,names=
   const memory=decisionMemory(audit.rounds,options);
   // Use the identical, identity-deduplicated evidence for the statistics;
   // overlapping distinct windows may still be excluded for inference.
-  const clean=scoredDecisions(audit.rounds,options).map(d=>({checkedAt:d.checkedAt,rows:[{symbol:d.symbol,decision:d.decision,nextSessionOpen:{state:'scored',entryDay:d.entryDay,exitDay:d.exitDay,netBps:d.netBps}}]}));
-  const edge=decisionEdge(clean);
+  const edge=decisionEdge(audit.rounds,options);
   const card=el('div','up-mem-strike');card.dataset.state={safety:'stop',watch:'pause',normal:'ok','no-data':'unknown'}[strike.state];
   const pips=el('span','up-pips');
   for(let i=0;i<strike.limit;i++){const p=el('i');if(i<Math.min(strike.streak,strike.limit))p.className='on';pips.append(p);}

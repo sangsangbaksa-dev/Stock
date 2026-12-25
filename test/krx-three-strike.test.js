@@ -65,3 +65,19 @@ test('duplicate audit samples never multiply a loss or choose conflicting eviden
   {...a,rows:[{...row,nextSessionOpen:{state:'unscored',code:'conflicting-decision-records'}}]}
  ])assert.equal(threeStrike([malformed],options).state,'unreadable');
 });
+
+test('scored audit results cannot use a pre-decision fill or evidence later than capture',()=>{
+ const checkedAt='2026-12-24T05:00:00Z',options={now:Date.parse('2026-12-25T10:00:00Z'),evidenceAsOf:'2026-12-25T08:00:00Z'};
+ const base={state:'scored',entryDay:'2026-12-25',exitDay:'2026-12-25',netBps:999};
+ const audit=(basis,result)=>[{checkedAt,rows:[{symbol:'900001',decision:'change',[basis]:result}]}];
+ assert.equal(threeStrike(audit('nextSessionOpen',base),options).scored,1);
+ assert.equal(threeStrike(audit('nextSessionOpen',{...base,entryDay:'2026-12-24'}),options).state,'unreadable');
+ const valid={...base,entryAt:'2026-12-25T00:00:00Z',exitAt:'2026-12-25T06:30:00Z'};
+ assert.equal(threeStrike(audit('nextSessionOpen',valid),options).scored,1);
+ for(const bad of [{...valid,entryAt:'2026-12-24T00:00:00Z'},{...valid,exitAt:'2026-12-25T09:00:00Z'},{...valid,exitAt:null},{...valid,exitAt:'2026-12-24T06:30:00Z'}])
+   assert.equal(threeStrike(audit('nextSessionOpen',bad),options).state,'unreadable');
+ const after={...base,entryDay:'2026-12-24',exitDay:'2026-12-24',entryAt:'2026-12-24T05:01:00Z',exitAt:'2026-12-24T06:30:00Z'};
+ assert.equal(threeStrike(audit('afterDecision',after),{...options,basis:'afterDecision'}).scored,1);
+ assert.equal(threeStrike(audit('afterDecision',{...after,entryAt:checkedAt}),{...options,basis:'afterDecision'}).state,'unreadable');
+ assert.equal(threeStrike(audit('afterDecision',valid),{...options,basis:'afterDecision'}).state,'unreadable');
+});

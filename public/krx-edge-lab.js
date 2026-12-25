@@ -35,7 +35,7 @@ function crashSessions(sessions,holdoutStart,crashBps) {
   const marks=new Set();
   for (let i=5;i<sessions.length;i+=1) {
     if (sessions[i].date<holdoutStart) continue;
-    if ((sessions[i].marketClose/sessions[i-5].marketClose-1)*10000<=crashBps) for (let k=i-4;k<=i;k+=1) marks.add(k);
+    if ((sessions[i].marketClose/sessions[i-5].marketClose-1)*10000<=crashBps) for (let k=i-4;k<=i;k+=1) if (sessions[k].date>=holdoutStart) marks.add(k);
   }
   return marks;
 }

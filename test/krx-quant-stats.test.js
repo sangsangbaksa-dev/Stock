@@ -91,19 +91,19 @@ test('factor check ignores data after each horizon (no look-ahead)',()=>{
 test('decision edge skips overlapping windows on one symbol and needs a real sample',async()=>{
   const {decisionEdge}=await import('../public/krx-quant-stats.js');
   const row=(symbol,decision,entryDay,exitDay,netBps)=>({symbol,decision,nextSessionOpen:{state:'scored',entryDay,exitDay,netBps}});
-  const rounds=[{rows:[row('005930','change','2026-11-02','2026-11-06',40),row('005930','change','2026-11-04','2026-11-10',90),
-    row('000660','hold','2026-11-02','2026-11-03',-10),{symbol:'035420',decision:'change',nextSessionOpen:{state:'pending'}}]}];
+  const rounds=[{checkedAt:'2026-11-01T00:00:00Z',rows:[row('005930','change','2026-11-02','2026-11-06',40),
+    row('000660','hold','2026-11-02','2026-11-03',-10),{symbol:'035420',decision:'change',nextSessionOpen:{state:'pending'}}]},{checkedAt:'2026-11-03T00:00:00Z',rows:[row('005930','change','2026-11-04','2026-11-10',90)]}];
   const e=decisionEdge(rounds);
   assert.equal(e.overlappingSkipped,1);
   assert.equal(e.all.n,2);
   assert.equal(e.verdict,'insufficient-sample');
-  const many=[{rows:Array.from({length:30},(_,i)=>row('S'+i,'change','2026-10-01','2026-10-05',25+(i%5)))}];
+  const many=[{checkedAt:'2026-09-30T00:00:00Z',rows:Array.from({length:30},(_,i)=>row(String(900001+i),'change','2026-10-01','2026-10-05',25+(i%5)))}];
   const blocked=decisionEdge(many);
   assert.equal(blocked.all.n,30);
   assert.equal(blocked.all.blockCount,1);
   assert.equal(blocked.verdict,'insufficient-sample');
   const datePlus=days=>new Date(Date.UTC(2026,9,1+days)).toISOString().slice(0,10);
-  const independent=[{rows:Array.from({length:30},(_,i)=>row('S'+i,'change',datePlus(2*i),datePlus(2*i+1),25+(i%5)))}];
+  const independent=[{checkedAt:'2026-09-30T00:00:00Z',rows:Array.from({length:30},(_,i)=>row(String(900001+i),'change',datePlus(2*i),datePlus(2*i+1),25+(i%5)))}];
   const acrossDates=decisionEdge(independent);
   assert.equal(acrossDates.all.blockCount,30);
   assert.equal(acrossDates.verdict,'edge-observed');
@@ -358,4 +358,14 @@ test('signal lookback missing roster or a historical halt removes the same candi
   const adj=compareKrxResearch(known);
   assert.deepEqual(adj.weeklyRankIC[0],baseline.weeklyRankIC[0]);
   assert.deepEqual(row(adj),row(baseline));
+});
+
+test('CSCV treats tied training winners equally, independently of input order',async()=>{
+ const {backtestOverfitting}=await import('../public/krx-quant-stats.js');
+ const a=[1,2,1,2,1],b=[0,1,0,1,0],c=[-1,0,-1,0,-1],d=[1,-1,1,-1,1];
+ const x=[...a,...b,...a,...b].map(v=>v/1024),y=[...a,...b,...c,...d].map(v=>v/1024);
+ const one=backtestOverfitting([x,y],{blocks:4}),two=backtestOverfitting([y,x],{blocks:4});
+ assert.deepEqual(one,two);assert.equal(one.splits,6);assert.ok(one.tiedSplits>0);assert.equal(one.probability,.25);
+ for(const invalid of [[x,y.slice(0,19)],[x,[...y,0]],[x,null]])assert.equal(backtestOverfitting(invalid,{blocks:4}).available,false);
+ for(const invalid of [{blocks:4.5},{blocks:22},{blocks:4,maxSplits:0}])assert.equal(backtestOverfitting([x,y],invalid).available,false);
 });

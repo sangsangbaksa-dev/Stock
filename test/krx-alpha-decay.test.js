@@ -33,7 +33,7 @@ test('audit samples read only scored rows from kr:audit output',()=>{
 });
 
 test('twenty stocks exposed to one shared market window on each side cannot support an inference',()=>{
- const rounds=['2024-12-20','2025-02-03'].map((entryDay,j)=>({checkedAt:entryDay+'T00:00:00Z',rows:Array.from({length:20},(_,i)=>({symbol:String(900001+i),decision:'change',nextSessionOpen:{state:'scored',entryDay,exitDay:j?'2025-02-07':'2024-12-24',netBps:(j?0:100)+(i%5-2)}}))}));
+ const rounds=['2024-12-20','2025-02-03'].map((entryDay,j)=>({checkedAt:(j?'2025-01-31':'2024-12-19')+'T00:00:00Z',rows:Array.from({length:20},(_,i)=>({symbol:String(900001+i),decision:'change',nextSessionOpen:{state:'scored',entryDay,exitDay:j?'2025-02-07':'2024-12-24',netBps:(j?0:100)+(i%5-2)}}))}));
  const result=alphaDecay(auditSamples({rounds}),{cutoff:'2025-01-31'});
  assert.equal(result.before.n,20);assert.equal(result.after.n,20);
  assert.equal(result.before.windows,1);assert.equal(result.after.windows,1);

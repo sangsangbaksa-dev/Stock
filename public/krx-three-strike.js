@@ -30,8 +30,14 @@ export function normaliseAuditDecisions(rounds,{basis='nextSessionOpen',evidence
       const checkedAt=new Date(at).toISOString(),key=checkedAt+':'+row.symbol;
       let record=null;
       if(s.state==='scored'){
-        if(!finite(s.netBps)||!day(s.entryDay)||!day(s.exitDay)||s.exitDay<s.entryDay||s.entryDay<krxPaperDay(at)||s.exitDay>krxPaperDay(nowMs)||
-          (asOf!==null&&(!finite(asOf)||s.exitDay>krxPaperDay(asOf)))){invalid++;continue;}
+        const decisionDay=krxPaperDay(at);
+        const timestamps=s.entryAt!=null||s.exitAt!=null;
+        const entryAt=timestamps?krxPaperTime(s.entryAt):null,exitAt=timestamps?krxPaperTime(s.exitAt):null;
+        if(!finite(s.netBps)||!day(s.entryDay)||!day(s.exitDay)||s.exitDay<s.entryDay||s.entryDay<decisionDay||s.exitDay>krxPaperDay(nowMs)||
+          (basis==='nextSessionOpen'&&s.entryDay<=decisionDay)||(basis==='afterDecision'&&s.entryDay!==decisionDay)||
+          (asOf!==null&&(!finite(asOf)||s.exitDay>krxPaperDay(asOf)))||
+          (timestamps&&(!finite(entryAt)||!finite(exitAt)||entryAt<=at||exitAt<entryAt||exitAt>nowMs||
+            (asOf!==null&&exitAt>asOf)||krxPaperDay(entryAt)!==s.entryDay||krxPaperDay(exitAt)!==s.exitDay))){invalid++;continue;}
         record={symbol:row.symbol,decision:row.decision,checkedAt,entryDay:s.entryDay,exitDay:s.exitDay,netBps:s.netBps};
       }
       const signature=JSON.stringify([row.decision,s.state,record]);

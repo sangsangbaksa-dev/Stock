@@ -65,7 +65,7 @@ function detectEvents(sessions,ratio) {
   const events=[];
   const symbols=new Set(sessions.flatMap(s=>Object.keys(s.symbols)));
   for (const symbol of symbols) {
-    for (let t=LOOKBACK;t<sessions.length-1;t+=1) {
+    for (let t=LOOKBACK;t<sessions.length;t+=1) {
       const row=sessions[t].symbols[symbol];
       if (blocked(row)||!positive(row.volume)) continue;
       const prior=[];
@@ -162,8 +162,9 @@ export function runFlowEventStudy(input) {
         const byQ={1:[],2:[],3:[],4:[]};
         let pending=0,purged=0;
         for (const e of pool.filter(x=>x.type===type)) {
-          if (!cuts[type]) continue;
           if (period==='discovery'&&crossesHoldout(sessions,e,h,input.holdoutStart)) {purged+=1;continue;}
+          if (!sessions[e.index+h]) {pending+=1;continue;}
+          if (!cuts[type]) continue;
           const r=outcome(sessions,e,h,costFor(input.costBps??input.costs,e.symbol));
           if (r.state==='pending') {pending+=1;continue;}
           if (r.state==='missing') {missing[r.reason]=(missing[r.reason]||0)+1;continue;}
@@ -225,8 +226,9 @@ export function collectFlowEvents(input,{volumeRatio=5,horizon=20,costMultiplier
   const scored=[];
   let pending=0,missing=0,purged=0;
   for (const e of events) {
-    if (!cuts[e.type]) continue;
     if (e.date<input.holdoutStart&&crossesHoldout(sessions,e,horizon,input.holdoutStart)) {purged+=1;continue;}
+    if (!sessions[e.index+horizon]) {pending+=1;continue;}
+    if (!cuts[e.type]) continue;
     const r=outcome(sessions,e,horizon,costFor(input.costBps??input.costs,e.symbol)*costMultiplier);
     if (r.state==='pending') {pending+=1;continue;}
     if (r.state==='missing') {missing+=1;continue;}
