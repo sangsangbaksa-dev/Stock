@@ -218,3 +218,17 @@ test('markup: hidden until data arrives, no advice wording, and two columns on a
   assert.doesNotMatch(section,/실시간|추천|매수|매도/);
   assert.match(css.slice(css.indexOf('@media (max-width:720px)')),/\.d-quote\{grid-auto-flow:row;grid-template-columns:repeat\(2,minmax\(0,1fr\)\)\}/);
 });
+
+test('a stale no-key response for a previous symbol cannot stop a newer successful quote or future selections',async t=>{
+  const p=await open(t),waiting=[];
+  p.answer=url=>new Promise(done=>waiting.push({url,done}));
+  p.byId('d-next').click();await p.tick(400);const previous=p.code();
+  p.byId('d-next').click();await p.tick(400);const current=p.code();
+  assert.deepEqual(waiting.map(w=>codeOf(w.url)),[previous,current]);
+  p.answer=normal;waiting[1].done(quoteBody(current,222000));await flush();
+  waiting[0].done({state:'off',reason:'keys'});await flush();
+  assert.equal(p.text('d-market-price'),'222,000원');
+  p.calls.length=0;p.byId('d-next').click();const next=p.code();assert.notEqual(next,current);await p.tick(400);
+  assert.ok(p.calls.includes('/api/market?codes='+next),'지난 종목의 실패가 새 종목 조회를 막았습니다');
+  assert.equal(p.text('d-market-price'),'70,000원');
+});

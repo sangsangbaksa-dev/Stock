@@ -93,8 +93,11 @@ function mountMarket(doc,win){
     timer=null;want=false;
     const symbol=target.symbol;busy.add(symbol);
     const data=await loadMarket({codes:[symbol]}),session=data?data.session:quotes.get(symbol)?.session;
-    quotes.set(symbol,{at:Date.now(),data,session});off=data?.state==='off';
-    const found=!!quote(symbol);works=found||works&&!!data&&!off;
+    quotes.set(symbol,{at:Date.now(),data,session});
+    const found=!!quote(symbol);
+    // 늦은 이전 종목 응답은 캐시에만 남긴다. 현재 종목의 연결 상태나
+    // 새 종목의 시세 조회를 그 응답 하나로 꺼 버리지 않는다.
+    if(target?.symbol===symbol){off=data?.state==='off';works=found||works&&!!data&&!off;}
     const day=dailies.get(symbol);
     const old=!day||day.session!==data?.session||Date.now()-day.at>=(dailyCloses(day.data).length>1?dailyEvery:quoteEvery);
     render();

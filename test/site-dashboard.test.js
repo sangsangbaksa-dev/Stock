@@ -119,6 +119,7 @@ test('dashboard opens with labeled demo data, takes a terminal file, and the det
     await page.waitForSelector('#d-stats div');
     assert.equal(await page.locator('#site-chip').getAttribute('data-source'),'file');
     assert.equal(await page.locator('#d-name').textContent(),'삼성전자');
+    assert.match(await page.locator('.site-foot').textContent(),/시세 조회에는 선택한 종목코드만 서버에 전달/);
     assert.match(await page.locator('#d-fills').innerText(),/초기 배분/);
     assert.match(await page.locator('#d-recon').innerText(),new RegExp(total.replace('+','\\+')));
     await page.locator('#site-reset').click();
