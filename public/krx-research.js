@@ -1,4 +1,5 @@
 import {krxSymbol} from './krx-result.js';
+import {isKrxSession,krxKnown} from './krx-sessions.js';
 import {cleanIndustryLabel} from './krx-industry.js';
 import {krxPaperPrice as price,krxPaperRate as rate,krxPaperObject as object,
   krxPaperCanMark,krxReplaySession,rebalanceKrxPaper,reconcileKrxPaper} from './krx-paper-execution.js';
@@ -55,6 +56,20 @@ function validate(input,asOf) {
   if(inputKind==='historical-unverified'&&finalSession&&
     (!Number.isFinite(asOf)||finalSession.close>asOf))
     throw Error('과거 자료는 한국시간 기준 장 마감이 지난 거래일까지 입력하세요.');
+  if(inputKind==='historical-unverified'){
+    // A calendar and data set can agree while both omit a real open day.
+    // Require an explicit weekday verdict outside the known exchange table;
+    // within that table do not compress any known open session into a gap.
+    const from=dayStamp(first),through=dayStamp(last),oneDay=86400000;
+    if(through-from>6000*oneDay)throw Error('거래일 표의 날짜 범위가 너무 넓습니다.');
+    for(let at=from;at<=through;at+=oneDay){
+      const date=new Date(at).toISOString().slice(0,10),weekend=[0,6].includes(new Date(at).getUTCDay()),present=Object.hasOwn(calendar,date);
+      const known=date>=krxKnown.from&&date<=krxKnown.to,open=present&&calendar[date]!==null;
+      if(weekend&&open||known&&open&&!isKrxSession(date))throw Error(date+' 휴장일을 거래일로 입력할 수 없습니다.');
+      if(known&&isKrxSession(date)&&!open||!known&&!weekend&&!present)
+        throw Error(date+' 거래일 표가 누락되었습니다. 확인된 거래일 자료 또는 명시적인 휴장일을 포함하세요.');
+    }
+  }
   let quoteRows=0,rosterRows=0;
   for(const row of sessions){
     if(!krxReplaySession(dayStamp(row.date),calendar)||!object(row.quotes)||!object(row.universe))

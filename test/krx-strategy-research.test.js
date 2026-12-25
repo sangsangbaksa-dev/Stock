@@ -239,3 +239,24 @@ test('position sizing changes exposure; a missing close never becomes a zero dai
   assert.equal(incomplete.dailyMarks[85-63].equities,null);
   assert.equal(incomplete.variants['fixed-1'].annualSharpe,null);
 });
+
+test('historical research cannot erase a known trading day from both data and calendar',async()=>{
+ const {makeKrxResearchDemo}=await import('../public/krx-research-demo.js');
+ const {isKrxSession}=await import('../public/krx-sessions.js');
+ const {readKrxResearchInput}=await import('../public/krx-research.js');
+ const input=makeKrxResearchDemo(),dates=[],calendar={};
+ for(let t=Date.UTC(2026,0,1);dates.length<input.sessions.length;t+=864e5){
+  const day=new Date(t).toISOString().slice(0,10);
+  if(isKrxSession(day)){dates.push(day);calendar[day]={open:'09:00',close:'15:30'};}else calendar[day]=null;
+ }
+ const historical={...input,inputKind:'historical-unverified',source:'합성 거래일 누락 검증',calendar,holdoutStart:dates[63],sessions:input.sessions.map((r,i)=>({...r,date:dates[i]}))};
+ const opts={asOf:Date.parse('2026-12-31T10:00:00Z')};
+ assert.equal(readKrxResearchInput(historical,opts).sessions.length,138);
+ const removed=historical.sessions[75].date,missing=structuredClone(historical);
+ delete missing.calendar[removed];missing.sessions=missing.sessions.filter(r=>r.date!==removed);
+ assert.throws(()=>readKrxResearchInput(missing,opts),/거래일 표가 누락/);
+ missing.calendar[removed]=null;
+ assert.throws(()=>readKrxResearchInput(missing,opts),/거래일 표가 누락/);
+ // Synthetic calendar experiments still use their own explicit schedule.
+ assert.equal(readKrxResearchInput({...missing,inputKind:'synthetic'},opts).sessions.length,137);
+});
