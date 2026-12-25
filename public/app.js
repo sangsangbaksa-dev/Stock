@@ -351,8 +351,8 @@ function renderUsage(state) {
 function renderPortfolio(post,account,paper,names){
   get('publication-time').textContent=post ? dateLabel(post.at) : '';
   get('portfolio').dataset.empty=String(!post&&!account);
-  get('xray-empty-title').textContent=post||account?'평가 기록이 없어 X-ray를 그리지 못했어요':'아직 불러온 투자 기록이 없어요';
-  get('xray-empty-text').textContent=post||account?'공통 평가가 들어 있는 결과 파일을 열면 종목별 손익과 비용을 보여 드려요.':
+  get('xray-empty-title').textContent=paper.valuationGap?'최신 원장과 평가 시각이 달라 X-ray를 보류했어요':post||account?'평가 기록이 없어 X-ray를 그리지 못했어요':'아직 불러온 투자 기록이 없어요';
+  get('xray-empty-text').textContent=paper.valuationGap?'이전 평가 이후 체결과 현금을 섞어 비중·손익·비용을 계산하지 않습니다. 같은 시각의 평가 자료로 다시 확인하세요.':post||account?'공통 평가가 들어 있는 결과 파일을 열면 종목별 손익과 비용을 보여 드려요.':
     '결과 파일을 열면 보유 종목, 체결, 종목별 손익과 비용이 이 자리에 나와요.';
   const allocations=get('allocations');
   allocations.replaceChildren();

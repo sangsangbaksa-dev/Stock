@@ -169,3 +169,19 @@ test('validated paper replay with 30.002997% weight agrees with the X-ray limit'
  assert.ok(v.positions[0].value/book.equity>.3);assert.equal(v.positions[0].weightBps,3000);
  const f=v.flags.find(x=>x.key==='stock');assert.equal(f.status,'over');assert.match(f.detail,/30\.003%/);
 });
+
+test('legacy X-ray refuses a historical valuation mixed with later ledger cash and executions',()=>{
+ const s='900001',day='2026-12-24',at=day+'T00:00:00Z',checkedAt=day+'T01:30:00Z',capital=50000000;
+ const raw={version:1,market:'KRX',state:'complete',checkedAt,rows:[{symbol:s,route:'skip',currentBps:0,quoteAt:checkedAt,reason:'합성',invalidate:'기록'}],
+  comparison:{symbols:[s],initialWeights:{[s]:2000},initialKrw:capital,feeBps:8,slippageBps:15,sellTaxBps:{[s]:15},participationBps:100,
+  frames:[
+   {at,decidedAt:day+'T00:31:00Z',ai:{[s]:0},quotes:{[s]:{open:50000,close:50000,openVolume:100000,halted:false,corporateAction:false}}},
+   {at:day+'T00:30:00Z',quotes:{}},
+   {at:day+'T01:00:00Z',quotes:{[s]:{open:60000,close:null,openVolume:100000,halted:false,corporateAction:false}}}
+  ]}};
+ const book=desktopState(raw).comparison.strategies.ai;
+ assert.equal(book.valuationCurrent,false);
+ assert.ok(book.cash>book.equity,'later sale cash is larger than the earlier mark');
+ assert.equal(portfolioXray(book,{capital,now:Date.parse(checkedAt)}),null);
+ assert.equal(portfolioXray({...book,valuationCurrent:false,equity:49979990,cash:51938020},{capital}),null);
+});

@@ -68,7 +68,7 @@ function riskPct(value,equity,limit,status,direction){
 }
 
 export function portfolioXray(account,{capital=null,now=Date.now(),staleMs=36*3600000,circuit=null}={}) {
-  if (!account||typeof account!=='object') return null;
+  if (!account||typeof account!=='object'||account.valuationCurrent===false) return null;
   const equity=account.equity, cash=account.cash;
   if (!positive(equity)||!finite(cash)) return null;
   const fills=Array.isArray(account.fills)?account.fills:[];

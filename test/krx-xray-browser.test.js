@@ -70,6 +70,18 @@ test('portfolio X-ray and the drawdown circuit read the imported paper ledger on
         assert.equal(await page.locator('#xray-verdict').textContent(),'미확인 항목 있음');
         assert.equal(await page.locator('#xray-verdict').getAttribute('data-tone'),'warn');
         assert.match(await page.locator('#xray-actions').innerText(),/거래일 평가 기록 확인/);
+        const sym='900001',day='2026-12-24',at=day+'T00:00:00Z',checkedAt=day+'T01:30:00Z';
+        const trailing={version:1,market:'KRX',state:'complete',checkedAt,rows:[{symbol:sym,route:'skip',currentBps:0,quoteAt:checkedAt,reason:'합성',invalidate:'기록'}],
+          comparison:{symbols:[sym],initialWeights:{[sym]:2000},initialKrw:50000000,feeBps:8,slippageBps:15,sellTaxBps:{[sym]:15},participationBps:100,frames:[
+            {at,decidedAt:day+'T00:31:00Z',ai:{[sym]:0},quotes:{[sym]:{open:50000,close:50000,openVolume:100000,halted:false,corporateAction:false}}},
+            {at:day+'T00:30:00Z',quotes:{}},
+            {at:day+'T01:00:00Z',quotes:{[sym]:{open:60000,close:null,openVolume:100000,halted:false,corporateAction:false}}}
+          ]}};
+        await page.clock.setFixedTime(new Date(Date.parse(checkedAt)+60000));
+        await page.locator('#desktop-file').setInputFiles({name:'synthetic-trailing-mark.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(trailing))});
+        await page.waitForFunction(()=>document.querySelector('#xray-empty-title')?.textContent.includes('평가 시각이 달라'));
+        assert.equal(await page.locator('#xray').isHidden(),true);
+        assert.match(await page.locator('#xray-empty-text').innerText(),/이전 평가 이후 체결과 현금을 섞어/);
         assert.deepEqual(errors,[]);
       }catch(error){console.error('import state',width,await page.locator('#import-feedback').textContent().catch(()=>''),errors);throw error;}finally{await page.close();}
     }
