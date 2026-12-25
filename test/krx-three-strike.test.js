@@ -81,3 +81,33 @@ test('scored audit results cannot use a pre-decision fill or evidence later than
  assert.equal(threeStrike(audit('afterDecision',{...after,entryAt:checkedAt}),{...options,basis:'afterDecision'}).state,'unreadable');
  assert.equal(threeStrike(audit('afterDecision',valid),{...options,basis:'afterDecision'}).state,'unreadable');
 });
+
+test('canonical audit evidence requires entry after the archived final decision and distinct timing cannot be deduped',async()=>{
+ const {decisionEdge}=await import('../public/krx-quant-stats.js');
+ const {auditSamples}=await import('../public/krx-alpha-decay.js');
+ const opts={basis:'afterDecision',now:Date.parse('2026-12-25T10:00:00Z'),evidenceAsOf:'2026-12-25T08:00:00Z'};
+ const series=Array.from({length:20},(_,i)=>{
+   const date=new Date(Date.UTC(2026,6,6+i*7)).toISOString().slice(0,10);
+   return {checkedAt:date+'T00:25:00Z',recordedAt:date+'T00:45:00Z',rows:[{symbol:'900001',decision:'change',
+    afterDecision:{state:'scored',entryAt:date+'T00:30:00Z',entryDay:date,exitAt:date+'T06:30:00Z',exitDay:date,netBps:50+i%3}}]};
+ });
+ assert.equal(normaliseAuditDecisions(series,opts).invalid,20);
+ assert.equal(normaliseAuditDecisions(series,opts).list.length,0);
+ assert.notEqual(decisionEdge(series,opts).verdict,'edge-observed');
+ assert.throws(()=>auditSamples({rounds:series,evidenceAsOf:opts.evidenceAsOf},'afterDecision'),/충돌/);
+ const good=series.map(r=>({...r,rows:r.rows.map(x=>({...x,afterDecision:{...x.afterDecision,entryAt:x.afterDecision.entryDay+'T01:00:00Z'}}))}));
+ assert.equal(normaliseAuditDecisions(good,opts).list.length,20);
+ assert.equal(decisionEdge(good,opts).verdict,'edge-observed');
+ const a=good[0],date=a.rows[0].afterDecision.entryDay;
+ for(const recordedAt of [null,'wrong',date+'T00:24:00Z',date+'T00:55:00Z',date+'T01:00:00Z'])assert.equal(normaliseAuditDecisions([{...a,recordedAt}],opts).invalid,1);
+ const noTimes=structuredClone(a);delete noTimes.rows[0].afterDecision.entryAt;delete noTimes.rows[0].afterDecision.exitAt;
+ assert.equal(normaliseAuditDecisions([noTimes],opts).invalid,1);
+ const missingExit=structuredClone(a);delete missingExit.rows[0].afterDecision.exitDay;
+ assert.throws(()=>auditSamples({rounds:[missingExit]},'afterDecision'),/충돌/);
+ const alternate={...a,recordedAt:date+'T00:46:00Z'};
+ assert.equal(normaliseAuditDecisions([a,alternate],opts).conflicts,1);
+ const price=structuredClone(a);price.rows[0].afterDecision.entryAt=date+'T01:30:00Z';
+ assert.equal(normaliseAuditDecisions([a,price],opts).conflicts,1);
+ const tz={...a,checkedAt:date+'T09:25:00+09:00',recordedAt:date+'T09:45:00+09:00'};
+ assert.equal(normaliseAuditDecisions([a,tz],opts).duplicates,1);
+});

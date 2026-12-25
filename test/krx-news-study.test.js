@@ -165,3 +165,26 @@ test('distinct blocked receipts account for all quarantined input rows without i
   const broken=structuredClone(report);broken.quarantine[0].rowCount++;assert.equal(disclosureStudySummary(broken),null);
  }
 });
+
+test('canonical disclosure receipts cannot be duplicated, quarantined and active, or relabelled as independent scored events',()=>{
+ const valid=study([makeAlert(1),makeAlert(1),makeAlert(2),makeAlert(3,{title:'[기재정정] 회생절차개시신청'})]);
+ assert.equal(disclosureStudySummary(valid).identityBound,true);
+ const dup=study([makeAlert(1),makeAlert(1)]);dup.events.push(structuredClone(dup.events[0]));
+ dup.counts.exactDuplicates=0;dup.counts.events=2;
+ for(const h of [1,5,20])for(const c of [dup.coverage[h],dup.byCategory.continuity[h]]){c.events=2;c.scored=2;}
+ assert.equal(disclosureStudySummary(dup),null);
+ const blocked=study([makeAlert(1),makeAlert(1,{symbol:'000660'}),makeAlert(2)]);
+ blocked.events[0].filingId=makeAlert(1).filingId;blocked.events[0].url=makeAlert(1).url;
+ assert.equal(disclosureStudySummary(blocked),null);
+ const relabel=structuredClone(valid);const prior=relabel.events[0];
+ relabel.events[1].status='study';relabel.events[1].outcomes=structuredClone(prior.outcomes);
+ for(const h of [1,5,20])for(const c of [relabel.coverage[h],relabel.byCategory.continuity[h]]){c.scored++;c.excluded--;}
+ assert.equal(disclosureStudySummary(relabel),null);
+ const revised=structuredClone(valid);revised.events[2].outcomes=structuredClone(prior.outcomes);
+ for(const h of [1,5,20])for(const c of [revised.coverage[h],revised.byCategory.continuity[h]]){c.scored++;c.excluded--;}
+ assert.equal(disclosureStudySummary(revised),null);
+ for(const change of [x=>delete x.events[0].corpCode,x=>x.events[0].observationDay='2026-11-07',x=>x.events[0].firstSeenAt='2026-11-07T06:00:00Z',x=>x.events[1].corpCode='99999999']){
+  const x=structuredClone(valid);change(x);assert.equal(disclosureStudySummary(x),null);
+ }
+ assert.equal(disclosureStudySummary(viewReport()).identityBound,false);
+});

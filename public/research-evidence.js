@@ -1,5 +1,6 @@
 import {krxSymbol} from './krx-result.js';
 import {readJsonText} from './file-json-text.js';
+import {krxPaperDay,krxPaperTime} from './krx-paper-execution.js';
 const el=(doc,tag,text)=>{const n=doc.createElement(tag);if(text!=null)n.textContent=text;return n;};
 const integer=x=>Number.isSafeInteger(x)&&x>=0;
 const finite=x=>typeof x==='number'&&Number.isFinite(x);
@@ -46,6 +47,8 @@ export function disclosureStudySummary(report){
     !Array.isArray(report.events)||report.events.length>10000||!report.counts||!report.coverage)return null;
   const fields=['input','exactDuplicates','quarantined','events'];
   if(!fields.every(x=>integer(report.counts[x]))||report.counts.events!==report.events.length||report.counts.input>10000||report.counts.input!==report.counts.events+report.counts.exactDuplicates+report.counts.quarantined)return null;
+  const canonical=report.events.some(item=>item&&['filingId','corpCode','firstSeenAt','observationDay','publishedDate','status','url'].some(k=>Object.hasOwn(item,k)));
+  const blockedIds=new Set();
   // New producers retain one diagnostic per blocked receipt but count
   // each quarantined nonduplicate input row. Legacy one-row diagnostics
   // remain readable when the declared totals agree.
@@ -56,6 +59,7 @@ export function disclosureStudySummary(report){
       const rows=q?.rowCount??1;
       if(!q||!['invalid-alert','conflicting-receipt','conflicting-issuer'].includes(q.reason)||
          q.filingId!=null&&(typeof q.filingId!=='string'||!/^\d{14}$/.test(q.filingId))||!integer(rows)||rows<1)return null;
+      if(q.filingId!=null){if(canonical&&blockedIds.has(q.filingId))return null;blockedIds.add(q.filingId);}
       quarantined+=rows;
     }
     if(quarantined!==report.counts.quarantined)return null;
@@ -70,12 +74,35 @@ export function disclosureStudySummary(report){
   const horizons=[1,5,20],statuses=['scored','pending','unavailable','excluded'];
   const empty=()=>Object.fromEntries(horizons.map(h=>[h,{events:0,scored:0,pending:0,unavailable:0,excluded:0}]));
   const actual=empty(),groups=new Map(),events=[];
+  const receipts=new Set(),issuerBySymbol=new Map(),symbolByIssuer=new Map(),issuerCategories=new Set();
+  let lastKey='';
+  if(canonical&&report.counts.quarantined>0&&!Array.isArray(report.quarantine))return null;
   for(const item of report.events){
     if(!item||!krxSymbol(item.symbol)||typeof item.category!=='string'||!item.category.trim()||typeof item.title!=='string')return null;
+    if(canonical){
+      const observed=krxPaperTime(item.firstSeenAt);
+      if(typeof item.filingId!=='string'||!/^\d{14}$/.test(item.filingId)||!item.filingId.startsWith(report.observationDay.replaceAll('-',''))||
+         receipts.has(item.filingId)||blockedIds.has(item.filingId)||typeof item.corpCode!=='string'||!/^\d{8}$/.test(item.corpCode)||
+         item.observationDay!==report.observationDay||Object.hasOwn(item,'publishedDate')&&item.publishedDate!==report.observationDay||
+         !Number.isFinite(observed)||krxPaperDay(observed)!==report.observationDay||
+         item.url!=='https://dart.fss.or.kr/dsaf001/main.do?rcpNo='+item.filingId||
+         !['misconduct','continuity','corporate-action','dilution','earnings'].includes(item.category)||
+         (issuerBySymbol.has(item.symbol)&&issuerBySymbol.get(item.symbol)!==item.corpCode)||
+         (symbolByIssuer.has(item.corpCode)&&symbolByIssuer.get(item.corpCode)!==item.symbol))return null;
+      const order=new Date(observed).toISOString()+':'+item.filingId;
+      if(order<lastKey)return null;
+      lastKey=order;receipts.add(item.filingId);issuerBySymbol.set(item.symbol,item.corpCode);symbolByIssuer.set(item.corpCode,item.symbol);
+      const identity=item.corpCode+':'+item.category,revision=/정정|철회|취소/.test(item.title);
+      const expected=revision?'revision':issuerCategories.has(identity)?'same-issuer-category':'study';
+      if(item.status!==expected)return null;
+      if(expected==='study')issuerCategories.add(identity);
+    }
     const group=groups.get(item.category)??empty();groups.set(item.category,group);
     for(const h of horizons){
       const v=item.outcomes?.[h];
       if(!v||!statuses.includes(v.status))return null;
+      if(canonical&&((item.status==='study'&&v.status==='excluded')||
+         (item.status!=='study'&&(v.status!=='excluded'||v.reason!==item.status||v.entryDay!=null||v.exitDay!=null))))return null;
       const entry=calendarDay(v.entryDay)&&v.entryDay>report.observationDay?v.entryDay:null;
       const exit=calendarDay(v.exitDay)&&v.exitDay>report.observationDay?v.exitDay:null;
       if(v.entryDay!=null&&!entry||v.exitDay!=null&&!exit||exit&&!entry||entry&&exit&&(h===1?exit!==entry:exit<=entry))return null;
@@ -93,7 +120,7 @@ export function disclosureStudySummary(report){
     for(const [name,counts] of groups)if(!Object.hasOwn(report.byCategory,name)||horizons.some(h=>!agrees(report.byCategory[name]?.[h],counts[h])))return null;
   }
   const categories=[...groups].sort(([a],[b])=>a.localeCompare(b)).slice(0,20).map(([name,c])=>({name:name.slice(0,60),events:c[1].events,scored:c[1].scored}));
-  return {observationDay:report.observationDay,counts:report.counts,coverage,categories,events,synthetic:report.inputKind==='synthetic'};
+  return {observationDay:report.observationDay,counts:report.counts,coverage,categories,events,identityBound:canonical,synthetic:report.inputKind==='synthetic'};
 }
 
 export function mountDisclosureStudyReport(input,status,host){
@@ -110,7 +137,8 @@ export function mountDisclosureStudyReport(input,status,host){
       if(serial!==version)return;
       if(!view)throw Error('shape');
       status.textContent=(view.synthetic?'가상 가격 자료 · 실적 아님':'로컬 보고서 · 원본 독립 미검증')+' · 관측일 '+view.observationDay;
-      host.append(el(d,'p','확인된 사건 '+view.counts.events+'건 · 중복 '+view.counts.exactDuplicates+'건 · 검증 제외 입력 '+view.counts.quarantined+'건.'));
+      host.append(el(d,'p',(view.identityBound?'접수번호가 구분된 사건 ':'접수번호 확인 불가 · 참고 사건 ')+view.counts.events+'건 · 중복 '+view.counts.exactDuplicates+'건 · 검증 제외 입력 '+view.counts.quarantined+'건.'));
+      if(!view.identityBound)host.append(el(d,'p','이전 형식은 접수번호·발행 주체의 중복을 확인할 수 없어 독립 사건 근거로 사용할 수 없습니다.'));
       const outcomes=el(d,'ul');
       for(const x of view.coverage)outcomes.append(el(d,'li',x.h+'거래일: 평가 '+x.scored+'건 · 대기 '+x.pending+'건 · 자료 부족 '+x.unavailable+'건 · 제외 '+x.excluded+'건'));
       host.append(outcomes,el(d,'p','가격 변동은 거래비용 전이며, 사건의 인과 효과나 매수 신호가 아닙니다.'));

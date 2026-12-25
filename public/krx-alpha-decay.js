@@ -29,6 +29,7 @@ export function auditSamples(audit,basis='nextSessionOpen') {
       const s=row?.[basis];
       if(!s)continue;
       if(s.state==='scored'&&(s.exitDay==null||round.checkedAt==null)){
+        if(Object.hasOwn(round,'recordedAt'))throw Error('감사 판정의 날짜 또는 같은 판단의 근거가 충돌합니다. 감사 파일을 다시 확인하세요.');
         // Older reports may have entry-only evidence. It is descriptive,
         // not an independent inference unit, and cannot be given a made-up exit.
         if(krxSymbol(row.symbol)&&['change','hold','skip'].includes(row.decision)&&isDate(s.entryDay)&&finite(s.netBps))

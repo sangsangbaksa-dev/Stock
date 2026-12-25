@@ -21,26 +21,32 @@ export function normaliseAuditDecisions(rounds,{basis='nextSessionOpen',evidence
   const selected=new Map(),conflicts=new Set();
   for(const round of rounds){
     if(!Array.isArray(round?.rows)){invalid++;continue;}
-    const at=krxPaperTime(round.checkedAt);
+    const at=krxPaperTime(round.checkedAt),hasRecorded=Object.hasOwn(round,'recordedAt');
+    const recordedAt=hasRecorded?krxPaperTime(round.recordedAt):null;
     for(const row of round.rows){
       const s=row?.[basis];
       if(!s)continue; // old exports may not contain this evaluation basis
       if(!finite(nowMs)||!finite(at)||at>nowMs||!krxSymbol(row.symbol)||!['change','hold','skip'].includes(row.decision)||
         !['scored','pending','unscored'].includes(s.state)||s.code==='conflicting-decision-records'||s.reason==='conflicting-decision-records'){invalid++;continue;}
       const checkedAt=new Date(at).toISOString(),key=checkedAt+':'+row.symbol;
-      let record=null;
+      let record=null,timing=null;
       if(s.state==='scored'){
-        const decisionDay=krxPaperDay(at);
-        const timestamps=s.entryAt!=null||s.exitAt!=null;
+        // The initial scanner time is not the final archived decision time.
+        // Canonical evidence must price strictly after the decision was recorded.
+        if(hasRecorded&&(!finite(recordedAt)||recordedAt<at||recordedAt-at>=30*60*1000||recordedAt>nowMs||
+          (asOf!==null&&(!finite(asOf)||recordedAt>asOf)))){invalid++;continue;}
+        const decisionAt=hasRecorded?recordedAt:at,decisionDay=krxPaperDay(decisionAt);
+        const timestamps=hasRecorded||s.entryAt!=null||s.exitAt!=null;
         const entryAt=timestamps?krxPaperTime(s.entryAt):null,exitAt=timestamps?krxPaperTime(s.exitAt):null;
         if(!finite(s.netBps)||!day(s.entryDay)||!day(s.exitDay)||s.exitDay<s.entryDay||s.entryDay<decisionDay||s.exitDay>krxPaperDay(nowMs)||
           (basis==='nextSessionOpen'&&s.entryDay<=decisionDay)||(basis==='afterDecision'&&s.entryDay!==decisionDay)||
           (asOf!==null&&(!finite(asOf)||s.exitDay>krxPaperDay(asOf)))||
-          (timestamps&&(!finite(entryAt)||!finite(exitAt)||entryAt<=at||exitAt<entryAt||exitAt>nowMs||
+          (timestamps&&(!finite(entryAt)||!finite(exitAt)||entryAt<=decisionAt||exitAt<entryAt||exitAt>nowMs||
             (asOf!==null&&exitAt>asOf)||krxPaperDay(entryAt)!==s.entryDay||krxPaperDay(exitAt)!==s.exitDay))){invalid++;continue;}
         record={symbol:row.symbol,decision:row.decision,checkedAt,entryDay:s.entryDay,exitDay:s.exitDay,netBps:s.netBps};
+        timing=[hasRecorded?recordedAt:null,entryAt,exitAt];
       }
-      const signature=JSON.stringify([row.decision,s.state,record]);
+      const signature=JSON.stringify([row.decision,s.state,record,timing]);
       const prior=selected.get(key);
       if(prior){
         if(prior.signature!==signature){conflicts.add(key);}
