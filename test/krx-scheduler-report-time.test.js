@@ -90,3 +90,16 @@ test('Operations rejects contradictory day files without overwriting the last va
   assert.equal(await summary.innerText(),goodSummary);
   assert.deepEqual(badRequests,[]);
 });
+
+test('completed planned-session reports cannot invent a KRX weekend observation',async t=>{
+ const {root}=await setup(t),sunday='2026-12-27';
+ const at=sunday+'T00:30:00.000Z',dueAt=sunday+'T00:32:00.000Z',generatedAt=sunday+'T06:35:00.000Z';
+ const slots=[{at,dueAt,state:'completed',outcome:'rules',attempts:1}];
+ const forged={version:1,kind:'krx-scheduler-day',market:'KRX',day:sunday,generatedAt,calendar:'planned-session',slots,summary:countKrxSchedulerDay(slots)};
+ assert.throws(()=>parseKrxSchedulerDay(forged,{now:viewedLater}),/형식/);
+ const closed=await krxSchedulerDayReport(root,{day:sunday,now:new Date(generatedAt),calendar:{[sunday]:{open:'09:00',close:'15:30'}}});
+ assert.equal(closed.calendar,'confirmed-closed');assert.equal(closed.slots.length,0);
+ assert.deepEqual(parseKrxSchedulerDay(closed,{now:viewedLater}),closed);
+ const custom=await krxSchedulerDayReport(root,{day,now:new Date(day+'T07:35:00Z'),calendar:{[day]:{open:'10:00',close:'16:00'}}});
+ assert.equal(custom.calendar,'planned-session');assert.ok(custom.slots.length>0);assert.deepEqual(parseKrxSchedulerDay(custom,{now:viewedLater}),custom);
+});
