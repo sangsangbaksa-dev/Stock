@@ -29,8 +29,8 @@ function limitRows(view,L){
   if(view.capital===null)return [['count','보유 종목 수',L.maxHoldings,`최대 ${L.maxHoldings}종목`],['symbol','가장 큰 종목',L.maxSymbolWeight,`한도 ${pctNum(L.maxSymbolWeight)}%`],
     ['sector','가장 큰 업종',L.maxSectorWeight,`한도 ${pctNum(L.maxSectorWeight)}%`],['cash','현금 비중',L.minCash,`최소 ${pctNum(L.minCash)}%`]]
     .map(([key,label,limit,note])=>({key,label,value:null,limit,state:'unknown',text:'—',note}));
-  const H=view.holdings||[],eq=view.valued?view.equity:null;
-  const weighted=H.every(h=>Number.isFinite(h.weight));
+  const H=view.holdings||[],eq=view.valued&&!view.valuationGap?view.equity:null;
+  const weighted=!view.valuationGap&&H.every(h=>Number.isFinite(h.weight));
   const top=weighted&&H.length?[...H].sort((a,b)=>b.weight-a.weight)[0]:null;
   const sectors=new Map();let unknownSector=false;
   for(const h of H){if(!h.sector)unknownSector=true;sectors.set(h.sector||'업종 미상',(sectors.get(h.sector||'업종 미상')??0)+(h.weight??0));}
@@ -42,7 +42,7 @@ function limitRows(view,L){
     {key:'symbol',label:'가장 큰 종목',value:top?.weight??null,limit:L.maxSymbolWeight,
       state:!H.length?'ok':!top?'unknown':top.weight<=L.maxSymbolWeight+1e-9?'ok':'over',
       text:!H.length?'보유 없음':top?(top.weight*100).toFixed(1)+'%':'—',note:top?`${top.name} · 한도 ${pctNum(L.maxSymbolWeight)}%`:`한도 ${pctNum(L.maxSymbolWeight)}%`},
-    {key:'sector',label:'가장 큰 업종',value:topSector?.[1]??null,limit:L.maxSectorWeight,
+    {key:'sector',label:'가장 큰 업종',value:weighted?topSector?.[1]??null:null,limit:L.maxSectorWeight,
       state:!H.length?'ok':!weighted?'unknown':topSector[1]>L.maxSectorWeight+1e-9?'over':unknownSector?'unknown':'ok',
       text:!H.length?'보유 없음':weighted?(topSector[1]*100).toFixed(1)+'%':'—',
       note:topSector?`${topSector[0]} · 한도 ${pctNum(L.maxSectorWeight)}%`+(unknownSector?' · 업종 미상 종목 있음':''):`한도 ${pctNum(L.maxSectorWeight)}%`},
@@ -84,7 +84,7 @@ export function riskBoard(view,{limits=KRX_PAPER_LIMITS,goal=KRX_GOAL}={}){
   const total=view?.costs?.total??0;
   const cost={bps:view?.capital>0?total/view.capital*1e4:null,
     // 비용 빼기 전에 번 돈 중 비용으로 나간 몫. 비용 전 수익이 0 이하이면 '전부'라 비율이 의미 없다.
-    shareOfGain:Number.isFinite(view?.preCostPnl)&&view.preCostPnl>0?total/view.preCostPnl:null,
+    shareOfGain:!view?.valuationGap&&Number.isFinite(view?.preCostPnl)&&view.preCostPnl>0?total/view.preCostPnl:null,
     preCostPnl:view?.preCostPnl??null,total};
   return {limits:limitRows(view||{},limits),pace,worstDay:worst,downDays:rets.filter(r=>r<0).length,dailyVol:vol,missingDays,cost};
 }

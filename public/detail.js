@@ -252,7 +252,7 @@ export function startDetail(doc=document,win=window){
     // 손익 기여: 이 종목 평가·실현 손익을 원금으로 나눈 값. 비용은 평단·실현에 이미 들어 있다.
     // 평가를 못 한 종목은 실현손익만으로 채우지 않고 비워 둔다.
     const pl=open?(Number.isFinite(h.unrealized)?h.unrealized+(h.realized||0):null):h.realized||0;
-    row('계좌 수익 기여',view.capital>0&&pl!==null?pct(pl/view.capital):'—',tone(pl));
+    row('계좌 수익 기여',!view.valuationGap&&view.capital>0&&pl!==null?pct(pl/view.capital):'—',view.valuationGap?'flat':tone(pl));
     const fromPeak=seen?last/seen.high.v-1:null;
     row((days?days+'일':'기간')+' 고점 대비',fromPeak===null?'—':pct(fromPeak),fromPeak<0?'down':undefined);
     if(open)row('마지막 평가',h.markAt?kst(h.markAt)+' KST':'—');
@@ -284,8 +284,9 @@ export function startDetail(doc=document,win=window){
     // 더한 값이 총 환산 수익과 1원 넘게 다르면 숨기지 않고 차이를 적는다.
     const gap=Number.isFinite(view.pnl)&&Number.isFinite(view.unrealized)?view.pnl-view.unrealized-view.realized:0;
     const late=view.fills.some(f=>Date.parse(f.at)>=Date.parse(view.valuationAt));
-    if(Math.abs(gap)>1)line(late?'마지막 평가 뒤 체결분':'맞지 않는 금액 · 확인 필요',gap,'is-gap');
-    line('총 환산 수익',view.pnl,'is-total');
+    if(view.valuationGap)line('마지막 공통 평가와 현재 원장 합산 보류',null,'is-gap');
+    else if(Math.abs(gap)>1)line(late?'마지막 평가 뒤 체결분':'맞지 않는 금액 · 확인 필요',gap,'is-gap');
+    line(view.valuationGap?'마지막 공통 평가 수익':'총 환산 수익',view.pnl,'is-total');
     drawFills();
   }
 

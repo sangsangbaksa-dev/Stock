@@ -132,13 +132,16 @@ export function portfolioView(state,body,{now=Date.now(),demo=false}={}){
   const frames=body?.comparison?.frames;
   const basis=costBasis(ai?.fills);
   const equity=valued?ai.equity:null;
+  // Cash at the common mark is distinct from the current simulated ledger cash.
+  const markCash=ai?.markedCash??(!paper.valuationGap?ai?.cash:null);
+  const valuationCash=valued&&Number.isFinite(markCash)&&markCash>=0&&markCash<=equity?markCash:null;
   const holdings=Object.entries(ai?.positions||{}).map(([symbol,p])=>{
     const b=basis.get(symbol)||{units:p.units,basis:null,realized:0,fee:0,tax:0,slippage:0,fills:[]};
     const value=Number.isFinite(p.mark)?p.units*p.mark:null;
     const avg=b.units>0&&Number.isFinite(b.basis)?b.basis/b.units:null;
     const unrealized=value!==null&&avg!==null?value-b.basis:null;
     return {symbol,name:names.get(symbol)?.name||symbol,sector:names.get(symbol)?.sector||'',units:p.units,mark:p.mark,markAt:p.at,
-      value,weight:value!==null&&equity>0?value/equity:null,avgCost:avg,basis:avg===null?null:b.basis,
+      value,weight:!paper.valuationGap&&value!==null&&equity>0?value/equity:null,avgCost:avg,basis:avg===null?null:b.basis,
       unrealized,unrealizedPct:unrealized!==null&&b.basis>0?unrealized/b.basis:null,realized:b.realized,
       fee:b.fee,tax:b.tax,slippage:b.slippage,fills:b.fills,series:priceSeries(frames,symbol)};
   }).sort((a,b)=>(b.value??-1)-(a.value??-1));
@@ -155,13 +158,13 @@ export function portfolioView(state,body,{now=Date.now(),demo=false}={}){
   const costAfter=after.reduce((n,f)=>n+(f.fee||0)+(f.tax||0)+(f.slippage||0),0);
   return {
     demo,checkedAt:state.check?.checkedAt||null,valuationAt:paper.at,historical:paper.historical,
-    openingUnverified:paper.openingUnverified,valued,capital,equity,cash:ai?.cash??null,
+    openingUnverified:paper.openingUnverified,valuationGap:paper.valuationGap,valued,capital,equity,valuationCash,cash:ai?.cash??null,
     pnl,returnPct:pnl===null?null:pnl/capital,preCostPnl:pnl===null?null:pnl+costs.total-costAfter,fillsAfterMark:after.length,
     drawdown:valued&&Number.isFinite(ai.drawdown)?ai.drawdown:null,
     costs,fills,holdings,closed,
     // 모의 계좌가 없는 파일은 0원이 아니라 빈칸이다.
     realized:ai?[...basis.values()].reduce((n,b)=>n+b.realized,0):null,
-    unrealized:ai&&holdings.every(h=>h.unrealized!==null)?holdings.reduce((n,h)=>n+h.unrealized,0):null,
+    unrealized:ai&&!paper.valuationGap&&holdings.every(h=>h.unrealized!==null)?holdings.reduce((n,h)=>n+h.unrealized,0):null,
     baseline:{pnl:attribution.baselinePnl,returnPct:attribution.baselineReturn},
     aiDelta:attribution.aiDeltaPnl,aiDeltaPct:attribution.aiDelta,appliedRounds:attribution.appliedRounds,
     history:valued?ai.history.map(p=>({t:p.t,v:p.value})):[],

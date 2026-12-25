@@ -168,8 +168,8 @@ export function startHome(doc=document,win=window){
     set('h-day',day?signedWon(day.pnl)+' ('+pct(day.pct)+')':'—',tone(day?.pnl));
     set('h-day-note',!day?(dayChangeMissing(view)?'직전 거래일 평가 기록 없음':'평가 기록 없음'):(day.prevDay?dayLabel(day.prevDay)+' 마지막 평가':'원금')+' 대비 · '+kst(day.at,{date:false})+'까지');
     set('k-equity',won(view.equity));
-    set('k-equity-sub',view.valued&&Number.isFinite(view.cash)?'주식 '+won(view.equity-view.cash)+' + 현금 '+won(view.cash):'평가 시점이 맞지 않아 비워 뒀어요');
-    set('k-cash',won(view.cash));set('k-cash-sub','비중 '+cashWeight(view));
+    set('k-equity-sub',view.valued&&Number.isFinite(view.valuationCash)?(view.valuationGap?'평가 당시 ':'')+'주식 '+won(view.equity-view.valuationCash)+' + 현금 '+won(view.valuationCash):'평가 시점이 맞지 않아 비워 뒀어요');
+    set('k-cash',won(view.cash));set('k-cash-sub',view.valuationGap?'현재 체결 원장 · 평가 비중 보류':'비중 '+cashWeight(view));
     set('k-edge',signedWon(view.aiDelta),tone(view.aiDelta));
     set('k-edge-sub',Number.isFinite(view.aiDelta)?'단순 보유 '+signedWon(view.baseline.pnl)+' · AI 판단 '+view.appliedRounds+'회':'같은 조건 비교 기록 없음');
     set('k-cost',signedWon(view.costs.total===null?null:-view.costs.total));
@@ -177,10 +177,10 @@ export function startHome(doc=document,win=window){
     // 큰 숫자는 제목 그대로 보유 중 손익만. 확정 손익과 더하면 맨 위 총 환산 수익이 된다.
     const open=view.valued?view.unrealized:null;
     set('k-split',signedWon(open),tone(open));
-    set('k-split-sub','팔아서 확정 '+signedWon(view.realized)+(Number.isFinite(open)?' · 더하면 '+signedWon(view.pnl):''));
+    set('k-split-sub','팔아서 확정 '+signedWon(view.realized)+(view.valuationGap?' · 마지막 평가와 합산 보류':Number.isFinite(open)?' · 더하면 '+signedWon(view.pnl):''));
     set('k-dd',view.drawdown===null?'—':pct(-view.drawdown),view.drawdown>0?'down':'flat');
     const off=drawdownNow(view);
-    set('k-dd-sub',off===null?'평가 기록 없음':off>0?'지금은 고점 대비 '+pct(-off):'지금이 가장 높은 평가액이에요');
+    set('k-dd-sub',off===null?'평가 기록 없음':off>0?(view.historical?'마지막 평가는':'지금은')+' 고점 대비 '+pct(-off):view.historical?'마지막 평가가 가장 높은 평가액이에요':'지금이 가장 높은 평가액이에요');
     drawRisk(view);
     drawChart();
     drawHoldings();
@@ -201,11 +201,12 @@ export function startHome(doc=document,win=window){
       const spark=cell('c-spark');spark.append(sparkline(pts,move>0?chartColors.UP:move<0?chartColors.DOWN:chartColors.INK));
       const change=cell('c-day',null,'하루');const won1=el('small',null,signedWon(day?.pnl)),rate=el('b',null,pct(day?.pct));
       rate.dataset.tone=tone(day?.pct);won1.dataset.tone=tone(day?.pnl);change.append(rate,won1);
+      const mark=cell('c-mark',won(h.mark),'평가 기준가');if(h.markAt)mark.title='평가 시각 '+kst(h.markAt)+' KST';
       const weight=cell('c-weight',null,'비중'),bar=el('span','h-bar'),fill=el('i'),limit=KRX_PAPER_LIMITS.maxSymbolWeight;
       fill.style.width=Math.min(100,(h.weight??0)/limit*100)+'%';if(h.weight>limit+1e-9)bar.dataset.over='true';bar.append(fill);
       weight.append(bar,el('span',null,h.weight===null?'—':plain(h.weight*100,1)+'%'));
       const pl=cell('c-pl');pl.dataset.tone=tone(h.unrealized);pl.append(el('b',null,signedWon(h.unrealized)),el('small',null,pct(h.unrealizedPct)));
-      tr.append(name,spark,cell('c-units',plain(h.units)+'주'),cell('c-avg',won(h.avgCost)),cell('c-mark',won(h.mark)),change,cell('c-value',won(h.value),'평가액'),weight,pl);
+      tr.append(name,spark,cell('c-units',plain(h.units)+'주'),cell('c-avg',won(h.avgCost)),mark,change,cell('c-value',won(h.value),'평가액'),weight,pl);
       // 글자를 끌어 고르거나 새 탭으로 여는 중이면 화면을 옮기지 않는다.
       tr.addEventListener('click',e=>{if(!e.target.closest('a')&&!e.ctrlKey&&!e.metaKey&&!e.shiftKey&&!String(win.getSelection?.()??''))win.location.href=href;});
       rows.append(tr);
@@ -253,7 +254,7 @@ export function startHome(doc=document,win=window){
     cell('가장 나빴던 하루',w?pct(w.r):'—',w?dayLabel(w.day)+' · 내린 날 '+r.downDays+'일'+(r.missingDays?' · 누락 비교 제외':''):'평가 기록 부족','info',w?tone(w.r):undefined);
     cell('하루 흔들림',r.dailyVol===null?'—':'±'+plain(r.dailyVol*100,2)+'%',r.dailyVol===null?'확인된 일별 수익 5개부터 계산해요':'보통 하루에 이만큼 오르내려요(표준편차)'+(r.missingDays?' · 누락 비교 제외':''),'info');
     cell('비용 부담',r.cost.bps===null?'—':plain(r.cost.bps/100,2)+'%','원금 대비'+(r.cost.bps===null?'':' · '+plain(r.cost.bps,0)+'bp')+(r.cost.shareOfGain!==null?' · 비용 전 수익의 '+plain(r.cost.shareOfGain*100,0)+'%'
-      :Number.isFinite(r.cost.preCostPnl)?' · 비용 전에도 수익 없음':''),'info');
+      :v.valuationGap?' · 마지막 평가와 비용 비율 비교 보류':Number.isFinite(r.cost.preCostPnl)?' · 비용 전에도 수익 없음':''),'info');
     // 하루 −3%나 3거래일 연속 하락이면 확대를 쉬는 규칙(krx-circuit.js)을 여기서도 알린다.
     const c=v.valued?krxCircuit(v.history.map(q=>({t:q.t,value:q.v}))):null,alert=$('h-risk-alert');
     alert.hidden=!c||c.state==='normal';alert.textContent=alert.hidden?'':(c.headline+' · '+c.detail).replace(/-(?=\d)/g,'−');
@@ -265,7 +266,7 @@ export function startHome(doc=document,win=window){
   spinEngine($('h-engine'),doc,win);
 }
 
-const cashWeight=v=>v.valued&&v.equity>0&&Number.isFinite(v.cash)?plain(v.cash/v.equity*100,1)+'%':'—';
+const cashWeight=v=>v.valued&&!v.valuationGap&&v.equity>0&&Number.isFinite(v.cash)?plain(v.cash/v.equity*100,1)+'%':'—';
 
 // 엔진 화면과 같은 Blender 렌더(6×4 스프라이트, 24칸)를 총 환산 수익 옆에서 돌린다.
 // 한 칸이 약 0.48초라 매 프레임 깨우지 않고 그 간격으로만 그리고, 안 보이면 멈춘다.
