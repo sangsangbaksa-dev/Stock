@@ -73,8 +73,14 @@ function forwardReturn(sessions,start,h,symbol){
 function quantileMembers(scored){
   const order=scored.map((_,i)=>i).sort((i,j)=>scored[i].score-scored[j].score||
     (scored[i].symbol<scored[j].symbol?-1:scored[i].symbol>scored[j].symbol?1:0));
+  // A ticker-code tie-break is not an observed factor distinction. If equal
+  // scores straddle a quantile boundary, no defensible frozen bucket exists.
+  const bucket=rank=>Math.floor(rank*FACTOR_QUANTILES/order.length);
+  for(let rank=1;rank<order.length;rank++){
+    if(bucket(rank)!==bucket(rank-1)&&scored[order[rank]].score===scored[order[rank-1]].score)return null;
+  }
   const groups=Array.from({length:FACTOR_QUANTILES},()=>[]);
-  order.forEach((i,rank)=>groups[Math.floor(rank*FACTOR_QUANTILES/order.length)].push(i));
+  order.forEach((i,rank)=>groups[bucket(rank)].push(i));
   return groups;
 }
 
@@ -97,6 +103,7 @@ function summarize(rows,h,stepSessions){
   },{expected:0,observed:0}));
   return {observed:n,effective:n/overlap,scheduled:rows.length,pending:rows.length-resolved.length,quantileCoverage:coverage,
     completeSpreadSnapshots:spreads.length,completeQuantileSnapshots:matched.length,
+    tiedQuantileSnapshots:resolved.filter(r=>r.reasons.includes('tied-quantile-boundary')).length,
     icMean:m,icStd:s,icir:s>0?m/s:null,tStat:t,hitRate:n?ics.filter(x=>x>0).length/n:null,
     spreadMean:mean(spreads),quantileMeans:qm,
     monotonic:qm.every(x=>x!==null)?spearman(qm.map((_,i)=>i),qm):null,
@@ -131,6 +138,7 @@ export function krxFactorCheck(config){
         if(eligible.length&&scored.length/eligible.length<0.9)row.reasons.push('signal-coverage');
         const signalValid=!row.reasons.length;
         const groups=signalValid?quantileMembers(scored):null;
+        if(signalValid&&!groups)row.reasons.push('tied-quantile-boundary');
         if(groups){
           const top=new Set(groups.at(-1).map(k=>scored[k].symbol));
           if(previousTop&&top.size)row.topTurnover=[...top].filter(x=>!previousTop.has(x)).length/top.size;
@@ -142,10 +150,11 @@ export function krxFactorCheck(config){
         row.observed=keep.length;
         if(groups)row.quantileCoverage=groups.map(g=>({expected:g.length,observed:g.filter(k=>!outcomes[k].missing).length}));
         if(scored.length&&keep.length/scored.length<0.9)row.reasons.push('outcome-coverage');
-        if(!groups||row.reasons.length)return row;
+        if(!signalValid||row.reasons.includes('outcome-coverage'))return row;
         // Rank IC is a matched-pair diagnostic. Bucket returns, unlike IC, are
         // emitted only for completely observed frozen buckets.
         row.ic=spearman(keep.map(k=>scored[k].score),keep.map(k=>outcomes[k].r));
+        if(!groups)return row;
         row.quantiles=groups.map((g,b)=>row.quantileCoverage[b].observed===g.length?mean(g.map(k=>outcomes[k].r)):null);
         row.spread=row.quantiles.at(-1)!==null&&row.quantiles[0]!==null?row.quantiles.at(-1)-row.quantiles[0]:null;
         if(row.quantileCoverage.some(q=>q.observed<q.expected))row.reasons.push('incomplete-quantile');

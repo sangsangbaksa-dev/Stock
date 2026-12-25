@@ -45,6 +45,16 @@ test('research flags synthetic gaps and then clears warnings on a complete run',
       assert.match(await quality.innerText(),/공통 종가만 반영.*미체결.*첫 바스켓이 체결되지 않아/);
       assert.match(await page.locator('#research-pair').innerText(),/비교 보류.*공통 종가 누락/s);
       assert.match(await page.locator('#research-sample').innerText(),/가상 자료 · 실적 아님/);
+      const halved=makeKrxResearchDemo();
+      for(const q of Object.values(halved.sessions[70].quotes))q.halted=true;
+      for(const day of halved.sessions.slice(71))for(const q of Object.values(day.quotes)){q.open=Math.floor(q.open/2);q.close=Math.floor(q.close/2);q.signalClose=Math.floor(q.signalClose/2);}
+      await page.locator('#research-file').setInputFiles({name:'gap-loss.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(halved))});
+      await page.locator('#research-output').waitFor({state:'visible'});
+      const sheet=page.locator('#rq-sheet-h1').locator('..');
+      await sheet.getByText('평가 누락일 / 누락 구간',{exact:true}).waitFor();
+      assert.equal(await sheet.locator('tr').filter({hasText:'비용 차감 누적 수익률'}).locator('td').first().textContent(),'—');
+      assert.equal(await sheet.locator('tr').filter({hasText:'최대 낙폭'}).locator('td').first().textContent(),'—');
+      assert.equal(await sheet.locator('tr').filter({hasText:'평가 누락일 / 누락 구간'}).locator('td').first().textContent(),'1 / 1');
       const complete=makeKrxResearchDemo();
       complete.feeBps=1;complete.slippageBps=0;
       for(const day of complete.sessions)for(const item of Object.values(day.universe))item.sellTaxBps=0;
@@ -62,7 +72,7 @@ test('research flags synthetic gaps and then clears warnings on a complete run',
       const cell=factor.locator('.rq-heat-cell').nth(2);
       await cell.click();
       assert.equal(await cell.getAttribute('aria-pressed'),'true');
-      for(const label of ['마지막 탐색 수익일','경계에서 제외한 회차','상위 분위 수익 확인','하위 분위 수익 확인']){
+      for(const label of ['마지막 탐색 수익일','경계에서 제외한 회차','상위 분위 수익 확인','하위 분위 수익 확인','동점이 분위 경계를 가른 회차']){
         assert.equal(await factor.getByText(label,{exact:true}).isVisible(),true);
       }
       await factor.getByText('검증 근거와 한계',{exact:true}).click();

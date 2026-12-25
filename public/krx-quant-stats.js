@@ -99,14 +99,14 @@ export function studentTInv(p,df){
 // Daily simple returns between consecutive common closes. The first close is
 // compared with the initial capital. A null mark breaks the chain.
 export function returnsFromMarks(marks,key,initial){
-  const out=[];let previous=finite(initial)&&initial>0?initial:null,gaps=0;
+  const out=[];let previous=finite(initial)&&initial>0?initial:null,gaps=0,missingMarks=0;
   for(const day of Array.isArray(marks)?marks:[]){
     const value=day?.equities?.[key];
-    if(!finite(value)||value<=0){if(previous!==null)gaps++;previous=null;continue;}
+    if(!finite(value)||value<=0){missingMarks++;if(previous!==null)gaps++;previous=null;continue;}
     if(previous!==null)out.push({date:day.date,r:value/previous-1});
     previous=value;
   }
-  return {returns:out,gaps,sessions:Array.isArray(marks)?marks.length:0};
+  return {returns:out,gaps,missingMarks,sessions:Array.isArray(marks)?marks.length:0};
 }
 
 function drawdowns(rs){
@@ -122,23 +122,25 @@ function drawdowns(rs){
 // QuantStats-style tear sheet. Values are fractions (0.05 = 5%) except ratios.
 export function tearSheet(series,benchmark=null){
   const rs=series.returns.map(x=>x.r),n=rs.length;
-  const base={observations:n,gaps:series.gaps,complete:series.gaps===0&&n>0&&n===series.sessions};
+  const base={observations:n,gaps:series.gaps,missingMarks:series.missingMarks??null,unavailableReturns:Math.max(0,series.sessions-n),complete:series.gaps===0&&n>0&&n===series.sessions};
   if(n<2)return {...base,insufficient:true};
   const m=mean(rs),s=sd(rs),{skew,kurtosis}=moments(rs);
-  const dd=drawdowns(rs);
-  const growth=1+dd.total;
-  const cagr=growth>0?growth**(QUANT_PERIODS/n)-1:-1;
+  // Compound returns and drawdowns need an unbroken path. Adjacent observations
+  // still support per-day diagnostics, not a stitched equity curve.
+  const dd=base.complete?drawdowns(rs):null;
+  const growth=dd?1+dd.total:null;
+  const cagr=dd?(growth>0?growth**(QUANT_PERIODS/n)-1:-1):null;
   const downside=Math.sqrt(rs.reduce((t,r)=>t+Math.min(r,0)**2,0)/n);
   const sorted=[...rs].sort((a,b)=>a-b),var95=quantile(sorted,0.05);
   const tail=sorted.filter(r=>r<=var95);
   const wins=rs.filter(r=>r>0),losses=rs.filter(r=>r<0);
   const gainSum=wins.reduce((t,r)=>t+r,0),lossSum=-losses.reduce((t,r)=>t+r,0);
   const sheet={...base,insufficient:false,
-    totalReturn:dd.total,cagr,volatility:s*Math.sqrt(QUANT_PERIODS),
+    totalReturn:dd?.total??null,cagr,volatility:s*Math.sqrt(QUANT_PERIODS),
     sharpe:s>0?m/s*Math.sqrt(QUANT_PERIODS):null,
     sortino:downside>0?m/downside*Math.sqrt(QUANT_PERIODS):null,
-    maxDrawdown:dd.maxDrawdown,longestDrawdownSessions:dd.longestDrawdownSessions,
-    calmar:dd.maxDrawdown>0?cagr/dd.maxDrawdown:null,
+    maxDrawdown:dd?.maxDrawdown??null,longestDrawdownSessions:dd?.longestDrawdownSessions??null,
+    calmar:dd&&dd.maxDrawdown>0?cagr/dd.maxDrawdown:null,
     var95,cvar95:mean(tail),skew,excessKurtosis:kurtosis===null?null:kurtosis-3,
     winRate:wins.length+losses.length?wins.length/(wins.length+losses.length):null,
     profitFactor:lossSum>0?gainSum/lossSum:null,
@@ -164,7 +166,7 @@ function relative(series,benchmark){
   const up=pairs.filter(p=>p[1]>0),down=pairs.filter(p=>p[1]<0);
   const capture=rows=>{const bm=mean(rows.map(p=>p[1]));return rows.length&&bm?mean(rows.map(p=>p[0]))/bm:null;};
   return {observations:pairs.length,insufficient:false,
-    excessTotal:drawdowns(s).total-drawdowns(b).total,
+    excessTotal:series.gaps===0&&benchmark.gaps===0&&pairs.length===series.sessions&&pairs.length===benchmark.sessions?drawdowns(s).total-drawdowns(b).total:null,
     beta,alphaAnnual:beta===null?null:(ms-beta*mb)*QUANT_PERIODS,
     trackingError:te===null?null:te*Math.sqrt(QUANT_PERIODS),
     informationRatio:te>0?mean(ex)/te*Math.sqrt(QUANT_PERIODS):null,

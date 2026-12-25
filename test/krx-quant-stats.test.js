@@ -277,3 +277,39 @@ test('a top-minus-bottom spread pays a round trip on both legs',()=>{
   const r=krxFactorCheck({...makeKrxResearchDemo(),cutoff:63}),e=r.factors.momentum63[1];
   near(e.netSpreadAfterCosts,e.confirmation.spreadMean-2*r.roundTripBps/10000,1e-12);
 });
+
+test('tied scores across quantile boundaries cannot manufacture spread, monotonicity or turnover',()=>{
+  const constant=makeFrozenCohort({size:20,length:90});
+  for(const s of constant.sessions)for(const q of Object.values(s.quotes))q.signalClose=100;
+  const e=krxFactorCheck(constant).factors.momentum63[1];
+  assert.ok(e.rows.every(r=>r.reasons.includes('tied-quantile-boundary')));
+  assert.equal(e.all.icMean,null);assert.equal(e.all.spreadMean,null);assert.equal(e.netSpreadAfterCosts,null);
+  assert.equal(e.all.monotonic,null);assert.equal(e.all.topTurnover,null);assert.equal(e.all.completeQuantileSnapshots,0);
+  assert.equal(e.all.tiedQuantileSnapshots,e.rows.length);
+  const partial=makeFrozenCohort({size:20,length:90}),codes=Object.keys(partial.sessions[0].quotes);
+  for(const s of partial.sessions)s.quotes[codes[4]].signalClose=s.quotes[codes[3]].signalClose;
+  const b=krxFactorCheck(partial).factors.momentum63[1];
+  assert.ok(b.rows.every(r=>r.reasons.includes('tied-quantile-boundary')&&r.ic!==null));
+  assert.equal(b.all.spreadMean,null);assert.equal(b.all.completeQuantileSnapshots,0);
+  // Equal scores strictly inside one bucket do not require splitting the tie.
+  const within=makeFrozenCohort({size:20,length:90});
+  for(const s of within.sessions)s.quotes[codes[1]].signalClose=s.quotes[codes[0]].signalClose;
+  const c=krxFactorCheck(within).factors.momentum63[1];
+  assert.ok(c.rows.every(r=>!r.reasons.includes('tied-quantile-boundary')));
+  assert.ok(c.all.completeQuantileSnapshots>0);
+});
+
+test('a missing close cannot stitch a false profitable equity path or conceal a deep drawdown',()=>{
+  const input=makeKrxResearchDemo();
+  for(const q of Object.values(input.sessions[70].quotes))q.halted=true;
+  for(const row of input.sessions.slice(71))for(const q of Object.values(row.quotes)){
+    q.open=Math.floor(q.open/2);q.close=Math.floor(q.close/2);q.signalClose=Math.floor(q.signalClose/2);
+  }
+  const r=compareKrxResearch(input),sheet=r.tearSheets['fixed-1'];
+  assert.equal(r.holdout.commonFrames,74);assert.equal(sheet.complete,false);
+  assert.equal(sheet.missingMarks,1);assert.equal(sheet.gaps,1);assert.equal(sheet.unavailableReturns,2);
+  assert.ok(r.variants['fixed-1'].returnPct<0||r.variants['fixed-1'].return<0||r.variants['fixed-1'].pnl<0,'original mark path shows loss');
+  for(const key of ['totalReturn','cagr','maxDrawdown','longestDrawdownSessions','calmar'])assert.equal(sheet[key],null,key);
+  assert.equal(r.tearSheets['momentum-1'].versus.excessTotal,null);
+  assert.ok(Number.isFinite(sheet.volatility),'observed daily diagnostic remains available');
+});
