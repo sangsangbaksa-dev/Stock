@@ -51,3 +51,20 @@ test('season plan is a paper sheet that never promises a dividend or an order',(
   assert.match(text,/배당을 받으려는 계획이 아닙니다/);
   assert.match(text,/레버리지·신용·미수는 쓰지 않습니다/);
 });
+
+test('paper basket never duplicates a ticker or trusts conflicting/invalid turnover records',()=>{
+  const code={...small[1],symbol:'3000A0',name:'영숫자 일반주'};
+  const duplicate=small[2];
+  const conflict=small[3];
+  const invalid=small[4];
+  const modified=[...big,...small.slice(5),code,code,duplicate,duplicate,conflict,{...conflict,basePrice:10000}, {...invalid,previousVolume:'200000'}, {...small[0],previousVolume:Infinity}];
+  const p=krxSeasonPlan(modified,{year:2026,amountKrw:15_000_000,count:80});
+  assert.equal(p.ok,true);
+  assert.equal(p.eligible,117);
+  const symbols=[...p.picks.map(x=>x.symbol),...p.reserve];
+  assert.equal(new Set(symbols).size,symbols.length);
+  assert.ok(!symbols.includes(conflict.symbol));
+  assert.ok(!symbols.includes(invalid.symbol));
+  assert.ok(p.picks.every(x=>Number.isSafeInteger(x.krw)));
+  assert.deepEqual(krxSeasonPlan([...modified].reverse(),{year:2026,amountKrw:15_000_000,count:80}).picks,p.picks);
+});

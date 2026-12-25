@@ -24,6 +24,7 @@ export const KRX_YEAR_END_DIVIDEND_NOTE='배당기준일은 회사마다 다릅�
 
 const dayFormat=/^\d{4}-\d{2}-\d{2}$/;
 const iso=ms=>new Date(ms).toISOString().slice(0,10);
+const validDay=day=>typeof day==='string'&&dayFormat.test(day)&&Number.isFinite(Date.parse(day+'T00:00:00Z'))&&iso(Date.parse(day+'T00:00:00Z'))===day;
 const shift=(day,n)=>iso(Date.parse(day+'T00:00:00Z')+n*864e5);
 const weekend=day=>[0,6].includes(new Date(day+'T00:00:00Z').getUTCDay());
 // KRX가 해마다 쉬는 날. 연말 휴장일은 12/31이고, 그날이 주말이면 직전 평일이다
@@ -53,8 +54,8 @@ function step(day,n,closed) {
   while (left>0) { d=shift(d,dir); if (tradingDay(d,closed)) left--; }
   return d;
 }
-const closedSet=closed=>new Set(Array.isArray(closed)?closed.filter(d=>dayFormat.test(d)):
-  closed&&typeof closed==='object'?Object.entries(closed).filter(([d,v])=>v===null&&dayFormat.test(d)).map(([d])=>d):[]);
+const closedSet=closed=>new Set(Array.isArray(closed)?closed.filter(validDay):
+  closed&&typeof closed==='object'?Object.entries(closed).filter(([d,v])=>v===null&&validDay(d)).map(([d])=>d):[]);
 
 // year년 12월 결산 배당의 배당락일(마지막 거래일 하루 전)과 반등 창.
 // closed: 휴장일 배열이나 운영 달력 객체({'YYYY-MM-DD':null}).
@@ -71,7 +72,7 @@ export function krxYearEndWindow(year,closed=[]) {
 
 // day(한국시간 YYYY-MM-DD)가 창의 어디쯤인지. pre: 배당락 전 5거래일, rebound: 배당락일~10거래일 뒤.
 export function krxYearEndSeason(day,{closed=[]}={}) {
-  if (!dayFormat.test(day??'')) return {phase:'unknown'};
+  if (!validDay(day)) return {phase:'unknown'};
   const year=+day.slice(0,4);
   for (const y of [year,year-1]) {
     const w=krxYearEndWindow(y,closed);
@@ -85,7 +86,7 @@ export function krxYearEndSeason(day,{closed=[]}={}) {
 // 화면용 남은 날짜. 창이 끝나지 않았으면 그 창, 끝났으면 다음 창의 날짜를 준다.
 // daysLeft는 달력 날짜, sessionsLeft는 오늘 다음부터 그날까지의 거래일 수(지난 날은 null).
 export function krxYearEndCountdown(day,{closed=[]}={}) {
-  if (!dayFormat.test(day??'')||!Number.isFinite(Date.parse(day+'T00:00:00Z'))) return null;
+  if (!validDay(day)) return null;
   const set=closedSet(closed),year=+day.slice(0,4);
   const window=[year-1,year].map(y=>krxYearEndWindow(y,closed)).find(w=>w&&day<=w.exitDate);
   if (!window) return null;
@@ -102,10 +103,21 @@ export function krxYearEndCountdown(day,{closed=[]}={}) {
   return {day,phase:krxYearEndSeason(day,{closed}).phase,...window,nextOpen,steps};
 }
 
+// 같은 원본 행이 여러 번 들어와도 한 종목으로 세고, 동일 코드에 상충하는 근거가 있으면 순위/계획에서 제외합니다.
+function uniqueEvidence(listings,fields){
+  const rows=new Map(),conflicts=new Set();
+  for(const row of Array.isArray(listings)?listings:[]){
+    if(typeof row?.symbol!=='string'||!/^[0-9A-Z]{6}$/.test(row.symbol)||!/[0-9]/.test(row.symbol)||conflicts.has(row.symbol))continue;
+    const prior=rows.get(row.symbol);
+    if(!prior)rows.set(row.symbol,row);
+    else if(fields.some(k=>!Object.is(row[k],prior[k]))){rows.delete(row.symbol);conflicts.add(row.symbol);}
+  }
+  return [...rows.values()];
+}
 // 우선주·리츠 등을 빼고 시가총액 순위를 매긴다(보통주 코드는 끝자리 0).
 export function krxCapRanks(listings) {
-  const rows=(Array.isArray(listings)?listings:[])
-    .filter(row=>/^\d{5}0$/.test(row?.symbol??'')&&(row.group==='ST'||row.market==='KONEX'&&row.group==='KN')&&
+  const rows=uniqueEvidence(listings,['market','group','marketCapEok'])
+    .filter(row=>/^[0-9A-Z]{5}0$/.test(row.symbol)&&(row.group==='ST'||row.market==='KONEX'&&row.group==='KN')&&
       Number.isFinite(row.marketCapEok)&&row.marketCapEok>0)
     .sort((a,b)=>b.marketCapEok-a.marketCapEok||a.symbol.localeCompare(b.symbol));
   return new Map(rows.map((row,i)=>[row.symbol,i+1]));
@@ -157,10 +169,10 @@ export function krxSeasonPlan(listings,{year,closed=[],amountKrw,count=KRX_SEASO
     return {ok:false,reason:`종목 수는 ${KRX_SEASON_PLAN.minCount}~200개입니다. 더 적으면 과거에 하위 5%가 손실인 해가 많았습니다.`};
   if (!Number.isSafeInteger(amountKrw)||amountKrw<=0) return {ok:false,reason:'금액(원)을 양의 정수로 주세요.'};
   const ranks=krxCapRanks(listings);
-  const eligible=(Array.isArray(listings)?listings:[]).filter(row=>
-    (row.market==='KOSPI'||row.market==='KOSDAQ')&&row.group==='ST'&&!row.blocked&&row.entryBlock===null&&
+  const eligible=uniqueEvidence(listings,['market','group','marketCapEok','name','blocked','entryBlock','basePrice','previousVolume']).filter(row=>
+    (row.market==='KOSPI'||row.market==='KOSDAQ')&&row.group==='ST'&&row.blocked===null&&row.entryBlock===null&&
     ranks.get(row.symbol)>KRX_YEAR_END_SEASON.smallCapRank&&
-    Number.isFinite(row.basePrice)&&row.basePrice>0&&row.basePrice*row.previousVolume>=KRX_SEASON_PLAN.minTurnoverKrw);
+    Number.isSafeInteger(row.basePrice)&&row.basePrice>0&&Number.isSafeInteger(row.previousVolume)&&row.previousVolume>=0&&row.basePrice*row.previousVolume>=KRX_SEASON_PLAN.minTurnoverKrw);
   const seed=window.exDate;
   const ordered=eligible.map(row=>({row,key:fnv(seed+':'+row.symbol)}))
     .sort((a,b)=>a.key-b.key||a.row.symbol.localeCompare(b.row.symbol)).map(x=>x.row);
