@@ -417,3 +417,16 @@ test('missing exchange-day evidence is not an open account circuit gate',()=>{
   assert.equal(circuit.release,null);
   assert.equal(result.verdict.state,'unknown');
 });
+
+test('engine plan rejects future or reversed check times and impossible calendar dates',()=>{
+  assert.throws(()=>readEnginePlan(plan({checkedAt:'2027-01-04T03:00:00.000Z'}),{now}),/미래/);
+  assert.throws(()=>readEnginePlan(plan({checkedAt:'2026-12-10T02:07:00Z'}),{now}),/먼저/);
+  assert.throws(()=>readEnginePlan(plan({checkedAt:'2026-02-30T02:00:00Z'}),{now}),/형식/);
+  const at=readEnginePlan(plan({checkedAt:new Date(now).toISOString(),preparedAt:new Date(now).toISOString()}),{now});
+  assert.equal(at.stale,false);
+  const old=readEnginePlan(plan({checkedAt:new Date(now-30*60000).toISOString()}),{now});
+  assert.equal(old.stale,true);
+  assert.equal(readEnginePlan(plan({checkedAt:undefined}),{now}).stale,null);
+  const invalid=readEnginePlan(plan({candidates:[{symbol:'005930',scope:'reduce-only',postEvent:{date:'20260230',moveBps:450,volumeRatio:2}}]}),{now});
+  assert.equal(invalid.candidates[0].postEvent.status,'unknown');
+});

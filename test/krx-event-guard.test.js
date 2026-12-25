@@ -2,6 +2,7 @@ import {basketPacket} from './fixtures/krx-basket-packet.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
+import {isKrxSession} from '../public/krx-sessions.js';
 import {readKrxOperatingCalendar} from '../lib/krx-market-calendar.js';
 import {KRX_EVENT_GUARD,koDay,krxPostEventLabel,krxPostEventRelease,krxPostEventStatus,krxSessionAfter} from '../public/krx-event-guard.js';
 import {krxEntryPolicy,selectCoverage,validateKrxEntryEligibility} from '../lib/krx-universe.js';
@@ -81,7 +82,7 @@ test('release day is the first check at which the same bars read clear, across t
   const days=[];
   for(let d='2026-12-01';d&&d<'2027-01-29';d=krxSessionAfter(d,1))days.push(d);
   assert.ok(!days.includes('2026-12-25')&&!days.includes('2026-12-31')&&!days.includes('2027-01-01'));
-  const early=Array.from({length:30},(_,i)=>({date:String(20260901+i),c:100,v:1000}));
+  const early=[];for(let at=Date.parse('2026-11-30T00:00:00Z');early.length<30;at-=86400000){const d=new Date(at).toISOString().slice(0,10);if(isKrxSession(d))early.unshift({date:d.replaceAll('-',''),c:100,v:1000});}
   const bars=[...early,...days.map(d=>({date:d.replaceAll('-',''),c:100,v:1000}))];
   const at=bars.findIndex(b=>b.date==='20261223');
   for(const b of bars.slice(at))b.c=94;bars[at].v=3000;
@@ -110,4 +111,19 @@ test('the browser closure list matches the operating calendar',async()=>{
   assert.ok(closed.length>=17);
   for(const d of closed)
     assert.notEqual(krxSessionAfter(new Date(Date.parse(d+'T00:00:00Z')-864e5).toISOString().slice(0,10),1),d);
+});
+
+test('post-event thresholds are raw observations, not rounded display values',()=>{
+  const bars=quietDailyBars(26).map(b=>({...b,c:100000,v:100000}));
+  for(const [c,v,expected] of [[103996,150000,'clear'],[104000,149600,'clear'],[107996,100000,'clear'],[96004,150000,'clear'],[104000,150000,'event'],[96000,150000,'event'],[108000,100000,'event'],[92000,100000,'event']]){
+    bars.at(-1).c=c;bars.at(-1).v=v;assert.equal(krxPostEventStatus(bars).status,expected,c+'/'+v);
+  }
+});
+test('impossible days, weekend rows, and known missing sessions never clear the guard',()=>{
+  const bars=quietDailyBars(27,'20261102');
+  const gap=bars.filter((_,i)=>i!==5);assert.equal(krxPostEventStatus(gap).status,'unknown');
+  const weekend=bars.slice(0,26).map(x=>({...x}));weekend[4].date='20261107';assert.equal(krxPostEventStatus(weekend).status,'unknown');
+  const malformed=bars.slice(0,26).map(x=>({...x}));malformed[4].date='20261199';assert.equal(krxPostEventStatus(malformed).status,'unknown');
+  for(const date of ['20260230','20261301','20261107','20261225']){assert.equal(krxPostEventRelease({status:'event',date}),null);}
+  assert.equal(krxSessionAfter('20260230',1),null);assert.equal(koDay('20260230'),'');
 });

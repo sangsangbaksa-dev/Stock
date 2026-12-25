@@ -8,6 +8,7 @@ import {parseFlowImport} from './flow-observation.js';
 import {startShell,el} from './site-shell.js';
 import {circuitRules,krxCircuit} from './krx-circuit.js';
 import {koDay,krxPostEventLabel,krxPostEventRelease,krxSessionAfter} from './krx-event-guard.js';
+import {isKrxSession} from './krx-sessions.js';
 import {krxReviewRoles} from './krx-review-roles.js';
 import {krxSymbol} from './krx-result.js';
 import {auditKey,auditStrike,commandRow,drop,isAudit,load,renderFlow,renderMemory,renderPreflight,replayKey,replayKind,replaySummary,startSpec,store} from './engine-tools.js';
@@ -32,7 +33,7 @@ const resultRoute={skip:'유지 관찰',debate:'일반 토론',urgent:'긴급 �
 // ── 검토 계획 읽기 ────────────────────────────────────────────
 function postEvent(v){
   if(v==='clear'||v==='unknown')return {status:v};
-  if(v&&typeof v==='object'&&/^\d{8}$/.test(v.date??'')&&int(v.moveBps,-10000,10000)!==null&&Number.isFinite(v.volumeRatio)&&v.volumeRatio>=0)
+  if(v&&typeof v==='object'&&/^\d{8}$/.test(v.date??'')&&isKrxSession(v.date.slice(0,4)+'-'+v.date.slice(4,6)+'-'+v.date.slice(6))&&int(v.moveBps,-10000,10000)!==null&&Number.isFinite(v.volumeRatio)&&v.volumeRatio>=0)
     return {status:'event',date:v.date,moveBps:v.moveBps,volumeRatio:v.volumeRatio};
   return {status:'unknown'};
 }
@@ -52,11 +53,19 @@ function watchOf(v,checkedAt){
     backfill:b&&typeof b==='object'?{from:dayIso(b.from),to:dayIso(b.to),count:int(b.count,0,1e5)}:null,
     sharesSessions:int(v.sharesSessions,0,400),lookbackSessions:int(v.lookbackSessions,1,400)};
 }
+const planTime=(v,label)=>{
+  if(v==null||v==='')return null; // older plans did not contain every timestamp
+  if(typeof v!=='string'||!/^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d{1,3})?(?:Z|[+-](?:0\d|1[0-4]):[0-5]\d)$/.test(v)||!dayIso(v.slice(0,10))||!iso(v))throw Error('검토 계획 '+label+' 시각 형식이 잘못됐어요.');
+  return iso(v);
+};
 export function readEnginePlan(raw,{now=Date.now()}={}){
   if(raw?.kind!=='krx-agent-review-plan'||raw.market!=='KRX'||raw.mode!=='paper-only'||raw.noLiveOrders!==true)
     throw Error('kr:agent-review가 만든 한국장 검토 계획이 아니에요.');
   if(!routes.has(raw.route))throw Error('검토 계획의 경로 값을 알 수 없어요.');
-  const preparedAt=iso(raw.preparedAt),checkedAt=iso(raw.checkedAt);
+  const preparedAt=planTime(raw.preparedAt,'작성'),checkedAt=planTime(raw.checkedAt,'점검');
+  if(!Number.isFinite(now))throw Error('관측 시각을 확인할 수 없어요.');
+  if(checkedAt&&Date.parse(checkedAt)>now)throw Error('검토 계획의 점검 시각이 미래예요.');
+  if(checkedAt&&preparedAt&&Date.parse(preparedAt)<Date.parse(checkedAt))throw Error('검토 계획이 점검보다 먼저 작성됐어요.');
   if(preparedAt&&Date.parse(preparedAt)>now+5*60000)throw Error('검토 계획의 작성 시각이 미래예요.');
   const candidates=(Array.isArray(raw.candidates)?raw.candidates:[]).slice(0,20).flatMap(c=>
     krxSymbol(c?.symbol)&&scopes.has(c.scope)?[{symbol:c.symbol,name:text(c.name,60)||null,scope:c.scope,postEvent:postEvent(c.postEvent),
