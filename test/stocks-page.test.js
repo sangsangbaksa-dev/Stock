@@ -244,3 +244,67 @@ test('화면 파일은 같은 메뉴를 쓰고 외부 주소와 인라인 스크
   const ids=[...script.matchAll(/\$\('([^']+)'\)/g)].map(match=>match[1]);
   for(const id of new Set(ids))assert.ok(html.includes(`id="${id}"`),id);
 });
+
+test('new smaller complete board removes delisted names and refreshes risk; failed/older boards are visibly stale',async()=>{
+ const old=payload({dates:{KOSPI:'2026-12-23',KOSDAQ:'2026-12-23',KONEX:'2026-12-23'},rows:{KOSPI:[['900001','합성 폐지'],['900002','합성 유지']],KOSDAQ:[['900003','합성 코스닥']],KONEX:[['900004','합성 코넥스']]}});
+ const newer=payload({rows:{KOSPI:[['900002','합성 유지',0,0]],KOSDAQ:old.rows.KOSDAQ,KONEX:old.rows.KONEX}});
+ const partial=payload({dates:{KOSPI:'2026-12-28',KONEX:'2026-12-28'},rows:{KOSPI:[['900002','합성 유지',0,1]],KONEX:old.rows.KONEX}});
+ const responses=[old,newer,partial,old];const p=page();
+ await startStocks(p.doc,p.win,async()=>Response.json(responses.shift()));
+ const retry=async()=>{p.get('s-retry').fire('click');await new Promise(r=>setImmediate(r));};
+ const row=code=>p.get('s-list').children.find(item=>item.dataset.symbol===code);
+ const tags=code=>p.parts(row(code),'s-tags').children.map(x=>x.textContent);
+ assert.ok(row('900001'));assert.ok(!tags('900002').includes('거래정지'));
+ await retry();assert.equal(row('900001'),undefined);assert.ok(tags('900002').includes('거래정지'));assert.equal(p.get('s-count').textContent,'3종목');
+ await retry();assert.equal(row('900001'),undefined);assert.ok(tags('900002').includes('관리종목'));assert.ok(!tags('900002').includes('거래정지'));
+ assert.ok(tags('900003').includes('이전 목록'));assert.match(p.get('s-state-text').textContent,/코스닥 최신 목록을 확인하지 못해/);
+ await retry();assert.ok(!row('900001'));assert.ok(tags('900002').includes('관리종목 (이전)'));
+ assert.match(p.get('s-state-text').textContent,/코스피.*최신 목록/);
+});
+test('removing the only starred stock in the watch filter redraws rows, count and focus immediately',async()=>{
+ const local=new Map([[watchKey,JSON.stringify({version:1,items:[{symbol:'005930',name:'삼성전자'}]})]]);
+ const p=page({local,href:'https://desk.test/stocks.html?show=watch'});
+ await startStocks(p.doc,p.win,reply(payload()));
+ assert.deepEqual(p.rows(),['삼성전자']);assert.equal(p.get('s-count').textContent,'1종목');
+ p.parts(p.get('s-list').children[0],'s-star').fire('click');
+ assert.deepEqual(p.rows(),[]);assert.equal(p.get('s-count').textContent,'0종목');
+ assert.equal(p.chip('관심').children[1].textContent,'0');assert.equal(p.chip('관심').focused,1);
+ assert.match(p.get('s-hint').textContent,/아직 관심 종목이 없어요/);
+});
+test('remove a paginated watch row and focus the next actionable star',async()=>{
+ const names=Array.from({length:31},(_,i)=>[String(910000+i),'합성 '+i]);
+ const local=new Map([[watchKey,JSON.stringify({version:1,items:names.map(([symbol,name])=>({symbol,name}))})]]);
+ const p=page({local,href:'https://desk.test/stocks.html?show=watch'});
+ await startStocks(p.doc,p.win,reply(payload({rows:{KOSPI:names,KOSDAQ:[['920001','다른']],KONEX:[['920002','또 다른']]}})));
+ p.get('s-more').fire('click');assert.equal(p.rows().length,31);
+ const removed=p.get('s-list').children[29],code=removed.dataset.symbol;
+ p.parts(removed,'s-star').fire('click');
+ assert.equal(p.rows().length,30);assert.ok(!p.get('s-list').children.some(r=>r.dataset.symbol===code));
+ assert.equal(p.get('s-count').textContent,'30종목');assert.equal(p.get('s-more').hidden,true);
+ assert.equal(p.parts(p.get('s-list').children[29],'s-star').focused,1);
+});
+
+const driver=process.env.MARKET_DESK_PLAYWRIGHT_MODULE;
+test('actual mobile catalogue refresh and watch removal preserve accurate count and keyboard focus',{skip:!driver,timeout:60000},async t=>{
+ const {chromium}=await import(driver),browser=await chromium.launch({...process.env.MARKET_DESK_CHROMIUM&&{executablePath:process.env.MARKET_DESK_CHROMIUM}});
+ t.after(()=>browser.close());const ctx=await browser.newContext({viewport:{width:320,height:700},reducedMotion:'reduce'}),p=await ctx.newPage(),errors=[];
+ p.on('pageerror',e=>errors.push(e.message));
+ const original=payload({dates:{KOSPI:'2026-12-23',KOSDAQ:'2026-12-23',KONEX:'2026-12-23'},rows:{KOSPI:[['900001','합성 폐지'],['900002','합성 유지']],KOSDAQ:[['900003','합성 코스닥']],KONEX:[['900004','합성 코넥스']]}});
+ const newer=payload({rows:{KOSPI:[['900002','합성 유지',0,0]],KOSDAQ:original.rows.KOSDAQ,KONEX:original.rows.KONEX}});
+ let n=0;await ctx.route('**/*',async route=>{
+  const u=new URL(route.request().url());if(u.origin!=='https://desk.test')return route.abort();
+  if(u.pathname==='/api/universe')return route.fulfill({contentType:'application/json',body:JSON.stringify(n++?newer:original)});
+  if(u.pathname==='/api/market')return route.fulfill({contentType:'application/json',body:JSON.stringify({state:'unavailable'})});
+  const types={'.html':'text/html','.js':'text/javascript','.css':'text/css','.svg':'image/svg+xml','.woff2':'font/woff2','.webp':'image/webp','.png':'image/png'};
+  const ext=u.pathname.slice(u.pathname.lastIndexOf('.')),body=await readFile(new URL('../public'+u.pathname,import.meta.url)).catch(()=>null);
+  return body?route.fulfill({body,contentType:types[ext]||'application/octet-stream'}):route.fulfill({status:404,body:'missing'});
+ });
+ await p.goto('https://desk.test/stocks.html');await p.locator('[data-symbol="900001"]').waitFor();
+ await p.locator('#s-refresh').click();await p.locator('[data-symbol="900001"]').waitFor({state:'detached'});
+ const kept=p.locator('[data-symbol="900002"]');assert.match(await kept.locator('.s-tags').innerText(),/거래정지/);
+ await kept.locator('.s-star').click();await p.getByRole('button',{name:'관심 1종목'}).click();
+ assert.equal(await p.locator('#s-count').innerText(),'1종목');await kept.locator('.s-star').focus();await kept.locator('.s-star').press('Enter');
+ assert.equal(await p.locator('#s-list .s-row').count(),0);assert.equal(await p.locator('#s-count').innerText(),'0종목');
+ assert.equal(await p.evaluate(()=>document.activeElement.getAttribute('aria-label')),'관심 0종목');
+ assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));assert.deepEqual(errors,[]);await ctx.close();
+});

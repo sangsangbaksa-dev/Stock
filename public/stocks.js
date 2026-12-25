@@ -95,28 +95,76 @@ export function searchStocks(stocks,input){
 
 // ── 목록 읽기 ───────────────────────────────────────────────
 const stockRow=(symbol,name,extra)=>({symbol,name,key:normalize(name),market:null,kind:null,kindOrder:0,risk:null,reference:false,missing:false,...extra});
+const validDay=value=>typeof value==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(value)&&Number.isFinite(Date.parse(value+'T00:00:00Z'))&&new Date(value+'T00:00:00Z').toISOString().slice(0,10)===value;
+const orderStocks=(a,b)=>a.reference-b.reference||a.kindOrder-b.kindOrder||collator.compare(a.name,b.name)||a.symbol.localeCompare(b.symbol);
+function assembleUniverse(stocks,boards,reference){
+  stocks.sort(orderStocks);
+  const listed=stocks.filter(row=>!row.reference).length;
+  const kinds=[...new Set(stocks.filter(row=>!row.reference&&row.kind).sort((a,b)=>a.kindOrder-b.kindOrder).map(row=>row.kind))];
+  return {stocks,boards,listed,kinds,reference:{...reference,count:stocks.length-listed},
+    state:!listed?'unavailable':boards.every(board=>board.complete&&!board.stale)?'complete':'partial'};
+}
 export function readUniverse(data){
   if(data?.version!==1||!data.rows||typeof data.rows!=='object'||!Array.isArray(data.kinds)||!Array.isArray(data.risks))throw Error('universe schema');
   const seen=new Set(),stocks=[];
   const add=(item,extra)=>{
-    if(!Array.isArray(item)||!isSymbol(item[0])||typeof item[1]!=='string'||!item[1].trim()||seen.has(item[0]))return;
-    seen.add(item[0]);stocks.push(stockRow(item[0],item[1].trim(),extra(item)));
+    if(!Array.isArray(item)||!isSymbol(item[0])||typeof item[1]!=='string'||!item[1].trim()||seen.has(item[0]))return false;
+    seen.add(item[0]);stocks.push(stockRow(item[0],item[1].trim(),extra(item)));return true;
   };
   const boards=exchangeBoards.map(market=>{
     const rows=Array.isArray(data.rows[market])?data.rows[market]:null,before=stocks.length;
-    for(const item of rows??[])add(item,([,,kind=0,risk])=>{
-      const [label,level]=Array.isArray(data.risks[risk])?data.risks[risk]:[];
-      return {market,kind:data.kinds[kind]??null,kindOrder:kind,risk:label?{label,level}:null};
-    });
-    const asOf=typeof data.dates?.[market]==='string'?data.dates[market]:null;
-    return {market,name:boardNames[market],count:rows?.length?stocks.length-before:null,asOf:rows?.length?asOf:null};
+    let valid=true;
+    for(const item of rows??[]){
+      if(!add(item,([,,kind=0,risk])=>{
+        const knownKind=Number.isInteger(kind)&&typeof data.kinds[kind]==='string';
+        const [label,level]=Array.isArray(data.risks[risk])?data.risks[risk]:[];
+        if(!knownKind||risk!=null&&(!label||!['stop','warn','note'].includes(level)))valid=false;
+        return {market,kind:knownKind?data.kinds[kind]:null,kindOrder:knownKind?kind:99,risk:label?{label,level}:risk!=null?{label:'상태 미확인',level:'note'}:null};
+      }))valid=false;
+    }
+    const asOf=validDay(data.dates?.[market])?data.dates[market]:null;
+    const complete=!!rows&&!!asOf&&valid;
+    for(const s of stocks.slice(before))s.catalogStale=!complete;
+    return {market,name:boardNames[market],count:rows&&(complete||stocks.length>before)?stocks.length-before:null,asOf,complete,stale:false};
   });
-  for(const item of data.reference?.rows??[])add(item,()=>({reference:true,kind:'장외 참고'}));
-  stocks.sort((a,b)=>a.reference-b.reference||a.kindOrder-b.kindOrder||collator.compare(a.name,b.name)||(a.symbol<b.symbol?-1:1));
-  const listed=stocks.filter(row=>!row.reference).length;
-  return {stocks,boards,listed,kinds:data.kinds.filter(kind=>stocks.some(row=>row.kind===kind)),
-    reference:{status:data.reference?.status??null,asOf:data.reference?.asOf??null,count:stocks.length-listed},
-    state:!listed?'unavailable':boards.every(board=>board.count)?'complete':'partial'};
+  const refRows=Array.isArray(data.reference?.rows)?data.reference.rows:[],before=stocks.length;
+  let refValid=true;
+  for(const item of refRows)if(!add(item,()=>({reference:true,kind:'장외 참고'})))refValid=false;
+  const asOf=validDay(data.reference?.asOf)?data.reference.asOf:null;
+  const reference={status:data.reference?.status??null,asOf,complete:refValid&&!!asOf&&['available','ready'].includes(data.reference?.status),stale:false,count:stocks.length-before};
+  for(const row of stocks.slice(before))row.catalogStale=!reference.complete;
+  return assembleUniverse(stocks,boards,reference);
+}
+// Each market has its own dated source. A smaller successful successor may
+// reflect delistings, while a missing/older market must remain visibly stale.
+export function mergeUniverse(previous,next){
+  if(!previous)return next;
+  const stocks=[],boards=[];
+  for(const board of next.boards){
+    const old=previous.boards.find(x=>x.market===board.market);
+    const useNext=board.complete&&(!old?.asOf||board.asOf>=old.asOf);
+    const useOld=!useNext&&old?.count!=null;
+    const chosen=useOld?{...old,stale:true}:board;
+    boards.push(chosen);
+    stocks.push(...(useOld?previous:next).stocks.filter(x=>x.market===board.market).map(x=>({...x,catalogStale:chosen.stale||!chosen.complete})));
+  }
+  const r=next.reference,o=previous.reference,useR=r.complete&&(!o.asOf||r.asOf>=o.asOf),keepOld=!useR&&o.count>0;
+  const reference=keepOld?{...o,stale:true}:r;
+  stocks.push(...(keepOld?previous:next).stocks.filter(x=>x.reference).map(x=>({...x,catalogStale:reference.stale||!reference.complete})));
+  // A symbol can move market. Keep the newest available market evidence,
+  // preferring a freshly fetched row over a retained row on the same date.
+  const by=new Map();
+  const stamp=row=>row.reference?reference.asOf??'':boards.find(b=>b.market===row.market)?.asOf??'';
+  for(const row of stocks){
+    const prior=by.get(row.symbol);
+    if(!prior||stamp(row)>stamp(prior)||stamp(row)===stamp(prior)&&prior.catalogStale&&!row.catalogStale)by.set(row.symbol,row);
+  }
+  const dedup=[...by.values()];
+  return assembleUniverse(dedup,boards.map(b=>({...b,count:b.count==null?null:dedup.filter(r=>r.market===b.market).length})),reference);
+}
+function staleUniverse(universe){
+  if(!universe)return universe;
+  return assembleUniverse(universe.stocks.map(row=>({...row,catalogStale:true})),universe.boards.map(b=>({...b,stale:b.count!=null})),{...universe.reference,stale:universe.reference.count>0});
 }
 
 // ── 관심 종목(이 기기에만) ──────────────────────────────────
@@ -232,7 +280,8 @@ export function startStocks(doc,win,get=win.fetch.bind(win),{now=Date.now}={}){
     name.append(node('b',null,row.name),node('small',null,row.symbol+(row.market?' · '+boardNames[row.market]:'')));
     const tag=(label,level)=>{const t=node('span',null,label);if(level)t.dataset.level=level;tags.append(t);};
     if(heldSet.has(row.symbol))tag('보유','held');
-    if(row.risk)tag(row.risk.label,row.risk.level);
+    if(row.risk)tag(row.risk.label+(row.catalogStale?' (이전)':''),row.risk.level);
+    if(row.catalogStale)tag('이전 목록','note');
     if(row.kind&&row.kind!=='보통주')tag(row.kind);
     if(row.missing&&phase==='ready')tag('지금 목록에 없음','note');
     item.append(name,tags);
@@ -249,7 +298,15 @@ export function startStocks(doc,win,get=win.fetch.bind(win),{now=Date.now}={}){
     star.type='button';star.setAttribute('aria-label',row.name+' 관심 종목');
     paint(starred.has(row.symbol));
     star.addEventListener('click',()=>{
+      const index=Array.from(list.children).indexOf(item);
       const result=watch.toggle(row.symbol,row.name);
+      if(filter==='watch'&&!result.on&&!result.full){
+        draw();
+        const next=list.children[Math.min(Math.max(index,0),list.children.length-1)];
+        if(next)next.children[next.children.length-1]?.focus({preventScroll:true});
+        else chips.get('watch')?.button.focus({preventScroll:true});
+        return;
+      }
       paint(result.on);
       if(result.full)count.textContent='관심 종목은 '+maxWatch+'개까지 담을 수 있어요.';
       drawFilters();drawWatchNote();
@@ -261,7 +318,7 @@ export function startStocks(doc,win,get=win.fetch.bind(win),{now=Date.now}={}){
   // ── 현재가: 줄은 다시 그리지 않고 가격 자리만 채운다 ──
   const shownRows=()=>matches.slice(0,limit);
   const resting=()=>noKeys||now()<restUntil;
-  const canQuote=row=>!row.reference&&marketQuery({codes:[row.symbol]})!==null;
+  const canQuote=row=>!row.reference&&!row.missing&&marketQuery({codes:[row.symbol]})!==null;
   function fillQuote(row){
     const slot=slots.get(row.symbol),known=quotes.get(row.symbol);
     if(!slot)return;
@@ -366,7 +423,7 @@ export function startStocks(doc,win,get=win.fetch.bind(win),{now=Date.now}={}){
   clear.addEventListener('click',()=>{input.value='';limit=pageSize;draw();writeUrl();input.focus();});
   win.addEventListener('popstate',()=>{readUrl();limit=pageSize;draw();});
   win.addEventListener('storage',event=>{
-    if(event.key===storageKey||event.key===null)readHeld();else if(event.key!==watchKey)return;
+    if(event.key===storageKey||event.key===storageKey+':local-override'||event.key===null)readHeld();else if(event.key!==watchKey)return;
     draw();
   });
 
@@ -376,37 +433,38 @@ export function startStocks(doc,win,get=win.fetch.bind(win),{now=Date.now}={}){
     if(!universe){line('목록',phase==='loading'?'불러오는 중':'받지 못함',phase==='loading'?'':'missing');return;}
     line('검색할 수 있는 상장 종목',number.format(universe.listed)+'종목');
     for(const board of universe.boards)
-      line(board.name,board.count?number.format(board.count)+'종목 · '+(board.asOf??'기준일 미확인')+' 기준':'받지 못함',board.count?'':'missing');
+      line(board.name,board.count!=null?number.format(board.count)+'종목 · '+(board.asOf??'기준일 미확인')+' 기준'+(board.stale?' · 이전 목록':!board.complete?' · 일부만 확인':'' ):'받지 못함',board.count==null?'missing':board.stale||!board.complete?'missing':'');
     const otc=universe.reference;
-    line('장외(K-OTC)',otc.count?number.format(otc.count)+'종목 · '+(otc.asOf??'기준일 미확인')+' 기준 · 참고용':'연결 안 됨');
+    line('장외(K-OTC)',otc.count?number.format(otc.count)+'종목 · '+(otc.asOf??'기준일 미확인')+' 기준 · 참고용'+(otc.stale?' · 이전 목록':''):'연결 안 됨');
   }
   function drawState(){
-    const lost=universe?.boards.filter(board=>!board.count).map(board=>board.name)??[];
+    const lost=universe?.boards.filter(board=>board.count==null).map(board=>board.name)??[];
+    const stale=universe?.boards.filter(board=>board.count!=null&&(board.stale||!board.complete)).map(board=>board.name)??[];
     const offline=win.navigator?.onLine===false;
     stateText.textContent=phase==='loading'?'':phase==='failed'
       ?(offline?'인터넷 연결이 끊겨 있어요. 연결되면 다시 불러올게요.':'종목 목록을 받지 못했어요. 잠시 뒤 다시 시도해 주세요.')
-      :lost.length?lost.join('·')+' 목록을 받지 못했어요. 그 시장의 종목은 지금 검색되지 않아요.':'';
+      :(offline?'인터넷 연결이 끊겨 받아 둔 목록을 표시해요. ':'')+(lost.length?lost.join('·')+' 목록을 받지 못했어요. 그 시장의 종목은 지금 검색되지 않아요. ':'')+(stale.length?stale.join('·')+' 최신 목록을 확인하지 못해 이전 또는 일부 목록을 표시해요. 위험 상태도 최신 확인이 필요합니다.':'');
     stateBox.hidden=!stateText.textContent;
   }
   async function load(){
     if(busy)return;
-    busy=true;retry.disabled=true;
+    busy=true;retry.disabled=true;$('s-refresh').disabled=true;
     if(!universe)phase='loading';
     drawState();drawInfo();draw();
     try{
       const response=await get(listUrl,{signal:AbortSignal.timeout(20000)});
       if(!response.ok&&response.status!==503)throw Error('universe status');
       const next=readUniverse(await response.json());
-      if(!next.stocks.length)throw Error('universe empty');
-      // 다시 시도한 결과가 더 적으면 이미 받은 목록을 지킨다.
-      if(!universe||next.listed>=universe.listed)universe=next;
+      if(!next.stocks.length&&!universe)throw Error('universe empty');
+      universe=mergeUniverse(universe,next);
       phase='ready';
-    }catch{phase=universe?'ready':'failed';}
-    busy=false;retry.disabled=false;
+    }catch{universe=staleUniverse(universe);phase=universe?'ready':'failed';}
+    busy=false;retry.disabled=false;$('s-refresh').disabled=false;
     drawState();drawInfo();draw();
   }
   retry.addEventListener('click',load);
-  win.addEventListener('online',()=>{restUntil=0;planQuotes();if(phase==='failed'||universe?.state!=='complete')load();});
+  $('s-refresh').addEventListener('click',load);
+  win.addEventListener('online',()=>{restUntil=0;planQuotes();load();});
   win.addEventListener('offline',()=>drawState());
 
   readUrl();
