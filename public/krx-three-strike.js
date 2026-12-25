@@ -16,7 +16,8 @@ const round1=value=>Math.round(value*10)/10;
 export function normaliseAuditDecisions(rounds,{basis='nextSessionOpen',evidenceAsOf=null,now=Date.now()}={}) {
   if(!Array.isArray(rounds)) throw Error('kr:audit 결과의 rounds 배열이 필요합니다.');
   const asOf=evidenceAsOf==null?null:krxPaperTime(evidenceAsOf);
-  let invalid=asOf!==null&&(!finite(asOf)||asOf>now)?1:0,duplicates=0;
+  const nowMs=Number(now);
+  let invalid=!finite(nowMs)||asOf!==null&&(!finite(asOf)||asOf>nowMs)?1:0,duplicates=0;
   const selected=new Map(),conflicts=new Set();
   for(const round of rounds){
     if(!Array.isArray(round?.rows)){invalid++;continue;}
@@ -24,12 +25,12 @@ export function normaliseAuditDecisions(rounds,{basis='nextSessionOpen',evidence
     for(const row of round.rows){
       const s=row?.[basis];
       if(!s)continue; // old exports may not contain this evaluation basis
-      if(!finite(at)||at>now||!krxSymbol(row.symbol)||!['change','hold','skip'].includes(row.decision)||
+      if(!finite(nowMs)||!finite(at)||at>nowMs||!krxSymbol(row.symbol)||!['change','hold','skip'].includes(row.decision)||
         !['scored','pending','unscored'].includes(s.state)||s.code==='conflicting-decision-records'||s.reason==='conflicting-decision-records'){invalid++;continue;}
       const checkedAt=new Date(at).toISOString(),key=checkedAt+':'+row.symbol;
       let record=null;
       if(s.state==='scored'){
-        if(!finite(s.netBps)||!day(s.entryDay)||!day(s.exitDay)||s.exitDay<s.entryDay||s.entryDay<krxPaperDay(at)||
+        if(!finite(s.netBps)||!day(s.entryDay)||!day(s.exitDay)||s.exitDay<s.entryDay||s.entryDay<krxPaperDay(at)||s.exitDay>krxPaperDay(nowMs)||
           (asOf!==null&&(!finite(asOf)||s.exitDay>krxPaperDay(asOf)))){invalid++;continue;}
         record={symbol:row.symbol,decision:row.decision,checkedAt,entryDay:s.entryDay,exitDay:s.exitDay,netBps:s.netBps};
       }

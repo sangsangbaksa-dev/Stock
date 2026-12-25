@@ -57,6 +57,7 @@ test('duplicate audit samples never multiply a loss or choose conflicting eviden
  const distinct={...a,checkedAt:'2026-12-01T01:00:00Z'};
  assert.equal(threeStrike([a,distinct],options).scored,2);
  assert.equal(threeStrike([a],{evidenceAsOf:'2026-12-03T07:00:00Z'}).state,'unreadable');
+ assert.equal(threeStrike([a],{now:Date.parse('2026-12-03T07:00:00Z')}).state,'unreadable');
  for(const malformed of [
   {...a,checkedAt:'2026-11-31T00:30:00Z'},
   {...a,rows:[{...row,symbol:'not-a-symbol'}]},

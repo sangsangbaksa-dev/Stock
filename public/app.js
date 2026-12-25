@@ -6,7 +6,7 @@ import {updateFlow} from './flow.js';
 import {sourceUrl} from './desktop.js';
 import {importedFreshness,keepFlowRecord,noFlowRecords,recordedTime} from './flow-observation.js';
 import {forgetSharedFile,readSharedFile,startDesktopFileImport} from './desktop-file-import.js';
-import {recordStore} from './site-data.js';
+import {recordStore,storageKey} from './site-data.js';
 import {paperPerformancePresentation,performanceAttribution} from './performance-attribution.js';
 import {hurdleLedger} from './krx-hurdle.js';
 import {exposureHeadroom,krxCaps} from './krx-headroom.js';
@@ -629,16 +629,29 @@ const sharedStore=()=>{
 };
 keptOnDevice=()=>sharedStore().place()==='device';
 forgetShared=()=>forgetSharedFile(sharedStore);
+let sharedText=null;
 adoptShared=()=>{
   if(importSource==='file')return;
-  const found=readSharedFile(sharedStore);
-  if(found?.parsed){applyImport(found.parsed,'shared');feedback('새 대시보드에서 연 파일을 이어서 보여 드려요.');}
-  else{
-    if(importSource==='shared')clearImport();
+  const store=sharedStore(),text=store.getItem(storageKey);
+  if(importSource==='shared'&&text===sharedText)return;
+  const found=readSharedFile(()=>store);
+  if(found?.parsed){
+    // The dashboard holds one shared file. Replacing that file must not
+    // keep the previous file's decisions or graph traces in this legacy view.
+    if(importSource==='shared'){flowRecords=noFlowRecords;desktopHistory=[];}
+    sharedText=text;applyImport(found.parsed,'shared');feedback('새 대시보드에서 연 파일을 이어서 보여 드려요.');
+  }else{
+    const wasShared=importSource==='shared';
+    sharedText=null;
+    if(wasShared)clearImport();
     if(found)feedback('새 대시보드에서 연 파일이 이 화면의 검사를 통과하지 못해 불러오지 않았어요.');
+    else if(wasShared)feedback('보관 파일이 지워져 이 화면의 기록도 닫았습니다.');
   }
 };
 window.addEventListener('pageshow',event=>{if(event.persisted)adoptShared();});
+window.addEventListener('storage',event=>{
+  if(event.key===null||event.key===storageKey||event.key===storageKey+':local-override')adoptShared();
+});
 let desktopHistory=[];
 let openedFromPrompt=false;
 function feedback(message) {
@@ -673,7 +686,7 @@ function applyImport(parsed,source) {
   }
 }
 function clearImport() {
-  imported=null;importSource='';
+  imported=null;importSource='';sharedText=null;
   flowRecords=noFlowRecords;
   desktopHistory=[];
   render();
