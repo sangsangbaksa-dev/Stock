@@ -184,7 +184,12 @@ export function krxSeasonPlan(listings,{year,closed=[],amountKrw,count=KRX_SEASO
     if (shares<1) { skipped.push(row.symbol); continue; }
     picks.push({symbol:row.symbol,name:row.name,market:row.market,basePrice:row.basePrice,shares,krw:shares*row.basePrice});
   }
-  const reserve=ordered.slice(i,i+KRX_SEASON_PLAN.reserve).map(row=>row.symbol);
+  const reserve=[];
+  for(;i<ordered.length&&reserve.length<KRX_SEASON_PLAN.reserve;i++){
+    const row=ordered[i];
+    if(Math.floor(perStockKrw/row.basePrice)<1){skipped.push(row.symbol);continue;}
+    reserve.push(row.symbol);
+  }
   const investedKrw=picks.reduce((s,p)=>s+p.krw,0);
   return {ok:picks.length===count,kind:'year-end-small-cap-plan',...window,seed,
     eligible:eligible.length,count,picked:picks.length,amountKrw,perStockKrw,investedKrw,

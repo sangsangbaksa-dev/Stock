@@ -68,3 +68,15 @@ test('paper basket never duplicates a ticker or trusts conflicting/invalid turno
   assert.ok(p.picks.every(x=>Number.isSafeInteger(x.krw)));
   assert.deepEqual(krxSeasonPlan([...modified].reverse(),{year:2026,amountKrw:15_000_000,count:80}).picks,p.picks);
 });
+
+test('reserve substitutions respect the same per-stock affordability as primary picks',()=>{
+ const options={year:2026,amountKrw:15_000_000};
+ const initial=krxSeasonPlan(listings,options),symbol=initial.reserve[0];
+ const changed=listings.map(r=>r.symbol===symbol?{...r,basePrice:900000}:r);
+ const plan=krxSeasonPlan(changed,options);
+ assert.equal(plan.ok,true);assert.deepEqual(plan.picks,initial.picks);
+ assert.ok(!plan.reserve.includes(symbol));assert.ok(plan.skippedTooPricey.includes(symbol));
+ assert.equal(plan.reserve.length,KRX_SEASON_PLAN.reserve);
+ assert.ok(plan.reserve.every(s=>changed.find(r=>r.symbol===s).basePrice<=plan.perStockKrw));
+ assert.deepEqual(plan.reserve.slice(0,-1),initial.reserve.slice(1));
+});
