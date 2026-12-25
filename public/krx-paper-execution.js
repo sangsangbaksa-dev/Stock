@@ -37,6 +37,15 @@ export function krxReplaySession(at,sessions) {
   return open>=midnight&&close>open?{open,close}:null;
 }
 
+// Browser comparison evidence is explicitly a 30-minute KRX candle.
+// Variable-duration CLI replay uses krxReplaySession without this restriction.
+export const krxHalfHourAligned=stamp=>Number.isFinite(stamp)&&stamp%(30*minute)===0;
+export function krxHalfHourSession(at,sessions){
+  const session=krxReplaySession(at,sessions);
+  return session&&krxHalfHourAligned(at)&&krxHalfHourAligned(session.open)&&krxHalfHourAligned(session.close)&&
+    at>=session.open&&at+30*minute<=session.close&&(at-session.open)%(30*minute)===0?session:null;
+}
+
 // A decision has a fixed window on its own KST trading day, never the date of its first available quote.
 export function krxOrderWindow(at,sessions) {
   const session=krxReplaySession(at,sessions);

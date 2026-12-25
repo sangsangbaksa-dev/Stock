@@ -1,5 +1,5 @@
 import {isUsEquity} from './us-equities.js';
-import {krxPaperTime,krxPaperPrice,krxPaperRate,krxPaperObject,krxOrderWindow,krxReplaySession,krxCanTry,
+import {krxPaperTime,krxPaperPrice,krxPaperRate,krxPaperObject,krxOrderWindow,krxHalfHourSession,krxHalfHourAligned,krxCanTry,
   krxPaperCanMark,rebalanceKrxPaper,reconcileKrxPaper,krxCalendarBasis} from './krx-paper-execution.js';
 import {krxSubintervalTracker} from './krx-subinterval-drawdown.js';
 
@@ -54,7 +54,7 @@ function runKoreanComparison(input,expectedSymbols) {
   const config={participationBps,feeBps,slippageBps,sellTaxBps};
   const records=frames.map((frame,i)=>{
     const open=krxPaperTime(frame?.at),close=open+1800000;
-    if(!Number.isFinite(open)||i>0&&open<krxPaperTime(frames[i-1]?.at)+1800000) throw Error('비교 시세는 겹치지 않는 시간순 30분봉이어야 합니다.');
+    if(!krxHalfHourAligned(open)||i>0&&open<krxPaperTime(frames[i-1]?.at)+1800000) throw Error('비교 시세는 정각·30분 시작의 겹치지 않는 시간순 30분봉이어야 합니다.');
     if(frame.quotes!==undefined&&!krxPaperObject(frame.quotes)) throw Error('개장 체결 근거 형식을 확인하세요.');
     const quotes=Object.fromEntries(symbols.flatMap(symbol=>{
       const q=frame.quotes!==undefined?frame.quotes[symbol]:{
@@ -96,8 +96,8 @@ function runKoreanComparison(input,expectedSymbols) {
   };
   const holdingCorporateAction=(book,frame)=>[...book.positions.keys()].some(s=>frame.quotes[s]?.corporateAction===true);
   for(const frame of records){
-    const session=krxReplaySession(frame.open,calendar);
-    if(!session||frame.open<session.open||frame.close>session.close) {expire(frame.close);intrabarTracker.skip();unmarkedFrames++;continue;}
+    const session=krxHalfHourSession(frame.open,calendar);
+    if(!session) {expire(frame.close);intrabarTracker.skip();unmarkedFrames++;continue;}
     expire(frame.open);
     while(next<plans.length&&plans[next].at<frame.open){
       const plan=plans[next++];

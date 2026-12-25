@@ -97,3 +97,17 @@ test('an eligible urgent signal denied by already-claimed event is never sent or
   assert.equal(out.mode,'observe');
   assert.deepEqual(out.symbols,[]);
 });
+
+test('urgent exposure joins official sector code aliases and does not infer an unverified holding',()=>{
+ const packet=build();
+ packet.draft.rows[0]={...packet.draft.rows[0],currentBps:1500,sector:'반도체',sectorCode:'261'};
+ packet.draft.rows[1]={...packet.draft.rows[1],currentBps:1500,sector:'반도체 제조업',sectorCode:'261'};
+ packet.draft.rows[2]={...packet.draft.rows[2],currentBps:1000,sector:'보험',sectorCode:'650'};
+ assert.equal(krxUrgentContext(packet,riskFact).sectorConcentrationBps,3000);
+ delete packet.draft.rows[1].sector;
+ assert.equal(krxUrgentContext(packet,riskFact).sectorConcentrationBps,3000,'verified code alone is sufficient');
+ packet.draft.rows[1].sectorSource='manual';
+ assert.equal(Object.hasOwn(krxUrgentContext(packet,riskFact),'sectorConcentrationBps'),false);
+ packet.draft.rows[1].sectorSource='KRX KIND';packet.draft.rows[1].sectorCode='bad code!';
+ assert.equal(Object.hasOwn(krxUrgentContext(packet,riskFact),'sectorConcentrationBps'),false);
+});

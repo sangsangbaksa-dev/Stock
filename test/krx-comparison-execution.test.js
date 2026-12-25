@@ -229,3 +229,26 @@ test('KRX rebalance exceeding exact ledger range never mutates an earlier succes
  {participationBps:100,feeBps:10,slippageBps:0,sellTaxBps:{A:0,B:0}}),/정수 원화 계산 범위/);
  assert.deepEqual(book,before);
 });
+
+test('KRX fixed 30 minute browser comparison rejects off-grid imported prints and chart points',async()=>{
+ const {readSiteFile,priceSeries}=await import('../public/site-data.js');
+ const symbol='000001',now=new Date('2026-12-24T02:00:00Z');
+ const q={open:10000,close:10000,openVolume:100000,halted:false,corporateAction:false};
+ const tape=(t1,t2)=>[{at:t1,quotes:{[symbol]:q}},{at:t2,quotes:{[symbol]:{...q,close:15000}}}];
+ const source=frames=>({market:'KRX',version:1,state:'complete',checkedAt:'2026-12-24T01:01:00Z',
+ rows:[{symbol,route:'skip',currentBps:800,quoteAt:'2026-12-24T01:01:00Z'}],
+ comparison:{symbols:[symbol],initialKrw:1_000_000,initialWeights:{[symbol]:800},feeBps:0,slippageBps:0,sellTaxBps:{[symbol]:0},participationBps:100,frames}});
+ for(const shifted of [tape('2026-12-24T00:01:00Z','2026-12-24T00:31:00Z'),tape('2026-12-24T00:00:01Z','2026-12-24T00:30:01Z')]){
+  const raw=source(shifted);
+  assert.throws(()=>run(raw.comparison),/30분봉/);assert.throws(()=>readSiteFile(raw,{now}),/30분봉/);
+  assert.deepEqual(priceSeries(shifted,symbol),[]);
+ }
+ const good=source(tape('2026-12-24T00:00:00Z','2026-12-24T00:30:00Z'));
+ assert.equal(run(good.comparison).strategies.ai.equity,1_040_000);
+ assert.equal(readSiteFile(good,{now}).valued,true);assert.equal(priceSeries(good.comparison.frames,symbol).length,2);
+ const malformed={...good.comparison,calendar:{'2026-12-24':{open:'09:01',close:'15:30'}}};
+ const invalid=run(malformed);assert.equal(invalid.strategies.ai.fills.length,0);assert.equal(invalid.strategies.ai.equity,null);
+ assert.deepEqual(priceSeries(malformed.frames,symbol,malformed.calendar),[]);
+ const delayed={...good.comparison,frames:tape('2026-12-24T01:00:00Z','2026-12-24T01:30:00Z'),calendar:{'2026-12-24':{open:'10:00',close:'15:30'}}};
+ assert.equal(run(delayed).strategies.ai.fills[0].at,'2026-12-24T01:00:00.000Z');
+});

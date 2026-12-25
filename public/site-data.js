@@ -3,7 +3,7 @@
 // 여기서는 그 결과로 보유 종목·평단·비용·가격 흐름만 다시 계산한다. 화면 코드는 DOM만 만진다.
 import {parseFlowImport} from './flow-observation.js';
 import {isKrxSession,krxOpenAt} from './krx-sessions.js';
-import {krxPaperTime,krxPaperPrice,krxReplaySession} from './krx-paper-execution.js';
+import {krxPaperTime,krxPaperPrice,krxHalfHourSession} from './krx-paper-execution.js';
 import {cleanIndustryLabel,canonicalIndustryCode} from './krx-industry.js';
 import {paperPerformancePresentation,performanceAttribution} from './performance-attribution.js';
 
@@ -104,8 +104,8 @@ export function priceSeries(frames,symbol,calendar,{markAt=null,fillAt=null}={})
     if(!Number.isFinite(t))continue;
     const day=kstDay(t);
     const sessions=calendar??(isKrxSession(day)?{[day]:{open:krxOpenAt(day),close:'15:30'}}:{});
-    const session=krxReplaySession(t,sessions);
-    if(!session||t<session.open||t+barMs>session.close)continue;
+    const session=krxHalfHourSession(t,sessions);
+    if(!session)continue;
     const q=f.quotes?.[symbol]??(f.quotes===undefined?{close:f.close?.[symbol],halted:f.halted?.[symbol],corporateAction:f.corporateAction?.[symbol]}:null);
     // No independently adjusted prices: the replay halts on a held corporate action.
     // Do not join the pre-action and post-action price bases.
