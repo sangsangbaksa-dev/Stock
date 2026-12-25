@@ -160,3 +160,36 @@ test('monthly annualization is not inferred from a selectively missing set of tr
   const risk=riskBoard(base({history,equity:history.at(-1).v}));
   assert.equal(risk.pace.sessions,21);assert.equal(risk.pace.monthly,null);assert.match(risk.pace.note,/누락된 거래일/);
 });
+
+test('holding day P&L uses the exact common account marks, not later individual closes or calendar-only fills',()=>{
+  const a='2026-12-23T00:30:00.000Z', b='2026-12-24T00:30:00.000Z', later='2026-12-23T01:00:00.000Z';
+  const view=base({capital:10000000,equity:10800000,history:[{t:a,v:10000000},{t:b,v:10800000}]});
+  const holding={units:80,mark:20000,series:[{t:a,v:10000},{t:later,v:20000},{t:b,v:20000}],fills:[{at:'2026-12-23T00:00:00.000Z',side:'buy',units:80,gross:800000}]};
+  const other={units:80,mark:10000,series:[{t:a,v:10000},{t:b,v:10000}],fills:[]};
+  const day=dayChange(view);assert.equal(day.prevAt,a);
+  assert.equal(holdingDayChange(view,holding,day).pnl,800000);
+  assert.equal(holdingDayChange(view,holding,day).pct,1);
+  assert.equal(holdingDayChange(view,other,day).pnl,0);
+  assert.equal(holdingDayChange(view,{...holding,series:holding.series.slice(1)},day),null);
+  const lateBuy={...holding,units:90,fills:[...holding.fills,{at:a,side:'buy',units:10,gross:200000,fee:100}]};
+  assert.equal(holdingDayChange(view,lateBuy,day).pnl,799900);
+  const closed={units:0,series:[{t:a,v:10000}],fills:[...holding.fills,{at:later,side:'sell',units:80,gross:1600000,fee:100,tax:200}]};
+  assert.deepEqual(holdingDayChange(view,closed,day),{day:'2026-12-24',pct:null,pnl:799700});
+  assert.equal(holdingDayChange(view,{...holding,series:[...holding.series,{t:b,v:19999}]},day),null,'conflicting endpoint');
+});
+
+test('imported replay with a missing second-symbol mark reconciles the holding P&L to the common account valuation',()=>{
+  const A='900001',B='900002',now=Date.parse('2026-12-24T01:00:00Z');
+  const q=close=>({open:10000,close,openVolume:100000,halted:false,corporateAction:false});
+  const checkedAt='2026-12-24T00:30:00.000Z';
+  const raw={version:1,market:'KRX',state:'complete',checkedAt,rows:[A,B].map(s=>({symbol:s,name:s,route:'skip',currentBps:800,quoteAt:checkedAt,reason:'합성',invalidate:'기록'})),
+    comparison:{symbols:[A,B],initialWeights:{[A]:800,[B]:800},initialKrw:10000000,feeBps:0,slippageBps:0,sellTaxBps:{[A]:0,[B]:0},participationBps:100,frames:[
+      {at:'2026-12-23T00:00:00.000Z',quotes:{[A]:q(10000),[B]:q(10000)}},
+      {at:'2026-12-23T00:30:00.000Z',quotes:{[A]:q(20000),[B]:q(null)}},
+      {at:'2026-12-24T00:00:00.000Z',quotes:{[A]:q(20000),[B]:q(10000)}}]}};
+  const view=readSiteFile(raw,{now}),day=dayChange(view);
+  assert.equal(view.valuationGap,false);
+  assert.equal(day.pnl,800000);
+  const parts=[...view.holdings,...view.closed].map(h=>holdingDayChange(view,h,day));
+  assert.ok(parts.every(Boolean));assert.equal(parts.reduce((sum,p)=>sum+p.pnl,0),day.pnl);
+});

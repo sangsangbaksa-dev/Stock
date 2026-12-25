@@ -103,3 +103,15 @@ test('actual automatic CLI with missing usage falls back locally even when auto 
     assert.ok(saved.rows.every(row=>!('targetBps' in row)));
   } finally {await rm(dir,{recursive:true,force:true});}
 });
+
+test('rule producer does not turn nonexistent dates into fresh quotes',()=>{
+ const p=structuredClone(packet);
+ const current=new Date('2026-12-01T00:05:00Z');
+ p.draft.checkedAt='2026-12-01T00:04:00Z';
+ p.draft.rows[0].quoteAt='2026-11-31T00:03:00Z';
+ const result=buildRuleObservation(p,{now:current});
+ assert.equal(result.ruleReport.counts.fresh,0);
+ assert.equal(result.rows[0].quoteAt,null);assert.equal(result.rows[0].route,'skip');
+ p.draft.checkedAt='2026-11-31T00:04:00Z';
+ assert.throws(()=>buildRuleObservation(p,{now:current}),/원본 점검/);
+});

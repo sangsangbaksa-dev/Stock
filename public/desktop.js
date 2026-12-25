@@ -66,7 +66,7 @@ export function desktopState(input) {
   if (routing.filter(row=>row.route==='debate').length>5) throw Error('일반 토론은 최대 5종목입니다.');
   if (korean && input.observationOnly===true && input.rows.some(row=>Object.hasOwn(row,'targetBps') ||
       row.route==='debate' || row.votes?.length)) throw Error('자동 관찰에는 비중 변경이나 배심 기록을 넣을 수 없습니다.');
-  if (korean) validateKrxTargets(input.rows,input.checkedAt,input.state,input.reviewPolicy);
+  if (korean) validateKrxTargets(input.rows,input.checkedAt,input.state,input.reviewPolicy,{allowUnverifiedObservation:input.observationOnly===true});
   if (input.comparison?.frames?.some?.(frame=>Number.isFinite(time(frame?.decidedAt)) && time(frame.decidedAt)>time(checkedAt))) {
     throw Error('점검 이후 판정은 비교 기록에 사용할 수 없습니다.');
   }

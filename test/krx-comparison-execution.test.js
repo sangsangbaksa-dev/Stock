@@ -204,3 +204,28 @@ test('sampled intrabar drawdown includes a verified opening print on pre-trade h
   assert.equal(missing.intrabar.openingUnverified,1);
   assert.equal(missing.strategies.ai.intrabarDrawdown,0,'no price is invented for the unverified open');
 });
+
+test('KRX large but valid gross uses exact won rounding and cash reconciliation',()=>{
+ const symbol='900001',capital=999999999997;
+ const f=input([symbol],[
+  frame('24','09:00',{[symbol]:quote(3000000000000,1)},{decidedAt:stamp('24','09:31'),ai:{[symbol]:0}}),
+  frame('24','09:30',{[symbol]:quote(3000000000000,1)}),
+  frame('24','10:00',{[symbol]:quote(3000000000000,10010)})
+ ],{initialKrw:capital,initialWeights:{[symbol]:3000},feeBps:999,slippageBps:0,sellTaxBps:{[symbol]:0},participationBps:1000});
+ const {ai}=run(f).strategies,[buy,sell]=ai.fills;
+ assert.equal(buy.units,299999999999);assert.equal(sell.gross,3002999999989990);
+ const exactFee=(BigInt(sell.gross)*999n+9999n)/10000n;
+ assert.equal(exactFee,299999699999001n);assert.equal(BigInt(sell.fee),exactFee);
+ assert.equal(BigInt(ai.cash),BigInt(capital)-BigInt(buy.gross)-BigInt(buy.fee)+BigInt(sell.gross)-exactFee);
+ assert.equal(ai.reconciled,true);assert.equal(ai.equity,ai.cash);
+});
+
+test('KRX rebalance exceeding exact ledger range never mutates an earlier successful fill',async()=>{
+ const {rebalanceKrxPaper}=await import('../public/krx-paper-execution.js');
+ const book={cash:100000,positions:new Map([['A',1],['B',1]]),marks:new Map([['A',10000],['B',10000]]),
+  notional:Number.MAX_SAFE_INTEGER-15000,cost:0,fills:[]};
+ const before=structuredClone(book);
+ assert.throws(()=>rebalanceKrxPaper(book,new Map([['A',0],['B',0]]),{open:Date.parse(stamp('24','09:00')),quotes:{A:quote(),B:quote()}},
+ {participationBps:100,feeBps:10,slippageBps:0,sellTaxBps:{A:0,B:0}}),/정수 원화 계산 범위/);
+ assert.deepEqual(book,before);
+});

@@ -46,11 +46,20 @@ export function keepFlowRecord(records,record) {
   return Object.freeze([record,...records].slice(0,12));
 }
 
-function ruleReceipt(body,at,failed) {
-  const report=body.ruleReport, generatedAt=iso(report?.generatedAt);
-  if(!generatedAt||generatedAt<at||report.mode!==(failed?'stale':'observe')||
-     !Number.isSafeInteger(report.counts?.fresh)||report.counts.fresh<0||report.counts.fresh>body.rows.length) return null;
-  return {generatedAt,cause:text(report.cause),scope:report.scope==='unanswered-model-symbols'?'unanswered':null};
+function ruleReceipt(body,at,failed,now) {
+  const report=body.ruleReport, generatedAt=iso(report?.generatedAt),generated=time(generatedAt),checked=time(at);
+  const scoped=report?.scope==='unanswered-model-symbols';
+  if(!Number.isFinite(Number(now))||!Number.isFinite(generated)||!Number.isFinite(checked)||generated<checked||generated>now||report.mode!==(failed?'stale':'observe')||
+     (report.scope!=null&&!scoped)||!Number.isSafeInteger(report.counts?.fresh)||report.counts.fresh<0) return null;
+  // The writer counts only quotes from its original packet, still current
+  // at generation. A stale scoped repair can retain its fresh subset.
+  const fresh=generated-checked<krxBarMs?body.rows.filter(row=>{
+    const stamp=time(row.quoteAt);return Number.isFinite(stamp)&&stamp<=checked&&generated-stamp<krxBarMs;
+  }).length:0;
+  if(report.counts.fresh!==fresh||(!failed&&generated-checked>=krxBarMs)||
+     (scoped&&!failed&&fresh!==body.rows.length)||(scoped&&failed&&fresh===body.rows.length)||
+     (!scoped&&failed&&fresh!==0)) return null;
+  return {generatedAt,cause:text(report.cause),scope:scoped?'unanswered':null};
 }
 
 const ledgerFields=['version','recordedAt','claimId','packetHash','claimedSymbols','result'];
@@ -124,7 +133,7 @@ export function parseFlowImport(input,{now=Date.now()}={}) {
     [...claimed].some(symbol=>!sourceRows.has(symbol))||
     body.rows.some(row=>explicitLedgerRow(row)&&!claimed.has(row.symbol))))throw invalidLedger();
   const failed=state.check.state==='error';
-  const rules=state.ruleBased?ruleReceipt(body,at,failed):null;
+  const rules=state.ruleBased?ruleReceipt(body,at,failed,now):null;
   const watch=state.observationOnly&&!state.ruleBased&&!failed?watchReceipt(body):null;
   const trace=watch?normaliseKrxDispatchRecord(body.dispatchTrace):null;
   const checkedMs=Date.parse(at),startMs=Date.parse(trace?.startedAt);

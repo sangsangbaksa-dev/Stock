@@ -42,7 +42,7 @@ test('actual runtime watch evidence marks only a responding symbol and keeps age
 
 test('local rules cause, saved manual ledger time and automatic-cycle duration are distinct receipts',async()=>{
   const report={generatedAt:'2026-12-04T00:30:20.000Z',mode:'observe',counts:{fresh:2},cause:'예산 보호로 모델 검토를 중단'};
-  const rules=parseFlowImport({...result,observationOnly:true,engine:'local-rules',ruleReport:report}).record;
+  const rules=parseFlowImport({...result,rows:rows.map(row=>({...row,quoteAt:checkedAt})),observationOnly:true,engine:'local-rules',ruleReport:report}).record;
   assert.deepEqual(rules.rows[0].nodes,['data','rulesDoc']);
   assert.equal(rules.rows[0].stop,report.cause);
   assert.equal(rules.generatedAt,report.generatedAt);
@@ -125,4 +125,25 @@ test('configured sweep cannot claim whole-book completion above the 100% portfol
   const contradictory={...invalid,ruleReport:{...invalid.ruleReport,
     portfolioSweep:{...invalid.ruleReport.portfolioSweep,complete:true}}};
   assert.equal(parseFlowImport(contradictory,{now:+now}).record.holdingSweep,undefined);
+});
+
+test('rule receipts require a real generated timestamp and the exact fresh quote count',()=>{
+ const at='2026-12-24T02:00:00.000Z',now=Date.parse('2026-12-24T02:05:00.000Z'),generatedAt='2026-12-24T02:01:00.000Z';
+ const first={symbol:'900001',route:'skip',currentBps:800,quoteAt:at},second={symbol:'900002',route:'skip',currentBps:800,quoteAt:null};
+ const fixture={version:1,market:'KRX',state:'complete',checkedAt:at,observationOnly:true,engine:'local-rules',rows:[first,second],
+  ruleReport:{generatedAt,mode:'observe',counts:{fresh:1}}};
+ const get=(patch={},report={})=>parseFlowImport({...fixture,...patch,ruleReport:{...fixture.ruleReport,...report}},{now}).record;
+ assert.ok(get().rows[0].nodes.includes('rulesDoc'));
+ for(const x of [
+  get({}, {generatedAt:'2026-12-25T02:00:00.000Z'}),
+  get({rows:[second]}, {counts:{fresh:1}}),
+  get({}, {scope:'unanswered-model-symbols'}),
+  get({rows:[{...first,quoteAt:'2026-12-24T02:01:00.000Z'}]}),
+  get({rows:[{...first,quoteAt:'2026-12-24T01:31:00.000Z'}]}),
+ ]) {assert.equal(x.generatedAt,null);assert.ok(x.rows.every(r=>!r.nodes.includes('rulesDoc')));}
+ assert.ok(get({rows:[second]},{counts:{fresh:0}}).rows[0].nodes.includes('rulesDoc'));
+ const partial=get({state:'error'},{mode:'stale',scope:'unanswered-model-symbols'});
+ assert.equal(partial.ruleScope,'unanswered');assert.ok(partial.rows.every(r=>r.nodes.includes('rulesDoc')));
+ assert.equal(get({state:'error',rows:[first]},{mode:'stale',scope:'unanswered-model-symbols'}).generatedAt,null);
+ assert.equal(get({rows:[first]},{scope:'unanswered-model-symbols'}).ruleScope,'unanswered');
 });

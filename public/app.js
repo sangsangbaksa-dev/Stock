@@ -217,7 +217,7 @@ function renderHeadroom(routing) {
   panel.hidden=!view;
   list.replaceChildren(); totals.replaceChildren();
   if(!view) return;
-  if(!view.complete){totals.append(node('span','비중 기록에 빈 칸이 있어 한도 여유를 계산하지 않았습니다.','headroom-warn'));return;}
+  if(!view.complete){totals.append(node('span',view.reason==='weight-total'?'보유 비중 합계가 100%를 초과해 한도 여유를 계산하지 않았습니다.':'비중 기록에 빈 칸이 있어 한도 여유를 계산하지 않았습니다.','headroom-warn'));return;}
   const cash=node('span','','headroom-chip'), held=node('span','','headroom-chip');
   cash.dataset.state=view.cash.status; held.dataset.state=view.holdings.status;
   cash.append(node('b','현금'),document.createTextNode(' '+pctOf(view.cash.currentBps)+(view.changed?' → '+pctOf(view.cash.targetBps):'')+' / 하한 '+pctOf(view.cash.floorBps)));

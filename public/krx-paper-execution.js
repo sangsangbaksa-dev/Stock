@@ -51,10 +51,16 @@ export function krxFillCapacity(q,participationBps) {
 }
 
 const sum=values=>values.reduce((a,b)=>a+b,0);
+const bp=10000n,ceilDiv=(n,d)=>(n+d-1n)/d;
+const safeWon=n=>{
+  if(n<0n||n>BigInt(Number.MAX_SAFE_INTEGER))throw Error('모의 체결 합계가 정수 원화 계산 범위를 벗어났습니다.');
+  return Number(n);
+};
 export const krxPaperCanMark=(book,quotes)=>[...book.positions.keys()].every(symbol=>
   krxPaperPrice(quotes[symbol]?.close)&&quotes[symbol]?.halted===false&&quotes[symbol]?.corporateAction===false);
 
-export function rebalanceKrxPaper(book,weights,frame,config,{reason='decision',decisionAt=null}={}) {
+export function rebalanceKrxPaper(targetBook,weights,frame,config,{reason='decision',decisionAt=null}={}) {
+  const book=targetBook;
   if (!Number.isSafeInteger(book.cash) || book.cash<0 ||
       [...book.positions.values()].some(n=>!Number.isSafeInteger(n) || n<0)) {
     throw Error('모의 계좌 현금과 보유 수량은 0 이상의 정수여야 합니다.');
@@ -70,64 +76,67 @@ export function rebalanceKrxPaper(book,weights,frame,config,{reason='decision',d
   const capacity=s=>krxFillCapacity(quotes[s],config.participationBps);
   // A complete common open is needed before any rebalance; silent selective valuation biases differences.
   if(relevant.some(s=>!usableKrxOpen(quotes[s]))||!krxPaperRate(config.participationBps)||config.participationBps<1) return 'missing';
-  const equity=book.cash+sum([...book.positions].map(([s,n])=>n*quotes[s].open));
-  if(!Number.isSafeInteger(equity)||equity<0) throw Error('모의 평가액이 정수 원화 계산 범위를 벗어났습니다.');
-  const cashFloor=Math.ceil(equity*.20);
-  const targets=new Map(relevant.map(s=>[s,Math.floor(equity*(weights.get(s)||0)/10000/quotes[s].open)]));
+  const exactEquity=BigInt(book.cash)+[...book.positions].reduce((n,[symbol,units])=>n+BigInt(units)*BigInt(quotes[symbol].open),0n);
+  safeWon(exactEquity);
+  const cashFloor=ceilDiv(exactEquity,5n);
+  const targets=new Map(relevant.map(s=>[s,safeWon(exactEquity*BigInt(weights.get(s)||0)/(bp*BigInt(quotes[s].open)))]));
   // Initial equity earmarked for stock is not a confirmed cash allocation.
   // If every positive weight rounds below one share, keep the intent pending.
   if(reason==='initial'&&!book.positions.size&&relevant.every(s=>targets.get(s)===0)) return 'unfilled';
+  // Stage the whole rebalance. An overflow in a later fill may not
+  // leave an earlier sale half committed or change the published ledger.
+  const next={...book,positions:new Map(book.positions),marks:new Map(book.marks),fills:book.fills.slice()};
+  const rate=n=>{
+    if(!Number.isInteger(n)||n<0||n>2000)throw Error('모의 체결 비용률 범위를 확인하세요.');
+    return BigInt(n);
+  };
+  const feeRate=rate(config.feeBps),slipRate=rate(config.slippageBps);
   const perFill=(s,n)=>{
-    const buy=n>0, ref=quotes[s].open;
-    const fillPrice=buy?Math.ceil(ref*(10000+config.slippageBps)/10000):
-      Math.max(1,Math.floor(ref*(10000-config.slippageBps)/10000));
-    const gross=Math.abs(n)*fillPrice;
-    const fee=Math.ceil(gross*config.feeBps/10000);
-    const tax=buy?0:Math.ceil(gross*config.sellTaxBps[s]/10000);
-    const slippage=Math.abs(gross-Math.abs(n)*ref);
+    const buy=n>0, ref=BigInt(quotes[s].open),quantity=BigInt(Math.abs(n));
+    let fillPrice=buy?ceilDiv(ref*(bp+slipRate),bp):ref*(bp-slipRate)/bp;
+    if(fillPrice<1n)fillPrice=1n;
+    const gross=quantity*fillPrice,fee=ceilDiv(gross*feeRate,bp);
+    const tax=buy?0n:ceilDiv(gross*rate(config.sellTaxBps[s]),bp);
+    const delta=gross-quantity*ref,slippage=delta<0n?-delta:delta;
     return {fillPrice,gross,fee,tax,slippage,cost:fee+tax+slippage};
   };
-  const startingFills=book.fills.length;
+  const startingFills=next.fills.length;
   function apply(s,n) {
     if(!n) return;
-    const {fillPrice,gross,fee,tax,slippage,cost}=perFill(s,n);
+    const exact=perFill(s,n), {gross,fee,tax,cost}=exact;
     const side=n>0?'buy':'sell';
-    const cash=book.cash+(n<0?gross:-gross)-fee-tax;
-    const units=(book.positions.get(s)||0)+n;
-    if (!Number.isSafeInteger(cash) || cash<0 || !Number.isSafeInteger(units) || units<0) {
-      throw Error('모의 체결은 보유 현금과 수량 범위에서만 가능합니다.');
-    }
-    book.cash=cash;
-    book.cost+=cost;
-    book.notional+=gross;
-    if(![book.cash,book.cost,book.notional].every(Number.isSafeInteger)) throw Error('모의 체결 합계가 정수 원화 계산 범위를 벗어났습니다.');
-    if(units) book.positions.set(s,units);
-    else book.positions.delete(s);
-    book.marks.set(s,quotes[s].open);
-    book.fills.push({symbol:s,side,units:Math.abs(n),price:fillPrice,referencePrice:quotes[s].open,
-      fee,tax,slippage,cost,gross,at:new Date(open).toISOString(),reason,
-      decisionAt:decisionAt===null?null:new Date(decisionAt).toISOString()});
+    const cash=BigInt(next.cash)+(n<0?gross:-gross)-fee-tax;
+    const units=BigInt(next.positions.get(s)||0)+BigInt(n);
+    const checked={cash:safeWon(cash),units:safeWon(units),cost:safeWon(BigInt(next.cost)+cost),notional:safeWon(BigInt(next.notional)+gross)};
+    const values=Object.fromEntries(Object.entries(exact).map(([key,v])=>[key,safeWon(v)]));
+    const fill={symbol:s,side,units:Math.abs(n),price:values.fillPrice,referencePrice:quotes[s].open,
+      fee:values.fee,tax:values.tax,slippage:values.slippage,cost:values.cost,gross:values.gross,at:new Date(open).toISOString(),reason,
+      decisionAt:decisionAt===null?null:new Date(decisionAt).toISOString()};
+    next.cash=checked.cash;next.cost=checked.cost;next.notional=checked.notional;
+    if(checked.units)next.positions.set(s,checked.units);else next.positions.delete(s);
+    next.marks.set(s,quotes[s].open);next.fills.push(fill);
   }
   for(const s of relevant) {
-    const excess=(book.positions.get(s)||0)-targets.get(s);
+    const excess=(next.positions.get(s)||0)-targets.get(s);
     if(excess>0) apply(s,-Math.min(excess,capacity(s)));
   }
   // Keep the existing initial basket sector/count cap even with incomplete exits.
   for(const s of relevant.slice().sort()){
-    const current=book.positions.get(s)||0;
+    const current=next.positions.get(s)||0;
     let low=0,high=Math.min(targets.get(s)-current,capacity(s));
     if(high<=0) continue;
-    if(!current&&book.positions.size>=10) continue;
+    if(!current&&next.positions.size>=10) continue;
     const sector=config.sectors?.get(s);
-    if(!current&&sector&&[...book.positions.keys()].filter(key=>config.sectors.get(key)===sector).length>=3) continue;
+    if(!current&&sector&&[...next.positions.keys()].filter(key=>config.sectors.get(key)===sector).length>=3) continue;
     while(low<high){
-      const mid=Math.ceil((low+high)/2), trade=perFill(s,mid);
-      if(book.cash-trade.gross-trade.fee>=cashFloor) low=mid; else high=mid-1;
+      const mid=low+Math.ceil((high-low)/2), trade=perFill(s,mid);
+      if(BigInt(next.cash)-trade.gross-trade.fee>=cashFloor) low=mid; else high=mid-1;
     }
     apply(s,low);
   }
-  if(relevant.every(s=>(book.positions.get(s)||0)===targets.get(s))) return 'filled';
-  return book.fills.length===startingFills?'unfilled':'partial';
+  Object.assign(targetBook,{cash:next.cash,cost:next.cost,notional:next.notional,positions:next.positions,marks:next.marks,fills:next.fills});
+  if(relevant.every(s=>(next.positions.get(s)||0)===targets.get(s))) return 'filled';
+  return next.fills.length===startingFills?'unfilled':'partial';
 }
 
 // Rebuild signed shares and exact cash independently from persisted per-fill values.
@@ -139,10 +148,10 @@ export function reconcileKrxPaper(book,capital) {
         ![gross,fee,tax].every(v=>Number.isSafeInteger(v) && v>=0)) return false;
     const direction=side==='buy'?1:-1;
     cash-=BigInt(direction)*BigInt(gross)+BigInt(fee)+BigInt(tax);
-    const shares=(positions.get(symbol)||0)+direction*units;
-    if(cash<0n || shares<0) return false;
+    const shares=(positions.get(symbol)||0n)+BigInt(direction)*BigInt(units);
+    if(cash<0n || shares<0n || shares>BigInt(Number.MAX_SAFE_INTEGER)) return false;
     if(shares) positions.set(symbol,shares); else positions.delete(symbol);
   }
   return cash===BigInt(book.cash)&&positions.size===book.positions.size&&
-    [...positions].every(([s,n])=>book.positions.get(s)===n);
+    [...positions].every(([s,n])=>Number.isSafeInteger(book.positions.get(s))&&BigInt(book.positions.get(s))===n);
 }

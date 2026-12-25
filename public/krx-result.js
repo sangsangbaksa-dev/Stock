@@ -27,9 +27,17 @@ const exposureKey='전체 비중·업종 확인 필요 (보유 최대 10개, 종
 const maxExposure=3000;
 
 // Public renderer and local ledger must use the same conservative aggregate exposure check.
-export function validateKrxAllocation(rows) {
+export function validateKrxAllocation(rows,{allowUnverifiedObservation=false}={}) {
   const weight=row=>Object.hasOwn(row,'targetBps')?row.targetBps:row.currentBps;
   const trades=rows.filter(row=>weight(row)!==row.currentBps);
+  // A no-change observation may report invalid inputs as unverified; no
+  // trading decision or calculated cash can use such inputs.
+  if(allowUnverifiedObservation&&!trades.length)return;
+  // Even a hold-only file is not a valid non-margin snapshot if its known
+  // positive shares total more than the entire account. Unknown weights
+  // may remain in a no-change observation, but cannot hide that conflict.
+  if(rows.reduce((n,r)=>n+(valid(r.currentBps)?r.currentBps:0),0)>10000||
+     rows.reduce((n,r)=>n+(valid(weight(r))?weight(r):0),0)>10000)throw Error('보유 비중 합계가 100%를 초과합니다. '+exposureKey);
   if (!trades.length) return;
   if (rows.some(row=>!valid(row.currentBps)||!valid(weight(row)))) throw Error(exposureKey);
   const labels=groupKrxSectors(rows), before=new Map(), after=new Map();
@@ -60,7 +68,7 @@ export function validateKrxAllocation(rows) {
       [...after].some(([group,bps])=>bps>Math.max(maxExposure,before.get(group)??0))) throw Error(exposureKey);
 }
 
-export function validateKrxTargets(rows,checkedAt,state,policy) {
+export function validateKrxTargets(rows,checkedAt,state,policy,options) {
   for (const row of rows) {
     if (row.route==='urgent' && row.votes!=null && (!Array.isArray(row.votes)||row.votes.length)) {
       throw Error('긴급 경로에는 토론이나 배심을 기록할 수 없습니다.');
@@ -91,5 +99,5 @@ export function validateKrxTargets(rows,checkedAt,state,policy) {
       }
     }
   }
-  validateKrxAllocation(rows);
+  validateKrxAllocation(rows,options);
 }

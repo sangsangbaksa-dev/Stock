@@ -112,26 +112,33 @@ export function dayChange(view){
   if(!closes.length)return null;
   const last=closes.at(-1),prev=closes.at(-2)??null,from=prev?prev.v:view.capital;
   if(!(from>0)||prev&&!adjacentKrxSessions(prev.day,last.day))return null;
-  return {day:last.day,prevDay:prev?.day??null,at:last.at,from,to:last.v,pnl:last.v-from,pct:last.v/from-1};
+  return {day:last.day,prevDay:prev?.day??null,prevAt:prev?.at??null,at:last.at,from,to:last.v,pnl:last.v-from,pct:last.v/from-1};
 }
 
 // 종목의 같은 하루 변화. pct는 주가 등락, pnl은 그날 사고판 금액과 비용까지 넣은 내 손익이다.
 // 모든 종목(정리한 종목 포함)의 pnl을 더하면 계좌의 하루 변화와 같다. 근거가 하나라도 비면 null.
 export function holdingDayChange(view,h,day=dayChange(view)){
   if(!day||!h)return null;
-  const asOf=Date.parse(day.at),units=Object.hasOwn(h,'units')?h.units:0,fills=h.fills||[];
-  if(!Number.isFinite(units)||fills.some(f=>!(Date.parse(f.at)<asOf)))return null;
-  const closes=dailyCloses((h.series||[]).filter(p=>Date.parse(p.t)<=asOf));
-  const last=closes.at(-1),prev=day.prevDay?closes.find(c=>c.day===day.prevDay):null;
-  if(!last||last.day!==day.day||units>0&&last.v!==h.mark)return null;
+  const asOf=Date.parse(day.at),prevAt=day.prevAt==null?null:Date.parse(day.prevAt),units=Object.hasOwn(h,'units')?h.units:0,fills=h.fills||[];
+  if(!Number.isFinite(asOf)||day.prevDay&&!(Number.isFinite(prevAt)&&prevAt<asOf)||!Number.isFinite(units)||units<0||fills.some(f=>!(Date.parse(f.at)<asOf)))return null;
+  // A symbol can have a newer individual close than the last common account
+  // mark. Only the exact endpoints used by the account are comparable.
+  const series=(h.series||[]).filter(p=>Number.isFinite(p?.v)&&p.v>0);
+  const atMark=t=>{const matches=series.filter(p=>Date.parse(p.t)===t);return matches.length===1?matches[0]:null;};
+  const last=atMark(asOf),prev=prevAt===null?null:atMark(prevAt);
+  if(units>0&&(!last||last.v!==h.mark))return null;
   let before=units,flow=0;
-  for(const f of fills)if(kstDay(f.at)===day.day){
+  // Fills at a bar open equal to the preceding mark were executed after
+  // that mark (including a late previous-day fill after a data gap).
+  for(const f of fills)if(prevAt===null||Date.parse(f.at)>=prevAt){
     const gross=Number.isFinite(f.gross)?f.gross:f.units*f.price;
     if(f.side==='buy'){before-=f.units;flow-=gross+(f.fee||0);}
     else{before+=f.units;flow+=gross-(f.fee||0)-(f.tax||0);}
   }
-  if(before<0||before>0&&!prev)return null;
-  return {day:day.day,pct:prev?last.v/prev.v-1:null,pnl:units*last.v-before*(prev?.v??0)+flow};
+  if(before<0||before>0&&!prev||!Number.isFinite(flow))return null;
+  // A closed position has zero exposure even if it has no closing quote.
+  // Its realized cash flows remain part of the account interval.
+  return {day:day.day,pct:prev&&last?last.v/prev.v-1:null,pnl:units*(last?.v??0)-before*(prev?.v??0)+flow};
 }
 
 // 최근 n거래일 수익. 기준은 그 기간 바로 앞 기록일의 마지막 평가액(없으면 원금).
