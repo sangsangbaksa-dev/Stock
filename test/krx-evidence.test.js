@@ -79,7 +79,7 @@ test('stale daily history leaves a valid 30-minute quote visible but blocks port
   assert.equal(verifyStockHistory({...data,daily:{...data.daily,bars:[{date:'20261203'}]}},'2026-12-03').issue,null);
   assert.match(verifyStockHistory(data,null).issue,/지수 자료/);
   const row={symbol:a,listingMarket:'KOSPI',quoteAt:new Date(close(2)).toISOString(),route:'skip',currentBps:0,sector:'반도체'};
-  const counts=krxCoverage([{symbol:a,market:'KOSPI'}],[row],[stale]).markets.KOSPI;
+  const counts=krxCoverage([{symbol:a,market:'KOSPI'}],[row],[stale],row.quoteAt).markets.KOSPI;
   assert.deepEqual([counts.requested,counts.fresh,counts.ready],[1,1,0]);
   const p={mode:'full',review:[a],roundTripCostBps:{[a]:20},facts:[{symbol:a,fresh:true}],daily:[data.daily],issues:[stale],draft:{rows:[row]}};
   const now=new Date(close(2));

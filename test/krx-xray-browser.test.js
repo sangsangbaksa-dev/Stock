@@ -67,6 +67,8 @@ test('portfolio X-ray and the drawdown circuit read the imported paper ledger on
         await page.locator('#desktop-file').setInputFiles({name:'synthetic-gap.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(gap))});
         await page.locator('#xray').waitFor({state:'visible'});
         assert.match(await page.locator('#xray-flags [data-state=unknown]').innerText(),/낙폭 차단기.*확인 불가/s);
+        assert.equal(await page.locator('#xray-verdict').textContent(),'미확인 항목 있음');
+        assert.equal(await page.locator('#xray-verdict').getAttribute('data-tone'),'warn');
         assert.match(await page.locator('#xray-actions').innerText(),/거래일 평가 기록 확인/);
         assert.deepEqual(errors,[]);
       }catch(error){console.error('import state',width,await page.locator('#import-feedback').textContent().catch(()=>''),errors);throw error;}finally{await page.close();}

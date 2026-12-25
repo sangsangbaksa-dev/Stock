@@ -58,7 +58,7 @@ test('X-ray flags concentration, the cash floor, stale marks and costs that ate 
 test('X-ray stays empty without a valued account and calm when everything has room',()=>{
   assert.equal(portfolioXray(null),null);
   assert.equal(portfolioXray({equity:0,cash:0}),null);
-  const view=portfolioXray({equity:10000000,cash:8000000,fills:[],positions:{}},{capital:10000000});
+  const view=portfolioXray({equity:10000000,cash:8000000,fills:[],positions:{}},{capital:10000000,circuit:{state:'normal',headline:'검증 완료'}});
   assert.equal(view.worst,'ok');
   assert.equal(view.actions.length,1);
   assert.equal(view.actions[0].severity,'ok');
@@ -117,4 +117,17 @@ test('missing intervening exchange sessions never fabricate a daily loss or a lo
   assert.equal(holiday.streak,1);
   assert.ok(Math.abs(holiday.lastDayPct+1)<1e-9);
   assert.equal(holiday.state,'normal');
+});
+
+test('missing valuation history cannot be summarized as no anomaly, even for an all-cash account',()=>{
+  const account={equity:10000000,cash:10000000,positions:{},fills:[],history:[day('21',10000000),day('24',10000000)]};
+  const circuit=krxCircuit(account.history);
+  assert.equal(circuit.state,'unknown');
+  for(const state of [circuit,null]){
+    const safe=portfolioXray(account,{capital:10000000,circuit:state});
+    assert.equal(safe.worst,'unknown');assert.equal(safe.flags.find(f=>f.key==='circuit').status,'unknown');
+    assert.equal(safe.actions[0].title,'거래일 평가 기록 확인');
+  }
+  const over=portfolioXray({...account,cash:1000000},{capital:10000000,circuit});
+  assert.equal(over.worst,'over','confirmed excessive risk still takes precedence');
 });

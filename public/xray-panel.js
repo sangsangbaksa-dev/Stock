@@ -18,8 +18,8 @@ export function renderXray(account,{capital=null,circuit=null,historical=false,n
   if (!view) return null;
 
   const verdict=get('xray-verdict');
-  verdict.textContent=historical?'이전 평가 기준':view.worst==='over'?'점검 필요':view.worst==='near'?'주의 신호 있음':'이상 없음';
-  verdict.dataset.tone=view.worst==='over'?'up':view.worst==='near'?'warn':'accent';
+  verdict.textContent=historical?'이전 평가 기준'+(view.worst==='unknown'?' · 미확인 항목 있음':''):view.worst==='over'?'점검 필요':view.worst==='unknown'?'미확인 항목 있음':view.worst==='near'?'주의 신호 있음':'이상 없음';
+  verdict.dataset.tone=view.worst==='over'?'up':['near','unknown'].includes(view.worst)?'warn':'accent';
 
   const flags=get('xray-flags');
   flags.replaceChildren(...view.flags.map(f=>{

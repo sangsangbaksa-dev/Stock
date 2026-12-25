@@ -151,7 +151,7 @@ async function scan() {
     packet.draft.market='KRX';
     packet.draft.rows.forEach((row,i)=>Object.assign(row,{name:coverage[i].name,listingMarket:coverage[i].market,
       ...listingIndustry(coverage[i],sectors,industries)}));
-    packet.draft.coverage=krxCoverage(listings,packet.draft.rows,series);
+    packet.draft.coverage=krxCoverage(listings,packet.draft.rows,series,packet.draft.checkedAt);
     packet.sectorCoverage={checkedAt:industries?.checkedAt??null,issue:industryIssue,
       matched:packet.draft.rows.filter(row=>row.sectorSource==='KRX KIND').length,
       manual:packet.draft.rows.filter(row=>row.sectorSource==='사용자 지정').length,
