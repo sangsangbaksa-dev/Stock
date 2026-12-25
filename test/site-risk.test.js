@@ -193,3 +193,19 @@ test('imported replay with a missing second-symbol mark reconciles the holding P
   const parts=[...view.holdings,...view.closed].map(h=>holdingDayChange(view,h,day));
   assert.ok(parts.every(Boolean));assert.equal(parts.reduce((sum,p)=>sum+p.pnl,0),day.pnl);
 });
+
+test('paper exposure compliance uses exact won cross-products even at one-won boundaries',async()=>{
+ const {readSiteFile}=await import('../public/site-data.js'),{desktopState}=await import('../public/desktop.js'),{portfolioXray}=await import('../public/krx-xray.js');
+ const a='900001',b='900002',at='2026-12-24T00:00:00Z',checkedAt='2026-12-24T00:30:00Z',capital=1e12;
+ const raw={version:1,market:'KRX',state:'complete',checkedAt,rows:[a,b].map((symbol,i)=>({symbol,route:'skip',currentBps:i?1:3000,quoteAt:checkedAt,reason:'합성',invalidate:'기록',sector:'가상'+i})),
+ comparison:{symbols:[a,b],initialWeights:{[a]:3000,[b]:1},initialKrw:capital,feeBps:0,slippageBps:0,sellTaxBps:{[a]:0,[b]:0},participationBps:100,frames:[{at,quotes:{
+ [a]:{open:100000000,close:100000000,openVolume:1000000,halted:false,corporateAction:false},
+ [b]:{open:100000000,close:99999999,openVolume:100000,halted:false,corporateAction:false}}}]}};
+ const v=readSiteFile(raw,{now:Date.parse(checkedAt)+1000}),book=desktopState(raw).comparison.strategies.ai;
+ assert.equal(v.equity,capital-1);
+ const risk=riskBoard(v);assert.equal(risk.limits.find(r=>r.key==='symbol').state,'over');assert.match(risk.limits.find(r=>r.key==='symbol').text,/초과/);
+ assert.equal(risk.limits.find(r=>r.key==='sector').state,'over');assert.equal(portfolioXray(book,{capital}).flags.find(f=>f.key==='stock').status,'over');
+ const boundary={...v,equity:capital,cash:capital/5,holdings:[{symbol:a,name:a,sector:'가상',value:3e11,weight:.3}]};
+ const equal=riskBoard(boundary);assert.equal(equal.limits.find(r=>r.key==='symbol').state,'ok');assert.equal(equal.limits.find(r=>r.key==='cash').state,'ok');
+ const below=riskBoard({...boundary,cash:capital/5-1});assert.equal(below.limits.find(r=>r.key==='cash').state,'over');assert.match(below.limits.find(r=>r.key==='cash').text,/미만/);
+});

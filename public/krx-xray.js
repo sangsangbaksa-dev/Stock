@@ -1,4 +1,5 @@
 import {krxCaps} from './krx-headroom.js';
+import {ratioCompare,riskPct} from './krx-risk-ratio.js';
 
 // 투자 기록 맨 위 '포트폴리오 X-ray'.
 // X에서 많이 돌던 "Claude로 계좌 X-ray" 프롬프트(보유별 손익, 집중 위험 신호등, 오늘 할 일 카드)를
@@ -43,29 +44,12 @@ function ledger(fills) {
 
 function flag(key,label,status,detail) {return {key,label,status,detail};}
 
-// Compare measured ratios, never rounded display basis points. Integer KRW
-// products use BigInt so exact 30%/20% boundaries remain exact at large values.
-function ratioCompare(value,equity,bps){
-  if(Number.isSafeInteger(value)&&Number.isSafeInteger(equity)&&Number.isSafeInteger(bps)){
-    const a=BigInt(value)*10000n,b=BigInt(equity)*BigInt(bps);
-    return a>b?1:a<b?-1:0;
-  }
-  return Math.sign(value/equity*10000-bps);
-}
 function bandStatus(value,equity,cap) {
   if (ratioCompare(value,equity,cap)>0) return 'over';
   if (ratioCompare(value,equity,cap-krxCaps.nearBps)>=0) return 'near';
   return 'ok';
 }
-function riskPct(value,equity,limit,status,direction){
-  const n=value/equity*100,ordinary=n.toFixed(1);
-  if(status==='over'&&(direction==='max'?+ordinary<=limit/100:+ordinary>=limit/100)){
-    const precise=n.toFixed(3);
-    if(direction==='max'?+precise<=limit/100:+precise>=limit/100)return limit/100+'% '+(direction==='max'?'초과':'미만')+'(반올림 표시)';
-    return precise+'%';
-  }
-  return ordinary+'%';
-}
+
 
 export function portfolioXray(account,{capital=null,now=Date.now(),staleMs=36*3600000,circuit=null}={}) {
   if (!account||typeof account!=='object'||account.valuationCurrent===false) return null;
