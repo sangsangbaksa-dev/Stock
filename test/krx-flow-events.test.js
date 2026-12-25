@@ -146,3 +146,18 @@ test('the newest observed event is detected and pending until its next-session o
  const noTraining={...input,sessions:input.sessions.map((s,t)=>t!==21?s:{...s,symbols:Object.fromEntries(Object.entries(s.symbols).map(([id,q])=>[id,{...q,volume:100}]))})};
  assert.equal(runFlowEventStudy(noTraining).cells.find(c=>c.period==='holdout'&&c.type==='institution').pending,1);
 });
+
+test('tied net buyer maxima are excluded, not silently assigned to institutions',()=>{
+ const row=(institution,foreign,retail)=>({marketCapKrw:1000000,netBuyKrw:{institution,foreign,retail}});
+ for(const v of [[100,100,-200],[100,-200,100],[-200,100,100],[100,100,100]])assert.equal(dominantFlow(row(...v)),null);
+ assert.deepEqual(dominantFlow(row(5,5,10)),{type:'retail',intensity:.00001});
+ const sessions=Array.from({length:77},(_,i)=>({date:day(i),marketClose:1000,symbols:{}}));
+ for(let n=0;n<16;n++){const symbol=String(900001+n);for(let i=0;i<sessions.length;i++){
+   const event=i===21+n||i===55+n, after=i===22+n||i===56+n;
+   sessions[i].symbols[symbol]={...row(100+n,100+n,-2*(100+n)),open:10000,close:10000+(after?10*(n-8):0),volume:event?600:100};
+ }}
+ const input={sessions,holdoutStart:day(50),horizons:[1],costBps:1,minEvents:3};
+ const out=runFlowEventStudy(input);assert.equal(out.events.detected,0);assert.equal(out.events.tiedFlowExcluded,32);
+ assert.doesNotMatch(JSON.stringify(out),/"hypothesis-survives"/);
+ const collect=collectFlowEvents(input,{horizon:1});assert.equal(collect.events.length,0);assert.equal(collect.tiedFlowExcluded,32);
+});

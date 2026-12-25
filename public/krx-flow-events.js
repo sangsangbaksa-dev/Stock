@@ -47,21 +47,23 @@ function validate(input) {
   return [...new Set(horizons)].sort((a,b)=>a-b);
 }
 
-// 사건일 t의 지배 투자자: 순매수/시가총액이 양수인 유형 중 가장 큰 쪽. 모두 0 이하이면 분류하지 않는다.
-export function dominantFlow(row) {
+// A common positive market cap cannot break a tie in net buying.
+// Neither a tied maximum nor non-positive flows identify a unique buyer.
+function flowClassification(row) {
   const cap=row?.marketCapKrw;
-  if (!finite(cap)||cap<=0||!row.netBuyKrw) return null;
-  let best=null;
-  for (const type of TYPES) {
-    const value=row.netBuyKrw[type];
-    if (!finite(value)) return null;
-    const intensity=value/cap;
-    if (intensity>0&&(!best||intensity>best.intensity)) best={type,intensity};
-  }
-  return best;
+  if(!finite(cap)||cap<=0||!row.netBuyKrw)return {flow:null,tied:false};
+  const values=TYPES.map(type=>row.netBuyKrw[type]);
+  if(values.some(v=>!finite(v)))return {flow:null,tied:false};
+  const maximum=Math.max(...values);
+  if(maximum<=0)return {flow:null,tied:false};
+  const winners=TYPES.filter((_,i)=>values[i]===maximum);
+  if(winners.length!==1)return {flow:null,tied:true};
+  const intensity=maximum/cap;
+  return {flow:positive(intensity)?{type:winners[0],intensity}:null,tied:false};
 }
+export function dominantFlow(row) { return flowClassification(row).flow; }
 
-function detectEvents(sessions,ratio) {
+function detectEvents(sessions,ratio,coverage={tiedFlow:0}) {
   const events=[];
   const symbols=new Set(sessions.flatMap(s=>Object.keys(s.symbols)));
   for (const symbol of symbols) {
@@ -77,7 +79,8 @@ function detectEvents(sessions,ratio) {
       if (prior.length<LOOKBACK) continue;
       const average=prior.reduce((a,b)=>a+b,0)/LOOKBACK;
       if (average<=0||row.volume<average*ratio) continue;
-      const flow=dominantFlow(row);
+      const {flow,tied}=flowClassification(row);
+      if(tied)coverage.tiedFlow++;
       if (!flow) continue;
       events.push({symbol,index:t,date:sessions[t].date,...flow,volumeRatio:row.volume/average});
     }
@@ -137,7 +140,7 @@ export function runFlowEventStudy(input) {
   const minEvents=input.minEvents??30;
   if(!Number.isSafeInteger(minEvents)||minEvents<1)throw Error('minEvents는 양의 정수여야 합니다.');
   const sessions=input.sessions;
-  const all=detectEvents(sessions,ratio);
+  const coverage={tiedFlow:0},all=detectEvents(sessions,ratio,coverage);
   const main=horizons.at(-1);
   // 같은 종목의 평가 기간이 겹치면 첫 사건만 쓴다(표본 독립성).
   const lastUsed=new Map();
@@ -192,7 +195,7 @@ export function runFlowEventStudy(input) {
     source:'Kang (2025) arXiv:2512.14134 가설을 국내 입력으로 재검증',
     volumeRatio:ratio,lookback:LOOKBACK,horizons,holdoutStart:input.holdoutStart,
     entry:'사건 다음 거래일 시가',adjustment:'지수 종가 기준 시장 조정, 고정 왕복 비용 차감',
-    events:{detected:all.length,nonOverlapping:events.length,discovery:discovery.length,holdout:events.length-discovery.length},
+    events:{detected:all.length,tiedFlowExcluded:coverage.tiedFlow,nonOverlapping:events.length,discovery:discovery.length,holdout:events.length-discovery.length},
     quartileCuts:cuts,missing,cells,verdicts,
     caveats:[
       '사분위 경계는 탐색 구간에서만 계산해 평가 구간에 동결했습니다.',
@@ -212,7 +215,8 @@ export function collectFlowEvents(input,{volumeRatio=5,horizon=20,costMultiplier
   if(!finite(costMultiplier)||costMultiplier<1||costMultiplier>10)throw Error('비용 배수는 1~10이어야 합니다.');
   const sessions=input.sessions;
   const lastUsed=new Map();
-  const events=detectEvents(sessions,volumeRatio).filter(e=>{
+  const coverage={tiedFlow:0};
+  const events=detectEvents(sessions,volumeRatio,coverage).filter(e=>{
     const prev=lastUsed.get(e.symbol);
     if (prev!==undefined&&e.index<=prev+horizon) return false;
     lastUsed.set(e.symbol,e.index);
@@ -235,5 +239,5 @@ export function collectFlowEvents(input,{volumeRatio=5,horizon=20,costMultiplier
     scored.push({...e,period:e.date<input.holdoutStart?'discovery':'holdout',quartile:quartileOf(e.intensity,cuts[e.type]),
       netBps:r.netBps,exitIndex:e.index+horizon});
   }
-  return {cuts,events:scored,pending,missing,purged};
+  return {cuts,events:scored,pending,missing,purged,tiedFlowExcluded:coverage.tiedFlow};
 }
