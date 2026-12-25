@@ -11,7 +11,7 @@ import {nextQuoteAt} from './krx-sessions.js';
 const reasonLabel={initial:'초기 배분',decision:'AI 판단'};
 const sideLabel={buy:'매수',sell:'매도'};
 const firstFills=50;
-const kstIso=iso=>{const t=Date.parse(iso);return Number.isFinite(t)?new Date(t+9*3600000).toISOString():'';};
+const kstIso=iso=>{const t=Date.parse(iso)+9*3600000;return Number.isFinite(t)&&Math.abs(t)<=8640000000000000?new Date(t).toISOString():'';};
 const monthDay=iso=>kstIso(iso).slice(5,10).replace('-','.');
 
 export const symbolsOf=view=>[...view.holdings,...view.closed];
@@ -54,10 +54,16 @@ export function fillsCsv(view){
 const quoteEvery=60000,dailyEvery=10*60000,turnWait=400,dailyMax=100;
 const above0=n=>Number.isFinite(n)&&n>0;
 
-export function dailyCloses(data){
-  const by=new Map();
-  if(data?.state==='ok'||data?.state==='partial')for(const d of Array.isArray(data.days)?data.days:[])
-    if(/^\d{4}-\d\d-\d\d$/.test(d?.day)&&Number.isFinite(Date.parse(d.day))&&above0(d.close))by.set(d.day,d.close);
+const calendarDay=d=>typeof d==='string'&&/^\d{4}-\d\d-\d\d$/.test(d)&&Number.isFinite(Date.parse(d+'T00:00:00Z'))&&new Date(d+'T00:00:00Z').toISOString().slice(0,10)===d;
+export function dailyCloses(data,expectedSymbol=null){
+  const by=new Map(),conflicts=new Set();
+  if(expectedSymbol!==null&&data?.code!==expectedSymbol)return [];
+  const through=kstIso(data?.fetchedAt).slice(0,10);
+  if(data?.state==='ok'||data?.state==='partial')for(const d of Array.isArray(data.days)?data.days:[]){
+    if(!calendarDay(d?.day)||(through&&d.day>through)||!above0(d.close)||conflicts.has(d.day))continue;
+    if(by.has(d.day)&&by.get(d.day)!==d.close){by.delete(d.day);conflicts.add(d.day);continue;}
+    by.set(d.day,d.close);
+  }
   return [...by].sort(([a],[b])=>a<b?-1:1).slice(-dailyMax).map(([day,v])=>({t:day+'T06:30:00.000Z',v}));
 }
 // 마지막 점이 오늘이고 정규장이 끝났다고 확인되지 않았으면 확정 종가가 아니다.
@@ -99,7 +105,7 @@ function mountMarket(doc,win){
     // 새 종목의 시세 조회를 그 응답 하나로 꺼 버리지 않는다.
     if(target?.symbol===symbol){off=data?.state==='off';works=found||works&&!!data&&!off;}
     const day=dailies.get(symbol);
-    const old=!day||day.session!==data?.session||Date.now()-day.at>=(dailyCloses(day.data).length>1?dailyEvery:quoteEvery);
+    const old=!day||day.session!==data?.session||Date.now()-day.at>=(dailyCloses(day.data,symbol).length>1?dailyEvery:quoteEvery);
     render();
     if(found&&old){dailies.set(symbol,{at:Date.now(),session:data.session,data:await loadMarket({chart:symbol})});render();}
     busy.delete(symbol);
@@ -122,7 +128,7 @@ function mountMarket(doc,win){
     const gap=target.demo?null:recordGap(q?.price,target.mark);
     if(gap)row('기록 속 가격과 차이',gap.text,tone(gap.gap),'기록 '+won(target.mark)+' · '+kst(target.markAt));
     $('d-market-source').textContent='한국투자증권 · '+(q?marketTime(entry.data)||'조회 시각 미확인':'시세를 받는 중이에요');
-    const got=dailies.get(symbol),points=dailyCloses(got?.data),ready=points.length>1;
+    const got=dailies.get(symbol),points=dailyCloses(got?.data,symbol),ready=points.length>1;
     $('d-daily-box').hidden=!!got&&!ready;
     if(got&&!ready)return;
     $('d-daily-count').textContent=ready?'최근 '+points.length+'거래일':'';

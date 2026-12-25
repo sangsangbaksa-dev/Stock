@@ -232,3 +232,13 @@ test('a stale no-key response for a previous symbol cannot stop a newer successf
   assert.ok(p.calls.includes('/api/market?codes='+next),'지난 종목의 실패가 새 종목 조회를 막았습니다');
   assert.equal(p.text('d-market-price'),'70,000원');
 });
+
+test('daily chart refuses another ticker, impossible dates, future days and conflicting closes',async t=>{
+  const valid={state:'ok',code:'005930',fetchedAt:'2026-12-24T03:00:00Z',days:[
+    {day:'2026-12-21',close:10},{day:'2026-12-22',close:20},{day:'2026-12-22',close:25},
+    {day:'2026-02-30',close:50},{day:'2026-12-25',close:60},{day:'2026-12-23',close:30}]};
+  assert.deepEqual(dailyCloses({...valid,code:'000660'},'005930'),[]);
+  assert.deepEqual(dailyCloses(valid,'005930').map(p=>p.v),[10,30]);
+  const p=await open(t,{answer:url=>url.includes('chart=')?chartBody('000660'):normal(url)});
+  assert.equal(p.shown(),true,'valid quote is still available');assert.equal(p.byId('d-daily-box').hidden,true,'do not show another ticker history');
+});

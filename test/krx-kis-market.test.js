@@ -195,3 +195,13 @@ test('the browser side sends sorted codes, shows the query time and never says r
   assert.match(marketTime({fetchedAt:'2026-12-24T14:00:00.000Z',session:'after'}),/12\/24 23:00 조회 · 정규장이 끝난 뒤/);
   assert.equal(marketTime({fetchedAt:'x'}),'');
 });
+
+test('daily provider rows with impossible dates or conflicting duplicates are not plotted',()=>{
+  const row=(date,close)=>({stck_bsop_date:date,stck_oprc:'100',stck_hgpr:'150',stck_lwpr:'80',stck_clpr:String(close),acml_vol:'10'});
+  assert.deepEqual(readDays([row('20260230',100),row('20261221',110),row('20261222',120),row('20261222',130),row('20261221',110),row('20261223',125)]).map(x=>[x.day,x.close]),[['2026-12-21',110],['2026-12-23',125]]);
+});
+
+test('daily API never admits a provider row later than the requested KST date',async()=>{
+  const r=rig({answer:u=>{const b=usual(u);if(u.pathname===routes.daily.path)b.output2.push({...b.output2[0],stck_bsop_date:'20261225'});return b;}});
+  const result=await r.market({chart:'005930'});assert.deepEqual(result.days.map(d=>d.day),['2026-12-23','2026-12-24']);
+});
