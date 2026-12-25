@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {portfolioXray} from '../public/krx-xray.js';
+import {desktopState} from '../public/desktop.js';
 import {circuitRules,krxCircuit} from '../public/krx-circuit.js';
 
 const fill=(symbol,side,units,price,extra={})=>({symbol,side,units,price,gross:units*price,fee:Math.ceil(units*price*8/10000),
@@ -141,4 +142,30 @@ test('circuit includes known capital in observed peak without fabricating an ext
   const unknown=krxCircuit(history);assert.equal(unknown.drawdownPct,0);assert.match(unknown.detail,/기록 내 고점/);
   const holiday=krxCircuit([...history,day('25',20000000),day('28',8500000)],undefined,{initialCapital:10000000});
   assert.ok(Math.abs(holiday.drawdownPct+15)<1e-9);
+});
+
+test('X-ray compares raw exposure and cash floor before display rounding',()=>{
+  const at='2026-12-24T00:30:00.000Z',now=Date.parse('2026-12-24T00:33:00Z');
+  for(const [value,cash,stockExpected,cashExpected] of [[300000,200000,'near','near'],[300001,199999,'over','over'],[299999,200001,'near','near']]){
+    const v=portfolioXray({equity:1000000,cash,positions:{'900001':{units:1,mark:value,at}},fills:[]},{now});
+    assert.equal(v.flags.find(f=>f.key==='stock').status,stockExpected);assert.equal(v.flags.find(f=>f.key==='cash').status,cashExpected);
+    if(stockExpected==='over')assert.match(v.flags.find(f=>f.key==='stock').detail,/초과|30\.000[1-9]|30\.001/);
+    if(cashExpected==='over')assert.match(v.flags.find(f=>f.key==='cash').detail,/미만|19\.99/);
+    assert.equal(v.actions.find(a=>a.title==='900001 비중 확인').severity,stockExpected);
+    assert.equal(v.actions.find(a=>a.title==='현금 여유 확인').severity,cashExpected);
+  }
+  const missing=portfolioXray({equity:1000000,cash:200000,positions:{'900001':{units:10,mark:null,at}}},{now});
+  assert.equal(missing.flags.find(f=>f.key==='stock').status,'unknown');
+  const future=portfolioXray({equity:1000000,cash:200000,positions:{'900001':{units:10,mark:10000,at:'2027-01-04T03:00:00Z'}}},{now});
+  assert.equal(future.flags.find(f=>f.key==='marks').status,'unknown');
+});
+
+test('validated paper replay with 30.002997% weight agrees with the X-ray limit',()=>{
+ const s='900001',at='2026-12-24T00:00:00Z',checkedAt='2026-12-24T00:30:00Z',capital=10006000;
+ const raw={version:1,market:'KRX',state:'complete',checkedAt,rows:[{symbol:s,route:'skip',currentBps:3000,quoteAt:checkedAt,reason:'합성',invalidate:'기록'}],
+   comparison:{symbols:[s],initialWeights:{[s]:3000},initialKrw:capital,feeBps:0,slippageBps:0,sellTaxBps:{[s]:0},participationBps:100,
+   frames:[{at,quotes:{[s]:{open:10000,close:10010,openVolume:100000,halted:false,corporateAction:false}}}]}};
+ const book=desktopState(raw).comparison.strategies.ai,v=portfolioXray(book,{capital,now:Date.parse(checkedAt)});
+ assert.ok(v.positions[0].value/book.equity>.3);assert.equal(v.positions[0].weightBps,3000);
+ const f=v.flags.find(x=>x.key==='stock');assert.equal(f.status,'over');assert.match(f.detail,/30\.003%/);
 });

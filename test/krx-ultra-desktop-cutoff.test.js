@@ -73,3 +73,20 @@ test('portfolio file import rejects the future fill and keeps the last accepted 
     await page.getByRole('button',{name:'전체 모의 체결 기록 내보내기'}).waitFor();
     assert.match(await page.locator('#fills').innerText(),/800/);
   });
+
+test('result verdicts and wrapped ledger dates reject JS calendar rollover',()=>{
+  const symbol='900001',when='2026-11-31T09:32:00+09:00',quote='2026-11-31T09:30:00+09:00';
+  const row={symbol,route:'debate',currentBps:0,targetBps:100,quoteAt:quote,sector:'가상',reason:'synthetic hypothesis',invalidate:'synthetic invalidation',
+    tradeCase:{horizonSessions:5,basis:'synthetic evidence',roundTripCostBps:30,grossEdgeBps:40},votes:['증거','위험'].map(voter=>({voter,action:'buy',origins:['krx:price:'+symbol]}))};
+  const raw={version:1,market:'KRX',reviewPolicy:4,state:'complete',checkedAt:when,rows:[row]},now=Date.parse('2026-12-01T00:33:00Z');
+  const read=x=>parseFlowImport(x,{now});
+  assert.throws(()=>read(raw),/점검 시각/);
+  const valid={...raw,checkedAt:'2026-12-01T09:32:00+09:00',rows:[{...row,quoteAt:'2026-12-01T09:30:00+09:00'}]};
+  assert.equal(read(valid).state.snapshot.publication.routing[0].verdict.action,'buy');
+  for(const invalid of [quote,'2026-02-30T00:30:00Z','2026-12-01T00:30:00+24:00']){
+    assert.throws(()=>read({...valid,rows:[{...valid.rows[0],quoteAt:invalid}]}),/최신 시세/);
+  }
+  assert.throws(()=>read({recordedAt:'2026-11-31T09:33:00+09:00',result:valid}),/기록 시각/);
+  const leap={...valid,checkedAt:'2028-02-29T09:32:00+09:00',rows:[{...valid.rows[0],quoteAt:'2028-02-29T00:30:00Z'}]};
+  assert.equal(parseFlowImport(leap,{now:Date.parse('2028-02-29T00:33:00Z')}).state.snapshot.publication.routing[0].verdict.action,'buy');
+});

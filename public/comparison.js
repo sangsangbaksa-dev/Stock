@@ -7,7 +7,8 @@ export const comparisonCapital = 10000;
 const fee = 0.001;
 const slippage = 0.0005;
 const names = ['ai','equal','noDebate'];
-export const time = value => typeof value==='string' && /(?:Z|[+-]\d{2}:\d{2})$/.test(value) ? Date.parse(value) : NaN;
+// All imported evidence uses a real date and explicit offset, not Date.parse rollover.
+export const time = krxPaperTime;
 
 function setWeights(book, counts, quotes, weights) {
   const values=counts.map((units,index)=>units*quotes[index]);
