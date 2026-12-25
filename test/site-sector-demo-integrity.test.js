@@ -5,11 +5,16 @@ import {demoInput,readSiteFile} from '../public/site-data.js';
 import {riskBoard,limitSummary} from '../public/site-risk.js';
 const now=Date.parse('2026-12-24T07:00:00Z');
 function input(sectors){
- const raw=demoInput(now,1);raw.rows=raw.rows.slice(0,2).map((r,i)=>({...r,...sectors[i],currentBps:2000}));
+ const raw=demoInput(now,1);raw.rows=raw.rows.slice(0,2).map((r,i)=>({...r,...sectors[i],currentBps:1500}));
  const symbols=raw.rows.map(r=>r.symbol);raw.comparison.symbols=symbols;
- raw.comparison.initialWeights=Object.fromEntries(symbols.map(s=>[s,2000]));
+ raw.comparison.initialWeights=Object.fromEntries(symbols.map(s=>[s,1500]));
  raw.comparison.sellTaxBps=Object.fromEntries(symbols.map(s=>[s,20]));
- raw.comparison.frames=raw.comparison.frames.map(f=>({...f,quotes:Object.fromEntries(symbols.map(s=>[s,f.quotes[s]]))}));return raw;
+ // Fill a compliant 30% combined allocation, then create real marked
+ // price drift; the execution guard itself must no longer manufacture a breach.
+ const [first,second]=raw.comparison.frames;
+ raw.comparison.frames=[{at:first.at,quotes:Object.fromEntries(symbols.map(s=>{const q=first.quotes[s];return [s,{...q,close:q.open}];}))},
+   {at:second.at,quotes:Object.fromEntries(symbols.map(s=>{const q=first.quotes[s];return [s,{...q,close:Math.round(q.open*1.5)}];}))}];
+ return raw;
 }
 test('canonical label aliases form one industry in dashboard risk, rather than false all-clear',()=>{
  const view=readSiteFile(input([{sector:'ABC'},{sector:'ＡBC'}]),{now});

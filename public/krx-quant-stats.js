@@ -262,7 +262,10 @@ export const robustnessRuleText=ruleText;
 
 // Gate each active strategy against the fixed first-basket book. A strategy
 // that survives every rule is a candidate for further paper observation only.
-export function robustnessGate(dailyMarks,initialKrw,{strategies=['momentum','matched','filtered'],benchmark='fixed',extraTrials=0}={}){
+export function robustnessGate(dailyMarks,initialKrw,{strategies=['momentum','matched','filtered'],benchmark='fixed',extraTrials=0,execution=null}={}){
+  const dates=Array.isArray(dailyMarks)?dailyMarks.map(d=>d?.date):[];
+  const dateGrid=dates.length>0&&dates.every((d,i)=>typeof d==='string'&&!!d&&(i===0||d>dates[i-1]));
+  const complete=(a,b,pairs)=>dateGrid&&a.gaps===0&&b.gaps===0&&a.missingMarks===0&&b.missingMarks===0&&pairs.length===dates.length&&a.returns.length===dates.length&&b.returns.length===dates.length;
   const get=key=>returnsFromMarks(dailyMarks,key,initialKrw);
   const base1=get(benchmark+'-1'),base2=get(benchmark+'-2');
   const rows=strategies.map(id=>{
@@ -270,31 +273,44 @@ export function robustnessGate(dailyMarks,initialKrw,{strategies=['momentum','ma
     const p1=paired(s1,base1),p2=paired(s2,base2);
     const excess=p1.map(([a,b])=>a-b);
     const growth=a=>a.reduce((g,r)=>g*(1+r),1)-1;
-    const net1=p1.length?growth(p1.map(p=>p[0]))-growth(p1.map(p=>p[1])):null;
-    const net2=p2.length?growth(p2.map(p=>p[0]))-growth(p2.map(p=>p[1])):null;
+    const normalComplete=complete(s1,base1,p1),stressComplete=complete(s2,base2,p2);
+    const net1=normalComplete?growth(p1.map(p=>p[0]))-growth(p1.map(p=>p[1])):null;
+    const net2=stressComplete?growth(p2.map(p=>p[0]))-growth(p2.map(p=>p[1])):null;
+    const executionReasons=[];
+    if(execution){
+      if(!execution.evaluated||execution.skipped)executionReasons.push('incomplete-selection');
+      const relevant=[execution.variants?.[id+'-1'],execution.variants?.[id+'-2'],execution.variants?.[benchmark+'-1'],execution.variants?.[benchmark+'-2']];
+      if(relevant.some(v=>!v||v.paused||v.blockedRounds||v.partialRounds||v.unmarked||!v.latestCommon||!v.reconciled))executionReasons.push('execution-unverified');
+      if(relevant.some(v=>!v?.fills))executionReasons.push('no-observed-fills');
+    }
     // DSR is judged on the excess series: beating buy-and-hold is the claim under test.
     const rs=excess;
-    return {id,observations:excess.length,gaps:s1.gaps+base1.gaps,net1,net2,excess,rs,
+    return {id,observations:excess.length,stressObservations:p2.length,gaps:s1.gaps+base1.gaps+s2.gaps+base2.gaps,missingMarks:s1.missingMarks+base1.missingMarks+s2.missingMarks+base2.missingMarks,normalComplete,stressComplete,dateGrid,executionReasons,net1,net2,excess,rs,
       pValue:signFlipPValue(excess),walk:walkForward(excess)};
   });
-  const trialSharpes=rows.map(r=>{const s=sd(r.rs);return s>0?mean(r.rs)/s:null;});
-  const q=benjaminiHochberg(rows.map(r=>r.pValue));
+  const inferable=r=>r.normalComplete&&r.stressComplete&&!r.executionReasons.length&&r.observations>=ROBUSTNESS_RULES.minObservations&&r.stressObservations>=ROBUSTNESS_RULES.minObservations;
+  // Incomplete strategies must not make another strategy's multiple-test
+  // correction easier. Count each attempted strategy, but give its unverified
+  // hypothesis a conservative p=1 rather than an artificially small p.
+  const trialSharpes=rows.map(r=>{const s=sd(r.rs);return inferable(r)&&s>0?mean(r.rs)/s:null;});
+  const q=benjaminiHochberg(rows.map(r=>inferable(r)&&finite(r.pValue)?r.pValue:1));
   return rows.map((row,i)=>{
-    const dsr=deflatedSharpe(row.rs,{trials:rows.length+extraTrials,trialSharpes});
+    const dsr=inferable(row)?deflatedSharpe(row.rs,{trials:rows.length+extraTrials,trialSharpes}):null;
     const checks=[
       ['net-excess',finite(row.net1)?row.net1>0:null,row.net1],
       ['cost-stress',finite(row.net2)?row.net2>0:null,row.net2],
       ['sign-flip',finite(row.pValue)?row.pValue<ROBUSTNESS_RULES.maxPValue:null,row.pValue],
-      ['fdr',finite(q[i])?q[i]<ROBUSTNESS_RULES.maxQValue:null,q[i]],
+      ['fdr',inferable(row)&&finite(q[i])?q[i]<ROBUSTNESS_RULES.maxQValue:null,inferable(row)?q[i]:null],
       ['deflated-sharpe',finite(dsr?.probability)?dsr.probability>=ROBUSTNESS_RULES.minDeflated:null,dsr?.probability??null],
       ['walk-forward',row.walk?row.walk.positive/row.walk.windows>=ROBUSTNESS_RULES.minWalkForward:null,row.walk?row.walk.positive/row.walk.windows:null],
-    ].map(([rule,pass,value])=>({rule,label:ruleText[rule],pass,value}));
-    const reasons=[];
-    if(row.observations<ROBUSTNESS_RULES.minObservations)reasons.push('short-sample');
-    if(row.gaps)reasons.push('missing-closes');
+    ].map(([rule,pass,value])=>({rule,label:ruleText[rule],pass:!inferable(row)?null:pass,value}));
+    const reasons=[...row.executionReasons];
+    if(row.observations<ROBUSTNESS_RULES.minObservations||row.stressObservations<ROBUSTNESS_RULES.minObservations)reasons.push('short-sample');
+    if(!row.dateGrid)reasons.push('invalid-date-grid');
+    if(!row.normalComplete||!row.stressComplete)reasons.push('missing-closes');
     if(checks.some(c=>c.pass===null))reasons.push('unmeasured-check');
     const verdict=reasons.length?'insufficient':checks.every(c=>c.pass)?'survived':'rejected';
-    return {strategy:row.id,benchmark,verdict,reasons,observations:row.observations,gaps:row.gaps,
+    return {strategy:row.id,benchmark,verdict,reasons,observations:row.observations,stressObservations:row.stressObservations,gaps:row.gaps,missingMarks:row.missingMarks,
       deflated:dsr,walkForward:row.walk&&{windows:row.walk.windows,positive:row.walk.positive},checks};
   });
 }

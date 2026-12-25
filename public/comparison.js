@@ -31,7 +31,7 @@ function setWeights(book, counts, quotes, weights) {
 
 // A KRX comparison fills only from the same recorded opening print and
 // participant cap used in the terminal replay. A price-only legacy file remains readable.
-function runKoreanComparison(input,expectedSymbols) {
+function runKoreanComparison(input,expectedSymbols,sectors) {
   const {symbols,frames,initialKrw:capital,initialWeights,participationBps,feeBps,slippageBps,sellTaxBps,calendar}=input||{};
   if(!Array.isArray(symbols)||symbols.length>10||new Set(symbols).size!==symbols.length||
       !symbols.every(s=>typeof s==='string'&&/^[\dA-Z]{6}$/.test(s)&&/\d/.test(s)&&expectedSymbols.includes(s))||
@@ -51,7 +51,7 @@ function runKoreanComparison(input,expectedSymbols) {
     return new Map(entries);
   };
   const initial=initialWeights===undefined?new Map(symbols.map(s=>[s,800])):normaliseWeights(initialWeights,{sparse:true});
-  const config={participationBps,feeBps,slippageBps,sellTaxBps};
+  const config={participationBps,feeBps,slippageBps,sellTaxBps,sectors};
   const records=frames.map((frame,i)=>{
     const open=krxPaperTime(frame?.at),close=open+1800000;
     if(!krxHalfHourAligned(open)||i>0&&open<krxPaperTime(frames[i-1]?.at)+1800000) throw Error('비교 시세는 정각·30분 시작의 겹치지 않는 시간순 30분봉이어야 합니다.');
@@ -178,8 +178,8 @@ function runKoreanComparison(input,expectedSymbols) {
     liquidityConfigured:participationBps>0,halted,peerUnavailable,intrabar,strategies};
 }
 
-export function runComparison(input,expectedSymbols,korean=false) {
-  if(korean) return runKoreanComparison(input,expectedSymbols);
+export function runComparison(input,expectedSymbols,korean=false,sectors) {
+  if(korean) return runKoreanComparison(input,expectedSymbols,sectors);
   const {symbols,frames}=input || {};
   if (!Array.isArray(symbols) || symbols.length!==10 || new Set(symbols).size!==10
     || !symbols.every(symbol=>expectedSymbols.includes(symbol)) || !Array.isArray(frames) || frames.length>700) {

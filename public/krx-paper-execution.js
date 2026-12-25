@@ -129,6 +129,24 @@ export function rebalanceKrxPaper(targetBook,weights,frame,config,{reason='decis
     const excess=(next.positions.get(s)||0)-targets.get(s);
     if(excess>0) apply(s,-Math.min(excess,capacity(s)));
   }
+  // A nominal 30% of pre-trade equity can exceed the risk cap after
+  // commissions and slippage even at unchanged opening prices. Re-check all
+  // holdings and known sectors against projected post-cost marked equity
+  // before each purchase. Later purchases may not spoil earlier compliance.
+  const exposureFits=(purchase=null,quantity=0,cost=0n)=>{
+    const equity=exactEquity-(BigInt(next.cost)-BigInt(book.cost))-cost;
+    if(equity<=0n)return false;
+    const sectors=new Map();
+    for(const symbol of relevant){
+      const n=BigInt(next.positions.get(symbol)||0)+(symbol===purchase?BigInt(quantity):0n);
+      if(!n)continue;
+      const marked=n*BigInt(quotes[symbol].open);
+      if(marked*bp>equity*3000n)return false;
+      const sector=config.sectors?.get(symbol);
+      if(sector){const value=(sectors.get(sector)||0n)+marked;if(value*bp>equity*3000n)return false;sectors.set(sector,value);}
+    }
+    return true;
+  };
   // Keep the existing initial basket sector/count cap even with incomplete exits.
   for(const s of relevant.slice().sort()){
     const current=next.positions.get(s)||0;
@@ -139,12 +157,13 @@ export function rebalanceKrxPaper(targetBook,weights,frame,config,{reason='decis
     if(!current&&sector&&[...next.positions.keys()].filter(key=>config.sectors.get(key)===sector).length>=3) continue;
     while(low<high){
       const mid=low+Math.ceil((high-low)/2), trade=perFill(s,mid);
-      if(BigInt(next.cash)-trade.gross-trade.fee>=cashFloor) low=mid; else high=mid-1;
+      if(BigInt(next.cash)-trade.gross-trade.fee>=cashFloor&&exposureFits(s,mid,trade.cost)) low=mid; else high=mid-1;
     }
     apply(s,low);
   }
+  const finalExposureFits=exposureFits();
   Object.assign(targetBook,{cash:next.cash,cost:next.cost,notional:next.notional,positions:next.positions,marks:next.marks,fills:next.fills});
-  if(relevant.every(s=>(next.positions.get(s)||0)===targets.get(s))) return 'filled';
+  if(finalExposureFits&&relevant.every(s=>(next.positions.get(s)||0)===targets.get(s))) return 'filled';
   return next.fills.length===startingFills?'unfilled':'partial';
 }
 

@@ -208,3 +208,23 @@ test('explicit missing roster membership cannot be replaced by an orphan quote i
  const legacy=study([alert]);assert.equal(legacy.rosterBasis,'price-only-unverified');assert.equal(legacy.events[0].outcomes[5].status,'scored');
  assert.equal(disclosureStudySummary(legacy).rosterBasis,'price-only-unverified');
 });
+
+test('disclosure viewer rejects impossible calendar horizon lengths and non-nested scored coverage',()=>{
+ const prices=priceFile();for(const row of prices.sessions)row.universe={'005930':{state:'eligible',sector:'가상',sellTaxBps:20}};
+ const good=study([makeAlert(1)],prices);assert.equal(disclosureStudySummary(good).rosterBasis,'session-roster');
+ for(const mutate of [
+  x=>x.events[0].outcomes[5].exitDay='2026-11-11',
+  x=>x.events[0].outcomes[20].exitDay='2026-11-11',
+  x=>x.events[0].outcomes[20].entryDay='2026-11-11',
+  x=>{const v=x.events[0].outcomes[1];v.status='unavailable';v.grossBps=null;v.reason='missing-price-or-status';for(const c of [x.coverage[1],x.byCategory.continuity[1]]){c.scored--;c.unavailable++;}},
+ ]){const input=structuredClone(good);mutate(input);assert.equal(disclosureStudySummary(input),null);}
+ const old=viewReport();old.events[0].outcomes[20].exitDay='2026-12-09';assert.equal(disclosureStudySummary(old),null);
+ const different=study([makeAlert(1),makeAlert(2,{corpCode:'00999999',symbol:'000660'})],prices);
+ assert.ok(disclosureStudySummary(different));
+ const branch=structuredClone(different);branch.events[1].outcomes[20].exitDay='2026-12-08';
+ assert.equal(disclosureStudySummary(branch),null);
+ const pending=studyKrxDisclosures(diary([makeAlert(1)]),prices,{asOf:Date.parse('2026-11-11T07:00:00Z')});
+ assert.ok(disclosureStudySummary(pending),'unclosed later windows are legal');
+ const missing=structuredClone(prices);delete missing.sessions.find(r=>r.date==='2026-11-10').quotes['005930'];
+ assert.ok(disclosureStudySummary(study([makeAlert(1)],missing)),'prefix all unavailable remains legal');
+});

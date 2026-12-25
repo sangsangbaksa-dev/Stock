@@ -66,8 +66,9 @@ test('research output carries tear sheets, gate and factor check without touchin
   assert.deepEqual(r.robustness.map(x=>x.strategy),['momentum','matched','filtered']);
   for(const row of r.robustness)assert.ok(['survived','rejected','insufficient'].includes(row.verdict));
   assert.equal(r.factorCheck.kind,'factor-check');
-  // The demo's momentum book trails the first basket, so the gate must reject it.
-  assert.equal(r.robustness[0].verdict,'rejected');
+  // Some stressed demo fills are partial. Returns remain descriptive, but
+  // the gate cannot give a decision on the claimed fully executed strategy.
+  assert.equal(r.robustness[0].verdict,'insufficient');assert.ok(r.robustness[0].reasons.includes('execution-unverified'));
 });
 
 test('factor check ignores data after each horizon (no look-ahead)',()=>{
@@ -368,4 +369,28 @@ test('CSCV treats tied training winners equally, independently of input order',a
  assert.deepEqual(one,two);assert.equal(one.splits,6);assert.ok(one.tiedSplits>0);assert.equal(one.probability,.25);
  for(const invalid of [[x,y.slice(0,19)],[x,[...y,0]],[x,null]])assert.equal(backtestOverfitting(invalid,{blocks:4}).available,false);
  for(const invalid of [{blocks:4.5},{blocks:22},{blocks:4,maxSplits:0}])assert.equal(backtestOverfitting([x,y],invalid).available,false);
+});
+
+test('robustness verdict requires complete execution and the whole stressed date grid',()=>{
+ const sessions=[],calendar={};
+ for(let ts=Date.UTC(2024,0,1);sessions.length<190;ts+=86400000){
+  const day=new Date(ts),date=day.toISOString().slice(0,10);if([0,6].includes(day.getUTCDay())){calendar[date]=null;continue;}
+  calendar[date]={open:'09:00',close:'15:30'};
+  const i=sessions.length,universe={},quotes={};
+  for(let k=0;k<20;k++){
+   const s=String(900001+k),pre=k<10?.004+.00005*k:.0001+.00001*k,post=k<10?-.004-.00001*k:.005+.00002*k;
+   const price=Math.round(20000*Math.exp(pre*Math.min(i,62)+post*Math.max(0,i-62)));
+   universe[s]={state:'eligible',sector:'가상'+Math.floor(k/2),sellTaxBps:20};
+   quotes[s]={open:price,close:price,signalClose:price,openVolume:i===63&&k===9?1:1000000,halted:false,corporateAction:false};
+  }
+  sessions.push({date,universe,quotes});
+ }
+ const input={sessions,calendar,initialKrw:50000000,feeBps:2,slippageBps:10,participationBps:100,holdoutStart:sessions[63].date,inputKind:'historical-unverified',source:'가상 자료'};
+ const out=compareKrxResearch(input);
+ assert.equal(out.status,'incomplete');assert.equal(out.holdout.commonFrames,out.holdout.sessions);
+ assert.ok(out.robustness.every(v=>v.verdict==='insufficient'&&v.reasons.includes('execution-unverified')&&v.checks.every(c=>c.pass===null)));
+ assert.ok(out.robustness[0].checks.some(c=>Number.isFinite(c.value)),'descriptive measures remain available');
+ const marks=Array.from({length:60},(_,i)=>({date:new Date(Date.UTC(2026,0,1+i)).toISOString().slice(0,10),equities:{'fixed-1':1000+i,'fixed-2':1000+i,'momentum-1':1000*Math.exp((i+1)*.01+(i%3)*.001),'momentum-2':i===0?1100:null}}));
+ const row=robustnessGate(marks,1000,{strategies:['momentum']})[0];
+ assert.equal(row.verdict,'insufficient');assert.equal(row.stressObservations,1);assert.ok(row.reasons.includes('missing-closes'));assert.equal(row.checks.find(c=>c.rule==='cost-stress').value,null);
 });

@@ -291,7 +291,9 @@ function renderComparison(comparison,paper,attribution) {
       node('p','최대 낙폭 (30분봉 종가) '+(Number.isFinite(metrics?.drawdown)?display(result.drawdown*100)+'%':'—')),
       ...(comparison?.market==='KRX'?[node('p','장중 낙폭 (공통 관측) '+(Number.isFinite(metrics?.intrabarDrawdown)?
         display(result.intrabarDrawdown*100)+'% · '+comparison.intrabar.intervalMinutes+'분 표본 · 확인 시가 '+comparison.intrabar.openingObserved+'회'+
-        (comparison.intrabar.openingUnverified?' · 시가 미확인 '+comparison.intrabar.openingUnverified+'회':''):'미확인'))]:[]),
+        (comparison.intrabar.openingUnverified?' · 시가 미확인 '+comparison.intrabar.openingUnverified+'회':'')+
+        (comparison.intrabar.postFillOpeningObserved?' · 체결 직후 시가 평가 '+comparison.intrabar.postFillOpeningObserved+'회':'')+
+        (comparison.intrabar.postFillOpeningUnverified?' · 체결 직후 시가 미확인 '+comparison.intrabar.postFillOpeningUnverified+'회':''):'미확인'))]:[]),
       node('p',(paper.valuationGap?'체결 원장 거래비용 (평가 이후 포함 가능) ':'누적 거래비용 ')+
         (result?money.format(result.cost):'—')));
     container.append(card);

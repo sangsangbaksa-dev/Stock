@@ -5,7 +5,7 @@ import {krxSymbol,validateKrxTargets} from './krx-result.js';
 import {normaliseKrxCoverage} from './krx-coverage.js';
 import {krxBarMs} from './trade-case.js';
 import {tradeHurdle} from './krx-hurdle.js';
-import {canonicalIndustryCode,cleanIndustryLabel} from './krx-industry.js';
+import {canonicalIndustryCode,cleanIndustryLabel,groupKrxSectors} from './krx-industry.js';
 
 const iso = value => Number.isFinite(time(value)) ? new Date(time(value)).toISOString() : null;
 const str = (value,length=200) => typeof value==='string' ? value.trim().slice(0,length) : '';
@@ -70,7 +70,9 @@ export function desktopState(input) {
   if (input.comparison?.frames?.some?.(frame=>Number.isFinite(time(frame?.decidedAt)) && time(frame.decidedAt)>time(checkedAt))) {
     throw Error('점검 이후 판정은 비교 기록에 사용할 수 없습니다.');
   }
-  const comparison=input.comparison ? runComparison(input.comparison,[...seen],korean) : null;
+  const groups=korean?groupKrxSectors(routing):[];
+  const sectors=korean?new Map(routing.map((r,i)=>[r.symbol,groups[i]]).filter(([,group])=>group)):undefined;
+  const comparison=input.comparison ? runComparison(input.comparison,[...seen],korean,sectors) : null;
   if (comparison) {
     // A KRX frame may create fills without producing a closing valuation. Compare
     // the end of the last validated, chronologically ordered bar, not the last mark.

@@ -45,6 +45,9 @@ test('research flags synthetic gaps and then clears warnings on a complete run',
       assert.match(await quality.innerText(),/공통 종가만 반영.*미체결.*첫 바스켓이 체결되지 않아/);
       assert.match(await page.locator('#research-pair').innerText(),/비교 보류.*공통 종가 누락/s);
       assert.match(await page.locator('#research-sample').innerText(),/가상 자료 · 실적 아님/);
+      const gate=page.locator('#rq-gate-h').locator('..');await gate.waitFor();
+      assert.equal(await gate.getByText('판단 보류',{exact:true}).count(),3);assert.equal(await gate.getByText('탈락 조건 통과',{exact:true}).count(),0);
+      assert.match(await gate.innerText(),/기본·2배 비용 체결 또는 평가 미확인/);
       const halved=makeKrxResearchDemo();
       for(const q of Object.values(halved.sessions[70].quotes))q.halted=true;
       for(const day of halved.sessions.slice(71))for(const q of Object.values(day.quotes)){q.open=Math.floor(q.open/2);q.close=Math.floor(q.close/2);q.signalClose=Math.floor(q.signalClose/2);}

@@ -61,10 +61,18 @@ export function normaliseAuditDecisions(rounds,{basis='nextSessionOpen',evidence
         if(!finite(s.netBps)||!day(s.entryDay)||!day(s.exitDay)||s.exitDay<s.entryDay||s.entryDay<decisionDay||s.exitDay>krxPaperDay(nowMs)||
           (basis==='nextSessionOpen'&&s.entryDay<=decisionDay)||(basis==='afterDecision'&&s.entryDay!==decisionDay)||
           (asOf!==null&&(!finite(asOf)||s.exitDay>krxPaperDay(asOf)))||
-          (timestamps&&(!finite(entryAt)||!finite(exitAt)||entryAt<=decisionAt||exitAt<entryAt||exitAt>nowMs||
+          (timestamps&&(!finite(entryAt)||!finite(exitAt)||entryAt<=decisionAt||exitAt<=entryAt||exitAt>nowMs||
             (asOf!==null&&exitAt>asOf)||krxPaperDay(entryAt)!==s.entryDay||krxPaperDay(exitAt)!==s.exitDay))){invalid++;continue;}
         const checkedEconomics=auditEconomics(row,s,hasRecorded);
         if(!checkedEconomics){invalid++;continue;}
+        // An archived 20-session plan cannot be scored on its first day,
+        // even if all price/cost arithmetic is internally consistent.
+        // Without a calendar in the report, enforce the minimum possible
+        // interval, and a one-session outcome must close on its entry day.
+        if(!checkedEconomics.legacy){
+          const elapsed=(Date.parse(s.exitDay+'T00:00:00Z')-Date.parse(s.entryDay+'T00:00:00Z'))/86400000;
+          if(row.horizonSessions===1?elapsed!==0:elapsed<row.horizonSessions-1){invalid++;continue;}
+        }
         economics=checkedEconomics.signature??null;
         record={symbol:row.symbol,decision:row.decision,checkedAt,entryDay:s.entryDay,exitDay:s.exitDay,netBps:s.netBps,...(finite(exitAt)?{exitAt:new Date(exitAt).toISOString()}: {})};
         timing=[hasRecorded?recordedAt:null,entryAt,exitAt];

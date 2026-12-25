@@ -164,3 +164,23 @@ test('coincident audit outcomes cannot release safety by ticker order or import 
  const next={checkedAt:base.checkedAt,rows:[scored('000005','hold','2026-12-23',0,date)]};
  assert.equal(threeStrike([legacy,next]).streak,0);
 });
+
+test('canonical audit cannot claim twenty sessions from same-day prices or zero-duration fills',async()=>{
+ const {decisionEdge}=await import('../public/krx-quant-stats.js');
+ const {auditSamples}=await import('../public/krx-alpha-decay.js');
+ const options={now:Date.parse('2026-12-25T10:00:00Z')};
+ const make=(offset,horizon=20,exitOffset=0)=>{
+  const start=new Date(Date.UTC(2026,2,2+offset)),exit=new Date(Date.UTC(2026,2,2+offset+exitOffset)),day=start.toISOString().slice(0,10),last=exit.toISOString().slice(0,10);
+  const checked=new Date(start.getTime()-86400000).toISOString().slice(0,10);
+  return {checkedAt:checked+'T05:00:00Z',recordedAt:checked+'T05:05:00Z',rows:[{symbol:'000001',decision:'change',currentBps:0,comparisonBps:800,horizonSessions:horizon,roundTripCostBps:20,nextSessionOpen:{state:'scored',entryDay:day,exitDay:last,entryAt:day+'T00:00:00Z',exitAt:last+'T06:30:00Z',entryPrice:100,exitPrice:102,netBps:180,portfolioBps:14.4}}]};
+ };
+ const fake=Array.from({length:20},(_,i)=>make(i*7));
+ assert.equal(normaliseAuditDecisions(fake,options).invalid,20);assert.equal(decisionEdge(fake,options).verdict,'unreadable');
+ assert.throws(()=>auditSamples({rounds:fake}),/충돌/);
+ const valid=make(0,1);assert.equal(normaliseAuditDecisions([valid],options).list.length,1);
+ const instant=structuredClone(valid);instant.rows[0].nextSessionOpen.exitAt=instant.rows[0].nextSessionOpen.entryAt;
+ assert.equal(normaliseAuditDecisions([instant],options).invalid,1);
+ assert.equal(normaliseAuditDecisions([make(0,1,1)],options).invalid,1);
+ assert.equal(normaliseAuditDecisions([make(0,20,18)],options).invalid,1);
+ assert.equal(normaliseAuditDecisions([make(0,20,25)],options).list.length,1);
+});

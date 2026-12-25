@@ -345,7 +345,7 @@ export function compareKrxResearch(input,{asOf=Date.now(),targetBps=800}={}) {
     holdout,rounds,variants,weeklyRankIC,weeklyRankSummary:summarizeWeeklyRankIC(weeklyRankIC),initialKrw,targetBps,dailyMarks,
     paired:compareKrxResearchPair(variants,{...holdout,...rounds}),
     tearSheets:researchTearSheets(dailyMarks,initialKrw,Object.keys(variants)),
-    robustness:robustnessGate(dailyMarks,initialKrw),
+    robustness:robustnessGate(dailyMarks,initialKrw,{execution:{variants,evaluated:totalRounds,skipped}}),
     factorCheck:krxFactorCheck(config),tickerWindowCoverage:krxTickerWindowCoverage(config),
     monthly:months.map(({anchor,ending,previousSession,...period})=>{
       const complete=period.commonFrames===period.sessions&&ending?.date===period.lastDate&&

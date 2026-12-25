@@ -74,7 +74,8 @@ export function disclosureStudySummary(report){
   const horizons=[1,5,20],statuses=['scored','pending','unavailable','excluded'];
   const empty=()=>Object.fromEntries(horizons.map(h=>[h,{events:0,scored:0,pending:0,unavailable:0,excluded:0}]));
   const actual=empty(),groups=new Map(),events=[];
-  const receipts=new Set(),issuerBySymbol=new Map(),symbolByIssuer=new Map(),issuerCategories=new Set();
+  const receipts=new Set(),issuerBySymbol=new Map(),symbolByIssuer=new Map(),issuerCategories=new Set(),canonicalWindows=new Map();
+  const daysBetween=(from,to)=>(Date.parse(to+'T00:00:00Z')-Date.parse(from+'T00:00:00Z'))/86400000;
   let lastKey='';
   if(canonical&&report.counts.quarantined>0&&!Array.isArray(report.quarantine))return null;
   for(const item of report.events){
@@ -98,6 +99,7 @@ export function disclosureStudySummary(report){
       if(expected==='study')issuerCategories.add(identity);
     }
     const group=groups.get(item.category)??empty();groups.set(item.category,group);
+    let commonEntry=null,priorExit=null,priorH=0,nonScored=false,missingExit=false;
     for(const h of horizons){
       const v=item.outcomes?.[h];
       if(!v||!statuses.includes(v.status))return null;
@@ -108,6 +110,23 @@ export function disclosureStudySummary(report){
       if(v.entryDay!=null&&!entry||v.exitDay!=null&&!exit||exit&&!entry||entry&&exit&&(h===1?exit!==entry:exit<=entry))return null;
       if(v.status==='scored'&&(!entry||!exit||!finite(v.grossBps)||v.grossBps< -10000)||
          v.status!=='scored'&&v.grossBps!=null)return null;
+      // These are nested windows starting on the same first trading day.
+      // A one-day horizon cannot be skipped in a scored five- or twenty-day
+      // prefix, and even an unknown calendar has at most one session per day.
+      if(entry&&commonEntry!==null&&entry!==commonEntry||entry&&exit&&daysBetween(entry,exit)<h-1||
+         exit&&(missingExit||priorExit&&daysBetween(priorExit,exit)<h-priorH)||
+         v.status==='scored'&&nonScored)return null;
+      if(entry)commonEntry=entry;
+      if(exit){priorExit=exit;priorH=h;}else missingExit=true;
+      if(v.status!=='scored')nonScored=true;
+      if(canonical&&item.status==='study'){
+        // All receipts in this report use the same observation-day calendar,
+        // whether or not the price or membership evidence exists for a ticker.
+        const window=JSON.stringify([entry,exit]);
+        if(canonicalWindows.has(h)&&canonicalWindows.get(h)!==window)return null;
+        canonicalWindows.set(h,window);
+        if(h!==1&&canonicalWindows.get(1)&&JSON.parse(canonicalWindows.get(1))[0]!==entry)return null;
+      }
       for(const totals of [actual[h],group[h]]){totals.events++;totals[v.status]++;}
       if(h===1&&events.length<25)events.push({symbol:item.symbol,category:item.category.slice(0,45),title:item.title.slice(0,120),
         entryDay:entry,grossBps:v.status==='scored'?v.grossBps:null});
