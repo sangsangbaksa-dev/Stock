@@ -10,7 +10,7 @@ const universe=(count,reference=[])=>({version:1,dates:{KOSPI:'2026-12-24',KOSDA
   reference:{status:'ready',asOf:'2026-12-24',rows:reference}});
 const quote=(price,change=0,rate=0)=>({price,change,rate,prevClose:price-change,open:price,high:price,low:price,volume:1});
 const market=(codes,over={})=>({state:'ok',source:'한국투자증권',fetchedAt,session:'open',missing:[],
-  quotes:Object.fromEntries(codes.map(symbol=>[symbol,quote(Number(symbol),10,1.5)])),...over});
+  quotes:Object.fromEntries(codes.map(symbol=>[symbol,quote(Number(symbol),Math.round(Number(symbol)*.015/1.015),1.5)])),...over});
 const settle=async()=>{for(let i=0;i<5;i++)await new Promise(resolve=>setImmediate(resolve));};
 
 // 가짜 DOM과 시계. 시세 요청은 answer()로 답할 때까지 멈춰 둔다.

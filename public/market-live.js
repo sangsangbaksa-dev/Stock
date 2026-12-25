@@ -4,10 +4,23 @@ export const marketPath='/api/market';
 export const maxCodes=30;
 const codeOk=s=>typeof s==='string'&&/^[0-9A-Z]{6}$/.test(s)&&/\d/.test(s);
 const num=n=>typeof n==='number'&&Number.isFinite(n);
+// API 응답도 화면에서 다시 확인합니다. 가격·등락·등락률은 한 쌍의 기준가를 가리켜야 합니다.
+export function validMarketMove(q){
+  if(!q||![q.price,q.change,q.rate].every(num)||q.price<=0||q.price-q.change<=0)return false;
+  const expected=q.change/(q.price-q.change)*100;
+  return Number.isFinite(expected)&&Math.abs(expected-q.rate)<=.06;
+}
+const stamp=iso=>{
+  const m=typeof iso==='string'&&iso.match(/^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.(\d{1,3}))?Z$/);
+  if(!m)return NaN;
+  const t=Date.parse(iso);
+  return Number.isFinite(t)&&new Date(t).toISOString()===m[1]+'.'+(m[2]??'').padEnd(3,'0')+'Z'?t:NaN;
+};
 
 export function marketQuery({codes=null,chart=null}={}){
-  if(chart!==null){if(!codeOk(chart))return null;return marketPath+'?chart='+chart;}
+  if(chart!==null){if(codes!==null||!codeOk(chart))return null;return marketPath+'?chart='+chart;}
   if(codes===null)return marketPath;
+  if(!Array.isArray(codes)&&!(codes instanceof Set))return null;
   const list=[...new Set(codes)].filter(codeOk).slice(0,maxCodes).sort();
   return list.length?marketPath+'?codes='+list.join(','):null;
 }
@@ -29,7 +42,7 @@ const monthDay=iso=>{const [,m,d]=new Date(Date.parse(iso)+9*3600000).toISOStrin
 
 // 조회 시각을 그대로 적는다. 실시간이라고 쓰지 않는다.
 export function marketTime(data){
-  if(!data||typeof data.fetchedAt!=='string'||!Number.isFinite(Date.parse(data.fetchedAt)))return '';
+  if(!data||!Number.isFinite(stamp(data.fetchedAt)))return '';
   const at=monthDay(data.fetchedAt)+' '+hhmm(data.fetchedAt)+' 조회';
   return {open:at+' · 장중, 실시간은 아니에요',before:at+' · 장 시작 전이라 직전 거래일 값이에요',
     after:at+' · 정규장이 끝난 뒤 값이에요',closed:at+' · 휴장일이라 직전 거래일 값이에요'}[data.session]??at;
@@ -43,4 +56,8 @@ export function marketReason(data){
     auth:'한국투자증권 인증이 안 됐어요. 키와 KIS_MODE를 확인해 주세요.',limit:'호출 한도에 걸렸어요. 잠시 뒤 다시 받아요.',
     paper:'지수는 모의투자 키로 받을 수 없어요. 실전투자 키가 필요해요.'}[data.reason]??'지금은 시세를 받지 못했어요.';
 }
-export const quoteOf=(data,code)=>{const q=data?.quotes?.[code];return q&&num(q.price)&&num(q.change)&&num(q.rate)?q:null;};
+export const quoteOf=(data,code)=>{
+  if(!codeOk(code))return null;
+  const q=data?.quotes?.[code];
+  return validMarketMove(q)&&(!Object.hasOwn(q,'prevClose')||num(q.prevClose)&&q.prevClose===q.price-q.change)?q:null;
+};

@@ -138,3 +138,18 @@ test('the strip is silent markup before the first card, takes no space before da
   assert.match(js,/load=loadMarket/);assert.match(js,/await load\(\)/);
   assert.doesNotMatch(js,/quoteOf|codes:/);
 });
+
+test('market index strip excludes conflicting duplicate rows, impossible arithmetic and negative breadth counts',()=>{
+  const base={code:'0001',name:'코스피',price:100,change:2,rate:2.04,up:10,down:12};
+  assert.deepEqual(indexRows({indices:[base,base]}).map(r=>r.code),['0001']);
+  assert.deepEqual(indexRows({indices:[base,{...base,price:200}]}),[]);
+  assert.deepEqual(indexRows({indices:[{...base,rate:-2.04}]}),[]);
+  const clean=indexRows({indices:[{...base,up:-1,down:12}]})[0];assert.equal(clean.up,null);
+});
+
+test('a malformed fetched-at value cannot replace a verified index or show a quote without its date',async t=>{
+  const bad=ok({fetchedAt:'2026-02-30T01:00:00Z',indices:[{...indices[1],price:4200,change:12.3,rate:.29}]});
+  const blank=await open(t,[bad]).start();assert.equal(blank.$('h-market-list').hidden,true);
+  const p=await open(t,[ok(),bad]).start();const before=p.text('h-market-list');
+  await p.tick(60_000);assert.equal(p.text('h-market-list'),before);assert.match(p.text('h-market-note'),/앞서 받은 값/);
+});

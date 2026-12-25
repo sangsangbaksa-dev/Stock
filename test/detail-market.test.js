@@ -42,7 +42,7 @@ function fakeDom(){
 const flush=async()=>{for(let i=0;i<12;i++)await new Promise(r=>setImmediate(r));};
 const weekdays=n=>{const out=[];for(let d=Date.parse('2026-12-24');out.length<n;d-=86400000)if(![0,6].includes(new Date(d).getUTCDay()))out.unshift(new Date(d).toISOString().slice(0,10));return out;};
 const quoteBody=(code,price=70000,extra={})=>({state:'ok',source:'한국투자증권',fetchedAt:new Date(Date.now()).toISOString(),session:'open',missing:[],
-  quotes:{[code]:{price,change:-1200,rate:-1.69,prevClose:price+1200,open:71000,high:71500,low:69800,volume:1234567}},...extra});
+  quotes:{[code]:{price,change:-1200,rate:Math.round(-1200/(price+1200)*10000)/100,prevClose:price+1200,open:71000,high:71500,low:69800,volume:1234567}},...extra});
 const chartBody=(code,extra={})=>({state:'ok',source:'한국투자증권',fetchedAt:new Date(Date.now()).toISOString(),session:'open',code,
   days:weekdays(100).map((day,i)=>({day,open:1,high:1,low:1,close:60000+i*100,volume:1})),...extra});
 const codeOf=url=>url.match(/=(\w+)$/)[1];
@@ -241,4 +241,16 @@ test('daily chart refuses another ticker, impossible dates, future days and conf
   assert.deepEqual(dailyCloses(valid,'005930').map(p=>p.v),[10,30]);
   const p=await open(t,{answer:url=>url.includes('chart=')?chartBody('000660'):normal(url)});
   assert.equal(p.shown(),true,'valid quote is still available');assert.equal(p.byId('d-daily-box').hidden,true,'do not show another ticker history');
+});
+
+test('a malformed quote timestamp hides the quote and malformed history timestamp hides only the chart',async t=>{
+  const badTime='2026-02-30T03:00:00Z';
+  await t.test('quote',async t=>{
+    const a=await open(t,{answer:url=>quoteBody(codeOf(url),70000,{fetchedAt:badTime})});
+    assert.equal(a.shown(),false);assert.deepEqual(a.calls,['/api/market?codes=005930']);
+  });
+  await t.test('history',async t=>{
+    const b=await open(t,{answer:url=>url.includes('chart=')?chartBody(codeOf(url),{fetchedAt:badTime}):normal(url)});
+    assert.equal(b.shown(),true);assert.equal(b.byId('d-daily-box').hidden,true);
+  });
 });

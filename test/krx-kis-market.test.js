@@ -205,3 +205,75 @@ test('daily API never admits a provider row later than the requested KST date',a
   const r=rig({answer:u=>{const b=usual(u);if(u.pathname===routes.daily.path)b.output2.push({...b.output2[0],stck_bsop_date:'20261225'});return b;}});
   const result=await r.market({chart:'005930'});assert.deepEqual(result.days.map(d=>d.day),['2026-12-23','2026-12-24']);
 });
+
+test('a changed mock quote configuration cannot reuse previous credentials, token or cached quotes',async()=>{
+  const vars={...env};
+  const r=rig({vars,answer:(u,o)=>{
+    if(u.pathname==='/oauth2/tokenP')return auth('fixture-token-'+JSON.parse(o.body).appkey);
+    assert.equal(o.headers.authorization,'Bearer fixture-token-'+o.headers.appkey);
+    if(u.pathname===routes.many.path)return {rt_cd:'0',output:[o.headers.appkey==='demo-key'?many('005930'):many('005930','72000','2000','2.86')]};
+    return usual(u);
+  }});
+  assert.equal(quoteOf(await r.market({codes:['005930']}),'005930').price,71000);
+  vars.KIS_APP_KEY='changed-key';vars.KIS_APP_SECRET='changed-secret';
+  assert.equal(quoteOf(await r.market({codes:['005930']}),'005930').price,72000);
+  assert.equal(r.calls.filter(c=>c.url.pathname==='/oauth2/tokenP').length,2);
+  delete vars.KIS_APP_SECRET;assert.equal((await r.market({codes:['005930']})).state,'off');
+  vars.KIS_APP_SECRET='changed-secret';assert.equal(quoteOf(await r.market({codes:['005930']}),'005930').price,72000);
+  assert.equal(r.calls.filter(c=>c.url.pathname==='/oauth2/tokenP').length,3);
+});
+
+test('an old in-flight mock quote cannot populate the cache or use a new credential after rotation',async()=>{
+  const vars={...env};let clock=open,release,oldSent;const waitOld=new Promise(r=>oldSent=r);
+  const calls=[];
+  const market=createKisMarket({env:()=>vars,now:()=>clock,pause:async ms=>{clock+=ms;},fetcher:async(url,options)=>{
+    const u=new URL(url);calls.push({u,options});
+    if(u.pathname==='/oauth2/tokenP')return Response.json(auth('fixture-token-'+JSON.parse(options.body).appkey));
+    assert.equal(options.headers.authorization,'Bearer fixture-token-'+options.headers.appkey);
+    if(options.headers.appkey==='demo-key'){oldSent();await new Promise(r=>release=r);return Response.json({rt_cd:'0',output:[many('005930')]});}
+    return Response.json({rt_cd:'0',output:[many('005930','72000','2000','2.86')]});
+  }});
+  const first=market({codes:['005930']});await waitOld;
+  vars.KIS_APP_KEY='new-key';vars.KIS_APP_SECRET='new-secret';
+  const second=market({codes:['005930']});
+  // Old fetch can finish; only the new context may supply the new result.
+  release();assert.equal((await first).state,'error');
+  assert.equal(quoteOf(await second,'005930').price,72000);
+  assert.equal(quoteOf(await market({codes:['005930']}),'005930').price,72000);
+  assert.equal(calls.filter(c=>c.u.pathname==='/oauth2/tokenP').length,2);
+});
+
+
+test('market mode changes separate in-memory tokens and use only the newly selected read-only host',async()=>{
+  const vars={...env};
+  const r=rig({vars,answer:(u,o)=>{
+    if(u.pathname==='/oauth2/tokenP')return auth(u.hostname.includes('vts')?'paper-fixture':'real-fixture');
+    if(u.pathname===routes.many.path){assert.equal(o.headers.authorization,'Bearer real-fixture');return {rt_cd:'0',output:[many('005930')]};}
+    assert.equal(u.origin,'https://openapivts.koreainvestment.com:29443');assert.equal(o.headers.authorization,'Bearer paper-fixture');
+    return {rt_cd:'0',output:{stck_prpr:'72000',prdy_vrss:'2000',prdy_ctrt:'2.86',prdy_vrss_sign:'2'}};
+  }});
+  assert.equal(quoteOf(await r.market({codes:['005930']}),'005930').price,71000);
+  vars.KIS_MODE='paper';
+  assert.equal(quoteOf(await r.market({codes:['005930']}),'005930').price,72000);
+  assert.equal(r.calls.filter(c=>c.url.pathname==='/oauth2/tokenP').length,2);
+});
+
+test('a backward wall-clock adjustment does not reuse later quotes or stall the read-only request queue',async()=>{
+  const r=rig({answer:usual});
+  await r.market({codes:['005930']});const before=r.calls.length;
+  r.tick(-10_000);const rolledBack=r.now();
+  const result=await r.market({codes:['005930']});
+  assert.equal(result.state,'ok');assert.equal(r.calls.length,before+1);
+  assert.ok(r.now()-rolledBack<=1100,'clock adjustment must not delay queue for ten seconds');
+});
+
+test('the browser rejects impossible quote arithmetic and malformed market dates',()=>{
+  const code='005930',q={price:71000,change:1000,rate:1.43,prevClose:70000};
+  const data=extra=>({state:'ok',quotes:{[code]:{...q,...extra}}});
+  assert.deepEqual(quoteOf(data({}),code),q);
+  for(const extra of [{price:0},{price:-1},{change:71000},{rate:-1.43},{rate:90},{prevClose:1}])assert.equal(quoteOf(data(extra),code),null,JSON.stringify(extra));
+  assert.equal(marketTime({fetchedAt:'2026-02-30T03:00:00Z',session:'open'}),'');
+  assert.equal(marketTime({fetchedAt:'+275760-09-12T23:59:59Z',session:'open'}),'');
+  assert.doesNotThrow(()=>marketQuery({codes:{symbol:'005930'}}));
+  assert.equal(marketQuery({codes:{symbol:'005930'}}),null);
+});

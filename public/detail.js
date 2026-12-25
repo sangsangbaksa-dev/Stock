@@ -57,7 +57,7 @@ const above0=n=>Number.isFinite(n)&&n>0;
 const calendarDay=d=>typeof d==='string'&&/^\d{4}-\d\d-\d\d$/.test(d)&&Number.isFinite(Date.parse(d+'T00:00:00Z'))&&new Date(d+'T00:00:00Z').toISOString().slice(0,10)===d;
 export function dailyCloses(data,expectedSymbol=null){
   const by=new Map(),conflicts=new Set();
-  if(expectedSymbol!==null&&data?.code!==expectedSymbol)return [];
+  if(expectedSymbol!==null&&(data?.code!==expectedSymbol||!marketTime(data)))return [];
   const through=kstIso(data?.fetchedAt).slice(0,10);
   if(data?.state==='ok'||data?.state==='partial')for(const d of Array.isArray(data.days)?data.days:[]){
     if(!calendarDay(d?.day)||(through&&d.day>through)||!above0(d.close)||conflicts.has(d.day))continue;
@@ -83,7 +83,7 @@ function mountMarket(doc,win){
   const chart=mountLineChart($('d-daily'),{tooltip:$('d-daily-tip'),format:v=>plain(v),label:t=>kst(t,{time:false}),whole:true});
   const quotes=new Map(),dailies=new Map(),busy=new Set();
   let target=null,timer=null,want=false,works=false,off=false,away=false,drawn;
-  const quote=symbol=>{const d=quotes.get(symbol)?.data,q=d&&(d.state==='ok'||d.state==='partial')?quoteOf(d,symbol):null;return q&&q.price>0?q:null;};
+  const quote=symbol=>{const d=quotes.get(symbol)?.data,q=d&&(d.state==='ok'||d.state==='partial')&&marketTime(d)?quoteOf(d,symbol):null;return q&&q.price>0?q:null;};
 
   // 다음 조회는 하나만 걸어 둔다. 같은 종목은 60초 안에 다시 부르지 않고, 장중에 화면이 보일 때만 되풀이한다.
   // 장 시작 전에 연 화면은 09:00 직후부터 이어 받는다.
@@ -124,7 +124,7 @@ function mountMarket(doc,win){
     const row=(k,v,t,sub)=>{const d=el('div'),dd=el('dd',null,v);if(t)dd.dataset.tone=t;if(sub)dd.append(el('small',null,sub));d.append(el('dt',null,k),dd);list.append(d);};
     // 장 시작 전에는 시가·고가·저가가 0으로 온다. 0원으로 적지 않는다.
     for(const [k,label] of [['open','시가'],['high','고가'],['low','저가']])row(label,above0(q?.[k])?won(q[k]):'—');
-    row('거래량',Number.isFinite(q?.volume)?plain(q.volume)+'주':'—');
+    row('거래량',Number.isSafeInteger(q?.volume)&&q.volume>=0?plain(q.volume)+'주':'—');
     const gap=target.demo?null:recordGap(q?.price,target.mark);
     if(gap)row('기록 속 가격과 차이',gap.text,tone(gap.gap),'기록 '+won(target.mark)+' · '+kst(target.markAt));
     $('d-market-source').textContent='한국투자증권 · '+(q?marketTime(entry.data)||'조회 시각 미확인':'시세를 받는 중이에요');

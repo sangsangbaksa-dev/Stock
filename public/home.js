@@ -5,7 +5,7 @@ import {chartColors,mountLineChart} from './site-chart.js';
 import {forecastBand} from './site-forecast.js';
 import {el,startShell} from './site-shell.js';
 import {krxCircuit} from './krx-circuit.js';
-import {loadMarket,marketReason,marketTime} from './market-live.js';
+import {loadMarket,marketReason,marketTime,validMarketMove} from './market-live.js';
 import {nextQuoteAt,isKrxSession} from './krx-sessions.js';
 import {KRX_PAPER_LIMITS,bestTestedMonthly,dayChange,dayChangeMissing,drawdownNow,holdingRows,holdingSorts,kstDay,limitSummary,periodReturn,riskBoard} from './site-risk.js';
 
@@ -58,8 +58,10 @@ const indexNames=[['0001','코스피'],['1001','코스닥'],['2001','코스피20
 export function indexRows(data){
   const all=Array.isArray(data?.indices)?data.indices:[];
   return indexNames.flatMap(([code,name])=>{
-    const q=all.find(i=>i?.code===code);
-    return q&&q.price>0&&[q.price,q.change,q.rate].every(Number.isFinite)?[{...q,name}]:[];
+    const rows=all.filter(i=>i?.code===code),q=rows[0];
+    if(!q||rows.some(r=>!validMarketMove(r)||['price','change','rate'].some(k=>r[k]!==q[k])))return [];
+    const count=k=>Number.isSafeInteger(q[k])&&q[k]>=0&&rows.every(r=>r[k]===q[k])?q[k]:null;
+    return [{...q,name,up:count('up'),down:count('down'),flat:count('flat')}];
   });
 }
 const signed2=n=>{const c=Math.round(n*100);return (c>0?'+':c<0?'−':'')+plain(Math.abs(n),2);};
@@ -69,7 +71,8 @@ export function startMarketStrip(doc,win,{load=loadMarket,clock=Date.now}={}){
   let shown='',session='',busy=false,asked=-Infinity,timer=null;
   const visible=()=>doc.visibilityState==='visible';
   function draw(data){
-    const rows=['ok','partial'].includes(data?.state)?indexRows(data):[];
+    const fetched=marketTime(data);
+    const rows=fetched&&['ok','partial'].includes(data?.state)?indexRows(data):[];
     if(rows.length){
       list.replaceChildren(...rows.map(q=>{
         const li=el('li'),move=[el('span',null,signed2(q.change)),el('span',null,pct(q.rate/100))];
@@ -78,7 +81,7 @@ export function startMarketStrip(doc,win,{load=loadMarket,clock=Date.now}={}){
         if(Number.isInteger(q.up)&&Number.isInteger(q.down))li.append(' ',el('span','m-count','상승 '+plain(q.up)+' 하락 '+plain(q.down)));
         return li;
       }));
-      shown='한국투자증권 · '+(marketTime(data)||'조회 시각 미확인');
+      shown='한국투자증권 · '+fetched;
       note.textContent=[shown,marketReason(data)].filter(Boolean).join(' · ');
     }
     // 새로 받지 못하면 앞서 받은 값과 그 조회 시각을 그대로 둔다.
