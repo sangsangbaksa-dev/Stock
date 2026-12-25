@@ -104,8 +104,8 @@ function outcome(sessions,event,h,cost) {
   }
   const close=exit.symbols[event.symbol]?.close;
   if (!finite(close)||close<=0) return {state:'missing',reason:'청산 종가 없음'};
-  const stockBps=(close/open-1)*10000;
-  const marketBps=(exit.marketClose/sessions[event.index].marketClose-1)*10000;
+  const stockBps=(close-open)/open*10000;
+  const marketBps=(exit.marketClose-sessions[event.index].marketClose)/sessions[event.index].marketClose*10000;
   return {state:'scored',grossBps:stockBps-marketBps,netBps:stockBps-marketBps-cost};
 }
 
@@ -121,8 +121,8 @@ function summarize(values) {
   const mean=values.reduce((a,b)=>a+b,0)/n;
   const variance=n>1?values.reduce((a,b)=>a+(b-mean)**2,0)/(n-1):0;
   const tStat=n>1&&variance>0?mean/Math.sqrt(variance/n):null;
-  const round=x=>Math.round(x*100)/100;
-  return {n,meanBps:round(mean),tStat:tStat===null?null:round(tStat),hitRate:round(values.filter(v=>v>0).length/n)};
+  // The numerical report is evidence, not display text. Do not round before a verdict.
+  return {n,meanBps:mean,tStat,hitRate:values.filter(v=>v>0).length/n};
 }
 
 // 탐색 구간에서만 사분위 경계를 정해 동결하고 평가 구간에 그대로 적용한다.
@@ -175,7 +175,7 @@ export function runFlowEventStudy(input) {
         }
         const q={};
         for (const k of [1,2,3,4]) q[`Q${k}`]=summarize(byQ[k]);
-        const spread=q.Q4.n&&q.Q1.n?Math.round((q.Q4.meanBps-q.Q1.meanBps)*100)/100:null;
+        const spread=q.Q4.n&&q.Q1.n?q.Q4.meanBps-q.Q1.meanBps:null;
         cells.push({period,type,horizon:h,pending,purged,...q,q4MinusQ1Bps:spread});
       }
     }

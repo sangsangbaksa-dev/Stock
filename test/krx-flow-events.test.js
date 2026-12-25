@@ -161,3 +161,19 @@ test('tied net buyer maxima are excluded, not silently assigned to institutions'
  assert.doesNotMatch(JSON.stringify(out),/"hypothesis-survives"/);
  const collect=collectFlowEvents(input,{horizon:1});assert.equal(collect.events.length,0);assert.equal(collect.tiedFlowExcluded,32);
 });
+
+test('hypothesis gate uses unrounded significance rather than promoting a near miss',()=>{
+ const run=last=>{
+  const net=[-50,-45,-40,-35,0,10,100,last];
+  const sessions=Array.from({length:66},(_,i)=>({date:day(i),marketClose:1000,symbols:{}}));
+  for(let n=0;n<8;n++){const symbol=String(900001+n);for(let i=0;i<sessions.length;i++){
+    const event=i===21+n||i===55+n, after=i===22+n||i===56+n;
+    sessions[i].symbols[symbol]={marketCapKrw:1e6,netBuyKrw:{institution:100+n,foreign:0,retail:-100-n},open:10000,close:10000+(after?net[n]+1:0),volume:event?600:100};
+  }}
+  return runFlowEventStudy({sessions,holdoutStart:day(50),horizons:[1],costBps:1,minEvents:2}).verdicts.find(v=>v.type==='institution');
+ };
+ const below=run(301),exact=run(300),above=run(299);
+ assert.ok(below.holdoutQ4.tStat<2&&below.holdoutQ4.tStat>1.99);assert.equal(below.verdict,'not-supported');
+ assert.equal(exact.holdoutQ4.tStat,2);assert.equal(exact.verdict,'hypothesis-survives');
+ assert.ok(above.holdoutQ4.tStat>2);assert.equal(above.verdict,'hypothesis-survives');
+});
