@@ -274,3 +274,25 @@ test('implicit session calendar rejects known closures and delayed-open premarke
   assert.equal(krxCalendarBasis([holiday],{}),'explicit-input');
   assert.equal(krxCalendarBasis([krxPaperTime('2028-02-29T09:00:00+09:00')]),'weekday-approximation');
 });
+
+test('unowned action rejects only the rebalance and keeps later valid decisions and existing marks',()=>{
+  const f=fixture();
+  f.snapshots=[plan('01',[a]),plan('02',[b]),plan('03',[a])];
+  f.frames=[q('01',{[a]:quote()}),q('02',{[a]:quote(10000,9000),[b]:{...quote(),corporateAction:true}}),q('03',{[a]:quote(9000,11000)})];
+  const r=replayKrxBasket(f);
+  assert.equal(r.strategy.paused,null);
+  assert.equal(r.strategy.blockedActionRounds,1);
+  assert.ok(r.strategy.positions[a]>0);assert.equal(r.strategy.positions[b],undefined);
+  assert.equal(r.strategy.lastMarkedAt,'2026-12-03T00:30:00.000Z');
+  assert.equal(r.alignedRisk.commonFrames,3);assert.equal(r.alignedRisk.missedCommonFrames,0);
+  assert.equal(r.unprocessedSnapshots,0);
+  // No held shares at all: first invalid candidate doesn't contaminate the
+  // subsequent verified initial allocation.
+  const fresh=replayKrxBasket({...f,snapshots:f.snapshots.slice(1),frames:f.frames.slice(1)});
+  assert.equal(fresh.strategy.paused,null);assert.equal(fresh.strategy.blockedActionRounds,1);
+  assert.equal(fresh.activation.status,'stock-filled');assert.equal(fresh.activation.at,'2026-12-03T00:00:00.000Z');
+  // The same flag on held A still fails closed, even if the target is B.
+  f.frames[1].quotes[a].corporateAction=true;
+  const held=replayKrxBasket(f);assert.ok(held.strategy.paused);assert.ok(held.baseline.paused);
+  assert.equal(held.alignedRisk.commonFrames,1);
+});

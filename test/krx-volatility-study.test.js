@@ -109,3 +109,13 @@ test('as-of seal hides all unclosed synthetic outcomes and prevents rolling into
   for(const row of input.sessions.slice(63))row.quotes[symbol].signalClose*=3;
   assert.deepEqual(studyKrxVolatility(input,symbol,{asOf}),partial);
 });
+
+test('training model cannot be declared frozen before the planned training close',()=>{
+  const input=makeKrxResearchDemo(),date=input.sessions[62].date;
+  const close=Date.parse(date+'T'+input.calendar[date].close+':00+09:00');
+  assert.throws(()=>studyKrxVolatility(input,ticker,{asOf:close-1}),/학습 종료 시점/);
+  assert.throws(()=>studyKrxVolatility(input,ticker,{asOf:Date.parse(input.sessions[55].date+'T15:30:00+09:00')}),/학습 종료 시점/);
+  const model=studyKrxVolatility(input,ticker,{asOf:close});
+  assert.equal(model.training.through,date);assert.ok(model.training.frozenModel);
+  assert.equal(model.comparison.pairedDays,0);
+});

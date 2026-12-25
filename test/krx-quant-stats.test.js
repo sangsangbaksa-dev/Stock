@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {tearSheet,returnsFromMarks,probabilisticSharpe,deflatedSharpe,signFlipPValue,benjaminiHochberg,
   walkForward,robustnessGate,normalCdf,normalInv,studentTCdf,studentTInv} from '../public/krx-quant-stats.js';
 import {krxFactorCheck,spearman} from '../public/krx-factor-check.js';
-import {compareKrxResearch} from '../public/krx-research.js';
+import {compareKrxResearch,readKrxResearchInput} from '../public/krx-research.js';
 import {makeKrxResearchDemo} from '../public/krx-research-demo.js';
 
 function sample(){
@@ -118,7 +118,7 @@ function makeFrozenCohort({size=21,length=168}={}){
       const n=sessions.length;
       sessions.push({date:d.toISOString().slice(0,10),
         universe:Object.fromEntries(symbols.map(s=>[s,{state:'eligible'}])),
-        quotes:Object.fromEntries(symbols.map((s,k)=>[s,{signalClose:100*(1+(k+1)/1000)**n,open:100,close:100+k}]))});
+        quotes:Object.fromEntries(symbols.map((s,k)=>[s,{signalClose:100*(1+(k+1)/1000)**n,open:100,close:100+k,halted:false,corporateAction:false}]))});
     }
     d.setUTCDate(d.getUTCDate()+1);
   }
@@ -128,7 +128,9 @@ function makeFrozenCohort({size=21,length=168}={}){
 test('future gaps cannot promote a lower-ranked stock or change turnover on a previously frozen signal',()=>{
   const baseline=makeFrozenCohort();
   const changed=structuredClone(baseline);
-  changed.sessions[63].quotes.S21.halted=true;
+  // Missing execution close, but independently observed adjusted signal
+  // close remains valid for future signals. Historical halts are tested separately.
+  changed.sessions[63].quotes.S21.close=null;
   changed.sessions[63].quotes.S17.close=2000;
   const before=krxFactorCheck(baseline).factors.momentum63[1];
   const after=krxFactorCheck(changed).factors.momentum63[1];
@@ -312,4 +314,48 @@ test('a missing close cannot stitch a false profitable equity path or conceal a 
   for(const key of ['totalReturn','cagr','maxDrawdown','longestDrawdownSessions','calmar'])assert.equal(sheet[key],null,key);
   assert.equal(r.tearSheets['momentum-1'].versus.excessTotal,null);
   assert.ok(Number.isFinite(sheet.volatility),'observed daily diagnostic remains available');
+});
+
+test('a quote shell with no intermediate close is the same missing horizon evidence as no quote',()=>{
+  const input=makeKrxResearchDemo(),symbol='900001',i=65;
+  const evalRow=v=>krxFactorCheck(readKrxResearchInput(v)).factors.momentum63[5].rows[0];
+  const base=evalRow(input);
+  assert.equal(base.observed,15);
+  const absent=structuredClone(input);delete absent.sessions[i].quotes[symbol];
+  const expected=evalRow(absent);
+  assert.equal(expected.observed,14);
+  assert.ok(expected.reasons.includes('incomplete-quantile'));
+  for(const q of [{halted:false,corporateAction:false},{halted:false,corporateAction:false,close:null}]){
+    const changed=structuredClone(input);changed.sessions[i].quotes[symbol]=q;
+    const actual=evalRow(changed);assert.equal(actual.observed,expected.observed);
+    assert.deepEqual(actual.quantileCoverage,expected.quantileCoverage);assert.deepEqual(actual.quantiles,expected.quantiles);
+  }
+  const noOpen=structuredClone(input);delete noOpen.sessions[i].quotes[symbol].open;
+  assert.equal(evalRow(noOpen).observed,base.observed);
+});
+
+test('signal lookback missing roster or a historical halt removes the same candidates as a missing quote',()=>{
+  const input=makeKrxResearchDemo(),i=10,symbols=Object.keys(input.sessions[i].universe).slice(0,4);
+  const baseline=compareKrxResearch(input);
+  assert.equal(baseline.weeklyRankIC[0].scorable,15);
+  const absent=structuredClone(input);
+  for(const s of symbols)delete absent.sessions[i].quotes[s];
+  const expected=compareKrxResearch(absent);
+  assert.equal(expected.weeklyRankIC[0].scorable,11);
+  const row=r=>r.factorCheck.factors.momentum63[1].rows[0];
+  assert.equal(row(expected).scored,11);assert.equal(row(expected).ic,null);
+  assert.ok(row(expected).reasons.includes('signal-coverage'));
+  for(const change of [(r,s)=>delete r.universe[s],(r,s)=>r.quotes[s].halted=true]){
+    const modified=structuredClone(input);
+    for(const s of symbols)change(modified.sessions[i],s);
+    const actual=compareKrxResearch(modified);
+    assert.deepEqual(actual.weeklyRankIC[0],expected.weeklyRankIC[0]);
+    assert.deepEqual(row(actual),row(expected));
+    assert.deepEqual(actual.rounds,expected.rounds);
+  }
+  const known=structuredClone(input);
+  for(const s of symbols){known.sessions[i].universe[s].state='excluded';known.sessions[i].quotes[s].corporateAction=true;}
+  const adj=compareKrxResearch(known);
+  assert.deepEqual(adj.weeklyRankIC[0],baseline.weeklyRankIC[0]);
+  assert.deepEqual(row(adj),row(baseline));
 });

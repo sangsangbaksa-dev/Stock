@@ -43,13 +43,23 @@ export function spearman(x,y){
   return xx&&yy?Math.max(-1,Math.min(1,xy/Math.sqrt(xx*yy))):null;
 }
 
-function factorValues(sessions,i,symbol){
+// A historical row must actually identify the security and show a usable
+// adjusted close, not just a quote in an otherwise missing roster. Historical
+// excluded members still have evidence. Prior adjusted corporate-action
+// prices are allowed by the input contract; the signal day itself may not
+// have an action or halt.
+export function researchSignalCloses(sessions,i,symbol){
   const closes=[];
   for(let k=i-LOOKBACK+1;k<=i;k++){
-    const q=sessions[k]?.quotes?.[symbol];
-    if(!okPrice(q?.signalClose))return null;
+    const row=sessions[k],q=row?.quotes?.[symbol];
+    if(!Object.hasOwn(row?.universe||{},symbol)||!okPrice(q?.signalClose)||q.halted!==false||typeof q.corporateAction!=='boolean'||(k===i&&q.corporateAction))return null;
     closes.push(q.signalClose);
   }
+  return closes;
+}
+function factorValues(sessions,i,symbol){
+  const closes=researchSignalCloses(sessions,i,symbol);
+  if(!closes)return null;
   const last=closes.at(-1),tail=closes.slice(-21);
   const moves=tail.slice(1).map((c,j)=>c/tail[j]-1),m=mean(moves);
   const vol=Math.sqrt(mean(moves.map(r=>(r-m)**2))*252);
@@ -61,7 +71,7 @@ function forwardReturn(sessions,start,h,symbol){
   if(end>=sessions.length)return {pending:true};
   for(let k=start;k<=end;k++){
     const row=sessions[k],q=row.quotes?.[symbol];
-    if(!Object.hasOwn(row.universe||{},symbol)||!q||q.halted||q.corporateAction)return {missing:true};
+    if(!Object.hasOwn(row.universe||{},symbol)||!q||q.halted||q.corporateAction||!okPrice(q.close))return {missing:true};
   }
   const entry=sessions[start].quotes[symbol].open,exit=sessions[end].quotes[symbol].close;
   if(!okPrice(entry)||!okPrice(exit))return {missing:true};

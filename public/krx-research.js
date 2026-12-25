@@ -4,7 +4,7 @@ import {krxPaperPrice as price,krxPaperRate as rate,krxPaperObject as object,
   krxPaperCanMark,krxReplaySession,rebalanceKrxPaper,reconcileKrxPaper} from './krx-paper-execution.js';
 import {robustnessGate,researchTearSheets} from './krx-quant-stats.js';
 import {krxTickerWindowCoverage} from './krx-ticker-window-coverage.js';
-import {krxFactorCheck} from './krx-factor-check.js';
+import {krxFactorCheck,researchSignalCloses} from './krx-factor-check.js';
 import {restoreKrxResearch,compactValidatedKrxResearch,krxResearchMaxRows,krxResearchMaxDates} from './krx-research-format.js';
 
 const SOURCES=Object.freeze({
@@ -84,13 +84,11 @@ export function readKrxResearchInput(input,{asOf=Date.now()}={}) {
 
 function candidates(sessions,i) {
   const row=sessions[i], eligible=Object.entries(row.universe).filter(([,u])=>u.state==='eligible');
-  const sample=sessions.slice(i-LOOKBACK+1,i+1);
   const ranked=[];
   for(const [symbol,info] of eligible){
-    const track=sample.map(({quotes})=>quotes[symbol]);
-    // Adjusted signal prices are intentionally distinct from unadjusted execution prices.
-    if(track.some(q=>!price(q?.signalClose))||track.at(-1).halted||track.at(-1).corporateAction) continue;
-    const closes=track.map(q=>q.signalClose), last=closes.at(-1);
+    const closes=researchSignalCloses(sessions,i,symbol);
+    if(!closes)continue;
+    const last=closes.at(-1);
     const momentum=last/closes[0]-1;
     const up=last>mean(closes.slice(-20));
     const moves=closes.slice(-21).slice(1).map((c,j)=>c/closes.at(-21+j)-1);
