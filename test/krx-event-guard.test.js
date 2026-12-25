@@ -1,4 +1,4 @@
-import {basketPacket} from './fixtures/krx-basket-packet.js';
+import {basketPacket,recentBasketBars} from './fixtures/krx-basket-packet.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
@@ -67,8 +67,7 @@ test('coverage and the paper basket rank by market cap, with turnover as the fal
   assert.deepEqual(selectCoverage(names,{}).map(r=>r.symbol),['222222','333333','111111','444444']);
 
   const rows=names.map((n,i)=>({symbol:n.symbol,quoteAt:'2026-12-03T00:30:00Z',sector:'업종'+i}));
-  const daily=names.map(n=>({symbol:n.symbol,bars:Array.from({length:20},(_,i)=>({
-    date:'202611'+String(i+1).padStart(2,'0'),c:n.basePrice,v:n.previousVolume}))}));
+  const daily=names.map(n=>({symbol:n.symbol,bars:recentBasketBars('2026-12-03',()=>({c:n.basePrice,v:n.previousVolume}))}));
   const marketCapEok=Object.fromEntries(names.map(n=>[n.symbol,n.marketCapEok]));
   const basket=paperBasket({...basketPacket(rows,daily),marketCapEok});
   assert.equal(basket.ranking,'market-cap-then-turnover');

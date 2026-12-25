@@ -124,7 +124,7 @@ async function scan() {
     if (!coverage.length) return {mode:'data',counts,review:[],nextModelSlotAt};
     const series=[];
     for (let i=0;i<coverage.length;i+=2) {
-      series.push(...await Promise.all(coverage.slice(i,i+2).map(async row=>verifyStockHistory(await loadStock(row,timing),timing.previousTradingDay))));
+      series.push(...await Promise.all(coverage.slice(i,i+2).map(async row=>verifyStockHistory(await loadStock(row,timing),timing.previousTradingDay,calendar))));
     }
     const weights=Object.fromEntries(coverage.map(({symbol})=>[symbol,positions===null?null:positions[symbol]??0]));
     const packet=buildDesktopCheck({now,timing,series,feed:{items:series.flatMap(r=>r.news)},positions:weights,seen,korean:true});
@@ -165,7 +165,7 @@ async function scan() {
     // 연말 배당락 뒤 소형주 반등 창(docs/krx-season-edge.md). 창 밖이면 남기지 않는다. 검토 맥락일 뿐 승인이 아니다.
     const season=krxSeasonPacket(timing.day,{closed:calendar,ranks:krxCapRanks(listings),symbols:coverage.map(({symbol})=>symbol)});
     if (season) packet.season=season;
-    packet.paperBasket=paperBasket(packet);
+    packet.paperBasket=paperBasket(packet,{calendar});
     if (packet.paperBasket.holdings.length) packet.paperReplaySnapshot={
       observedAt:new Date().toISOString(),universeAsOf:universeCapturedAt,
       holdings:packet.paperBasket.holdings.map(({symbol,sector,paperBps})=>({symbol,sector,paperBps}))

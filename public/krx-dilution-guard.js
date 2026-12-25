@@ -6,6 +6,8 @@
 // 시총 상위 200개 밖에서는 −263bp(2013~2019, t −6.0), −348bp(2020~2026, t −6.9) 뒤졌다.
 // 시총 상위 200개도 네 칸 모두 음수였다. 숫자는 docs/krx-claude-edge.md에 있다.
 // 이 규칙은 매매 신호가 아니며 확대만 막는다. 유지와 축소는 그대로 된다.
+import {isKrxSession,adjacentKrxSessions,krxKnown} from './krx-sessions.js';
+
 export const KRX_DILUTION_GUARD=Object.freeze({
   lookbackSessions:120,
   lookbackDays:180,
@@ -47,7 +49,7 @@ export function krxDilutionStatus({history=[],filings=[],day}={},guard=KRX_DILUT
   if (filing) return {status:'dilution',source:'filing',date:filing.publishedDate,title:filing.title.slice(0,80)};
   const byDay=new Map();
   for(const r of Array.isArray(history)?history:[]) {
-    if(!validDay(r?.day)||r.day>day||!sharesOk(r.shares))continue;
+    if(!validDay(r?.day)||!isKrxSession(r.day)||r.day>day||!sharesOk(r.shares))continue;
     const prior=byDay.get(r.day);
     if(prior===null)continue;
     const market=marketKey(r.market);
@@ -59,12 +61,28 @@ export function krxDilutionStatus({history=[],filings=[],day}={},guard=KRX_DILUT
   const today=rows.at(-1);
   if (!today||today.day!==day) return {status:'unknown',reason:'오늘 상장주식수 없음'};
   if(rows.some(r=>r.shares===null))return {status:'unknown',reason:'같은 날짜의 상장주식수 기록이 서로 다름'};
+  const known=d=>d>=krxKnown.from&&d<=krxKnown.to;
+  // Bound observed increases by recent actual sessions when the calendar is known.
+  // Outside the verified calendar, use the conservative calendar-day filing window.
+  let oldest=null;
+  if(known(day)&&isKrxSession(day)){
+    let date=new Date(day+'T00:00:00Z'),n=0;
+    while(n<guard.lookbackSessions&&date.toISOString().slice(0,10)>krxKnown.from){
+      date=new Date(+date-864e5);
+      if(isKrxSession(date.toISOString().slice(0,10)))n++;
+    }
+    if(n===guard.lookbackSessions)oldest=date.toISOString().slice(0,10);
+  }
   let latest=null,covered=0;
   for (let i=1;i<rows.length;i++) {
     // Market masters can report different share-count units. A transfer or
     // legacy/new metadata boundary is not a comparable same-source observation.
-    if(rows[i].market!==rows[i-1].market)continue;
-    covered++;
+    const prev=rows[i-1],cur=rows[i];
+    if(cur.market!==prev.market){covered=0;continue;}
+    // Count the uninterrupted suffix ending at today's observation, not stored pairs.
+    if(known(prev.day)&&known(cur.day)&&adjacentKrxSessions(prev.day,cur.day))covered++;
+    else covered=0;
+    if(oldest?cur.day<=oldest:daysBetween(cur.day,day)>guard.lookbackDays)continue;
     // 판정은 정확한 정수 교차 곱으로 하고, 반올림은 표시용으로만 합니다.
     const before=BigInt(rows[i-1].shares),scaled=(BigInt(rows[i].shares)-before)*10000n;
     if(scaled>=before*BigInt(guard.minRiseBps)) {
@@ -85,7 +103,7 @@ export function krxDilutionLabel(state) {
       return state.date+' 상장주식수 +'+(state.riseBps/100).toFixed(1)+'% ('+state.previousDay+' 기록 대비)';
     return state.date+' 상장주식수 증가 확인';
   }
-  if (state?.status==='clear') return '최근 '+state.sessions+'거래일 신주 상장 없음';
-  if (state?.status==='partial') return '상장주식수 기록 '+state.sessions+'거래일분만 확인';
+  if (state?.status==='clear') return '최근 '+state.sessions+'거래일 상장주식수 1% 이상 증가 미확인';
+  if (state?.status==='partial') return '최근 연속 상장주식수 기록 '+state.sessions+'거래일분만 확인';
   return '상장주식수 미확인';
 }
