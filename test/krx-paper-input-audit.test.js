@@ -121,3 +121,23 @@ test('archive CLI reads fixed named packets, never credits a misplaced file, and
   assert.equal(bad.status,2);assert.equal(report.archiveState,'unreadable-archive');assert.equal(report.counts.covered,14);
   assert.deepEqual(report.archiveErrors.map(x=>x.kind),['packet','disclosure']);assert.ok(!bad.stdout.includes('private-malformed'));
 });
+
+test('every archived intraday candle is completed and ordered at the audited slot, even extra rows',()=>{
+ const bad=run(f=>f.packets[0].facts[0].bars.push({...flat,t:'2024-12-02T01:00:00.000Z',h:200,c:190}));
+ assert.equal(bad.counts.covered,14);assert.deepEqual(bad.sessions[0].slots[0].rows[0].issues,['intraday-gap']);
+ for(const extra of ['2024-12-02T00:30:00.000Z','2024-12-02T00:00:00.000Z','2024-11-30T00:30:00.000Z','2024-11-29T00:01:00.000Z']){
+  const r=run(f=>f.packets[0].facts[0].bars.push({...flat,t:extra}));
+  assert.equal(r.counts.degraded,1,extra);
+ }
+ const valid=run(f=>f.packets[0].facts[0].bars.unshift({...flat,t:'2024-11-29T01:00:00.000Z'}));
+ assert.equal(valid.status,'inputs-covered');assert.equal(valid.counts.covered,15);
+});
+
+test('malformed extra daily candles do not make an archived packet complete',()=>{
+ for(const date of ['20240931','20241027','20241025']){
+   const r=run(f=>f.packets[0].daily[0].bars.unshift({...flat,date,...(date==='20241025'?{v:0}:{})}));
+   assert.equal(r.counts.degraded,1,date);assert.ok(r.sessions[0].slots[0].rows[0].issues.includes('daily-gap'));
+ }
+ const valid=run(f=>f.packets[0].daily[0].bars.unshift({...flat,date:'20241025'}));
+ assert.equal(valid.status,'inputs-covered');
+});
