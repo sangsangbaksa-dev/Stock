@@ -2,23 +2,50 @@
 // kr:audit의 rounds만 읽는다. 채점(scored)된 판단만 세고, 대기·미채점은 성적에 넣지 않는다.
 // 안전 모드는 표시와 권고다. 원장이나 검토권, kr:validate 판정을 바꾸지 않는다.
 
+import {krxPaperTime,krxPaperDay} from './krx-paper-execution.js';
+import {krxSymbol} from './krx-result.js';
+
 export const STRIKE_LIMIT=3;
 const finite=Number.isFinite;
-const day=value=>typeof value==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(value);
+const day=value=>typeof value==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(value)&&Number.isFinite(Date.parse(value+'T00:00:00Z'))&&new Date(value+'T00:00:00Z').toISOString().slice(0,10)===value;
 const round1=value=>Math.round(value*10)/10;
 
-export function scoredDecisions(rounds,{basis='nextSessionOpen'}={}) {
+// One imported audit sample is one checked instant plus one KRX symbol.
+// Deduplicate equal records and quarantine conflicting evidence, rather than
+// choosing whichever copy happens to arrive last.
+export function normaliseAuditDecisions(rounds,{basis='nextSessionOpen',evidenceAsOf=null,now=Date.now()}={}) {
   if(!Array.isArray(rounds)) throw Error('kr:audit 결과의 rounds 배열이 필요합니다.');
-  const out=[];
-  for(const round of rounds) for(const row of Array.isArray(round?.rows)?round.rows:[]) {
-    const s=row?.[basis];
-    if(s?.state!=='scored'||!finite(s.netBps)||!day(s.entryDay)||!day(s.exitDay)||s.exitDay<s.entryDay) continue;
-    out.push({symbol:String(row.symbol??''),decision:row.decision==='change'?'change':row.decision==='skip'?'skip':'hold',
-      checkedAt:round.checkedAt??null,entryDay:s.entryDay,exitDay:s.exitDay,netBps:s.netBps});
+  const asOf=evidenceAsOf==null?null:krxPaperTime(evidenceAsOf);
+  let invalid=asOf!==null&&(!finite(asOf)||asOf>now)?1:0,duplicates=0;
+  const selected=new Map(),conflicts=new Set();
+  for(const round of rounds){
+    if(!Array.isArray(round?.rows)){invalid++;continue;}
+    const at=krxPaperTime(round.checkedAt);
+    for(const row of round.rows){
+      const s=row?.[basis];
+      if(!s)continue; // old exports may not contain this evaluation basis
+      if(!finite(at)||at>now||!krxSymbol(row.symbol)||!['change','hold','skip'].includes(row.decision)||
+        !['scored','pending','unscored'].includes(s.state)||s.code==='conflicting-decision-records'||s.reason==='conflicting-decision-records'){invalid++;continue;}
+      const checkedAt=new Date(at).toISOString(),key=checkedAt+':'+row.symbol;
+      let record=null;
+      if(s.state==='scored'){
+        if(!finite(s.netBps)||!day(s.entryDay)||!day(s.exitDay)||s.exitDay<s.entryDay||s.entryDay<krxPaperDay(at)||
+          (asOf!==null&&(!finite(asOf)||s.exitDay>krxPaperDay(asOf)))){invalid++;continue;}
+        record={symbol:row.symbol,decision:row.decision,checkedAt,entryDay:s.entryDay,exitDay:s.exitDay,netBps:s.netBps};
+      }
+      const signature=JSON.stringify([row.decision,s.state,record]);
+      const prior=selected.get(key);
+      if(prior){
+        if(prior.signature!==signature){conflicts.add(key);}
+        else duplicates++;
+      } else selected.set(key,{signature,record});
+    }
   }
-  // 결과가 확정된 순서(평가 종료일)대로 줄 세운다. 같은 날은 진입일, 종목 순.
-  return out.sort((a,b)=>a.exitDay<b.exitDay?-1:a.exitDay>b.exitDay?1:a.entryDay<b.entryDay?-1:a.entryDay>b.entryDay?1:a.symbol.localeCompare(b.symbol));
+  const list=[...selected.entries()].filter(([key,v])=>!conflicts.has(key)&&v.record).map(([,v])=>v.record);
+  list.sort((a,b)=>a.exitDay.localeCompare(b.exitDay)||a.entryDay.localeCompare(b.entryDay)||a.symbol.localeCompare(b.symbol)||a.checkedAt.localeCompare(b.checkedAt));
+  return {list,invalid,conflicts:conflicts.size,duplicates};
 }
+export function scoredDecisions(rounds,options){return normaliseAuditDecisions(rounds,options).list;}
 
 // 마지막 채점들이 비용 차감 후 연달아 음수인 개수. 0bp는 손실로 세지 않지만 연속을 끊는다.
 function trailingLosses(list) {
@@ -27,11 +54,12 @@ function trailingLosses(list) {
   return n;
 }
 
-export function threeStrike(rounds,{basis='nextSessionOpen',limit=STRIKE_LIMIT}={}) {
-  const list=scoredDecisions(rounds,{basis});
-  const streak=trailingLosses(list);
-  const state=!list.length?'no-data':streak>=limit?'safety':streak===limit-1?'watch':'normal';
+export function threeStrike(rounds,{basis='nextSessionOpen',limit=STRIKE_LIMIT,...options}={}) {
+  const {list,invalid,conflicts}=normaliseAuditDecisions(rounds,{basis,...options});
+  const streak=invalid||conflicts?null:trailingLosses(list);
+  const state=invalid||conflicts?'unreadable':!list.length?'no-data':streak>=limit?'safety':streak===limit-1?'watch':'normal';
   const advice={
+    unreadable:'중복 판단의 결과가 충돌하거나 검증할 수 없는 감사 기록이 있습니다. 기록을 다시 확인하기 전 확대 검토를 보류합니다.',
     'no-data':'채점이 끝난 판단이 아직 없습니다. 평가 기간이 지나고 kr:audit에 시세 근거를 넣으면 계산됩니다.',
     safety:`비용 차감 후 ${streak}건 연속 손실입니다. 다음 변경안은 유지를 먼저 검토하고, 새 근거가 없으면 바꾸지 않습니다. 다음 채점 결과가 0bp 이상이면 풀립니다.`,
     watch:`비용 차감 후 ${streak}건 연속 손실입니다. 한 건 더 손실이면 안전 모드로 들어갑니다.`,
@@ -43,9 +71,9 @@ export function threeStrike(rounds,{basis='nextSessionOpen',limit=STRIKE_LIMIT}=
 }
 
 // 종목별로 지난 판단을 줄여 둔 기억. 손익 합이 나쁜 종목부터.
-export function decisionMemory(rounds,{basis='nextSessionOpen',limit=STRIKE_LIMIT}={}) {
+export function decisionMemory(rounds,{basis='nextSessionOpen',limit=STRIKE_LIMIT,...options}={}) {
   const bySymbol=new Map();
-  for(const d of scoredDecisions(rounds,{basis})) {
+  for(const d of scoredDecisions(rounds,{basis,...options})) {
     if(!bySymbol.has(d.symbol)) bySymbol.set(d.symbol,[]);
     bySymbol.get(d.symbol).push(d);
   }

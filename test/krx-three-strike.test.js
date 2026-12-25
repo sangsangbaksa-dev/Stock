@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {decisionMemory,scoredDecisions,threeStrike} from '../public/krx-three-strike.js';
+import {decisionMemory,normaliseAuditDecisions,scoredDecisions,threeStrike} from '../public/krx-three-strike.js';
 
 const scored=(symbol,decision,exitDay,netBps,entryDay='2026-11-02')=>({symbol,decision,
   nextSessionOpen:{state:'scored',entryDay,exitDay,netBps}});
@@ -33,14 +33,34 @@ test('three trailing net losses enter safety mode and a non-negative result clea
 });
 
 test('decision memory ranks the worst symbols first and writes a short lesson',()=>{
-  const memory=decisionMemory(rounds([
+  const memory=decisionMemory([
     scored('005930','change','2026-11-03',-10),scored('005930','change','2026-11-08',-12),scored('005930','change','2026-11-12',5),
     scored('000660','change','2026-11-04',30),scored('000660','change','2026-11-09',22),
     scored('035420','hold','2026-11-05',-4),
-  ]));
+  ].map((row,i)=>({checkedAt:'2026-11-01T09:3'+i+':00+09:00',rows:[row]})));
   assert.deepEqual(memory.map(m=>m.symbol),['005930','035420','000660']);
   assert.equal(memory[0].sumBps,-17);
   assert.match(memory[0].lesson,/엄격/);
   assert.match(memory[1].lesson,/유지 이유/);
   assert.match(memory[2].lesson,/우연/);
+});
+
+test('duplicate audit samples never multiply a loss or choose conflicting evidence',()=>{
+ const row=scored('900001','change','2026-12-04',-10,'2026-12-02'),a={checkedAt:'2026-12-01T00:30:00Z',rows:[row]},b={...a,checkedAt:'2026-12-01T09:30:00+09:00'};
+ const options={evidenceAsOf:'2026-12-04T07:00:00Z'};
+ const duplicates=[a,structuredClone(a),b];
+ assert.equal(threeStrike(duplicates,options).state,'normal');assert.equal(threeStrike(duplicates,options).scored,1);
+ assert.equal(decisionMemory(duplicates,options)[0].sumBps,-10);
+ assert.equal(normaliseAuditDecisions(duplicates,options).duplicates,2);
+ const conflict={...b,rows:[{...row,nextSessionOpen:{...row.nextSessionOpen,netBps:10}}]};
+ assert.equal(threeStrike([a,conflict],options).state,'unreadable');assert.equal(threeStrike([conflict,a],options).state,'unreadable');
+ const distinct={...a,checkedAt:'2026-12-01T01:00:00Z'};
+ assert.equal(threeStrike([a,distinct],options).scored,2);
+ assert.equal(threeStrike([a],{evidenceAsOf:'2026-12-03T07:00:00Z'}).state,'unreadable');
+ for(const malformed of [
+  {...a,checkedAt:'2026-11-31T00:30:00Z'},
+  {...a,rows:[{...row,symbol:'not-a-symbol'}]},
+  {...a,rows:[{...row,nextSessionOpen:{...row.nextSessionOpen,exitDay:'2026-12-32'}}]},
+  {...a,rows:[{...row,nextSessionOpen:{state:'unscored',code:'conflicting-decision-records'}}]}
+ ])assert.equal(threeStrike([malformed],options).state,'unreadable');
 });

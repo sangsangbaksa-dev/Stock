@@ -196,6 +196,12 @@ test('three cost-adjusted losses in a row stop increase debates but keep reducti
   const normal=prepareKrxAgentReview(packet,command,now,{audit:recovered});
   assert.equal(normal.threeStrike.state,'normal');
   assert.ok(normal.candidates.every(c=>c.scope==='paper-increase-review'));
+  const duplicate={rounds:Array.from({length:3},()=>scored('2026-12-02',-5))};
+  assert.equal(prepareKrxAgentReview(packet,command,now,{audit:duplicate}).threeStrike.scored,1);
+  const conflict={rounds:[scored('2026-12-02',-5),scored('2026-12-02',5)]};
+  const blockedAudit=prepareKrxAgentReview(packet,command,now,{audit:conflict});
+  assert.equal(blockedAudit.threeStrike.state,'unreadable');
+  assert.ok(blockedAudit.candidates.every(c=>c.scope==='reduce-only'));
   // A supplied but unreadable record is not a clean record.
   assert.ok(prepareKrxAgentReview(packet,command,now,{audit:{}}).candidates.every(c=>c.scope==='reduce-only'));
   // Not supplying the audit keeps the earlier plan and says so.

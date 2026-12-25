@@ -153,3 +153,15 @@ test('CLI audit keeps missing manifests unscored and accepts a verified local fi
   delete input.calendar.sessions[next];
   assert.throws(()=>prepareKrxAuditEvidence(input),/빠짐없이/);
 });
+
+test('audit writer treats equal UTC instants as one decision and quarantines conflicting claim records',()=>{
+ const row={symbol:'900001',route:'debate',currentBps:0,targetBps:800,tradeCase:{horizonSessions:1,basis:'synthetic',grossEdgeBps:40,roundTripCostBps:30}};
+ const a={recordedAt:'2026-12-01T00:31:00.000Z',result:{market:'KRX',state:'complete',checkedAt:'2026-12-01T00:30:00.000Z',rows:[row]}};
+ const b={recordedAt:'2026-12-01T09:31:00+09:00',result:{...a.result,checkedAt:'2026-12-01T09:30:00+09:00'}};
+ const dedup=auditDecisionRecords([a,b],null);assert.equal(dedup.counts.decisions.change,1);assert.equal(dedup.rounds.length,1);
+ assert.equal(dedup.rounds[0].checkedAt,'2026-12-01T00:30:00.000Z');
+ const conflicting={...b,result:{...b.result,rows:[{...row,targetBps:900}]}};
+ const result=auditDecisionRecords([a,conflicting],null);
+ assert.equal(result.rounds[0].rows[0].nextSessionOpen.code,'conflicting-decision-records');
+ assert.deepEqual(result,auditDecisionRecords([conflicting,a],null));
+});

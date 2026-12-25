@@ -5,7 +5,7 @@ import {STATIONS,stationById,STATUS_TEXT,stateAt} from './agents-state.js';
 import {readOfficeReplay} from './office-state.js';
 import {demoAudit,demoResult,preflight,specVerdict} from './agent-workbench-core.js';
 import {decisionEdge} from './krx-quant-stats.js';
-import {decisionMemory,threeStrike} from './krx-three-strike.js';
+import {decisionMemory,scoredDecisions,threeStrike} from './krx-three-strike.js';
 import {koDay} from './krx-event-guard.js';
 import {el} from './site-shell.js';
 
@@ -56,7 +56,7 @@ export function replaySummary(raw){
 export function isAudit(raw){return !!raw&&typeof raw==='object'&&Array.isArray(raw.rounds)&&!Array.isArray(raw.rows);}
 export function auditStrike(raw){
   if(!isAudit(raw))return null;
-  const s=threeStrike(raw.rounds);
+  const s=threeStrike(raw.rounds,{evidenceAsOf:raw.evidenceAsOf});
   return {state:s.state,streak:s.streak,scored:s.scored,limit:s.limit};
 }
 
@@ -133,7 +133,17 @@ export function renderMemory(doc,{storage,example=false,offerExample=true,names=
   const chip=$('mem-chip');chip.dataset.source=isAudit(saved)?'file':audit?'demo':'none';
   chip.textContent=isAudit(saved)?'감사 파일':audit?'예시 기록':'감사 파일 없음';
   if(!audit){out.append(el('p','up-empty-note','감사 파일을 만들어 위 ‘파일 불러오기’로 넣으면 지난 판단을 비용 뺀 성적으로 보여 줘요.'),commandRow(auditCommand));return;}
-  const strike=threeStrike(audit.rounds),memory=decisionMemory(audit.rounds),edge=decisionEdge(audit.rounds);
+  const options={evidenceAsOf:audit.evidenceAsOf};
+  const strike=threeStrike(audit.rounds,options);
+  if(strike.state==='unreadable'){
+    const warning=el('div','up-mem-strike');warning.dataset.state='stop';
+    warning.append(el('b',null,'감사 근거 확인 필요'),el('p',null,strike.advice));out.append(warning,commandRow(auditCommand));return;
+  }
+  const memory=decisionMemory(audit.rounds,options);
+  // Use the identical, identity-deduplicated evidence for the statistics;
+  // overlapping distinct windows may still be excluded for inference.
+  const clean=scoredDecisions(audit.rounds,options).map(d=>({checkedAt:d.checkedAt,rows:[{symbol:d.symbol,decision:d.decision,nextSessionOpen:{state:'scored',entryDay:d.entryDay,exitDay:d.exitDay,netBps:d.netBps}}]}));
+  const edge=decisionEdge(clean);
   const card=el('div','up-mem-strike');card.dataset.state={safety:'stop',watch:'pause',normal:'ok','no-data':'unknown'}[strike.state];
   const pips=el('span','up-pips');
   for(let i=0;i<strike.limit;i++){const p=el('i');if(i<Math.min(strike.streak,strike.limit))p.className='on';pips.append(p);}

@@ -391,6 +391,15 @@ test('engine page shows route, gates, board and cost-adjusted record on desktop 
     assert.equal(await page.locator('#spec-download').isDisabled(),false);
     await page.setInputFiles('#site-file',{name:'audit.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(demoAudit()))});
     await page.waitForFunction(()=>document.getElementById('mem-chip').dataset.source==='file');
+    const conflicting=demoAudit(),round=structuredClone(conflicting.rounds[0]);
+    round.rows[0].nextSessionOpen.netBps=-round.rows[0].nextSessionOpen.netBps;
+    conflicting.rounds.push(round);
+    await page.setInputFiles('#site-file',{name:'audit-conflict.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(conflicting))});
+    await page.waitForFunction(()=>document.querySelector('#mem-out .up-mem-strike')?.textContent.includes('감사 근거 확인 필요'));
+    assert.equal(await page.locator('#mem-out .up-mem-strike').getAttribute('data-state'),'stop');
+    assert.equal(await page.locator('#mem-out .up-mem-table').count(),0);
+    await page.setInputFiles('#site-file',{name:'audit.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(demoAudit()))});
+    await page.waitForFunction(()=>document.querySelector('#mem-out .up-mem-strike')?.textContent.includes('안전 모드'));
 
     // 실제 계획 파일을 올리면 예시 계획 대신 그 파일로 바뀐다
     await page.setInputFiles('#site-file',{name:'plan.json',mimeType:'application/json',

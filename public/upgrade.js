@@ -369,7 +369,7 @@ export function startEngine(doc=document,win=window){
         warns.push(`결과 파일(${kst(view.checkedAt)})과 계획(${kst(plan.checkedAt)})은 서로 다른 회차예요. 아래 표에서 경로는 결과, 결론은 계획 기준이에요.`);
       // 계획에 담긴 연속 손실과 따로 불러온 감사 파일이 다르면 어느 쪽도 조용히 고르지 않는다.
       const other=plan.strike&&plan.strike.state!=='not-provided'?auditStrike(audit):null;
-      if(other&&other.state!==plan.strike.state)warns.push(`감사 파일은 ${other.streak}건 연속 손실인데 계획은 ${plan.strike.streak??'—'}건으로 만들어졌어요. 이 감사 파일로 계획을 새로 만들어 확인하세요.`);
+      if(other&&other.state!==plan.strike.state)warns.push(other.state==='unreadable'?'감사 파일의 판단 근거가 서로 충돌하거나 확인할 수 없습니다. 파일과 계획을 다시 검증하세요.':`감사 파일은 ${other.streak}건 연속 손실인데 계획은 ${plan.strike.streak??'—'}건으로 만들어졌어요. 이 감사 파일로 계획을 새로 만들어 확인하세요.`);
     }else{
       set('up-route','검토 계획 없음');
       set('up-reason','이번 회차 경로와 후보는 검토 계획 파일에 들어 있어요. 터미널에서 만들어 불러오세요. 파일 이름은 내 것으로 바꿔요.');
