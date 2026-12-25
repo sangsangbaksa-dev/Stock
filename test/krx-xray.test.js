@@ -100,3 +100,21 @@ test('circuit breaker ignores weekend marks for the day count',()=>{
   assert.equal(view.streak,1);
   assert.equal(view.state,'normal');
 });
+
+test('missing intervening exchange sessions never fabricate a daily loss or a losing streak',()=>{
+  const gap=krxCircuit([day('01',100),day('03',96)]);
+  assert.equal(gap.lastDayPct,null);
+  assert.equal(gap.state,'unknown');
+  assert.equal(gap.release,null);
+  assert.match(gap.detail,/기록.*미확인/);
+  const partial=krxCircuit([day('01',100),day('03',99),day('04',98),day('07',97)]);
+  assert.equal(partial.streak,2);
+  assert.equal(partial.state,'unknown');
+  const proven=krxCircuit([day('01',100),day('03',99),day('04',98),day('07',97),day('08',96)]);
+  assert.equal(proven.streak,3);
+  assert.equal(proven.state,'cooldown');
+  const holiday=krxCircuit([day('24',100),day('25',70),day('28',99)]);
+  assert.equal(holiday.streak,1);
+  assert.ok(Math.abs(holiday.lastDayPct+1)<1e-9);
+  assert.equal(holiday.state,'normal');
+});

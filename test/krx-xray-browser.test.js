@@ -36,6 +36,7 @@ test('portfolio X-ray and the drawdown circuit read the imported paper ledger on
         });
         await page.clock.setFixedTime(new Date(Date.parse(now)+60000));
         await page.goto('https://stock.test/?view=portfolio');
+        await page.waitForFunction(()=>!!document.getElementById('mode')?.dataset.mode);
         assert.equal(await page.locator('#xray').isHidden(),true,'no ledger, no X-ray');
         assert.equal(await page.locator('#xray-empty').isVisible(),true);
         await page.locator('#desktop-file').setInputFiles({name:'synthetic.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(input))});
@@ -50,11 +51,24 @@ test('portfolio X-ray and the drawdown circuit read the imported paper ledger on
         const overflow=await page.evaluate(()=>document.documentElement.scrollWidth-document.documentElement.clientWidth);
         assert.ok(overflow<=1,'X-ray must not widen the page at '+width+'px');
         await page.goto('https://stock.test/?view=overview');
+        await page.waitForFunction(()=>!!document.getElementById('mode')?.dataset.mode);
         await page.locator('#desktop-file').setInputFiles({name:'synthetic.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(input))});
         await page.locator('#circuit').waitFor({state:'visible'});
         assert.equal(await page.locator('#circuit').getAttribute('data-state'),'cooldown');
         assert.equal(await page.locator('#circuit-state').textContent(),'쉬어 가기');
+        const gap={...input,comparison:{...input.comparison,frames:input.comparison.frames.filter(f=>!f.at.startsWith('2026-12-07'))}};
+        await page.locator('#desktop-file').setInputFiles({name:'synthetic-gap.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(gap))});
+        await page.waitForFunction(()=>document.querySelector('#circuit').dataset.state==='unknown');
+        assert.equal(await page.locator('#circuit-state').textContent(),'기록 부족');
+        assert.match(await page.locator('#circuit-detail').textContent(),/기록 부족.*미확인/);
+        assert.match(await page.locator('#daygrid-note').textContent(),/직전 거래일 기록 없음/);
+        await page.goto('https://stock.test/?view=portfolio');
+        await page.waitForFunction(()=>!!document.getElementById('mode')?.dataset.mode);
+        await page.locator('#desktop-file').setInputFiles({name:'synthetic-gap.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(gap))});
+        await page.locator('#xray').waitFor({state:'visible'});
+        assert.match(await page.locator('#xray-flags [data-state=unknown]').innerText(),/낙폭 차단기.*확인 불가/s);
+        assert.match(await page.locator('#xray-actions').innerText(),/거래일 평가 기록 확인/);
         assert.deepEqual(errors,[]);
-      }finally{await page.close();}
+      }catch(error){console.error('import state',width,await page.locator('#import-feedback').textContent().catch(()=>''),errors);throw error;}finally{await page.close();}
     }
   });

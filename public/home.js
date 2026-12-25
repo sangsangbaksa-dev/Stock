@@ -6,8 +6,8 @@ import {forecastBand} from './site-forecast.js';
 import {el,startShell} from './site-shell.js';
 import {krxCircuit} from './krx-circuit.js';
 import {loadMarket,marketReason,marketTime} from './market-live.js';
-import {nextQuoteAt} from './krx-sessions.js';
-import {KRX_PAPER_LIMITS,bestTestedMonthly,dayChange,drawdownNow,holdingRows,holdingSorts,kstDay,limitSummary,periodReturn,riskBoard} from './site-risk.js';
+import {nextQuoteAt,isKrxSession} from './krx-sessions.js';
+import {KRX_PAPER_LIMITS,bestTestedMonthly,dayChange,dayChangeMissing,drawdownNow,holdingRows,holdingSorts,kstDay,limitSummary,periodReturn,riskBoard} from './site-risk.js';
 
 // 원금이 작거나 클 때도 이웃한 눈금이 같은 글자로 보이지 않게 자릿수를 맞춘다(101.5만, 3.025억).
 const short=(n,min,max)=>n.toLocaleString('ko-KR',{minimumFractionDigits:min,maximumFractionDigits:max});
@@ -17,7 +17,7 @@ export const manwon=n=>!Number.isFinite(n)?'—':Math.abs(n)>=1e8?short(n/1e8,2,
 export function lastSessions(points,days){
   if(!days)return points;
   const day=p=>kstDay(p.t);
-  const keep=new Set([...new Set(points.map(day))].slice(-days));
+  const keep=new Set([...new Set(points.map(day).filter(isKrxSession))].slice(-days));
   return points.filter(p=>keep.has(day(p)));
 }
 
@@ -32,7 +32,7 @@ export function periodText(p){
   if(!p)return null;
   return {head:p.whole?`${p.short?'기록이 아직 ':'전체 '}${p.sessions}거래일`:`최근 ${p.sessions}거래일`,
     value:`${signedWon(p.pnl)} (${pct(p.pct)})`,
-    note:(p.baselinePct===null?'단순 보유 비교 기록 없음':'단순 보유 '+pct(p.baselinePct))+' · '+(p.whole?'원금':dayLabel(p.fromDay)+' 마지막 평가')+' 대비'};
+    note:(p.baselinePct===null?'단순 보유 비교 기록 없음':'단순 보유 '+pct(p.baselinePct))+' · '+(p.whole?'원금':dayLabel(p.fromDay)+' 마지막 평가')+' 대비'+(p.gapped?' · 중간 거래일 평가 누락':'')};
 }
 
 // 화면 취향(기간·정렬·종목 띠)만 이 브라우저에 남긴다. 운용 기록은 여기에 넣지 않는다.
@@ -163,7 +163,7 @@ export function startHome(doc=document,win=window){
     const day=dayChange(view);
     set('h-day-label',!day?'하루 변화':day.day===kstDay(Date.now())?'오늘 하루':dayLabel(day.day)+' 하루');
     set('h-day',day?signedWon(day.pnl)+' ('+pct(day.pct)+')':'—',tone(day?.pnl));
-    set('h-day-note',!day?'평가 기록 없음':(day.prevDay?dayLabel(day.prevDay)+' 마지막 평가':'원금')+' 대비 · '+kst(day.at,{date:false})+'까지');
+    set('h-day-note',!day?(dayChangeMissing(view)?'직전 거래일 평가 기록 없음':'평가 기록 없음'):(day.prevDay?dayLabel(day.prevDay)+' 마지막 평가':'원금')+' 대비 · '+kst(day.at,{date:false})+'까지');
     set('k-equity',won(view.equity));
     set('k-equity-sub',view.valued&&Number.isFinite(view.cash)?'주식 '+won(view.equity-view.cash)+' + 현금 '+won(view.cash):'평가 시점이 맞지 않아 비워 뒀어요');
     set('k-cash',won(view.cash));set('k-cash-sub','비중 '+cashWeight(view));
@@ -247,8 +247,8 @@ export function startHome(doc=document,win=window){
     for(const l of r.limits)cell(l.label,l.text,l.note,l.state);
     const p=r.pace,w=r.worstDay;
     cell('한 달로 바꾼 수익',p.monthly===null?'—':pct(p.monthly),p.note,p.monthly===null?'unknown':'info',p.monthly===null?undefined:tone(p.monthly));
-    cell('가장 나빴던 하루',w?pct(w.r):'—',w?dayLabel(w.day)+' · 내린 날 '+r.downDays+'일':'평가 기록 부족','info',w?tone(w.r):undefined);
-    cell('하루 흔들림',r.dailyVol===null?'—':'±'+plain(r.dailyVol*100,2)+'%',r.dailyVol===null?'거래일 5일 이상부터 계산해요':'보통 하루에 이만큼 오르내려요(표준편차)','info');
+    cell('가장 나빴던 하루',w?pct(w.r):'—',w?dayLabel(w.day)+' · 내린 날 '+r.downDays+'일'+(r.missingDays?' · 누락 비교 제외':''):'평가 기록 부족','info',w?tone(w.r):undefined);
+    cell('하루 흔들림',r.dailyVol===null?'—':'±'+plain(r.dailyVol*100,2)+'%',r.dailyVol===null?'확인된 일별 수익 5개부터 계산해요':'보통 하루에 이만큼 오르내려요(표준편차)'+(r.missingDays?' · 누락 비교 제외':''),'info');
     cell('비용 부담',r.cost.bps===null?'—':plain(r.cost.bps/100,2)+'%','원금 대비'+(r.cost.bps===null?'':' · '+plain(r.cost.bps,0)+'bp')+(r.cost.shareOfGain!==null?' · 비용 전 수익의 '+plain(r.cost.shareOfGain*100,0)+'%'
       :Number.isFinite(r.cost.preCostPnl)?' · 비용 전에도 수익 없음':''),'info');
     // 하루 −3%나 3거래일 연속 하락이면 확대를 쉬는 규칙(krx-circuit.js)을 여기서도 알린다.

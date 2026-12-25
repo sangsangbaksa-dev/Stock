@@ -120,9 +120,9 @@ export function engineGates({history,plan,audit=null,names=new Map(),now=Date.no
     :`다음 거래일 평가액이 ${won(Math.ceil(c.release.above))}보다 높으면 풀려요.`;
   const circuit={key:'circuit',title:'낙폭 차단기',scope:'account',
     rule:'하루 −3% · 3거래일 연속 하락이면 쉬어 가기 · 고점 대비 낙폭은 표시만(검산상 멈추면 손해)',
-    ...(c?{state:c.state==='halt'?'stop':c.state==='cooldown'?'pause':'ok',headline:c.headline,
+    ...(c?{state:c.state==='halt'?'stop':c.state==='cooldown'?'pause':c.state==='unknown'?'unknown':'ok',headline:c.headline,
       figure:drawText(c.drawdownPct),figureNote:'고점 대비',detail:asOf+c.detail,release:back,
-      blocks:c.state==='normal'?[]:[{who:'계좌 전체',what:c.headline+(c.state==='cooldown'?` (${[c.lastDayPct<=-circuitRules.dayLossPct?'하루 '+drawText(c.lastDayPct):'',c.streak>=circuitRules.losingStreak?c.streak+'거래일 연속 하락':''].filter(Boolean).join(' · ')})`:''),release:back}]}
+      blocks:['normal','unknown'].includes(c.state)?[]:[{who:'계좌 전체',what:c.headline+(c.state==='cooldown'?` (${[c.lastDayPct<=-circuitRules.dayLossPct?'하루 '+drawText(c.lastDayPct):'',c.streak>=circuitRules.losingStreak?c.streak+'거래일 연속 하락':''].filter(Boolean).join(' · ')})`:''),release:back}]}
       :{state:'unknown',headline:history?'평가 기록 부족':'결과 파일 없음',figure:'—',figureNote:'고점 대비',release:null,blocks:[],
         detail:history?'공통 평가 시점이 두 번 이상 있어야 계산돼요.':'평가 기록이 든 결과 파일을 불러오면 계산해요.'})};
 

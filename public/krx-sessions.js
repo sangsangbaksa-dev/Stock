@@ -21,6 +21,13 @@ export function isKrxSession(day){
   if(!Number.isFinite(t)||new Date(t).toISOString().slice(0,10)!==day)return false;
   return ![0,6].includes(new Date(t).getUTCDay())&&!krxClosed.has(day);
 }
+// 두 기록 사이에 거래일 누락이 없는지 확인. 알려진 휴장일과 주말은 건너뜁니다.
+export function adjacentKrxSessions(previous,current){
+  if(!isKrxSession(previous)||!isKrxSession(current)||previous>=current)return false;
+  let at=Date.parse(current+'T00:00:00Z');
+  let day;do {at-=86400000;day=new Date(at).toISOString().slice(0,10);}while(!isKrxSession(day));
+  return day===previous;
+}
 // 화면이 시세를 스스로 다시 받을 시각(ms). at에 물어 session이라는 답을 받았을 때:
 // 장중이면 every 뒤, 장 시작 전이면 그날 개장 직후(그 뒤에도 '시작 전'이라면 every 뒤), 그 밖이면 null.
 const kstMs=9*3600000,afterOpenMs=5000;

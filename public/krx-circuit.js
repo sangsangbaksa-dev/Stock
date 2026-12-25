@@ -1,3 +1,5 @@
+import {isKrxSession,adjacentKrxSessions} from './krx-sessions.js';
+
 // 계좌 단위 '낙폭 차단기'.
 // X에서 공유되던 Claude 트레이딩 스킬 묶음의 Drawdown Circuit Breaker 발상을 모의 장부에 맞췄다.
 // 평가 기록만 보고 정상 / 쉬어 가기 / 확대 중지 셋 중 하나를 고른다.
@@ -32,15 +34,17 @@ export function krxCircuit(history,rules=circuitRules) {
   const closes=new Map();
   for (const point of kept) {
     const day=kstDay.format(new Date(point.t));
-    const weekday=new Date(day+'T00:00:00Z').getUTCDay();
-    if (weekday===0||weekday===6) continue;
+    if (!isKrxSession(day)) continue;
     closes.set(day,point.value);
   }
-  const days=[...closes.values()];
-  const changes=days.slice(1).map((v,i)=>(v/days[i]-1)*100);
+  const entries=[...closes.entries()],days=entries.map(([,value])=>value);
+  const changes=entries.slice(1).map(([day,value],i)=>adjacentKrxSessions(entries[i][0],day)?(value/days[i]-1)*100:null);
   const lastDayPct=changes.length?changes.at(-1):null;
   let streak=0;
-  for (let i=changes.length-1;i>=0&&changes[i]<0;i--) streak++;
+  for (let i=changes.length-1;i>=0&&changes[i]!==null&&changes[i]<0;i--) streak++;
+  // 누락된 거래일 이후 확인된 하락만 셉니다. 확정되지 않은 연속 하락은 정상으로도 단정하지 않아요.
+  const gap=changes[changes.length-1-streak]===null;
+  const incomplete=days.length<2||gap&&streak<rules.losingStreak;
 
   const reasons=[];
   let state='normal';
@@ -52,15 +56,17 @@ export function krxCircuit(history,rules=circuitRules) {
     if (lastDayPct!==null&&lastDayPct<=-rules.dayLossPct) reasons.push(`마지막 거래일 ${pct1(lastDayPct)}`);
     if (streak>=rules.losingStreak) reasons.push(`${streak}거래일 연속 하락`);
     if (reasons.length) state='cooldown';
+    else if(incomplete)state='unknown';
   }
-  const headline=state==='halt'?'확대 중지':state==='cooldown'?'쉬어 가기':'정상';
+  const headline=state==='halt'?'확대 중지':state==='cooldown'?'쉬어 가기':state==='unknown'?'기록 부족':'정상';
   const detail=state==='halt'?reasons[0]+'. 회복 전까지 새 편입·확대는 하지 않고 축소·유지만 검토해요.':
     state==='cooldown'?reasons.join(' · ')+'. 다음 거래일까지 확대는 미루고 기존 보유 점검이 먼저예요.':
+    state==='unknown'?`고점 대비 ${pct1(drawdownPct)} · 직전 거래일 평가 기록 부족으로 하루 등락 또는 연속 하락 미확인.`:
     `고점 대비 ${pct1(drawdownPct)} · 연속 하락 ${streak}일. 낙폭만으로는 멈추지 않고 평소 규칙대로 검토해요.`;
   // 쉬어 가기가 풀리는 다음 거래일 평가액. 위 두 기준을 그대로 뒤집어 구한다.
   // atLeast: 이 값 이상이면 연속 하락이 끊긴다. above: 이 값보다 높으면 하루 손실 선에 닿지 않는다.
   const base=days.at(-1);
-  const release=state!=='cooldown'||on(rules.cooldownDrawdownPct)?null:
+  const release=state!=='cooldown'||on(rules.cooldownDrawdownPct)||gap&&streak<rules.losingStreak?null:
     streak+1>=rules.losingStreak?{atLeast:base}:{above:base*(1-rules.dayLossPct/100)};
   return {state,headline,detail,drawdownPct,lastDayPct,streak,peakAt,at:last.t,release,
     toHalt:!on(rules.haltDrawdownPct)?null:drawdownPct>-rules.haltDrawdownPct?drawdownPct+rules.haltDrawdownPct:0};

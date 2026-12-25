@@ -111,7 +111,7 @@ export function portfolioXray(account,{capital=null,now=Date.now(),staleMs=36*36
     `${count}종목 · 상한 ${krxCaps.holdings}종목`));
   flags.push(flag('marks','평가 시세',unpriced?'over':stale?'near':'ok',
     unpriced?`${unpriced}종목 시세 없음`:stale?`${stale}종목 시세가 36시간보다 오래됨`:'모든 보유 시세 확인'));
-  if (circuit) flags.push(flag('circuit','낙폭 차단기',circuit.state==='halt'?'over':circuit.state==='cooldown'?'near':'ok',circuit.headline));
+  if (circuit) flags.push(flag('circuit','낙폭 차단기',circuit.state==='halt'?'over':circuit.state==='cooldown'?'near':circuit.state==='unknown'?'unknown':'ok',circuit.headline));
   flags.push(flag('cost','비용 누수',cost.ateAllGains?'over':cost.shareOfGrossPnl!==null&&cost.shareOfGrossPnl>=0.3?'near':'ok',
     cost.shareOfGrossPnl===null?(costTotal>0?`누적 비용 ${Math.round(costTotal).toLocaleString('ko-KR')}원`:'아직 낸 비용 없음'):
       `비용 전 이익의 ${(cost.shareOfGrossPnl*100).toFixed(0)}%를 비용이 가져감`));
@@ -121,6 +121,7 @@ export function portfolioXray(account,{capital=null,now=Date.now(),staleMs=36*36
   if (circuit?.state==='halt') actions.push({severity:'over',title:'신규 편입·확대는 쉬기',
     why:circuit.detail});
   else if (circuit?.state==='cooldown') actions.push({severity:'near',title:'확대는 다음 거래일 이후로',why:circuit.detail});
+  else if (circuit?.state==='unknown') actions.push({severity:'near',title:'거래일 평가 기록 확인',why:circuit.detail});
   if (top&&top.weightBps>=krxCaps.stockBps-krxCaps.nearBps) actions.push({severity:top.weightBps>krxCaps.stockBps?'over':'near',
     title:`${top.symbol} 비중 확인`,why:`한 종목이 ${(top.weightBps/100).toFixed(1)}%예요. 30% 한도 근처라 더 늘릴 자리가 거의 없어요.`});
   if (cashBps<krxCaps.cashBps+krxCaps.nearBps) actions.push({severity:cashBps<krxCaps.cashBps?'over':'near',

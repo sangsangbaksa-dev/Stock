@@ -401,3 +401,12 @@ test('engine page shows route, gates, board and cost-adjusted record on desktop 
     await page.close();
   }
 });
+
+test('missing exchange-day evidence is not an open account circuit gate',()=>{
+  const result=engineGates({history:[{t:'2026-12-21T06:30:00.000Z',v:100},{t:'2026-12-24T06:30:00.000Z',v:96}],plan:null});
+  const circuit=result.list[0];
+  assert.equal(circuit.state,'unknown');
+  assert.equal(circuit.headline,'기록 부족');
+  assert.equal(circuit.release,null);
+  assert.equal(result.verdict.state,'unknown');
+});

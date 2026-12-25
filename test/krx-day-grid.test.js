@@ -63,3 +63,16 @@ test('empty and single-day inputs', () => {
   assert.equal(dayChangeText(-1.234),'−1.23%');
   assert.equal(dayChangeText(null),'비교할 전날 기록 없음');
 });
+
+test('known KRX holidays do not become daily exchange cells; missing session comparisons are labeled',()=>{
+  const view=dayGrid([close('2026-12-21',100),close('2026-12-24',90),close('2026-12-25',50),close('2026-12-28',99)]);
+  assert.equal(view.holidays,1);
+  assert.equal(view.days,3);
+  const thursday=view.weeks[0].cells[3],monday=view.weeks[1].cells[0];
+  assert.equal(thursday.changePct,null);
+  assert.equal(thursday.missingPrevious,true);
+  assert.equal(view.weeks[0].cells[4],null);
+  assert.ok(Math.abs(monday.changePct-10)<1e-9);
+  assert.match(dayGridSentence(view,d=>d),/휴장일 기록 1일/);
+  assert.match(dayGridSentence(view,d=>d),/직전 거래일 기록 없음 1일/);
+});

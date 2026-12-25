@@ -1,3 +1,5 @@
+import {isKrxSession,adjacentKrxSessions} from './krx-sessions.js';
+
 // 대시보드 '한도와 위험' 칸: 운영 규칙 한도(종목 수·종목 비중·업종 비중·현금)와
 // 목표 대비 속도, 가장 나빴던 하루, 하루 변동성, 비용 부담을 결과 파일에서 다시 계산한다.
 // 숫자는 portfolioView(site-data.js)가 만든 값만 쓴다. 확인할 수 없는 값은 통과로 치지 않는다.
@@ -14,8 +16,12 @@ const pctNum=x=>+(x*100).toFixed(2);
 // 30분 평가 기록에서 거래일마다 마지막 평가액만 남긴다.
 export function dailyCloses(history){
   const by=new Map();
-  for(const p of history||[])if(Number.isFinite(p?.v)&&Number.isFinite(Date.parse(p?.t)))by.set(kstDay(p.t),p.v);
-  return [...by].map(([day,v])=>({day,v}));
+  for(const p of Array.isArray(history)?history:[]){
+    if(!Number.isFinite(p?.v)||p.v<=0||!Number.isFinite(Date.parse(p?.t)))continue;
+    const day=kstDay(p.t),prior=by.get(day);
+    if(isKrxSession(day)&&(!prior||Date.parse(p.t)>Date.parse(prior.at)))by.set(day,{day,v:p.v,at:p.t});
+  }
+  return [...by.values()].sort((a,b)=>a.day.localeCompare(b.day));
 }
 
 function limitRows(view,L){
@@ -56,16 +62,23 @@ export function limitSummary(limits){
 
 export function riskBoard(view,{limits=KRX_PAPER_LIMITS,goal=KRX_GOAL}={}){
   const closes=view?.valued?dailyCloses(view.history):[];
-  const rets=closes.map((c,i)=>c.v/(i?closes[i-1].v:view.capital)-1).filter(Number.isFinite);
+  const gapAt=(c,i)=>i>0&&!adjacentKrxSessions(closes[i-1].day,c.day);
+  const missingDays=closes.filter(gapAt).length;
+  const changes=closes.flatMap((c,i)=>{
+    if(gapAt(c,i))return [];
+    const r=c.v/(i?closes[i-1].v:view.capital)-1;
+    return Number.isFinite(r)?[{day:c.day,r}]:[];
+  });
+  const rets=changes.map(x=>x.r);
   const sessions=closes.length;
   // 목표 대비 속도: 거래일이 짧으면 환산하지 않는다(며칠 결과를 월로 늘리면 운이 그대로 커진다).
-  const monthly=view?.valued&&sessions>=minPaceSessions&&view.equity>0?Math.pow(view.equity/view.capital,monthSessions/sessions)-1:null;
+  const monthly=view?.valued&&sessions>=minPaceSessions&&!missingDays&&view.equity>0&&view.equity===closes.at(-1)?.v?Math.pow(view.equity/view.capital,monthSessions/sessions)-1:null;
   const pace={sessions,monthly,goal,
     state:monthly===null?'unknown':monthly>=goal.monthLow?'ok':'over',
-    note:monthly===null?(view?.valued?`${sessions}거래일 기록 · ${minPaceSessions}거래일부터 월로 환산해요`:'평가 불가')
+    note:monthly===null?(view?.valued?`${sessions}거래일 기록 · ${missingDays?'누락된 거래일이 있어 월 환산 보류':minPaceSessions+'거래일부터 월로 환산해요'}`:'평가 불가')
       :`${sessions}거래일 기준 · 목표 월 ${pctNum(goal.monthLow)}~${pctNum(goal.monthHigh)}%`+(monthly>=goal.monthLow?'':'보다 낮음')};
   let worst=null;
-  rets.forEach((r,i)=>{if(worst===null||r<worst.r)worst={r,day:closes[i].day};});
+  changes.forEach(c=>{if(worst===null||c.r<worst.r)worst=c;});
   const mean=rets.length?rets.reduce((a,b)=>a+b,0)/rets.length:null;
   const vol=rets.length>=5?Math.sqrt(rets.reduce((a,b)=>a+(b-mean)**2,0)/(rets.length-1)):null;
   const total=view?.costs?.total??0;
@@ -73,20 +86,24 @@ export function riskBoard(view,{limits=KRX_PAPER_LIMITS,goal=KRX_GOAL}={}){
     // 비용 빼기 전에 번 돈 중 비용으로 나간 몫. 비용 전 수익이 0 이하이면 '전부'라 비율이 의미 없다.
     shareOfGain:Number.isFinite(view?.preCostPnl)&&view.preCostPnl>0?total/view.preCostPnl:null,
     preCostPnl:view?.preCostPnl??null,total};
-  return {limits:limitRows(view||{},limits),pace,worstDay:worst,downDays:rets.filter(r=>r<0).length,dailyVol:vol,cost};
+  return {limits:limitRows(view||{},limits),pace,worstDay:worst,downDays:rets.filter(r=>r<0).length,dailyVol:vol,missingDays,cost};
 }
 
 // 13년 검증 결과를 월로 바꾼 값. 목표와의 차이를 숨기지 않으려고 같이 보여 준다.
 export const bestTestedMonthly=Math.pow(1+KRX_GOAL.bestTestedYear,1/12)-1;
 
 // ── 하루 변화 · 기간 수익 · 낙폭 ─────────────────────────────
-// 마지막 거래일의 마지막 평가액에서 바로 앞 기록일의 마지막 평가액을 뺀 값. 첫날은 원금이 기준이다.
+// 마지막 거래일의 마지막 평가액에서 직전 거래일 평가액을 뺀 값. 첫날은 원금이 기준이다.
+export function dayChangeMissing(view){
+  const closes=view?.valued?dailyCloses(view.history):[];
+  return closes.length>1&&!adjacentKrxSessions(closes.at(-2).day,closes.at(-1).day);
+}
 export function dayChange(view){
   const closes=view?.valued&&view.capital>0?dailyCloses(view.history):[];
   if(!closes.length)return null;
   const last=closes.at(-1),prev=closes.at(-2)??null,from=prev?prev.v:view.capital;
-  if(!(from>0))return null;
-  return {day:last.day,prevDay:prev?.day??null,at:view.history.at(-1).t,from,to:last.v,pnl:last.v-from,pct:last.v/from-1};
+  if(!(from>0)||prev&&!adjacentKrxSessions(prev.day,last.day))return null;
+  return {day:last.day,prevDay:prev?.day??null,at:last.at,from,to:last.v,pnl:last.v-from,pct:last.v/from-1};
 }
 
 // 종목의 같은 하루 변화. pct는 주가 등락, pnl은 그날 사고판 금액과 비용까지 넣은 내 손익이다.
@@ -117,7 +134,9 @@ export function periodReturn(view,days=0){
   if(!(from>0))return null;
   const base=dailyCloses(view.baselineHistory),baseLast=base.at(-1);
   const baseFrom=start?base.find(c=>c.day===start.day)?.v:view.capital;
-  return {sessions,whole:!start,short:days>closes.length,fromDay:start?.day??null,pnl:last.v-from,pct:last.v/from-1,
+  const window=closes.slice(Math.max(0,closes.length-sessions-1));
+  const gapped=window.some((c,i)=>i>0&&!adjacentKrxSessions(window[i-1].day,c.day));
+  return {sessions,whole:!start,short:days>closes.length,gapped,fromDay:start?.day??null,pnl:last.v-from,pct:last.v/from-1,
     baselinePct:baseLast?.day===last.day&&baseFrom>0?baseLast.v/baseFrom-1:null};
 }
 

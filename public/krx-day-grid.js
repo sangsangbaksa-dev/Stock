@@ -1,7 +1,9 @@
 // 자산 추이 아래 '일별 손익 달력' 계산.
-// 평가 기록을 한국시간 날짜로 묶어 그날 마지막 평가액을 종가로 보고, 직전 기록일 종가와 비교한다.
-// KRX는 평일만 열리므로 주말에 찍힌 기록은 칸을 만들지 않고 따로 센다.
+// 평가 기록을 한국시간 날짜로 묶어 그날 마지막 평가액을 직전 거래일의 기록과 비교한다.
+// 주말·알려진 휴장일 기록은 칸을 만들지 않고, 거래일 누락은 일별 손익으로 표시하지 않는다.
 // 화면용 집계라 비중·매매 판단에는 쓰지 않는다.
+
+import {isKrxSession,adjacentKrxSessions} from './krx-sessions.js';
 
 const kstDay=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Seoul',year:'numeric',month:'2-digit',day:'2-digit'});
 const valid=point=>point&&Number.isFinite(Date.parse(point.t))&&Number.isFinite(point.value)&&point.value>0;
@@ -21,14 +23,16 @@ export function dayGrid(points,fromMs=0) {
   const kept=list.filter(valid).sort((a,b)=>Date.parse(a.t)-Date.parse(b.t));
   const closes=new Map();
   for (const point of kept) closes.set(kstDay.format(new Date(point.t)),point.value);
-  let previous=null, weekend=0;
+  let previous=null, weekend=0, holidays=0;
   const days=[];
   const fromDay=fromMs?kstDay.format(new Date(fromMs)):'';
   for (const [day,close] of closes) {
     if (weekday(day)>4) { weekend+=1; continue; }
-    const changePct=previous==null?null:(close/previous-1)*100;
-    previous=close;
-    if (day>=fromDay) days.push({day,close,changePct,week:mondayOf(day),col:weekday(day)});
+    if (!isKrxSession(day)) { holidays+=1; continue; }
+    const missingPrevious=previous!=null&&!adjacentKrxSessions(previous.day,day);
+    const changePct=previous==null||missingPrevious?null:(close/previous.close-1)*100;
+    previous={day,close};
+    if (day>=fromDay) days.push({day,close,changePct,missingPrevious,week:mondayOf(day),col:weekday(day)});
   }
   if (!days.length) return null;
   const moved=days.filter(entry=>entry.changePct!=null);
@@ -53,7 +57,7 @@ export function dayGrid(points,fromMs=0) {
     flat:moved.filter(entry=>entry.tone==='flat').length,
     best:best&&best.changePct>0?best:null,
     worst:worst&&worst.changePct<0?worst:null,
-    weekend,
+    weekend,holidays,missingPrevious:days.filter(entry=>entry.missingPrevious).length,
     skipped:list.length-kept.length,
   };
 }
@@ -65,11 +69,12 @@ export const dayChangeText=pct=>pct==null?'비교할 전날 기록 없음':(pct>
 export function dayGridSentence(view,dateText) {
   if (!view) return '평가 기록이 쌓이면 하루 단위 등락을 달력으로 보여 드려요.';
   const counted=view.up+view.down+view.flat;
-  if (!counted) return '기록된 날이 하루뿐이라 아직 비교할 전날이 없어요.';
-  const parts=['오른 날 '+view.up+' · 내린 날 '+view.down+(view.flat?' · 보합 '+view.flat:'')];
+  const parts=[counted?'오른 날 '+view.up+' · 내린 날 '+view.down+(view.flat?' · 보합 '+view.flat:''):view.days===1?'기록된 날이 하루뿐이라 아직 비교할 전날이 없어요.':'직전 거래일이 이어진 기록이 없어 일별 등락을 계산하지 못했어요.'];
   if (view.best) parts.push('가장 좋았던 날 '+dateText(view.best.day)+' '+dayChangeText(view.best.changePct));
   if (view.worst) parts.push('가장 나빴던 날 '+dateText(view.worst.day)+' '+dayChangeText(view.worst.changePct));
   if (view.weekend) parts.push('주말 기록 '+view.weekend+'일은 칸에서 뺌');
+  if (view.holidays) parts.push('휴장일 기록 '+view.holidays+'일은 칸에서 뺌');
+  if (view.missingPrevious) parts.push('직전 거래일 기록 없음 '+view.missingPrevious+'일');
   if (view.skipped) parts.push('값이 비어 뺀 기록 '+view.skipped+'건');
   return parts.join(' · ');
 }

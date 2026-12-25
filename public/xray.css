@@ -3,6 +3,7 @@
   border:1px solid var(--ds-line);border-radius:var(--ds-r);background:var(--ds-surface)}
 .circuit[hidden]{display:none}
 .circuit-lamp{width:12px;height:12px;border-radius:50%;background:var(--ds-accent);box-shadow:0 0 0 4px var(--ds-accent-soft)}
+.circuit[data-state=unknown] .circuit-lamp{background:var(--ds-muted);box-shadow:none}
 .circuit[data-state=cooldown] .circuit-lamp{background:var(--ds-warn);box-shadow:0 0 0 4px rgba(255,181,71,.14)}
 .circuit[data-state=halt] .circuit-lamp{background:var(--ds-up);box-shadow:0 0 0 4px rgba(255,95,109,.16)}
 .circuit[data-state=halt]{border-color:rgba(255,95,109,.35)}
@@ -25,6 +26,7 @@
 .xray-flag small{font-size:11px;color:var(--ds-muted)}
 .xray-flag-detail{grid-column:1/-1;font-size:12px;color:var(--ds-text-2)}
 .xray-lamp{width:9px;height:9px;border-radius:50%;background:var(--ds-accent)}
+.xray-flag[data-state=unknown] .xray-lamp{background:var(--ds-muted)}
 .xray-flag[data-state=near] .xray-lamp{background:var(--ds-warn)}
 .xray-flag[data-state=near] small{color:var(--ds-warn)}
 .xray-flag[data-state=over] .xray-lamp{background:var(--ds-up)}

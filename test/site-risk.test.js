@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {KRX_PAPER_LIMITS,bestTestedMonthly,dailyCloses,dayChange,drawdownNow,holdingDayChange,holdingRows,limitSummary,periodReturn,riskBoard} from '../public/site-risk.js';
+import {isKrxSession} from '../public/krx-sessions.js';
 import {demoInput,readSiteFile} from '../public/site-data.js';
 
 const at=(day,hh)=>`${day}T${String(hh-9).padStart(2,'0')}:30:00.000Z`;
@@ -25,7 +26,7 @@ test('rule limits flag a sector over 30% and cash under 20%, and never pass unkn
 });
 
 test('monthly pace waits for 20 sessions; worst day, volatility and cost share use day-end values',()=>{
-  const days=Array.from({length:22},(_,i)=>new Date(Date.UTC(2026,10,2+i)).toISOString().slice(0,10));
+  const days=Array.from({length:40},(_,i)=>new Date(Date.UTC(2026,10,2+i)).toISOString().slice(0,10)).filter(isKrxSession).slice(0,22);
   const history=days.flatMap((d,i)=>[{t:at(d,10),v:1},{t:at(d,15),v:1000*(1+.001*(i+1))-(i===5?40:0)}]);
   const closes=dailyCloses(history);
   assert.equal(closes.length,22);assert.ok(Math.abs(closes[0].v-1001)<1e-9);
@@ -124,7 +125,7 @@ test('holding order follows weight, profit or day change, with unknown values la
 });
 
 test('goal text shows round percentages',()=>{
-  const days=Array.from({length:22},(_,i)=>new Date(Date.UTC(2026,10,2+i)).toISOString().slice(0,10));
+  const days=Array.from({length:40},(_,i)=>new Date(Date.UTC(2026,10,2+i)).toISOString().slice(0,10)).filter(isKrxSession).slice(0,22);
   const r=riskBoard(base({history:days.map(d=>({t:at(d,15),v:1001})),equity:1001}));
   assert.equal(r.pace.note,'22거래일 기준 · 목표 월 7~10%보다 낮음');
 });
@@ -137,4 +138,25 @@ test('the one-line limit summary names every breach and never says all clear wit
   const unknown=sum({valued:false,holdings:[{symbol:'A',name:'가',sector:'',weight:null}]});
   assert.equal(unknown.state,'unknown');assert.match(unknown.text,/^확인 못 한 한도 3개: .*지키는 한도 1개$/);assert.doesNotMatch(unknown.text,/모두/);
   assert.equal(sum({cash:180,holdings:[{symbol:'A',name:'가',sector:'',weight:.1}]}).state,'over','a breach outranks an unknown');
+});
+
+test('daily dashboard excludes holidays, sorts timestamps, and never presents a gap as one-day loss',()=>{
+  const v=base({equity:99,capital:100,history:[
+    {t:at('2026-12-24',15),v:90},{t:at('2026-12-21',15),v:100},
+    {t:at('2026-12-24',10),v:95},{t:at('2026-12-25',15),v:50},
+    {t:at('2026-12-28',15),v:99}]});
+  assert.deepEqual(dailyCloses(v.history).map(x=>[x.day,x.v]),[['2026-12-21',100],['2026-12-24',90],['2026-12-28',99]]);
+  assert.equal(dayChange({...v,history:v.history.slice(0,3)}),null);
+  const r=riskBoard(v);
+  assert.equal(r.downDays,0);assert.equal(r.missingDays,1);
+  assert.notEqual(r.worstDay?.day,'2026-12-24');
+  assert.equal(periodReturn(v,0).gapped,true);
+});
+
+test('monthly annualization is not inferred from a selectively missing set of trading days',()=>{
+  const days=Array.from({length:45},(_,i)=>new Date(Date.UTC(2026,10,2+i)).toISOString().slice(0,10)).filter(isKrxSession).slice(0,22);
+  days.splice(8,1);
+  const history=days.map((d,i)=>({t:at(d,15),v:1000+i}));
+  const risk=riskBoard(base({history,equity:history.at(-1).v}));
+  assert.equal(risk.pace.sessions,21);assert.equal(risk.pace.monthly,null);assert.match(risk.pace.note,/누락된 거래일/);
 });
