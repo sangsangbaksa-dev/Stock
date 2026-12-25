@@ -165,3 +165,14 @@ test('audit writer treats equal UTC instants as one decision and quarantines con
  assert.equal(result.rounds[0].rows[0].nextSessionOpen.code,'conflicting-decision-records');
  assert.deepEqual(result,auditDecisionRecords([conflicting,a],null));
 });
+
+test('weekend audit evidence cannot manufacture a profitable next-session opening',()=>{
+ const input=fixture(),sat='2026-11-28',sun='2026-11-29';
+ const rec=record(trade);rec.recordedAt=stamp(next,'09:40');rec.result.checkedAt=stamp(next,'09:32');
+ input.calendar.sessions[sat]=regular;input.calendar.sessions[sun]=null;
+ input.stocks[symbol].daily=[daily(prior,100,100),daily(today,100,100),daily(next,100,100),daily(sat,100,110),daily(monday,100,90)];
+ assert.throws(()=>prepareKrxAuditEvidence(input),/주말/);
+ input.calendar.sessions[sat]=null;input.stocks[symbol].daily=input.stocks[symbol].daily.filter(d=>d.day!==sat);
+ const actual=auditDecisionRecords([rec],prepareKrxAuditEvidence(input)).rounds[0].rows[0].nextSessionOpen;
+ assert.equal(actual.state,'scored');assert.equal(actual.entryDay,monday);near(actual.netBps,-1020);
+});
