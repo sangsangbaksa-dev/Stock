@@ -87,19 +87,24 @@ test('research flags synthetic gaps and then clears warnings on a complete run',
       await tickers.getByRole('searchbox').fill(report.tickerWindowCoverage.rows[0].symbol);
       assert.equal(await tickers.locator('tbody tr').count(),1);
       assert.match(await tickers.locator('tbody').textContent(),/75 \/ 100/);
+      await page.evaluate(async()=>{const {renderTickerWindows}=await import('/research-evidence.js');renderTickerWindows(document.querySelector('#research-ticker-window'),{kind:'paper-ticker-window-coverage',scheduled:75,reachedTarget:0,tickerCount:1,shortfall:25,target:100,rows:[{symbol:'00A001',measured:75,missing:25,costKnown:75,meanGrossBps:0,meanNetBps:0,meanNet2xBps:0}]});});
+      await tickers.getByRole('searchbox').fill('00a001');assert.equal(await tickers.locator('tbody tr').count(),1);assert.match(await tickers.locator('tbody').textContent(),/00A001/);assert.equal(await tickers.getByRole('searchbox').getAttribute('inputmode'),'text');
       const marks={events:1,scored:1,pending:0,unavailable:0,excluded:0};
       await page.getByText('뉴스·공시 뒤 가격 반응',{exact:true}).click();
       const diary={kind:'krx-disclosure-study-v1',observationDay:'2026-12-01',inputKind:'synthetic',
         counts:{input:1,exactDuplicates:0,quarantined:0,events:1},
         coverage:{1:marks,5:marks,20:marks},byCategory:{고정: {1:marks}},
-        events:[{symbol:'005930',category:'고정',title:'<img src=x onerror=alert(1)>',
+        events:[{symbol:'00A001',category:'고정',title:'<img src=x onerror=alert(1)>',
           outcomes:{1:{status:'scored',entryDay:'2026-12-02',grossBps:14}}}]};
       await page.locator('#research-disclosure-report').setInputFiles({name:'disclosure-study.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(diary))});
       await page.getByText(/가상 가격 자료 · 실적 아님/).waitFor();
       const news=page.locator('#research-disclosure-result');
       assert.match(await news.textContent(),/고정 · 1 \/ 1건/);
       assert.match(await news.textContent(),/<img src=x onerror=alert\(1\)>/);
-      assert.equal(await news.locator('img').count(),0);
+      assert.equal(await news.locator('img').count(),0);assert.match(await news.textContent(),/00A001/);
+      const broken=structuredClone(diary);broken.events[0].outcomes[1].entryDay=broken.observationDay;
+      await page.locator('#research-disclosure-report').setInputFiles({name:'broken-disclosure.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(broken))});
+      await page.getByText(/지원하는 공시 분석 JSON/).waitFor();assert.equal(await news.locator('li').count(),0);
 
       const unsupported=makeKrxResearchDemo();
       Object.values(unsupported.sessions.at(-1).quotes)[0].cashDividendPerShareKrw=1000;

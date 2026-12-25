@@ -1,3 +1,4 @@
+import {krxSymbol} from './krx-result.js';
 const el=(doc,tag,text)=>{const n=doc.createElement(tag);if(text!=null)n.textContent=text;return n;};
 const integer=x=>Number.isSafeInteger(x)&&x>=0;
 const finite=x=>typeof x==='number'&&Number.isFinite(x);
@@ -8,7 +9,7 @@ export function renderTickerWindows(host,result){
   if(!host||result?.kind!=='paper-ticker-window-coverage')return;
   const doc=host.ownerDocument;
   const label=el(doc,'label','종목코드 검색 '),input=el(doc,'input');
-  input.type='search';input.inputMode='numeric';input.placeholder='예: 005930';input.maxLength=6;label.append(input);
+  input.type='search';input.inputMode='text';input.autocapitalize='characters';input.placeholder='예: 005930, 00A001';input.maxLength=6;label.append(input);
   const view=el(doc,'div');view.className='research-month-scroll';view.tabIndex=0;view.setAttribute('role','region');view.setAttribute('aria-label','종목별 검증 결과 표');
   const report=el(doc,'p');
   const heading=el(doc,'summary','종목당 100회 목표 · '+result.scheduled+' / 100거래일 확보');
@@ -18,7 +19,7 @@ export function renderTickerWindows(host,result){
     el(doc,'p','기본·2배 비용은 세금·수수료·슬리피지 값이 알려진 날짜에만 적용한 가정입니다. 시장 충격과 배당은 포함하지 않습니다.'),
     label,report,view);
   function render(){
-    const search=input.value.trim();
+    const search=input.value.normalize('NFKC').trim().toUpperCase();
     const rows=result.rows.filter(value=>value.symbol.includes(search));
     report.textContent=rows.length?rows.length+'종목 중 최대 25종목 표시':'해당 종목이 없습니다.';
     view.replaceChildren();
@@ -40,10 +41,10 @@ export function renderTickerWindows(host,result){
 }
 
 export function disclosureStudySummary(report){
-  if(report?.kind!=='krx-disclosure-study-v1'||!day(report.observationDay)||
+  if(report?.kind!=='krx-disclosure-study-v1'||!calendarDay(report.observationDay)||!['synthetic','historical-unverified'].includes(report.inputKind)||
     !Array.isArray(report.events)||report.events.length>10000||!report.counts||!report.coverage)return null;
   const fields=['input','exactDuplicates','quarantined','events'];
-  if(!fields.every(x=>integer(report.counts[x]))||report.counts.events!==report.events.length||report.counts.input<report.counts.events)return null;
+  if(!fields.every(x=>integer(report.counts[x]))||report.counts.events!==report.events.length||report.counts.input>10000||report.counts.input<report.counts.events+report.counts.exactDuplicates+report.counts.quarantined)return null;
   const coverage=[1,5,20].map(h=>{
     const c=report.coverage[h];
     if(!c||!['events','scored','pending','unavailable','excluded'].every(k=>integer(c[k]))||
@@ -51,13 +52,20 @@ export function disclosureStudySummary(report){
     return {h,scored:c.scored,pending:c.pending,unavailable:c.unavailable,excluded:c.excluded};
   });
   if(coverage.some(x=>!x))return null;
-  const events=[];
-  for(const item of report.events.slice(0,25)){
-    if(!item||typeof item.symbol!=='string'||!/^\d{6}$/.test(item.symbol)||typeof item.category!=='string'||typeof item.title!=='string')continue;
+  const events=[],actual={scored:0,pending:0,unavailable:0,excluded:0};
+  for(const item of report.events){
+    if(!item||!krxSymbol(item.symbol)||typeof item.category!=='string'||typeof item.title!=='string')return null;
     const v=item.outcomes?.['1'];
-    events.push({symbol:item.symbol,category:item.category.slice(0,45),title:item.title.slice(0,120),
-      entryDay:day(v?.entryDay)?v.entryDay:null,grossBps:v?.status==='scored'&&finite(v.grossBps)?v.grossBps:null});
+    if(!v||!Object.hasOwn(actual,v.status))return null;
+    actual[v.status]++;
+    const entry=calendarDay(v.entryDay)&&v.entryDay>report.observationDay?v.entryDay:null;
+    // A scored observation must have a real later trading day, and a one-day
+    // observation cannot use a different exit day. A stock price cannot fall past zero.
+    if(v.status==='scored'&&(!entry||v.exitDay!=null&&v.exitDay!==entry||!finite(v.grossBps)||v.grossBps< -10000))return null;
+    if(events.length<25)events.push({symbol:item.symbol,category:item.category.slice(0,45),title:item.title.slice(0,120),
+      entryDay:entry,grossBps:v.status==='scored'?v.grossBps:null});
   }
+  if(Object.keys(actual).some(k=>actual[k]!==coverage[0][k]))return null;
   const categories=Object.entries(report.byCategory??{}).slice(0,20).flatMap(([name,counts])=>{
     const day=counts?.['1'];
     if(!day||!integer(day.events)||!integer(day.scored)||day.scored>day.events||day.events>report.events.length)return [];
@@ -110,7 +118,7 @@ export function portfolioBenchmarkSummary(data){
   for(const [key,name] of [['greedy','single-name-rank'],['exact','exact-covariance-search']]){
     const row=data[key];
     if(row?.name!==name||!Array.isArray(row.basket)||row.basket.length!==data.chosenCount||
-      !row.basket.every(x=>typeof x==='string'&&/^\d{6}$/.test(x))||new Set(row.basket).size!==data.chosenCount||
+      !row.basket.every(krxSymbol)||new Set(row.basket).size!==data.chosenCount||
       !finite(row.trainingScore))return null;
     const h=row.holdout;
     if(h===null){

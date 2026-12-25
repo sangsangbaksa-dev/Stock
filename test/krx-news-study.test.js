@@ -6,6 +6,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 import {studyKrxDisclosures} from '../lib/krx-news-study.js';
+import {disclosureStudySummary} from '../public/research-evidence.js';
 
 const day='2026-11-06', asOf=Date.parse('2026-12-09T14:00:00Z');
 const makeAlert=(serial,changes={})=>{
@@ -110,4 +111,29 @@ test('CLI accepts exactly two local files and runs with fetch disabled',async()=
     const output=execFileSync(process.execPath,['--import',pathToFileURL(guard).href,script,dia,prices],{encoding:'utf8'});
     assert.equal(JSON.parse(output).kind,'krx-disclosure-study-v1');
   }finally{await rm(tmp,{force:true,recursive:true});}
+});
+
+const viewReport=()=>{
+  const totals={events:1,scored:1,pending:0,unavailable:0,excluded:0};
+  return {kind:'krx-disclosure-study-v1',observationDay:'2026-12-01',inputKind:'synthetic',counts:{input:2,events:1,exactDuplicates:1,quarantined:0},
+    coverage:{1:{...totals},5:{...totals},20:{...totals}},byCategory:{earnings:{1:{...totals}}},
+    events:[{symbol:'00A001',category:'earnings',title:'가상 공시',outcomes:{1:{status:'scored',entryDay:'2026-12-02',exitDay:'2026-12-02',grossBps:50}}}]};
+};
+test('disclosure viewer keeps valid alphanumeric codes and refuses contradictory report metadata',()=>{
+  assert.equal(disclosureStudySummary(viewReport()).events[0]?.symbol,'00A001');
+  for(const edit of [x=>x.observationDay='2026-02-30',x=>x.inputKind='live',x=>x.counts.quarantined=2,x=>{x.coverage[1].scored=0;x.coverage[1].pending=1;}]){
+    const x=viewReport();edit(x);assert.equal(disclosureStudySummary(x),null);
+  }
+});
+test('unverified report never displays same-day or impossible-date result as an observed return',()=>{
+  for(const edit of [x=>x.entryDay='2026-12-01',x=>x.entryDay='2026-02-30',x=>x.exitDay='2026-12-03',x=>x.grossBps=-10001]){
+    const x=viewReport();x.events[0].symbol='005930';edit(x.events[0].outcomes[1]);const view=disclosureStudySummary(x);
+    assert.ok(view===null||view.events[0].grossBps===null);
+  }
+});
+
+
+test('the actual report generator and viewer agree on classified and quarantined events',()=>{
+  const r=study([makeAlert(1),makeAlert(1),makeAlert(2,{title:'[기재정정] 회생절차개시신청'}),makeAlert(3,{url:'https://example.com'})]);
+  const view=disclosureStudySummary(r);assert.ok(view);assert.deepEqual(view.counts,r.counts);assert.equal(view.events.length,r.events.length);
 });

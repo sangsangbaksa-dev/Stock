@@ -16,6 +16,7 @@ const make=()=>{
 };
 test('basket result rejects inconsistent comparison, dates, model type, number or basket',()=>{
   assert.equal(portfolioBenchmarkSummary(make()).entries.length,2);
+  const letters=make();letters.greedy.basket[0]=letters.exact.basket[0]='00A001';assert.ok(portfolioBenchmarkSummary(letters));
   const mutations=[
     x=>{x.exact.holdout=null;x.exact.missingDate='2025-05-15';},
     x=>{x.exact.holdout.days--;},

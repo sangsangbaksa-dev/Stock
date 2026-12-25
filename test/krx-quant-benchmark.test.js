@@ -48,3 +48,17 @@ test('missing decision-time data and impossible sector diversity fail closed',()
   for(const s of opts.symbols)single.sessions[62].universe[s].sector=' 반도체 ';
   assert.throws(()=>runKrxQuantBenchmark(single,opts),/분산/);
 });
+
+test('research universe supports the same six-character Korean code throughout benchmark and display',async()=>{
+  const input=fixture(),old=opts.symbols[0],symbol='00A001';
+  for(const row of input.sessions){
+    row.universe[symbol]=row.universe[old];delete row.universe[old];
+    row.quotes[symbol]=row.quotes[old];delete row.quotes[old];
+  }
+  const options={...opts,symbols:opts.symbols.map(x=>x===old?symbol:x)};
+  const result=runKrxQuantBenchmark(input,options);
+  assert.equal(result.comparable,true);
+  const {portfolioBenchmarkSummary}=await import('../public/research-evidence.js');
+  assert.ok(portfolioBenchmarkSummary(result));
+  assert.throws(()=>runKrxQuantBenchmark(input,{...opts,symbols:opts.symbols.map(x=>x===old?'ABCDEF':x)}),/종목코드/);
+});
