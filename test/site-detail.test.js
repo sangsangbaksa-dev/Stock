@@ -264,3 +264,28 @@ test('a file without a paper account shows blank costs, not zero won',t=>{
   assert.doesNotMatch(p.text('d-costs'),/\d/);assert.match(p.text('d-costs'),/합계—/);
   assert.equal(p.text('d-name'),'보유 종목이 없어요');
 });
+
+test('halted, corporate-action and out-of-session raw prices never become a verified chart close or forecast basis',t=>{
+  const raw=demoInput(now,1),symbol=raw.rows[0].symbol,good=readSiteFile(raw,{now}).holdings.find(h=>h.symbol===symbol);
+  for(const kind of ['halted','corporateAction','afterHours']){
+    const changed=structuredClone(raw),frame=structuredClone(changed.comparison.frames.at(-1));
+    frame.at=kind==='afterHours'?'2026-12-23T07:00:00.000Z':'2026-12-24T00:00:00.000Z';
+    changed.comparison.calendar['2026-12-24']={open:'09:00',close:'15:30'};
+    frame.quotes[symbol].close=good.mark*2;
+    if(kind!=='afterHours')frame.quotes[symbol][kind]=true;
+    changed.comparison.frames.push(frame);changed.checkedAt=new Date(Date.parse(frame.at)+1800000).toISOString();
+    for(const row of changed.rows)row.quoteAt=changed.checkedAt;
+    const view=readSiteFile(changed,{now}),h=view.holdings.find(h=>h.symbol===symbol);
+    assert.equal(view.valuationGap,true,kind);
+    assert.equal(h.mark,good.mark,kind);assert.equal(h.series.at(-1).v,good.mark,kind);
+    assert.equal(h.series.length,good.series.length,kind);
+    assert.ok(!h.series.some(p=>p.v===good.mark*2),kind);
+    if(kind==='corporateAction'){
+      const later=structuredClone(frame);later.at='2026-12-24T00:30:00.000Z';later.quotes[symbol].corporateAction=false;
+      changed.comparison.frames.push(later);changed.checkedAt='2026-12-24T01:00:00.000Z';for(const row of changed.rows)row.quoteAt=changed.checkedAt;
+      const h2=readSiteFile(changed,{now}).holdings.find(h=>h.symbol===symbol);
+      assert.deepEqual(h2.series,good.series,'do not bridge an unadjusted corporate action');
+      const page=openDetail(t,changed,'?code='+symbol);assert.equal(page.byId('d-key-band').hidden,true,'no prediction from a stale mark');
+    }
+  }
+});

@@ -21,7 +21,7 @@ const assets=[
   ...['overview','search','records','research','agents','office','guide'].map(name=>`assets/icons/${name}.webp`),'assets/icons/clawd.webp',
   'research-evidence.js','krx-ticker-window-coverage.js','krx-quant-stats.js','krx-factor-check.js','research-quant.js','research-quant.css','agents-state.js',
   'upgrade.html','upgrade.css','upgrade.js','engine-tools.js','agent-workbench-core.js','krx-three-strike.js','agent-upgrade-data.js','assets/engine-sprite.webp','site.css',
-  'site-shell.js','site-data.js','krx-sessions.js','krx-event-guard.js','research-season.js','krx-season.js',
+  'site-shell.js','file-json-text.js','site-data.js','krx-sessions.js','krx-event-guard.js','research-season.js','krx-season.js',
 ];
 const base='/Stock/',prod='https://stock-market-desk-phi.vercel.app/';
 const status='GitHub Pages 미러 · 정적 읽기 전용';

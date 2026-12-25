@@ -305,3 +305,12 @@ test('header and footer are the same on all three pages, with four menu items an
   assert.match(css,/@media print/);
   assert.match(css,/prefers-reduced-motion:reduce/);
 });
+
+test('dashboard file importer accepts the same BOM JSON as the Desktop and operations screens',async()=>{
+  const p=page(),raw=record('UTF16 fixture');
+  const content=Buffer.from(JSON.stringify(raw),'utf16le');
+  p.ui['site-file'].files=[new File([Buffer.from([0xff,0xfe]),content],'result.json')];
+  await p.ui['site-file'].events.change();await p.settle();
+  assert.equal(nameIn(p.last().view),'UTF16 fixture');
+  assert.equal(p.last().source,'file');
+});

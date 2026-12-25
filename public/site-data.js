@@ -2,7 +2,8 @@
 // 터미널 결과 파일은 기존 대시보드와 같은 검증기(parseFlowImport)를 그대로 통과해야 하고,
 // 여기서는 그 결과로 보유 종목·평단·비용·가격 흐름만 다시 계산한다. 화면 코드는 DOM만 만진다.
 import {parseFlowImport} from './flow-observation.js';
-import {isKrxSession} from './krx-sessions.js';
+import {isKrxSession,krxOpenAt} from './krx-sessions.js';
+import {krxPaperTime,krxPaperPrice,krxReplaySession} from './krx-paper-execution.js';
 import {cleanIndustryLabel,canonicalIndustryCode} from './krx-industry.js';
 import {paperPerformancePresentation,performanceAttribution} from './performance-attribution.js';
 
@@ -52,14 +53,16 @@ export function demoInput(now=Date.now(),days=18){
   for(let day=shiftDay(kstDay(now),-1);dates.length<days;day=shiftDay(day,-1))if(isKrxSession(day))dates.unshift(day);
   const r=rng(20261209), gauss=()=>{let u=0,v=0;while(!u)u=r();while(!v)v=r();return Math.sqrt(-2*Math.log(u))*Math.cos(2*Math.PI*v);};
   const last=Object.fromEntries(demoBook.map(s=>[s.symbol,s.price]));
-  const frames=[];
+  const frames=[],calendar={};
   const weights=Object.fromEntries(demoBook.map(s=>[s.symbol,s.weight]));
   // 두 번의 AI 판단: 7일째 NAVER 축소·하이닉스 확대, 13일째 현대차 일부 축소.
   // 운영 규칙(종목·업종 30%, 현금 20% 이상) 안에 들도록 잡았다.
   const plans={6:{...weights,'035420':600,'000660':1400},12:{...weights,'035420':600,'000660':1400,'005380':800,'105560':1200}};
   dates.forEach((date,di)=>{
-    for(let b=0;b<13;b++){
-      const at=Date.parse(date+'T00:00:00Z')+b*barMs; // KST 09:00 + b*30분
+    const open=krxOpenAt(date); calendar[date]={open,close:'15:30'};
+    const first=Date.parse(date+'T'+open+':00+09:00'),end=Date.parse(date+'T15:30:00+09:00');
+    for(let b=0;first+(b+1)*barMs<=end;b++){
+      const at=first+b*barMs;
       const quotes={};
       for(const s of demoBook){
         const gap=b===0?gauss()*s.vol*1.6:0;
@@ -80,7 +83,7 @@ export function demoInput(now=Date.now(),days=18){
     rows:demoBook.map(s=>({symbol:s.symbol,name:s.name,sector:s.sector,route:'skip',currentBps:finalWeights[s.symbol],
       quoteAt:checkedAt,reason:'예시 데이터 · 유지',invalidate:'예시 데이터'})),
     comparison:{symbols:demoBook.map(s=>s.symbol),initialWeights:weights,initialKrw:50000000,
-      feeBps:2,slippageBps:10,sellTaxBps:Object.fromEntries(demoBook.map(s=>[s.symbol,20])),participationBps:100,frames},
+      feeBps:2,slippageBps:10,sellTaxBps:Object.fromEntries(demoBook.map(s=>[s.symbol,20])),participationBps:100,frames,calendar},
   };
 }
 
@@ -92,11 +95,24 @@ export function readSiteFile(raw,{now=Date.now()}={}){
   return portfolioView(parsed.state,body,{now,demo:raw?.demo===true||body?.demo===true});
 }
 
-const closeOf=(frame,s)=>frame?.quotes?frame.quotes[s]?.close:frame?.close?.[s];
-export function priceSeries(frames,symbol){
+export function priceSeries(frames,symbol,calendar){
   if(!Array.isArray(frames))return [];
-  return frames.flatMap(f=>{const c=closeOf(f,symbol),t=Date.parse(f?.at);
-    return Number.isFinite(c)&&c>0&&Number.isFinite(t)?[{t:new Date(t+barMs).toISOString(),v:c}]:[];});
+  const out=[];
+  for(const f of frames){
+    const t=krxPaperTime(f?.at);
+    if(!Number.isFinite(t))continue;
+    const day=kstDay(t);
+    const sessions=calendar??(isKrxSession(day)?{[day]:{open:krxOpenAt(day),close:'15:30'}}:{});
+    const session=krxReplaySession(t,sessions);
+    if(!session||t<session.open||t+barMs>session.close)continue;
+    const q=f.quotes?.[symbol]??(f.quotes===undefined?{close:f.close?.[symbol],halted:f.halted?.[symbol],corporateAction:f.corporateAction?.[symbol]}:null);
+    // No independently adjusted prices: the replay halts on a held corporate action.
+    // Do not join the pre-action and post-action price bases.
+    if(q?.corporateAction===true)break;
+    if(q?.halted!==false||q?.corporateAction!==false||!krxPaperPrice(q?.close))continue;
+    out.push({t:new Date(t+barMs).toISOString(),v:q.close});
+  }
+  return out;
 }
 
 // 체결 기록으로 종목별 평단(수수료·슬리피지 포함)과 실현 손익을 다시 계산한다.
@@ -138,7 +154,7 @@ export function portfolioView(state,body,{now=Date.now(),demo=false}={}){
       sectorCode:next.sectorSource&&next.sectorCode?next.sectorCode:old.sectorCode??null,
       sectorSource:next.sectorSource&&next.sectorCode?next.sectorSource:old.sectorSource??null});
   }
-  const frames=body?.comparison?.frames;
+  const frames=body?.comparison?.frames,calendar=body?.comparison?.calendar;
   const basis=costBasis(ai?.fills);
   const equity=valued?ai.equity:null;
   // Cash at the common mark is distinct from the current simulated ledger cash.
@@ -152,11 +168,11 @@ export function portfolioView(state,body,{now=Date.now(),demo=false}={}){
     return {symbol,name:names.get(symbol)?.name||symbol,sector:names.get(symbol)?.sector||'',sectorCode:names.get(symbol)?.sectorCode??null,sectorSource:names.get(symbol)?.sectorSource??null,units:p.units,mark:p.mark,markAt:p.at,
       value,weight:!paper.valuationGap&&value!==null&&equity>0?value/equity:null,avgCost:avg,basis:avg===null?null:b.basis,
       unrealized,unrealizedPct:unrealized!==null&&b.basis>0?unrealized/b.basis:null,realized:b.realized,
-      fee:b.fee,tax:b.tax,slippage:b.slippage,fills:b.fills,series:priceSeries(frames,symbol)};
+      fee:b.fee,tax:b.tax,slippage:b.slippage,fills:b.fills,series:priceSeries(frames,symbol,calendar)};
   }).sort((a,b)=>(b.value??-1)-(a.value??-1));
   const held=new Set(holdings.map(h=>h.symbol));
   const closed=[...basis.values()].filter(b=>!held.has(b.symbol)).map(b=>({symbol:b.symbol,name:names.get(b.symbol)?.name||b.symbol,
-    sector:names.get(b.symbol)?.sector||'',realized:b.realized,fee:b.fee,tax:b.tax,slippage:b.slippage,fills:b.fills,series:priceSeries(frames,b.symbol)}));
+    sector:names.get(b.symbol)?.sector||'',realized:b.realized,fee:b.fee,tax:b.tax,slippage:b.slippage,fills:b.fills,series:priceSeries(frames,b.symbol,calendar)}));
   const fills=ai?.fills||[];
   // 모의 계좌가 없는 파일은 비용도 0원이 아니라 빈칸이다.
   const sum=k=>!ai?null:fills.reduce((n,f)=>n+(Number.isFinite(f[k])?f[k]:0),0);

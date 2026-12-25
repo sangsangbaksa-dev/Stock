@@ -99,3 +99,14 @@ test('a newer file or clear wins against unfinished file reads, even when browse
   assert.equal(t.resets(),1);
   assert.doesNotMatch(t.messages.join(' '),/PRIVATE-/);
 });
+
+test('Windows BOM JSON imports identically to UTF-8 without writing the original to storage',async()=>{
+  const t=fixture(),json=JSON.stringify(result),le=Buffer.from(json,'utf16le');
+  const files=[new File([Buffer.from([0xff,0xfe]),le],'result.json'),
+    new File([Buffer.from([0xfe,0xff]),Buffer.from(le).swap16()],'result.json'),
+    new File([Buffer.from([0xef,0xbb,0xbf]),Buffer.from(json)],'result.json')];
+  for(const f of files)await t.choose(f);
+  assert.equal(t.applied.length,3);
+  assert.deepEqual(t.applied[0],t.applied[1]);assert.deepEqual(t.applied[1],t.applied[2]);
+  assert.ok(t.calls.every(([op])=>op==='delete'));
+});

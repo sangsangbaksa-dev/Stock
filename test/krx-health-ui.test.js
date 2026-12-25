@@ -193,3 +193,15 @@ test('the same model reply can be rules-complete, recovered, stale or failed; le
     ])assert.throws(()=>parseKrxHealth(bad,{now}),/규칙 관찰 상태/);
   }
 });
+
+test('operations imports a Windows UTF-16LE status file with the same schema and byte limits',async()=>{
+  const keys=['file','clear','message','scheduled','provided'],ui=Object.fromEntries(keys.map(key=>['ops-health-'+key,{dataset:{},listeners:{},addEventListener(name,fn){this.listeners[name]=fn;}}]));
+  const doc={getElementById:id=>ui[id]},data=new Map();
+  startKrxHealthPanel(doc,{localStorage:{getItem:key=>data.get(key),setItem:(key,val)=>data.set(key,val)}});
+  const {health}=await runKrxAutoCycle({checkMarket:()=>({mode:'closed'}),now:()=>fixed});
+  const input=ui['ops-health-file'];
+  input.files=[new File([Buffer.from([0xff,0xfe]),Buffer.from(JSON.stringify(health),'utf16le')],'health.json')];
+  await input.listeners.change();
+  assert.equal(ui['ops-health-scheduled'].dataset.healthState,'closed');
+  assert.match(ui['ops-health-scheduled'].textContent,/시장 시간 외 또는 휴장/);
+});

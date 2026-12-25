@@ -1,13 +1,8 @@
+import {readJsonText} from './file-json-text.js';
 // 대시보드·상세항목·엔진 공통: 기록 출처 표시, 결과 파일 불러오기, 이 기기에 보관, 예시로 되돌리기, 파일 끌어다 놓기.
 import {currentView,forget,kst,readSiteFile,recordAge,recordStore,save,storageKey} from './site-data.js';
 
 const maxBytes=4*1024*1024;
-// Windows PowerShell의 `>`는 UTF-16으로 저장한다. 표식(BOM)을 보고 맞는 방식으로 읽는다.
-async function readText(file){
-  if(!file.arrayBuffer)return file.text();
-  const b=new Uint8Array(await file.arrayBuffer());
-  return new TextDecoder(b[0]===0xFF&&b[1]===0xFE?'utf-16le':'utf-8').decode(b);
-}
 const resultFile='결과 파일(market-desk-result.json)';
 const placeText={
   tab:'이 탭에만 보관되고 탭을 닫으면 사라집니다.',
@@ -79,7 +74,7 @@ export function startShell(doc,win,render,{claim=null,clock=Date.now}={}){
     if(file.size>maxBytes)return say('파일이 '+(file.size/1024/1024).toFixed(1)+'MB예요. 4MB 이하의 '+resultFile+'을 골라 주세요.','error');
     if(file.size===0)return say('빈 파일이에요. 터미널에서 결과 파일을 다시 만든 뒤 골라 주세요.','error');
     let text,raw;
-    try{text=await readText(file);}catch{if(mine===turn)say('파일을 읽지 못했어요. 파일이 그 자리에 있는지 보고 다시 골라 주세요.','error');return;}
+    try{text=await readJsonText(file);}catch{if(mine===turn)say('파일을 읽지 못했어요. 파일이 그 자리에 있는지 보고 다시 골라 주세요.','error');return;}
     // 읽는 사이에 다른 파일을 고르거나 예시로 돌아갔으면 늦게 끝난 이 파일은 버린다.
     if(mine!==turn)return;
     try{raw=JSON.parse(text);}catch{return say('JSON 파일이 아니에요. 터미널에서 만든 '+resultFile+'을 골라 주세요.','error');}

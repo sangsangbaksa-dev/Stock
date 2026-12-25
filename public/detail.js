@@ -228,7 +228,7 @@ export function startDetail(doc=document,win=window){
     $('d-range').textContent=seen?monthDay(seen.first.t)+' ~ '+monthDay(seen.last.t)+' 종가 · 최고 '+plain(seen.high.v)+' ('+kst(seen.high.t)+') · 최저 '+plain(seen.low.v)+' ('+kst(seen.low.t)+')':'';
     const markers=h.fills.map(f=>{const t=new Date(Date.parse(f.at)+30*60*1000).toISOString();return {t,v:f.referencePrice??f.price,side:f.side};});
     // 향후 30분봉 13개 예측 범위. 변동성은 보이는 기간과 상관없이 전체 기록으로 잡고, 중앙선은 '변화 없음'.
-    const fc=open?forecastBand(h.series,{horizon:13}):null;
+    const fc=open&&!view.valuationGap&&h.series.at(-1)?.t===h.markAt?forecastBand(h.series,{horizon:13}):null;
     const day=fc?monthDay(fc.band.at(-1).t):'';
     const range=(lo,hi)=>{const r=tickRange(lo,hi,krxTick);return r?plain(r.lo)+' ~ '+plain(r.hi):'—';};
     chart.set({series:[{name:'종가',points:series,color:chartColors.INK,width:1.5,fill:'rgba(22,22,22,.06)'},

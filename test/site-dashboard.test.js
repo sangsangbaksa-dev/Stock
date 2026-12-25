@@ -106,7 +106,8 @@ test('dashboard opens with labeled demo data, takes a terminal file, and the det
     assert.equal(await page.locator('#site-chip').textContent(),'예시 데이터');
     assert.match(await page.locator('#site-note').textContent(),/예시/);
     assert.match(await page.locator('#h-total').textContent(),/원$/);
-    await page.locator('#site-file').setInputFiles({name:'result.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(input))});
+    const json=JSON.stringify(input),buffer=width===390?Buffer.concat([Buffer.from([0xff,0xfe]),Buffer.from(json,'utf16le')]):Buffer.from(json);
+    await page.locator('#site-file').setInputFiles({name:'result.json',mimeType:'application/json',buffer});
     await page.waitForFunction(()=>document.getElementById('site-chip').dataset.source==='file');
     assert.equal(await page.locator('#h-rows tr[data-symbol]').count(),1);
     assert.match(await page.locator('#h-rows').innerText(),/삼성전자/);
@@ -122,6 +123,14 @@ test('dashboard opens with labeled demo data, takes a terminal file, and the det
     assert.match(await page.locator('.site-foot').textContent(),/시세 조회에는 선택한 종목코드만 서버에 전달/);
     assert.match(await page.locator('#d-fills').innerText(),/초기 배분/);
     assert.match(await page.locator('#d-recon').innerText(),new RegExp(total.replace('+','\\+')));
+    const gap=structuredClone(input);gap.checkedAt='2026-12-04T01:00:00.000Z';gap.rows[0].quoteAt=gap.checkedAt;
+    gap.comparison.frames.push({at:'2026-12-04T00:30:00.000Z',quotes:{[symbol]:{open:13100,close:26200,openVolume:100000,halted:true,corporateAction:false}}});
+    await page.clock.setFixedTime(new Date('2026-12-04T01:01:00.000Z'));
+    await page.locator('#site-file').setInputFiles({name:'gap.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(gap))});
+    await page.waitForFunction(()=>document.getElementById('d-recon').textContent.includes('현재 원장 합산 보류'));
+    assert.match(await page.locator('#d-range').textContent(),/13,100/);
+    assert.doesNotMatch(await page.locator('#d-range').textContent(),/26,200/);
+    assert.equal(await page.locator('#d-key-band').isHidden(),true);
     await page.locator('#site-reset').click();
     assert.equal(await page.locator('#site-chip').textContent(),'예시 데이터');
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,'no sideways scroll on detail');
@@ -130,4 +139,14 @@ test('dashboard opens with labeled demo data, takes a terminal file, and the det
     assert.ok(marketRequests.every(q=>q.method==='GET'&&q.body===null&&(q.query===''||q.query==='?codes=005930')),'only ticker codes, never the imported file or account data, reach the market fixture');
     await context.close();
   }
+});
+
+test('example produces 11 rather than 13 half-hour bars on the known delayed opening day',()=>{
+  const now=Date.parse('2027-01-06T00:00:00Z'),raw=demoInput(now,2);
+  const bars=raw.comparison.frames.filter(f=>f.at.startsWith('2027-01-04'));
+  assert.equal(bars.length,11);
+  assert.equal(bars[0].at,'2027-01-04T01:00:00.000Z');
+  const h=readSiteFile(raw,{now}).holdings[0];
+  const series=h.series.filter(p=>p.t.startsWith('2027-01-04'));
+  assert.equal(series.length,11);assert.equal(series[0].t,'2027-01-04T01:30:00.000Z');
 });

@@ -1,3 +1,4 @@
+import {readJsonText} from './file-json-text.js';
 import {parseFlowImport} from './flow-observation.js';
 
 import {cleanupNotice,removeLegacy} from './desktop-legacy.js';
@@ -40,7 +41,7 @@ export function startDesktopFileImport({input,clear,getStorage,feedback,apply,re
     try {
       if(file.size>maxFileBytes) return report('4MB 이하의 결과 파일을 선택하세요.');
       let content;
-      try { content=await file.text(); }
+      try { content=await readJsonText(file); }
       catch { return report('선택한 파일을 읽을 수 없습니다.'); }
       if(token!==revision) return;
       let value;
