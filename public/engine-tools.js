@@ -1,7 +1,7 @@
 // 엔진 화면 아래쪽 도구: 검토 흐름, 판단 기억, 출고 전 점검, 전략 명세서.
 // 예전 /agents.html(관제)와 /agent-workbench.html(작업대)에서 실제로 쓰던 부분만 옮겼다.
 // 3D 궤도·가짜 재생은 옮기지 않는다. 숫자는 불러온 파일이나 '예시'라고 밝힌 데이터에서만 나온다.
-import {STATIONS,stationById,STATUS_TEXT,stateAt} from './agents-state.js';
+import {STATIONS,stationById,STATUS_TEXT,stateAt,liveStationStatus} from './agents-state.js';
 import {readOfficeReplay} from './office-state.js';
 import {demoAudit,demoResult,preflight,specVerdict} from './agent-workbench-core.js';
 import {decisionEdge} from './krx-quant-stats.js';
@@ -45,7 +45,7 @@ export function replaySummary(raw){
   if(!data)return null;
   const first=Date.parse(data.events[0].at);
   const events=data.events.map(e=>({...e,t:(Date.parse(e.at)-first)/1000,note:''}));
-  const state=stateAt(events,events.at(-1).t+1);
+  const state=stateAt(events,events.at(-1).t+1,liveStationStatus(data.events,Date.parse(data.recordedAt)));
   const kind={start:'시작',work:'작업',idle:'대기',handoff:'인계',end:'종료',error:'오류'};
   const recent=events.slice(-8).reverse().map(e=>({at:e.at,who:stationById.get(e.role)?.short||e.role,
     what:(kind[e.kind]||e.kind)+(e.kind==='handoff'&&stationById.get(e.target)?' → '+stationById.get(e.target).short:'')}));

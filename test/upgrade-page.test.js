@@ -457,3 +457,16 @@ test('stale or incomplete account valuation does not pass a fresh review plan',(
   const capital=currentGate({history:history([8500000,8500000]),plan:p,initialCapital:10000000});
   assert.equal(capital.list[0].figure,'−15.0%');assert.equal(capital.list[0].figureNote,'고점 대비');
 });
+
+test('a recorded session end cannot finish another active run or sibling reviewer actor',()=>{
+ const time=i=>new Date(Date.parse('2026-12-10T02:00:00.000Z')+i*1000).toISOString();
+ const event=(i,run,role,kind,actor)=>({at:time(i),run,role,kind,...(actor?{actor}:{})});
+ const input={version:1,kind:'market-desk-office-replay',recordedAt:time(5),events:[
+  event(0,'run-a','session','start'),event(1,'run-b','session','start'),
+  event(2,'run-b','risk-juror','work','actor-1'),event(3,'run-a','session','end'),
+  event(4,'run-b','risk-juror','end','actor-2')
+ ]};
+ const r=replaySummary(input);assert.ok(r);assert.equal(r.count,5);assert.equal(r.status.get('risk-juror').status,'working');
+ const node=flowColumns(null,r.status).flatMap(c=>c.nodes).find(n=>n.id==='risk-juror');
+ assert.equal(node.live,'working');
+});
