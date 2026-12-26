@@ -42,7 +42,7 @@ async function open({count=50,reference,local=new Map(),href='https://desk.test/
   for(const id of ['s-source','s-quote-note'])$(id).hidden=true;
   await startStocks(doc,win,get,{now:()=>clock});
   const rows=()=>$('s-list').children,slotOf=row=>row.children.find(child=>child.className==='s-quote');
-  return {$,asked,rows,events,peak:()=>peak,
+  return {$,asked,rows,events,peak:()=>peak,setClock:at=>{clock=Date.parse(at);},
     async tick(ms){
       const end=clock+ms;
       for(;;){
@@ -210,4 +210,15 @@ test('older or conflicting same-time stock quotes preserve the last accepted quo
  assert.doesNotMatch(p.$('s-quote-note').textContent,/이전 조회 시각/);
  await p.tick(60000);p.type('종목0');await p.tick(1000);await answer(72000,'2026-12-24T05:06:00Z');
  assert.deepEqual(p.quoted(symbol),['72,000','0.00%']);
+});
+
+test('clock correction clears a now-future cache and lets the current response replace the discarded anchor',async()=>{
+ const p=await open({count:1,href:'https://desk.test/stocks.html?q=종목0'});await p.tick(600);
+ const symbol=code(0);await p.answer(market([symbol],{quotes:{[symbol]:quote(12000,2000,20)}}));
+ assert.deepEqual(p.quoted(symbol),['12,000','+20.00%']);
+ p.setClock('2026-12-24T04:10:00Z');p.events.focus();
+ assert.deepEqual(p.quoted(symbol),[]);assert.equal(p.$('s-source').hidden,true);assert.match(p.$('s-quote-note').textContent,/조회 시각이 현재보다 뒤/);
+ await p.tick(600);assert.equal(p.asked.length,2);
+ await p.answer(market([symbol],{fetchedAt:'2026-12-24T04:10:00Z',quotes:{[symbol]:quote(10000)}}));
+ assert.deepEqual(p.quoted(symbol),['10,000','0.00%']);assert.match(p.$('s-source').textContent,/13:10 조회/);assert.doesNotMatch(p.$('s-quote-note').textContent,/현재보다 뒤|이전 조회 시각/);
 });

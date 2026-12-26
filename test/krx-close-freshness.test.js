@@ -63,3 +63,29 @@ test('legacy portfolio recalculates missing close across session boundary withou
  await p.clock.fastForward(121000);await p.locator('#xray-flags').filter({hasText:'최근 마감 평가 또는 시세 갱신 미확인'}).waitFor();assert.equal(await p.locator('#circuit-state').innerText(),'최근 평가 미확인');assert.match(await p.locator('#equity').innerText(),/1,000,000/);
  await p.clock.setSystemTime(new Date(before));await p.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')));await p.locator('#xray-flags').filter({hasText:'모든 보유 시세 확인'}).waitFor();assert.equal(await p.locator('#circuit-state').innerText(),'정상');assert.deepEqual(errors,[]);
 });
+
+test('actual mobile home, engine and X-ray cannot call a leading missing close normal',{skip:!driver,timeout:60000},async t=>{
+ const {chromium}=await import(driver),browser=await chromium.launch({...process.env.MARKET_DESK_CHROMIUM&&{executablePath:process.env.MARKET_DESK_CHROMIUM}});t.after(()=>browser.close());
+ const ctx=await browser.newContext({viewport:{width:390,height:844},reducedMotion:'reduce'}),p=await ctx.newPage(),errors=[];p.on('pageerror',e=>errors.push(e.message));
+ await p.clock.setFixedTime(new Date('2026-12-24T06:32:00Z'));
+ await ctx.route('**/*',async r=>{
+  const u=new URL(r.request().url());if(u.origin!=='https://desk.test')return r.abort();let f=u.pathname;if(f==='/')f=u.searchParams.has('view')?'/index.html':'/home.html';
+  if(f==='/api/market')return r.fulfill({json:{state:'off'}});
+  if(!/^\/(?:assets\/)?[\w.-]+\.(html|css|js|svg|webp)$/.test(f))return r.abort();
+  const types={html:'text/html',js:'text/javascript',css:'text/css',svg:'image/svg+xml',webp:'image/webp'},body=await readFile(new URL('../public'+f,import.meta.url)).catch(()=>null);
+  return body?r.fulfill({body,contentType:types[f.split('.').at(-1)]}):r.fulfill({status:404,body:'missing'});
+ });
+ const file=first=>{const raw=fixture(true);raw.rows[0].currentBps=800;raw.comparison.initialWeights[A]=800;raw.comparison.frames=[first,9500,9400,9300].map((close,i)=>({at:'2026-12-'+(21+i)+'T06:00:00Z',quotes:{[A]:{open:10000,close,openVolume:100000,halted:false,corporateAction:false}}}));return {name:'leading-synthetic.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(raw))};};
+ await p.goto('https://desk.test/');await p.locator('#site-file').setInputFiles(file(null));
+ await p.locator('#h-risk-alert').filter({hasText:'초기 거래일 마감 평가 누락'}).waitFor();
+ await p.goto('https://desk.test/upgrade.html');await p.waitForFunction(()=>document.querySelector('#up-gates')?.textContent.includes('초기 거래일 마감 평가 누락'));
+ const gate=p.locator('#up-gates .up-gate').filter({hasText:'낙폭 차단기'});assert.equal(await gate.getAttribute('data-state'),'unknown');
+ await p.goto('https://desk.test/?view=portfolio');await p.locator('#desktop-file').setInputFiles(file(null));
+ await p.locator('#xray-flags li').filter({hasText:'낙폭 차단기'}).filter({hasText:'기록 부족'}).waitFor();
+ assert.equal(await p.locator('#xray-flags li').filter({hasText:'낙폭 차단기'}).getAttribute('data-state'),'unknown');
+ assert.doesNotMatch(await p.locator('#xray-actions').innerText(),/지금은 유지로 충분/);
+ await p.locator('#desktop-file').setInputFiles(file(9600));
+ await p.locator('#xray-flags li').filter({hasText:'낙폭 차단기'}).filter({hasText:'쉬어 가기'}).waitFor();
+ assert.match(await p.locator('#xray-actions').innerText(),/확대는 다음 거래일 이후로/);
+ assert.deepEqual(errors,[]);await ctx.close();
+});

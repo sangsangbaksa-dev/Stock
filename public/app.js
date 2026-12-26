@@ -73,7 +73,7 @@ function render() {
   get('underwater').closest('.underwater').hidden=!chartData.length;
   get('underwater-note').textContent=underwaterSentence(waterView,t=>shortDate.format(new Date(t))+' '+shortTime.format(new Date(t)));
   renderDayGrid(dayGrid(history,cutoff,calendar));
-  const circuit=circuitAt(krxCircuit(history,undefined,{initialCapital:capital,calendar}),Date.now(),calendar);
+  const circuit=circuitAt(krxCircuit(history,undefined,{initialCapital:capital,calendar,startedAt:state.comparison?.startedAt}),Date.now(),calendar);
   renderCircuit(circuit);
   describeChart();
   const hasEquity=paper.canShowValuation&&Number.isFinite(capital)&&capital>0;

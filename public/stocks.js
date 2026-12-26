@@ -104,15 +104,17 @@ function assembleUniverse(stocks,boards,reference){
   return {stocks,boards,listed,kinds,reference:{...reference,count:stocks.length-listed},
     state:!listed?'unavailable':boards.every(board=>board.complete&&!board.stale)?'complete':'partial'};
 }
-export function readUniverse(data){
+const seoulDayAt=now=>new Date(now+9*3600000).toISOString().slice(0,10);
+export function readUniverse(data,{now=Date.now()}={}){
   if(data?.version!==1||!data.rows||typeof data.rows!=='object'||!Array.isArray(data.kinds)||!Array.isArray(data.risks))throw Error('universe schema');
-  const seen=new Set(),stocks=[];
+  const seen=new Set(),stocks=[],today=seoulDayAt(now);
   const add=(item,extra)=>{
     if(!Array.isArray(item)||!isSymbol(item[0])||typeof item[1]!=='string'||!item[1].trim()||seen.has(item[0]))return false;
     seen.add(item[0]);stocks.push(stockRow(item[0],item[1].trim(),extra(item)));return true;
   };
   const boards=exchangeBoards.map(market=>{
-    const rows=Array.isArray(data.rows[market])?data.rows[market]:null,before=stocks.length;
+    const reported=data.dates?.[market],future=validDay(reported)&&reported>today;
+    const rows=!future&&Array.isArray(data.rows[market])?data.rows[market]:null,before=stocks.length;
     let valid=true;
     for(const item of rows??[]){
       if(!add(item,([,,kind=0,risk])=>{
@@ -122,16 +124,17 @@ export function readUniverse(data){
         return {market,kind:knownKind?data.kinds[kind]:null,kindOrder:knownKind?kind:99,risk:label?{label,level}:risk!=null?{label:'상태 미확인',level:'note'}:null};
       }))valid=false;
     }
-    const asOf=validDay(data.dates?.[market])?data.dates[market]:null;
+    const asOf=validDay(reported)&&!future?reported:null;
     const complete=!!rows&&!!asOf&&valid;
     for(const s of stocks.slice(before))s.catalogStale=!complete;
     return {market,name:boardNames[market],count:rows&&(complete||stocks.length>before)?stocks.length-before:null,asOf,complete,stale:false};
   });
-  const refRows=Array.isArray(data.reference?.rows)?data.reference.rows:[],before=stocks.length;
+  const refDate=data.reference?.asOf,refFuture=validDay(refDate)&&refDate>today;
+  const refRows=!refFuture&&Array.isArray(data.reference?.rows)?data.reference.rows:[],before=stocks.length;
   let refValid=true;
   for(const item of refRows)if(!add(item,()=>({reference:true,kind:'장외 참고'})))refValid=false;
-  const asOf=validDay(data.reference?.asOf)?data.reference.asOf:null;
-  const reference={status:data.reference?.status??null,asOf,complete:refValid&&!!asOf&&['available','ready'].includes(data.reference?.status),stale:false,count:stocks.length-before};
+  const asOf=validDay(refDate)&&!refFuture?refDate:null;
+  const reference={status:refFuture?null:data.reference?.status??null,asOf,complete:refValid&&!!asOf&&['available','ready'].includes(data.reference?.status),stale:false,count:stocks.length-before};
   for(const row of stocks.slice(before))row.catalogStale=!reference.complete;
   return assembleUniverse(stocks,boards,reference);
 }
@@ -196,11 +199,11 @@ export function watchStore(getStorage){
 }
 
 // 대시보드와 같은 기록(이 탭, 또는 이 기기에 계속 보관한 것)이 있을 때만 보유로 표시한다. 예시 데이터의 종목은 보유가 아니다.
-export function heldStocks(win){
+export function heldStocks(win,{now=Date.now()}={}){
   const area=name=>{try{return win[name];}catch{return null;}};
   try{
-    const {view,source}=currentView(recordStore(area('sessionStorage'),area('localStorage')));
-    return source==='file'?view.holdings.map(({symbol,name})=>({symbol,name})):[];
+    const {view,source}=currentView(recordStore(area('sessionStorage'),area('localStorage')),{now});
+    return source==='file'&&!view.demo&&!view.fileFuture?view.holdings.map(({symbol,name})=>({symbol,name})):[];
   }catch{return [];}
 }
 
@@ -212,11 +215,12 @@ export function startStocks(doc,win,get=win.fetch.bind(win),{now=Date.now}={}){
   const stateBox=$('s-state'),stateText=$('s-state-text'),retry=$('s-retry'),hint=$('s-hint'),source=$('s-source');
   const watch=watchStore(()=>win.localStorage);
   let held=[],heldSet=new Set();
-  const readHeld=()=>{held=heldStocks(win);heldSet=new Set(held.map(row=>row.symbol));};
+  const readHeld=()=>{held=heldStocks(win,{now:now()});heldSet=new Set(held.map(row=>row.symbol));};
   readHeld();
   let universe=null,phase='loading',filter='all',limit=pageSize,matches=[],drawTimer=0,urlTimer=0,chips=new Map(),busy=false;
   let slots=new Map(),quoteTimer=0,asking=false,connected=false,noKeys=false,restUntil=0,quoteTimeProblem=false,quoteOrderProblem=false;
   const quotes=new Map();
+  let quoteClock=now(),clockQuarantine=false,clockWatch=0;
 
   const params=()=>new URL(win.location.href).searchParams;
   function readUrl(){input.value=(params().get('q')??'').slice(0,40);filter=params().get('show')||'all';}
@@ -319,6 +323,35 @@ export function startStocks(doc,win,get=win.fetch.bind(win),{now=Date.now}={}){
   const shownRows=()=>matches.slice(0,limit);
   const resting=()=>noKeys||now()<restUntil;
   const canQuote=row=>!row.reference&&!row.missing&&marketQuery({codes:[row.symbol]})!==null;
+  // Recheck stored observations against the current wall clock, including
+  // the anchor used to reject older responses. A device clock correction is
+  // not proof that future observations have already happened.
+  function validateQuoteClock(at=now()){
+    const backward=at<quoteClock;quoteClock=at;
+    if(backward)restUntil=0;
+    let quarantined=false;
+    for(const [code,known] of quotes){
+      const future=futureMarketTime(known.data,at),anchorFuture=futureMarketTime(known.accepted,at);
+      if(future||anchorFuture){
+        const accepted=marketTime(known.accepted,at)?known.accepted:null;
+        if(accepted)quotes.set(code,{quote:quoteOf(accepted,code),data:accepted,accepted,at:-Infinity});
+        else quotes.delete(code);
+        quarantined=true;
+      }else if(backward||known.at>at)known.at=-Infinity;
+    }
+    if(quarantined){clockQuarantine=true;quoteTimeProblem=true;restUntil=0;}
+    return backward||quarantined;
+  }
+  // Local-only check for a clock correction while the search remains open.
+  // Ordinary passage of time never requests fresh network data.
+  function watchQuoteClock(){
+    if(clockWatch||!connected)return;
+    clockWatch=win.setTimeout(()=>{
+      clockWatch=0;
+      if(validateQuoteClock()){drawQuotes();planQuotes();}
+      watchQuoteClock();
+    },15000);
+  }
   function fillQuote(row){
     const slot=slots.get(row.symbol),known=quotes.get(row.symbol);
     if(!slot)return;
@@ -329,6 +362,7 @@ export function startStocks(doc,win,get=win.fetch.bind(win),{now=Date.now}={}){
     slot.replaceChildren(node('span','s-quote-price',number.format(price)),moved);
   }
   function drawQuotes(){
+    validateQuoteClock();watchQuoteClock();
     const rows=shownRows(),on=connected&&rows.some(row=>canQuote(row)&&(quotes.has(row.symbol)||!resting()));
     if(on)list.dataset.quotes='on';else delete list.dataset.quotes;
     if(on)rows.forEach(fillQuote);
@@ -337,8 +371,8 @@ export function startStocks(doc,win,get=win.fetch.bind(win),{now=Date.now}={}){
     const oldest=taken.reduce((a,b)=>a&&Date.parse(a.fetchedAt)<=Date.parse(b.fetchedAt)?a:b,null);
     source.textContent=oldest?'한국투자증권 · '+marketTime(oldest,now()):'';
     source.hidden=!oldest;
-    const note=$('s-quote-note');note.hidden=!connected&&!quoteTimeProblem&&!quoteOrderProblem;
-    note.textContent='현재가와 등락률은 한국투자증권에서 조회한 때의 값이고 실시간이 아니에요. 장외 종목이나 받지 못한 종목은 —로 나와요.'+(quoteTimeProblem?' 조회 시각이 현재보다 뒤여서 새 시세를 표시하지 않았어요.':'')+(quoteOrderProblem?' '+marketOrderNote:'');
+    const note=$('s-quote-note');note.hidden=!connected&&!quoteTimeProblem&&!clockQuarantine&&!quoteOrderProblem;
+    note.textContent='현재가와 등락률은 한국투자증권에서 조회한 때의 값이고 실시간이 아니에요. 장외 종목이나 받지 못한 종목은 —로 나와요.'+(quoteTimeProblem||clockQuarantine?' 조회 시각이 현재보다 뒤여서 새 시세를 표시하지 않았어요.':'')+(quoteOrderProblem?' '+marketOrderNote:'');
   }
   function planQuotes(){
     win.clearTimeout(quoteTimer);
@@ -346,14 +380,15 @@ export function startStocks(doc,win,get=win.fetch.bind(win),{now=Date.now}={}){
   }
   async function askQuotes(){
     win.clearTimeout(quoteTimer);quoteTimer=0;
+    const changed=validateQuoteClock();if(changed)drawQuotes();
     if(asking||resting())return;
-    const start=now(),need=shownRows().filter(row=>canQuote(row)&&!(start-quotes.get(row.symbol)?.at<quoteFresh));
+    const start=now(),need=shownRows().filter(row=>{const age=start-quotes.get(row.symbol)?.at;return canQuote(row)&&!(age>=0&&age<quoteFresh);});
     // 아직 가격이 없는 줄을 먼저, 오래된 값은 그다음에 받는다.
     const codes=need.sort((a,b)=>quotes.has(a.symbol)-quotes.has(b.symbol)).slice(0,maxCodes).map(row=>row.symbol);
     if(!codes.length)return;
     asking=true;
     const data=await loadMarket({codes},{fetcher:get});
-    asking=false;quoteTimeProblem=futureMarketTime(data,now());quoteOrderProblem=false;
+    asking=false;validateQuoteClock();quoteTimeProblem=futureMarketTime(data,now());quoteOrderProblem=false;
     if(!['ok','partial'].includes(data?.state)||!marketTime(data,now())){
       noKeys=data?.state==='off';restUntil=now()+quoteFresh;
       drawQuotes();return;
@@ -363,7 +398,7 @@ export function startStocks(doc,win,get=win.fetch.bind(win),{now=Date.now}={}){
       if(conflict){quoteOrderProblem=true;quotes.set(code,{quote:quoteOf(accepted,code),data:accepted,accepted,at:now()});continue;}
       const quote=quoteOf(data,code);
       quotes.set(code,{quote,data,accepted:quote?data:accepted,at:now()});
-      if(quote)connected=true;
+      if(quote){connected=true;clockQuarantine=false;}
     }
     drawQuotes();
     // 그사이 목록이 바뀌었거나 다음 묶음이 남았으면 이어서 한 번 더. 입력 중이면 멈출 때까지 기다린다.
@@ -451,13 +486,13 @@ export function startStocks(doc,win,get=win.fetch.bind(win),{now=Date.now}={}){
   }
   async function load(){
     if(busy)return;
-    busy=true;retry.disabled=true;$('s-refresh').disabled=true;
+    readHeld();busy=true;retry.disabled=true;$('s-refresh').disabled=true;
     if(!universe)phase='loading';
     drawState();drawInfo();draw();
     try{
       const response=await get(listUrl,{signal:AbortSignal.timeout(20000)});
       if(!response.ok&&response.status!==503)throw Error('universe status');
-      const next=readUniverse(await response.json());
+      const next=readUniverse(await response.json(),{now:now()});
       if(!next.stocks.length&&!universe)throw Error('universe empty');
       universe=mergeUniverse(universe,next);
       phase='ready';
@@ -469,6 +504,8 @@ export function startStocks(doc,win,get=win.fetch.bind(win),{now=Date.now}={}){
   $('s-refresh').addEventListener('click',load);
   win.addEventListener('online',()=>{restUntil=0;planQuotes();load();});
   win.addEventListener('offline',()=>drawState());
+  win.addEventListener('focus',()=>{readHeld();draw();});
+  doc.addEventListener?.('visibilitychange',()=>{if(!doc.hidden){readHeld();draw();}});
 
   readUrl();
   if(!input.value&&win.matchMedia?.('(pointer: fine)').matches)input.focus({preventScroll:true});

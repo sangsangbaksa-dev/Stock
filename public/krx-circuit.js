@@ -1,4 +1,4 @@
-import {adjacentKrxSessions,isKrxClosingMark,missingCompletedKrxClose,isKrxValuationMark} from './krx-sessions.js';
+import {adjacentKrxSessions,isKrxClosingMark,missingCompletedKrxClose,isKrxValuationMark,lastCompletedKrxSession,krxEvidenceSession} from './krx-sessions.js';
 
 // 계좌 단위 '낙폭 차단기'.
 // X에서 공유되던 Claude 트레이딩 스킬 묶음의 Drawdown Circuit Breaker 발상을 모의 장부에 맞췄다.
@@ -23,7 +23,7 @@ const pct1=n=>{const t=Math.abs(n).toFixed(1);return (n<0&&t!=='0.0'?'−':'')+t
 const kstDay=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Seoul',year:'numeric',month:'2-digit',day:'2-digit'});
 const valid=point=>point&&Number.isFinite(Date.parse(point.t))&&Number.isFinite(point.value)&&point.value>0;
 
-export function krxCircuit(history,rules=circuitRules,{initialCapital=null,calendar}={}) {
+export function krxCircuit(history,rules=circuitRules,{initialCapital=null,calendar,startedAt=null}={}) {
   const raw=(Array.isArray(history)?history:[]).filter(valid).sort((a,b)=>Date.parse(a.t)-Date.parse(b.t));
   const kept=raw.filter(p=>isKrxValuationMark(p.t,calendar)),invalidLatest=raw.length>0&&!isKrxValuationMark(raw.at(-1).t,calendar);
   if (kept.length<2) return null;
@@ -48,7 +48,13 @@ export function krxCircuit(history,rules=circuitRules,{initialCapital=null,calen
   let streak=0;
   for (let i=changes.length-1;i>=0&&changes[i]!==null&&changes[i]<0;i--) streak++;
   // 누락된 거래일 이후 확인된 하락만 셉니다. 확정되지 않은 연속 하락은 정상으로도 단정하지 않아요.
-  const gap=changes[changes.length-1-streak]===null;
+  // The first observed valuation can be later than the actual replay
+  // start. Only an intervening expected closing session proves a leading
+  // omission (a weekend/holiday or start after a close is not a missing day).
+  const start=Date.parse(startedAt),firstDay=entries[0][0];
+  const prior=Number.isFinite(start)&&lastCompletedKrxSession(Date.parse(firstDay+'T00:00:00+09:00')-1,calendar);
+  const leading=!!prior&&start<(krxEvidenceSession(prior,calendar)?.close??-Infinity)&&streak===changes.length;
+  const gap=changes[changes.length-1-streak]===null||leading;
   const incomplete=days.length<2||gap&&streak<rules.losingStreak;
 
   const reasons=[];
@@ -66,7 +72,7 @@ export function krxCircuit(history,rules=circuitRules,{initialCapital=null,calen
   const headline=state==='halt'?'확대 중지':state==='cooldown'?'쉬어 가기':state==='unknown'?'기록 부족':'정상';
   const detail=state==='halt'?reasons[0]+'. 회복 전까지 새 편입·확대는 하지 않고 축소·유지만 검토해요.':
     state==='cooldown'?reasons.join(' · ')+'. 다음 거래일까지 확대는 미루고 기존 보유 점검이 먼저예요.':
-    state==='unknown'?`${peakLabel} ${pct1(drawdownPct)} · 직전 거래일 마감 평가 기록 부족으로 하루 등락 또는 연속 하락 미확인.`:
+    state==='unknown'?`${peakLabel} ${pct1(drawdownPct)} · ${leading?'초기 거래일 마감 평가 누락':'직전 거래일 마감 평가 기록 부족'}으로 하루 등락 또는 연속 하락 미확인.`:
     `${peakLabel} ${pct1(drawdownPct)} · 연속 하락 ${streak}일${lastComplete?'':' (현재 장중 포함)'}. 낙폭만으로는 멈추지 않고 평소 규칙대로 검토해요.`;
   // 쉬어 가기가 풀리는 다음 거래일 평가액. 위 두 기준을 그대로 뒤집어 구한다.
   // atLeast: 이 값 이상이면 연속 하락이 끊긴다. above: 이 값보다 높으면 하루 손실 선에 닿지 않는다.

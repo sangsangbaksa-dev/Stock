@@ -142,11 +142,11 @@ function resolveStrike(plan,audit,now){
   return {choice:strict||{...saved,state:'conflicting'},conflict:true,other};
 }
 
-export function engineGates({history,plan,audit=null,names=new Map(),now=Date.now(),initialCapital=null,calendar,resultCheckedAt=null,valuationGap=false,fillsAfterMark=0,exposureLimits=null}){
+export function engineGates({history,plan,audit=null,names=new Map(),now=Date.now(),initialCapital=null,calendar,startedAt=null,resultCheckedAt=null,valuationGap=false,fillsAfterMark=0,exposureLimits=null}){
   const year=kstYear(plan?.checkedAt??plan?.preparedAt);
   const nameOf=symbol=>names.get(symbol)||(plan?.candidates||[]).find(c=>c.symbol===symbol)?.name||symbol;
   const points=(history||[]).map(p=>({t:p.t,value:p.v}));
-  const c=krxCircuit(points,undefined,{initialCapital,calendar});
+  const c=krxCircuit(points,undefined,{initialCapital,calendar,startedAt});
   const evalAt=c?Date.parse(c.at):null,evalDay=c?kstDay(evalAt):null;
   // Prior observations remain visible, but cannot pass today's account gate
   // once a completed exchange session (including its closing mark) is missing.
@@ -446,7 +446,7 @@ export function startEngine(doc=document,win=window){
     }
     const warn=$('up-warn');warn.textContent=warns.join(' ');warn.hidden=!warns.length;
 
-    const {list,verdict}=engineGates({history:partial||exampleResult?null:view.history,plan,audit,names,initialCapital:exampleResult?null:view.capital,calendar:exampleResult?null:view.valuationCalendar,resultCheckedAt:source==='file'&&!exampleResult?view.checkedAt:null,valuationGap:!exampleResult&&view.valuationGap,fillsAfterMark:!exampleResult?view.fillsAfterMark:0,exposureLimits:riskBoard(partial||exampleResult?{capital:null}:view).limits});
+    const {list,verdict}=engineGates({history:partial||exampleResult?null:view.history,plan,audit,names,initialCapital:exampleResult?null:view.capital,calendar:exampleResult?null:view.valuationCalendar,startedAt:exampleResult?null:view.startedAt,resultCheckedAt:source==='file'&&!exampleResult?view.checkedAt:null,valuationGap:!exampleResult&&view.valuationGap,fillsAfterMark:!exampleResult?view.fillsAfterMark:0,exposureLimits:riskBoard(partial||exampleResult?{capital:null}:view).limits});
     $('up-verdict').dataset.state=verdict.state;
     set('up-verdict-head',verdict.headline);set('up-verdict-detail',verdict.detail);
     const parts=[['계좌 차단',verdict.blocks.filter(b=>b.scope==='account'&&!b.warn).length,'건'],

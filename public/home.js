@@ -270,7 +270,7 @@ export function startHome(doc=document,win=window){
     cell('비용 부담',r.cost.bps===null?'—':plain(r.cost.bps/100,2)+'%','원금 대비'+(r.cost.bps===null?'':' · '+plain(r.cost.bps,0)+'bp')+(r.cost.shareOfGain!==null?' · 비용 전 수익의 '+plain(r.cost.shareOfGain*100,0)+'%'
       :v.valuationGap?' · 마지막 평가와 비용 비율 비교 보류':Number.isFinite(r.cost.preCostPnl)?' · 비용 전에도 수익 없음':''),'info');
     // 하루 −3%나 3거래일 연속 하락이면 확대를 쉬는 규칙(krx-circuit.js)을 여기서도 알린다.
-    const c=v.valued?circuitAt(krxCircuit(v.history.map(q=>({t:q.t,value:q.v})),undefined,{initialCapital:v.capital,calendar:v.valuationCalendar}),Date.now(),v.valuationCalendar):null,alert=$('h-risk-alert');
+    const c=v.valued?circuitAt(krxCircuit(v.history.map(q=>({t:q.t,value:q.v})),undefined,{initialCapital:v.capital,calendar:v.valuationCalendar,startedAt:v.startedAt}),Date.now(),v.valuationCalendar):null,alert=$('h-risk-alert');
     alert.hidden=!c||c.state==='normal';alert.textContent=alert.hidden?'':(c.headline+' · '+c.detail).replace(/-(?=\d)/g,'−');
     $('h-risk-foot').textContent='참고: 레버리지 없이 13년(2013~2026) KRX 전 종목으로 검증한 규칙 중 가장 좋은 것이 연 11%, 월로 약 '
       +plain(bestTestedMonthly*100,1)+'%였어요. 월 7~10%는 시장이 아주 좋은 몇 달에나 나오는 숫자라, 이 칸은 목표에 못 미쳐도 위험을 늘리라는 뜻이 아니에요.';

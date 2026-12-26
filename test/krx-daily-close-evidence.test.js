@@ -30,3 +30,16 @@ test('morning marks over twenty dates are not complete daily statistics or month
  const full=read(days.map((d,i)=>frame(d+'T06:00:00Z',10000+i*100)));
  const verified=riskBoard(full);assert.equal(verified.pace.sessions,21);assert.ok(Number.isFinite(verified.pace.monthly));assert.ok(Number.isFinite(verified.dailyVol));assert.equal(verified.missingDays,0);
 });
+
+test('a missing initial replay close blocks all-clear on an uninterrupted ambiguous losing streak',async()=>{
+ const {desktopState}=await import('../public/desktop.js'),{portfolioXray}=await import('../public/krx-xray.js'),{engineGates}=await import('../public/upgrade.js');
+ const create=values=>{const raw=fixture(values.map((v,i)=>frame('2026-12-'+(21+i)+'T06:00:00Z',v)));raw.comparison.initialWeights[A]=800;raw.rows[0].currentBps=800;return raw;},now=Date.parse('2026-12-24T06:32:00Z');
+ const result=raw=>{const v=readSiteFile(raw,{now}),s=desktopState(raw),c=krxCircuit(s.comparison.strategies.ai.history,undefined,{initialCapital:v.capital,startedAt:v.startedAt,calendar:v.valuationCalendar});return {c,v,x:portfolioXray(s.comparison.strategies.ai,{capital:v.capital,now,circuit:c,routing:s.snapshot.publication.routing}),eng:engineGates({history:v.history,initialCapital:v.capital,startedAt:v.startedAt,calendar:v.valuationCalendar,now}).list[0]};};
+ const missing=result(create([null,9500,9400,9300]));assert.equal(missing.c.state,'unknown');assert.equal(missing.c.streak,2);assert.equal(missing.c.release,null);assert.match(missing.c.detail,/초기 거래일/);assert.equal(missing.x.flags.find(x=>x.key==='circuit').status,'unknown');assert.equal(missing.eng.state,'unknown');
+ const complete=result(create([9600,9500,9400,9300]));assert.equal(complete.c.state,'cooldown');assert.equal(complete.c.streak,3);assert.equal(complete.eng.state,'pause');
+ const broken=result(create([null,9300,9500,9400]));assert.equal(broken.c.state,'normal');assert.equal(broken.c.streak,1);
+ const marks=['2026-12-28','2026-12-29'].map((d,i)=>({t:d+'T06:30:00Z',value:100-i}));
+ assert.equal(krxCircuit(marks,undefined,{startedAt:'2026-12-24T07:00:00Z'}).state,'normal','start after prior close followed by holiday/weekend');
+ assert.equal(krxCircuit(marks,undefined,{startedAt:'2026-12-24T06:00:00Z'}).state,'unknown');
+ assert.equal(krxCircuit(marks).state,'normal','legacy unknown start unchanged');
+});
