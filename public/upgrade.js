@@ -158,7 +158,7 @@ function resolveStrike(plan,audit,now){
   return {choice:strict||{...saved,state:'conflicting'},conflict:true,other};
 }
 
-const holdingBlocked=plan=>!!plan&&['ordinary','urgent'].includes(plan.route)&&(plan.holdingEvidenceInvalid===true||!Number.isSafeInteger(plan.checkedHoldings)||!Number.isSafeInteger(plan.expectedHoldings)||plan.checkedHoldings<0||plan.checkedHoldings!==plan.expectedHoldings||!!plan.unverified?.length);
+const holdingBlocked=plan=>!!plan&&['ordinary','urgent'].includes(plan.route)&&(plan.holdingEvidenceInvalid===true||plan.holdingQuoteInvalid===true||!Number.isSafeInteger(plan.checkedHoldings)||!Number.isSafeInteger(plan.expectedHoldings)||plan.checkedHoldings<0||plan.checkedHoldings!==plan.expectedHoldings||!!plan.unverified?.length);
 
 export function engineGates({history,plan,audit=null,names=new Map(),now=Date.now(),initialCapital=null,calendar,startedAt=null,resultCheckedAt=null,valuationGap=false,fillsAfterMark=0,exposureLimits=null}){
   const year=kstYear(plan?.checkedAt??plan?.preparedAt);
@@ -251,7 +251,7 @@ export function engineGates({history,plan,audit=null,names=new Map(),now=Date.no
   if(holdingBlocked(plan))list.push({key:'holding-sweep',title:'보유 전체 점검',scope:'account',state:'unknown',
     rule:'설정 보유 전부 확인 후에만 모델 검토 경로를 열 수 있어요.',
     headline:'보유 전수 확인 미완료',figure:`${plan.checkedHoldings??'—'}/${plan.expectedHoldings??'—'}`,figureNote:'확인 / 전체',
-    detail:'일부 보유 근거가 없거나 확인 수가 일치하지 않습니다. 다른 후보도 검토를 열지 않아요.',
+    detail:plan.holdingQuoteInvalid?'현재 보유 비중 또는 최신 30분 이내 시세가 확인되지 않습니다. 다른 후보도 검토를 열지 않아요.':'일부 보유 근거가 없거나 확인 수가 일치하지 않습니다. 다른 후보도 검토를 열지 않아요.',
     release:'새 전체 점검 및 검토 계획을 불러오세요.',blocks:[{who:'계좌 전체',what:'보유 전체 자료 미확인',release:'전체 보유를 다시 확인'}]});
   return {list,verdict:verdictOf(list,plan)};
 }
@@ -284,6 +284,7 @@ function candidateBlock(c,plan){
   if(c.scope!=='paper-increase-review')return null;
   if(c.rosterMissing)return '결과 파일에 없는 후보';
   if(c.resultStop||c.stop)return '결과 파일의 종목 근거 미확인';
+  if(c.quoteStale)return '후보 시세 최신성 미확인';
   if(plan?.unverified?.some(r=>r.symbol===c.symbol)||c.unverified)return '보유 확인 미완료';
   if(c.postEvent?.status!=='clear')return c.postEvent?.status==='event'?'급변 차단':'일봉 미확인';
   if(c.dilution?.status==='dilution')return '희석 차단';
@@ -294,10 +295,23 @@ function candidateBlock(c,plan){
 const eligibleCandidate=(c,plan)=>c.scope==='paper-increase-review'&&!candidateBlock(c,plan);
 // Equality of timestamps alone does not prove that the result file contains
 // the plan's candidates. Use only the validated result roster.
-export function bindPlanRoster(plan,rows){
+const currentQuote=(row,now)=>{const age=now-Date.parse(row?.quoteAt);return Number.isFinite(age)&&age>=0&&age<slotMs;};
+export function bindPlanRoster(plan,rows,{routing=null,now=Date.now()}={}){
   if(!plan||!Array.isArray(rows))return plan;
-  const roster=new Map(rows.map(r=>[r.symbol,r]));
-  return {...plan,rosterChecked:true,candidates:plan.candidates.map(c=>({...c,rosterMissing:!roster.has(c.symbol),resultStop:roster.get(c.symbol)?.stop??null}))};
+  const roster=new Map(rows.map(r=>[r.symbol,r])),by=Array.isArray(routing)?new Map(routing.map(r=>[r.symbol,r])):null;
+  // The normalized desktop routing keeps current weights; observation rows
+  // alone don't establish the complete holding roster or current quote age.
+  const holdingQuoteInvalid=!!by&&routing.some(r=>!Number.isInteger(r.currentBps)||r.currentBps<0||
+    r.currentBps>0&&(!currentQuote(r,now)||r.waiting||!!roster.get(r.symbol)?.stop));
+  return {...plan,rosterChecked:true,holdingQuoteInvalid,candidates:plan.candidates.map(c=>({...c,rosterMissing:!roster.has(c.symbol),
+    resultStop:roster.get(c.symbol)?.stop??null,quoteStale:!!by&&roster.has(c.symbol)&&!currentQuote(by.get(c.symbol),now)}))};
+}
+function nextRosterBoundary(plan,routing,now){
+  if(!plan||!Array.isArray(routing))return null;
+  const candidates=new Set(plan.candidates.map(r=>r.symbol)),times=routing.filter(r=>r.currentBps>0||candidates.has(r.symbol)).flatMap(r=>{
+    const at=Date.parse(r.quoteAt);return Number.isFinite(at)?[at,at+slotMs]:[];
+  }).filter(t=>t>now);
+  return times.length?Math.min(...times):null;
 }
 
 // 계좌 전체 판정. 종목 단위 차단(급변·희석)은 계좌 판정을 닫지 않고 개수로만 알린다.
@@ -330,7 +344,7 @@ export function symbolBoard(rows,plan,{verdict=null,names=new Map()}={}){
     condition:r.conditions||'',stop:r.stop||null});
   for(const c of plan?.candidates||[]){
     const row=by.get(c.symbol)||{symbol:c.symbol,name:names.get(c.symbol)||c.name||c.symbol,route:null,note:'',condition:'',stop:null};
-    by.set(c.symbol,{...row,scope:c.scope,postEvent:c.postEvent,proof:c.proof,dilution:c.dilution,rosterMissing:c.rosterMissing,resultStop:c.resultStop});
+    by.set(c.symbol,{...row,scope:c.scope,postEvent:c.postEvent,proof:c.proof,dilution:c.dilution,rosterMissing:c.rosterMissing,resultStop:c.resultStop,quoteStale:c.quoteStale});
   }
   for(const u of plan?.unverified||[]){
     const row=by.get(u.symbol)||{symbol:u.symbol,name:names.get(u.symbol)||u.symbol,route:null,note:'',condition:'',stop:null};
@@ -348,6 +362,7 @@ function conclusion(r,plan,verdict){
   if(r.scope&&plan?.stale!==false)return {tone:'idle',text:'새 점검 뒤 판단'};
   if(r.scope&&r.proof==='missing-pinned-pair')return {tone:'idle',text:'유지'};
   if(holdingBlocked(plan)&&(r.scope||['urgent','debate'].includes(r.route)))return {tone:'warn',text:'보유 전수 확인 보류'};
+  if(r.scope&&r.quoteStale)return {tone:'warn',text:'후보 시세 미확인'};
   if(candidateBlock(r,plan))return {tone:'warn',text:'확대 보류'};
   if(r.scope==='paper-increase-review')return verdict&&!verdict.accountOpen?{tone:'warn',text:'확대 보류'}:{tone:'go',text:'확대 검토 가능'};
   if(r.scope==='reduce-only')return {tone:'warn',text:'축소만 검토'};
@@ -362,6 +377,7 @@ function nextStep(r,plan,verdict){
   if(r.scope&&plan?.stale!==false)return {tone:'idle',text:'점검과 계획을 새로 만들어 확인'};
   if(r.scope&&r.proof==='missing-pinned-pair')return {tone:'stop',text:'공시 근거가 없어 이번엔 못 바꿔요'};
   if(holdingBlocked(plan)&&(r.scope||['urgent','debate'].includes(r.route)))return {tone:'warn',text:'전체 보유 재점검 · 규칙 관찰만'};
+  if(r.scope&&r.quoteStale)return {tone:'warn',text:'후보 시세 재점검 · 규칙 관찰만'};
   const blocked=candidateBlock(r,plan);if(blocked)return {tone:'warn',text:blocked+' · 새 점검과 계획으로 확인'};
   if(r.scope==='paper-increase-review')return verdict&&!verdict.accountOpen?{tone:'warn',text:verdict.accountUnseen?'확인 안 된 계좌 장치를 확인한 뒤 검토':'계좌 전체 차단이 풀린 뒤 검토'}
     :plan.route==='urgent'?{tone:'go',text:'긴급 위험 검토'}:{tone:'go',text:'토론·배심 뒤 위험 배심 동의와 운영자 확인(kr:approve-scale)'};
@@ -437,18 +453,21 @@ export function startEngine(doc=document,win=window){
     }
 
     // 결과 파일의 종목 경로(대시보드와 같은 파일, 같은 검증기)
-    let rows=[];const resultRaw=source==='file'?loadSaved(storage):null;
+    let rows=[],routing=null;const resultRaw=source==='file'?loadSaved(storage):null;
     // A changed row may expire before the plan/checkedAt. Use the earliest
     // actual boundary, including a result-only import without valuations.
     if(expiry!==null)win.clearTimeout(expiry);expiry=null;
     const now=Date.now();lastRenderNow=now;
     const preflightBody=resultRaw&&Object.hasOwn(resultRaw,'recordedAt')&&Object.hasOwn(resultRaw,'result')?resultRaw.result:resultRaw;
-    const deadlines=[saved?.stale===false?Date.parse(saved.checkedAt)+slotMs:null,preflightNextBoundary(preflightBody,now)].filter(t=>Number.isFinite(t)&&t>now);
+    try{
+      if(demo)rows=demoRows(plan);
+      else if(resultRaw&&!mixedExample){const parsed=parseFlowImport(resultRaw,{now});rows=parsed.record.rows;routing=parsed.state?.snapshot?.publication?.routing??null;}
+    }catch{rows=[];routing=null;}
+    const names=new Map(rows.filter(r=>r.name).map(r=>[r.symbol,r.name]));
+    if(source==='file'&&plan)plan=bindPlanRoster(plan,exampleResult?[]:rows,{routing:exampleResult?null:routing,now});
+    const deadlines=[saved?.stale===false?Date.parse(saved.checkedAt)+slotMs:null,preflightNextBoundary(preflightBody,now),nextRosterBoundary(saved,routing,now)].filter(t=>Number.isFinite(t)&&t>now);
     expiryAt=deadlines.length?Math.min(...deadlines):null;
     if(expiryAt!==null)expiry=win.setTimeout(()=>{expiry=null;shell?.refresh();},Math.min(2147483647,expiryAt-now+100));
-    try{rows=demo?demoRows(plan):resultRaw&&!mixedExample?parseFlowImport(resultRaw).record.rows:[];}catch{rows=[];}
-    const names=new Map(rows.filter(r=>r.name).map(r=>[r.symbol,r.name]));
-    if(source==='file'&&plan)plan=bindPlanRoster(plan,exampleResult?[]:rows);
 
     // 첫 줄: 경로와 확대 판정
     const reasonCmd=$('up-reason-cmd');reasonCmd.replaceChildren();
@@ -468,8 +487,9 @@ export function startEngine(doc=document,win=window){
       if(!plan.checkedAt)warns.push('점검 시각이 없는 옛 계획이에요. 새로 만든 계획으로 확인하세요.');
       if(planSource==='file'&&source==='file'&&!exampleResult&&plan.checkedAt&&view.checkedAt&&Date.parse(plan.checkedAt)!==Date.parse(view.checkedAt))
         warns.push(`결과 파일(${kst(view.checkedAt)})과 계획(${kst(plan.checkedAt)})은 서로 다른 회차예요. 아래 표에서 경로는 결과, 결론은 계획 기준이에요.`);
-      const absent=plan.candidates.filter(c=>c.rosterMissing),blocked=plan.candidates.filter(c=>c.resultStop);
+      const absent=plan.candidates.filter(c=>c.rosterMissing),blocked=plan.candidates.filter(c=>c.resultStop),staleQuotes=plan.candidates.filter(c=>c.quoteStale);
       if(absent.length)warns.push('검토 후보 '+absent.map(c=>c.name||c.symbol).join(', ')+'가 결과 파일에 없습니다. 같은 회차의 전체 결과 파일을 확인하기 전에는 해당 후보를 확대하지 않아요.');
+      if(staleQuotes.length)warns.push('후보 시세 최신성 미확인: '+staleQuotes.map(c=>c.name||c.symbol).join(', ')+'. 30분 이내 시세를 다시 확인하세요.');
       if(blocked.length)warns.push('결과 파일의 종목 근거 미확인: '+blocked.map(c=>c.name||c.symbol).join(', ')+'. 해당 후보의 확대를 보류해요.');
       // 계획에 담긴 연속 손실과 따로 불러온 감사 파일이 다르면 어느 쪽도 조용히 고르지 않는다.
       const strikeResolution=resolveStrike(plan,audit,Date.now()),other=strikeResolution.other;

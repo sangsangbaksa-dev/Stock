@@ -693,3 +693,28 @@ test('actual 390px preflight expires at earliest changed quote with no plan or c
  await upload(fresh);await p.locator('#pf-out .up-pf-overall[data-state="ok"]').waitFor();await p.clock.fastForward(70000);assert.equal(await head.getAttribute('data-state'),'ok');
  await p.clock.setSystemTime(new Date('2026-12-24T02:00:00Z'));await p.evaluate(()=>dispatchEvent(new Event('focus')));await p.locator('#pf-out .up-pf-overall[data-state="stop"]').waitFor();assert.deepEqual(errors,[]);
 });
+
+test('unexpired plan cannot override expired holdings or candidate quotes from the validated result',()=>{
+ const flat=history([100,101,102,103]),a='900001',b='900002',fresh='2026-12-10T02:00:00.000Z',old='2026-12-10T01:39:59.000Z';
+ const p=readEnginePlan(plan({checkedHoldings:1,expectedHoldings:1,candidates:[{symbol:a,scope:'paper-increase-review',postEvent:'clear',paperChangeProof:'pinned-pair',dilution:{status:'clear'}}]}),{now});
+ const rows=[{symbol:a},{symbol:b}],bind=routing=>bindPlanRoster(p,rows,{routing,now}),r=(symbol,currentBps,quoteAt)=>({symbol,currentBps,quoteAt});
+ for(const holdings of [r(b,800,old),r(b,null,fresh)]){
+   const held=bind([r(a,0,fresh),holdings]),gate=currentGate({history:flat,plan:held});assert.equal(gate.verdict.accountOpen,false);assert.match(gate.list.find(g=>g.key==='holding-sweep').detail,/시세/);assert.ok(!remainingChecks(held,gate.verdict).some(x=>/approve-scale/.test(x.cmd)));
+ }
+ const candidate=bind([r(a,0,old),r(b,800,fresh)]),gate=currentGate({history:flat,plan:candidate});assert.equal(gate.verdict.accountOpen,true);assert.equal(gate.verdict.headline,'확대할 후보 없음');assert.match(symbolBoard(rows,candidate,{verdict:gate.verdict}).find(r=>r.symbol===a).result.text,/후보 시세 미확인/);
+ const valid=bind([r(a,0,fresh),r(b,800,fresh)]);assert.equal(currentGate({history:flat,plan:valid}).verdict.headline,'검토 가능');
+});
+test('actual engine expires unchanged held quote earlier than saved plan even without a preflight change',{skip:!driver,timeout:30000},async t=>{
+ const {chromium}=await import(driver),browser=await chromium.launch({executablePath:process.env.MARKET_DESK_CHROMIUM});t.after(()=>browser.close());
+ const p=await browser.newPage({viewport:{width:390,height:844},reducedMotion:'reduce'}),errors=[];p.on('pageerror',e=>errors.push(e.message));
+ const symbol='900001',checkedAt='2026-12-10T01:39:00.000Z',quoteAt='2026-12-10T01:30:00.000Z',quote={open:10000,close:10000,openVolume:100000,halted:false,corporateAction:false};
+ const result={version:1,market:'KRX',state:'complete',checkedAt,rows:[{symbol,sector:'가상 A',route:'skip',currentBps:800,quoteAt}],comparison:{market:'KRX',symbols:[symbol],initialKrw:1000000,initialWeights:{[symbol]:800},feeBps:0,slippageBps:0,sellTaxBps:{[symbol]:0},participationBps:100,frames:['2026-12-08T06:00:00Z','2026-12-09T06:00:00Z'].map(at=>({at,quotes:{[symbol]:quote}}))}};
+ const rawPlan=plan({checkedAt,preparedAt:'2026-12-10T01:40:00Z',checkedHoldings:1,expectedHoldings:1,candidates:[{symbol,scope:'paper-increase-review',postEvent:'clear',paperChangeProof:'pinned-pair',dilution:{status:'clear'}}],dilutionWatch:{status:'full',from:'2026-06-13',to:'2026-12-10',missingWeekdays:0,sharesSessions:120,lookbackSessions:120}});
+ await p.clock.install({time:new Date('2026-12-10T01:59:50Z')});
+ await p.addInitScript(({result,rawPlan})=>{if(sessionStorage.getItem('fixture-ready'))return;sessionStorage.setItem('fixture-ready','1');sessionStorage.setItem('market-desk:site-file',JSON.stringify(result));sessionStorage.setItem('market-desk:engine-plan',JSON.stringify(rawPlan));},{result,rawPlan});
+ await p.route('**/*',async route=>{const u=new URL(route.request().url());if(u.origin!=='https://desk.test')return route.abort();const f=u.pathname;if(!/^\/(?:assets\/)?[\w.-]+\.(html|css|js|svg|webp)$/.test(f))return route.fulfill({status:404,body:''});const body=await readFile(new URL('../public'+f,import.meta.url)).catch(()=>null);return body?route.fulfill({body,contentType:({html:'text/html',css:'text/css',js:'text/javascript',svg:'image/svg+xml',webp:'image/webp'})[f.split('.').at(-1)]}):route.fulfill({status:404,body:''});});
+ await p.goto('https://desk.test/upgrade.html');await p.locator('#up-verdict-head').filter({hasText:'검토 가능'}).waitFor();assert.match(await p.locator('#up-board').innerText(),/확대 검토 가능/);
+ await p.clock.fastForward(20000);await p.locator('#up-verdict-head').filter({hasText:'확인 부족'}).waitFor();assert.match(await p.locator('#up-gates').innerText(),/최신 30분 이내 시세/);assert.doesNotMatch(await p.locator('#up-checks').innerText(),/approve-scale|claim-fable/);
+ await p.reload();await p.locator('#up-verdict-head').filter({hasText:'확인 부족'}).waitFor();
+ assert.doesNotMatch(await p.locator('#up-board').innerText(),/확대 검토 가능/);assert.deepEqual(errors,[]);
+});
