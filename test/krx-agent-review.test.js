@@ -204,6 +204,13 @@ test('three cost-adjusted losses in a row stop increase debates but keep reducti
   assert.ok(blockedAudit.candidates.every(c=>c.scope==='reduce-only'));
   // A supplied but unreadable record is not a clean record.
   assert.ok(prepareKrxAgentReview(packet,command,now,{audit:{}}).candidates.every(c=>c.scope==='reduce-only'));
+  // An archived missing outcome must survive plan serialization and block increase review.
+  const unresolved={checkedAt:'2026-12-01T02:00:00Z',rows:[{symbol:ids[1],decision:'change',currentBps:0,comparisonBps:500,horizonSessions:1,roundTripCostBps:10,nextSessionOpen:{state:'unscored',code:'missing-price'}}]};
+  const incomplete=prepareKrxAgentReview(packet,command,now,{audit:{rounds:[...recovered.rounds,unresolved]}});
+  assert.equal(incomplete.threeStrike.state,'normal');assert.equal(incomplete.threeStrike.unresolvedOutcomes,1);
+  assert.ok(incomplete.candidates.length&&incomplete.candidates.every(c=>c.scope==='reduce-only'));
+  const pending=prepareKrxAgentReview(packet,command,now,{audit:{rounds:[...recovered.rounds,{...unresolved,rows:[{...unresolved.rows[0],nextSessionOpen:{state:'pending'}}]}]}});
+  assert.equal(pending.threeStrike.unresolvedOutcomes,0);assert.ok(pending.candidates.every(c=>c.scope==='paper-increase-review'));
   // Not supplying the audit keeps the earlier plan and says so.
   const plain=prepareKrxAgentReview(packet,command,now);
   assert.equal(plain.threeStrike.state,'not-provided');

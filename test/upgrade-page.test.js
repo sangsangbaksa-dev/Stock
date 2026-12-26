@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
-import {commands,demoPlan,dilutionRelease,engineGates,planKey,readEnginePlan,remainingChecks,startEngine,symbolBoard} from '../public/upgrade.js';
+import {bindPlanRoster,commands,demoPlan,dilutionRelease,engineGates,planKey,readEnginePlan,remainingChecks,startEngine,symbolBoard} from '../public/upgrade.js';
 import {demoInput,readSiteFile,storageKey} from '../public/site-data.js';
 import {auditKey,auditStrike,flowColumns,isAudit,replaySummary} from '../public/engine-tools.js';
 import {demoAudit} from '../public/agent-workbench-core.js';
@@ -11,7 +11,7 @@ const now=Date.parse('2026-12-10T02:10:00Z');
 const plan=(extra={})=>({version:1,kind:'krx-agent-review-plan',market:'KRX',mode:'paper-only',noLiveOrders:true,
   route:'ordinary',reason:null,checkedAt:'2026-12-10T02:00:00Z',preparedAt:'2026-12-10T02:05:00Z',
   checkedHoldings:3,expectedHoldings:3,maxDebates:1,threeStrike:{state:'normal',streak:0,scored:4,limit:3},
-  candidates:[{symbol:'005930',scope:'paper-increase-review',postEvent:'clear',paperChangeProof:'pinned-pair'}],
+  candidates:[{symbol:'005930',scope:'paper-increase-review',postEvent:'clear',paperChangeProof:'pinned-pair',dilution:{status:'clear'}}],
   stages:[{name:'debate-triage',label:'일반 토론 선별',model:'Opus',effort:'high'}],...extra});
 // 고점 100에서 days일 동안 평가액이 움직인 기록(30분 간격 대신 하루 한 점)
 const history=values=>values.map((v,i)=>({t:['2026-12-04','2026-12-07','2026-12-08','2026-12-09'].slice(-values.length)[i]+'T06:30:00.000Z',v}));
@@ -100,9 +100,9 @@ test('dilution gate names blocked candidates and treats empty disclosure days as
 
 test('board puts plan candidates first and explains the next step for each',()=>{
   const p=readEnginePlan(plan({candidates:[
-    {symbol:'000660',scope:'reduce-only',postEvent:'clear',paperChangeProof:'pinned-pair'},
-    {symbol:'005930',scope:'paper-increase-review',postEvent:'clear',paperChangeProof:'missing-pinned-pair'},
-    {symbol:'035420',scope:'paper-increase-review',postEvent:'clear',paperChangeProof:'pinned-pair'}],
+    {symbol:'000660',scope:'reduce-only',postEvent:'clear',paperChangeProof:'pinned-pair',dilution:{status:'clear'}},
+    {symbol:'005930',scope:'paper-increase-review',postEvent:'clear',paperChangeProof:'missing-pinned-pair',dilution:{status:'clear'}},
+    {symbol:'035420',scope:'paper-increase-review',postEvent:'clear',paperChangeProof:'pinned-pair',dilution:{status:'clear'}}],
     holdingAlerts:{unverified:[{symbol:'105560',reason:'시세 누락'}]}}),{now});
   const rows=[{symbol:'105560',name:'KB금융',route:'skip',notes:'유지'},{symbol:'005380',name:'현대차',route:'urgent',notes:'급락'},
     {symbol:'000660',name:'SK하이닉스',route:'debate',notes:'거래량 증가',conditions:'20일선 이탈'}];
@@ -233,9 +233,9 @@ test('a loss-streak warning never hides an unverified account guard or an old pl
 
 test('one conclusion per symbol: proof, account blocks and plan age all override the plan scope',()=>{
   const p=readEnginePlan(plan({candidates:[
-    {symbol:'005930',scope:'paper-increase-review',postEvent:'clear',paperChangeProof:'pinned-pair'},
-    {symbol:'000660',scope:'paper-increase-review',postEvent:'clear',paperChangeProof:'missing-pinned-pair'},
-    {symbol:'035420',scope:'reduce-only',postEvent:'clear',paperChangeProof:'pinned-pair'}]}),{now});
+    {symbol:'005930',scope:'paper-increase-review',postEvent:'clear',paperChangeProof:'pinned-pair',dilution:{status:'clear'}},
+    {symbol:'000660',scope:'paper-increase-review',postEvent:'clear',paperChangeProof:'missing-pinned-pair',dilution:{status:'clear'}},
+    {symbol:'035420',scope:'reduce-only',postEvent:'clear',paperChangeProof:'pinned-pair',dilution:{status:'clear'}}]}),{now});
   const read=(q,opts)=>Object.fromEntries(symbolBoard([],q,opts).map(r=>[r.symbol,r.result.text]));
   const verdictOf=(values,audit=null)=>currentGate({history:history(values),plan:p,audit}).verdict;
   assert.deepEqual(read(p,{verdict:verdictOf([100,101,102,103])}),{'005930':'확대 검토 가능','000660':'유지','035420':'축소만 검토'});
@@ -486,5 +486,51 @@ test('actual mobile conflicting audit closes the expansion verdict and candidate
  await p.route('**/*',async route=>{const u=new URL(route.request().url());if(u.origin!=='https://desk.test')return route.abort();const pathname=u.pathname;if(!/^\/(?:assets\/)?[\w.-]+\.(html|css|js|svg|webp)$/.test(pathname))return route.fulfill({status:404,body:''});const body=await readFile(new URL('../public'+pathname,import.meta.url)).catch(()=>null);return body?route.fulfill({body,contentType:({html:'text/html',css:'text/css',js:'text/javascript',svg:'image/svg+xml',webp:'image/webp'})[pathname.split('.').at(-1)]}):route.fulfill({status:404,body:''});});
  await p.goto('https://desk.test/upgrade.html');await p.locator('#up-verdict-head').filter({hasText:'검토 가능'}).waitFor();assert.match(await p.locator('#up-board').innerText(),/확대 검토 가능/);
  await p.evaluate(({audit,key})=>{sessionStorage.setItem(key,JSON.stringify(audit));dispatchEvent(new StorageEvent('storage',{key:null}));},{audit,key:auditKey});
- await p.locator('#up-verdict-head').filter({hasText:'축소·유지만'}).waitFor();assert.match(await p.locator('#up-gates').innerText(),/안전 모드/);assert.match(await p.locator('#up-board').innerText(),/확대 보류/);assert.doesNotMatch(await p.locator('#up-board').innerText(),/확대 검토 가능/);assert.match(await p.locator('#up-warn').innerText(),/감사 파일은 3건 연속 손실/);assert.deepEqual(errors,[]);
+ await p.locator('#up-verdict-head').filter({hasText:'축소·유지만'}).waitFor();assert.match(await p.locator('#up-gates').innerText(),/안전 모드/);assert.match(await p.locator('#up-board').innerText(),/확대 보류/);assert.doesNotMatch(await p.locator('#up-board').innerText(),/확대 검토 가능/);assert.match(await p.locator('#up-warn').innerText(),/감사 파일은 3건 연속 손실/);
+ // A file cannot redefine the fixed three-loss threshold; unclear audit counts also block.
+ for(const threeStrike of [{state:'normal',streak:3,scored:3,limit:99},{state:'normal',streak:2,scored:3,limit:99},{state:'normal',streak:0,scored:3,limit:3,unresolvedOutcomes:-1}]){
+   await p.evaluate(({auditKey,planKey,rawPlan,threeStrike})=>{sessionStorage.removeItem(auditKey);sessionStorage.setItem(planKey,JSON.stringify({...rawPlan,threeStrike}));dispatchEvent(new StorageEvent('storage',{key:null}));},{auditKey,planKey,rawPlan,threeStrike});
+   await p.locator('#up-verdict-head').filter({hasText:'축소·유지만'}).waitFor();assert.match(await p.locator('#up-gates').innerText(),/감사 파일 읽기 실패/);assert.doesNotMatch(await p.locator('#up-gates').innerText(),/\/99/);assert.doesNotMatch(await p.locator('#up-board').innerText(),/확대 검토 가능/);assert.doesNotMatch(await p.locator('#up-checks').innerText(),/approve-scale/);
+ }
+ await p.evaluate(({planKey,rawPlan})=>{sessionStorage.setItem(planKey,JSON.stringify({...rawPlan,threeStrike:{...rawPlan.threeStrike,unresolvedOutcomes:1}}));dispatchEvent(new StorageEvent('storage',{key:null}));},{planKey,rawPlan});
+ await p.locator('#up-gates').filter({hasText:'감사 결과 근거 부족'}).waitFor();assert.doesNotMatch(await p.locator('#up-board').innerText(),/확대 검토 가능/);assert.doesNotMatch(await p.locator('#up-checks').innerText(),/approve-scale/);
+ // A conflicting symbol-level increase scope cannot advertise approval even when the account is otherwise open.
+ await p.evaluate(({auditKey,planKey,rawPlan})=>{sessionStorage.removeItem(auditKey);rawPlan.candidates[0].postEvent={date:'20261208',moveBps:-650,volumeRatio:2.4};sessionStorage.setItem(planKey,JSON.stringify(rawPlan));dispatchEvent(new StorageEvent('storage',{key:null}));},{auditKey,planKey,rawPlan});
+ await p.locator('#up-verdict-head').filter({hasText:'확대할 후보 없음'}).waitFor();assert.match(await p.locator('#up-gates').innerText(),/1종목 확대 차단/);assert.match(await p.locator('#up-board').innerText(),/확대 보류/);assert.doesNotMatch(await p.locator('#up-board').innerText(),/확대 검토 가능|approve-scale/);assert.doesNotMatch(await p.locator('#up-checks').innerText(),/approve-scale/);
+ // Same timestamp, different validated result roster. Don't link to a fallback detail for another symbol.
+ await p.evaluate(({planKey,rawPlan})=>{rawPlan.candidates[0].symbol='900002';rawPlan.candidates[0].name='가상 누락 후보';rawPlan.candidates[0].postEvent='clear';sessionStorage.setItem(planKey,JSON.stringify(rawPlan));dispatchEvent(new StorageEvent('storage',{key:null}));},{planKey,rawPlan});
+ await p.locator('#up-verdict-head').filter({hasText:'후보 근거 미확인'}).waitFor();const missing=p.locator('#up-board tr').filter({hasText:'가상 누락 후보'});assert.equal(await missing.locator('a').count(),0);assert.match(await missing.innerText(),/결과 파일에 없는 후보/);assert.doesNotMatch(await missing.innerText(),/확대 검토 가능|approve-scale/);assert.doesNotMatch(await p.locator('#up-checks').innerText(),/approve-scale/);assert.match(await p.locator('#up-warn').innerText(),/결과 파일에 없습니다/);assert.deepEqual(errors,[]);
+});
+
+test('symbol-level risk overrides a conflicting increase scope while unrelated clear candidates remain eligible',()=>{
+ const flat=history([100,101,102,103]),clear={symbol:'005930',scope:'paper-increase-review',postEvent:'clear',paperChangeProof:'pinned-pair',dilution:{status:'clear'}};
+ for(const patch of [{postEvent:{date:'20261208',moveBps:-650,volumeRatio:2.4}},{postEvent:'unknown'},{dilution:{status:'dilution',source:'filing',date:'2026-11-20'}},{dilution:{status:'partial'}},{dilution:null},{paperChangeProof:undefined}]){
+   const p=readEnginePlan(plan({candidates:[{...clear,...patch}]}),{now}),g=currentGate({history:flat,plan:p});
+   assert.equal(g.verdict.accountOpen,true,'symbol block must not close other clear names');assert.equal(g.verdict.headline,'확대할 후보 없음');
+   const row=symbolBoard([],p,{verdict:g.verdict})[0];assert.equal(row.result.text,'확대 보류');assert.doesNotMatch(row.next.text,/approve-scale/);assert.ok(!remainingChecks(p,g.verdict).some(x=>/approve-scale/.test(x.cmd)));
+   const mixed=readEnginePlan(plan({candidates:[{...clear,...patch},{...clear,symbol:'000660'}]}),{now}),v=currentGate({history:flat,plan:mixed}).verdict;
+   assert.equal(v.headline,'검토 가능');assert.equal(symbolBoard([],mixed,{verdict:v}).find(x=>x.symbol==='000660').result.text,'확대 검토 가능');assert.ok(remainingChecks(mixed,v).some(x=>/approve-scale/.test(x.cmd)));
+ }
+});
+
+test('same-time plan candidates must belong to the validated result roster',()=>{
+ const flat=history([100,101,102,103]),clear={symbol:'005930',scope:'paper-increase-review',postEvent:'clear',paperChangeProof:'pinned-pair',dilution:{status:'clear'}};
+ const p=readEnginePlan(plan({candidates:[clear]}),{now}),missing=bindPlanRoster(p,[{symbol:'000660'}]),g=currentGate({history:flat,plan:missing});
+ assert.equal(g.verdict.headline,'후보 근거 미확인');assert.equal(symbolBoard([{symbol:'000660'}],missing,{verdict:g.verdict}).find(r=>r.symbol==='005930').result.text,'후보 근거 미확인');assert.ok(!remainingChecks(missing,g.verdict).some(x=>/approve-scale/.test(x.cmd)));
+ const matched=bindPlanRoster(p,[{symbol:'005930'}]),valid=currentGate({history:flat,plan:matched}).verdict;assert.equal(valid.headline,'검토 가능');assert.equal(symbolBoard([],matched,{verdict:valid})[0].result.text,'확대 검토 가능');
+ const failed=bindPlanRoster(p,[{symbol:'005930',stop:'시세 반응 대기'}]);assert.equal(currentGate({history:flat,plan:failed}).verdict.headline,'확대할 후보 없음');
+ assert.throws(()=>readEnginePlan(plan({candidates:[clear,{...clear,scope:'reduce-only'}]}),{now}),/중복/);
+});
+
+test('three-strike imports use fixed policy; unknown or invalid unresolved counts never open review',()=>{
+ const flat=history([100,101,102,103]);
+ for(const strike of [{state:'normal',streak:3,scored:3,limit:99},{state:'normal',streak:2,scored:3,limit:99},{state:'normal',streak:0,scored:3,limit:3,unresolvedOutcomes:'1'},{state:'normal',streak:0,scored:3,limit:3,unresolvedOutcomes:-1}]){
+  const p=readEnginePlan(plan({threeStrike:strike}),{now}),g=currentGate({history:flat,plan:p});
+  assert.equal(p.strike.state,'unreadable');assert.equal(g.list[1].figure,'—');assert.equal(g.verdict.accountOpen,false);assert.ok(!remainingChecks(p,g.verdict).some(x=>/approve-scale/.test(x.cmd)));
+ }
+ for(const [state,streak,gate] of [['normal',0,'ok'],['watch',2,'pause'],['safety',3,'stop']]){
+  const p=readEnginePlan(plan({threeStrike:{state,streak,scored:3,limit:3,unresolvedOutcomes:0}}),{now});
+  assert.equal(currentGate({history:flat,plan:p}).list[1].state,gate);
+ }
+ const p=readEnginePlan(plan({threeStrike:{state:'normal',streak:0,scored:3,limit:3,unresolvedOutcomes:1}}),{now});assert.equal(currentGate({history:flat,plan:p}).list[1].state,'unknown');
 });
