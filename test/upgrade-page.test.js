@@ -374,7 +374,7 @@ test('engine page shows route, gates, board and cost-adjusted record on desktop 
     });
     await page.goto('https://desk.test/upgrade.html');
     await page.waitForSelector('#up-gates > li');
-    assert.equal(await page.locator('#up-gates > li').count(),4);
+    assert.equal(await page.locator('#up-gates > li').count(),5);
     assert.match(await page.locator('#up-route').textContent(),/일반 심층 검토/);
     assert.equal(await page.locator('#up-plan-chip').textContent(),'예시 계획');
     assert.equal(await page.locator('#up-board tr').count(),5);
@@ -478,7 +478,7 @@ test('a recorded session end cannot finish another active run or sibling reviewe
 test('actual mobile conflicting audit closes the expansion verdict and candidate; a consistent fresh plan remains open',{skip:!process.env.MARKET_DESK_PLAYWRIGHT_MODULE,timeout:45000},async t=>{
  const {chromium}=await import(process.env.MARKET_DESK_PLAYWRIGHT_MODULE),b=await chromium.launch({executablePath:process.env.MARKET_DESK_CHROMIUM});t.after(()=>b.close());
  const p=await b.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true}),errors=[];p.on('pageerror',e=>errors.push(e.message));
- const symbol='005930',checkedAt='2026-12-10T02:00:00Z',result={version:1,market:'KRX',state:'complete',checkedAt,rows:[{symbol,name:'가상 종목',route:'skip',currentBps:800,quoteAt:checkedAt}],comparison:{market:'KRX',symbols:[symbol],initialKrw:1000000,initialWeights:{[symbol]:800},feeBps:0,slippageBps:0,sellTaxBps:{[symbol]:0},participationBps:100,frames:['2026-12-08','2026-12-09'].map(d=>({at:d+'T06:00:00.000Z',quotes:{[symbol]:{open:10000,close:10000,openVolume:100000,halted:false,corporateAction:false}}}))}};
+ const symbol='005930',checkedAt='2026-12-10T02:00:00Z',result={version:1,market:'KRX',state:'complete',checkedAt,rows:[{symbol,name:'가상 종목',sector:'가상 업종',route:'skip',currentBps:800,quoteAt:checkedAt}],comparison:{market:'KRX',symbols:[symbol],initialKrw:1000000,initialWeights:{[symbol]:800},feeBps:0,slippageBps:0,sellTaxBps:{[symbol]:0},participationBps:100,frames:['2026-12-08','2026-12-09'].map(d=>({at:d+'T06:00:00.000Z',quotes:{[symbol]:{open:10000,close:10000,openVolume:100000,halted:false,corporateAction:false}}}))}};
  const audit={rounds:['2026-12-04','2026-12-07','2026-12-08'].map((d,i)=>{const entryDay=['2026-12-07','2026-12-08','2026-12-09'][i],entryPrice=10000,exitPrice=9800-i*100,netBps=(exitPrice/entryPrice-1)*10000-10;return {checkedAt:d+'T00:00:00Z',recordedAt:d+'T00:01:00Z',rows:[{symbol,decision:'change',currentBps:0,comparisonBps:1000,horizonSessions:1,roundTripCostBps:10,nextSessionOpen:{state:'scored',entryDay,exitDay:entryDay,entryAt:entryDay+'T00:00:00Z',exitAt:entryDay+'T06:30:00Z',entryPrice,exitPrice,netBps,portfolioBps:netBps*.1}}]};})};
  const rawPlan=plan({checkedAt,threeStrike:{state:'normal',streak:0,scored:3,limit:3},candidates:[{symbol,scope:'paper-increase-review',postEvent:'clear',paperChangeProof:'pinned-pair',dilution:{status:'clear'}}]});
  await p.clock.setFixedTime(new Date('2026-12-10T02:10:00Z'));
@@ -538,4 +538,48 @@ test('three-strike imports use fixed policy; unknown or invalid unresolved count
   assert.equal(currentGate({history:flat,plan:p}).list[1].state,gate);
  }
  const p=readEnginePlan(plan({threeStrike:{state:'normal',streak:0,scored:3,limit:3,unresolvedOutcomes:1}}),{now});assert.equal(currentGate({history:flat,plan:p}).list[1].state,'unknown');
+});
+
+test('historical account pass cannot authorize current review when a newer ledger has no common mark',()=>{
+ const flat=history([100,101,102,103]),p=readEnginePlan(plan(),{now});
+ for(const incomplete of [{valuationGap:true},{fillsAfterMark:1}]){
+  const g=currentGate({history:flat,plan:p,...incomplete});assert.equal(g.list[0].state,'unknown');assert.match(g.list[0].detail,/새 공통 평가가 없습니다/);assert.equal(g.verdict.accountOpen,false);assert.ok(!remainingChecks(p,g.verdict).some(x=>/approve-scale/.test(x.cmd)));
+  assert.equal(currentGate({history:history([100,96,92,88]),plan:p,...incomplete}).list[0].state,'pause');
+ }
+ assert.equal(currentGate({history:flat,plan:p}).verdict.accountOpen,true);
+});
+test('actual newer ledger fill without common mark withholds engine expansion until the mark arrives',{skip:!process.env.MARKET_DESK_PLAYWRIGHT_MODULE,timeout:30000},async t=>{
+ const {chromium}=await import(process.env.MARKET_DESK_PLAYWRIGHT_MODULE),browser=await chromium.launch({executablePath:process.env.MARKET_DESK_CHROMIUM});t.after(()=>browser.close());
+ const page=await browser.newPage({viewport:{width:390,height:844}}),errors=[];page.on('pageerror',e=>errors.push(e.message));
+ const symbol='900001',checkedAt='2026-12-10T01:30:00Z',bar=(at,close,more={})=>({at,quotes:{[symbol]:{open:10000,close,openVolume:100000,halted:false,corporateAction:false}},...more});
+ const result={version:1,market:'KRX',state:'complete',checkedAt,rows:[{symbol,name:'가상 종목',sector:'가상 업종',route:'skip',currentBps:1600,quoteAt:checkedAt}],comparison:{market:'KRX',symbols:[symbol],initialKrw:1000000,initialWeights:{[symbol]:800},feeBps:0,slippageBps:0,sellTaxBps:{[symbol]:0},participationBps:100,frames:[bar('2026-12-08T06:00:00Z',10000),bar('2026-12-09T06:00:00Z',10000),bar('2026-12-10T00:00:00Z',10000,{decidedAt:'2026-12-10T00:31:00Z',ai:{[symbol]:1600}}),bar('2026-12-10T01:00:00Z',null)]}};
+ const rawPlan=plan({checkedAt,preparedAt:checkedAt,candidates:[{symbol,scope:'paper-increase-review',postEvent:'clear',paperChangeProof:'pinned-pair',dilution:{status:'clear'}}]});
+ const v=readSiteFile(result,{now:Date.parse('2026-12-10T01:35:00Z')});assert.equal(v.valuationGap,true);assert.equal(v.fillsAfterMark,1);
+ await page.clock.setFixedTime(new Date('2026-12-10T01:35:00Z'));
+ await page.addInitScript(({result,rawPlan})=>{sessionStorage.setItem('market-desk:site-file',JSON.stringify(result));sessionStorage.setItem('market-desk:engine-plan',JSON.stringify(rawPlan));},{result,rawPlan});
+ await page.route('**/*',async route=>{const u=new URL(route.request().url());if(u.origin!=='https://desk.test')return route.abort();const f=u.pathname;if(!/^\/(?:assets\/)?[\w.-]+\.(html|css|js|svg|webp)$/.test(f))return route.fulfill({status:404,body:''});const body=await readFile(new URL('../public'+f,import.meta.url)).catch(()=>null);return body?route.fulfill({body,contentType:({html:'text/html',css:'text/css',js:'text/javascript',svg:'image/svg+xml',webp:'image/webp'})[f.split('.').at(-1)]}):route.fulfill({status:404,body:''});});
+ await page.goto('https://desk.test/upgrade.html');await page.locator('#up-gates').filter({hasText:'새 공통 평가가 없습니다'}).waitFor();assert.match(await page.locator('#site-note').innerText(),/그 뒤 체결 1건/);assert.equal(await page.locator('#up-verdict-head').innerText(),'확인 부족');assert.doesNotMatch(await page.locator('#up-board').innerText(),/확대 검토 가능/);assert.doesNotMatch(await page.locator('#up-checks').innerText(),/approve-scale/);
+ await page.evaluate(({result,symbol})=>{result.comparison.frames.at(-1).quotes[symbol].close=10000;sessionStorage.setItem('market-desk:site-file',JSON.stringify(result));dispatchEvent(new StorageEvent('storage',{key:null}));},{result,symbol});await page.locator('#up-verdict-head').filter({hasText:'검토 가능'}).waitFor();assert.match(await page.locator('#up-board').innerText(),/확대 검토 가능/);assert.deepEqual(errors,[]);
+});
+
+test('account exposure breach or missing evidence blocks every increase, exact boundary passes',()=>{
+ const flat=history([100,101,102,103]),p=readEnginePlan(plan(),{now});
+ const limits=['count','symbol','sector','cash'].map(key=>({key,label:key,state:'ok',text:'정상'}));
+ const over=limits.map(x=>x.key==='sector'?{...x,state:'over',text:'30.1%'}:x),g=currentGate({history:flat,plan:p,exposureLimits:over});
+ assert.equal(g.verdict.accountOpen,false);assert.equal(g.verdict.state,'stop');assert.ok(!remainingChecks(p,g.verdict).some(x=>/approve-scale/.test(x.cmd)));
+ assert.equal(symbolBoard([],p,{verdict:g.verdict})[0].result.text,'확대 보류');
+ const missing=limits.map(x=>x.key==='sector'?{...x,state:'unknown',text:'—'}:x);assert.equal(currentGate({history:flat,plan:p,exposureLimits:missing}).verdict.state,'unknown');
+ assert.equal(currentGate({history:flat,plan:p,exposureLimits:limits}).verdict.accountOpen,true);
+});
+test('actual held stock exposure over 30% bars even another clear candidate until de-risked',{skip:!process.env.MARKET_DESK_PLAYWRIGHT_MODULE,timeout:30000},async t=>{
+ const {chromium}=await import(process.env.MARKET_DESK_PLAYWRIGHT_MODULE),browser=await chromium.launch({executablePath:process.env.MARKET_DESK_CHROMIUM});t.after(()=>browser.close());
+ const p=await browser.newPage({viewport:{width:390,height:844}}),errors=[];p.on('pageerror',e=>errors.push(e.message));
+ const symbol='900001',other='900002',checkedAt='2026-12-10T00:30:00Z',quote=close=>({open:10000,close,openVolume:100000,halted:false,corporateAction:false});
+ const result={version:1,market:'KRX',state:'complete',checkedAt,rows:[{symbol,name:'가상 보유',sector:'가상 업종 A',route:'skip',currentBps:3021,quoteAt:checkedAt},{symbol:other,name:'가상 후보',sector:'가상 업종 B',route:'skip',currentBps:0,quoteAt:checkedAt}],comparison:{market:'KRX',symbols:[symbol,other],initialKrw:1000000,initialWeights:{[symbol]:3000,[other]:0},feeBps:0,slippageBps:0,sellTaxBps:{[symbol]:0,[other]:0},participationBps:100,frames:['2026-12-08T06:00:00Z','2026-12-09T06:00:00Z','2026-12-10T00:00:00Z'].map((at,i)=>({at,quotes:{[symbol]:quote(i===2?10100:10000),[other]:quote(10000)}}))}};
+ const rawPlan=plan({checkedAt,preparedAt:checkedAt,candidates:[{symbol:other,scope:'paper-increase-review',postEvent:'clear',paperChangeProof:'pinned-pair',dilution:{status:'clear'}}]});
+ await p.clock.setFixedTime(new Date('2026-12-10T00:35:00Z'));await p.addInitScript(({result,rawPlan})=>{sessionStorage.setItem('market-desk:site-file',JSON.stringify(result));sessionStorage.setItem('market-desk:engine-plan',JSON.stringify(rawPlan));},{result,rawPlan});
+ await p.route('**/*',async route=>{const u=new URL(route.request().url());if(u.origin!=='https://desk.test')return route.abort();const f=u.pathname;if(!/^\/(?:assets\/)?[\w.-]+\.(html|css|js|svg|webp)$/.test(f))return route.fulfill({status:404,body:''});const body=await readFile(new URL('../public'+f,import.meta.url)).catch(()=>null);return body?route.fulfill({body,contentType:({html:'text/html',css:'text/css',js:'text/javascript',svg:'image/svg+xml',webp:'image/webp'})[f.split('.').at(-1)]}):route.fulfill({status:404,body:''});});
+ await p.goto('https://desk.test/upgrade.html');await p.locator('#up-gates').filter({hasText:'보유 한도 초과'}).waitFor();assert.equal(await p.locator('#up-verdict-head').innerText(),'축소·유지만');assert.match(await p.locator('#up-gates').innerText(),/가장 큰 종목 30\.2%/);assert.doesNotMatch(await p.locator('#up-board').innerText(),/확대 검토 가능/);assert.doesNotMatch(await p.locator('#up-checks').innerText(),/approve-scale/);
+ await p.evaluate(({result,symbol})=>{result.rows[0].currentBps=3000;result.comparison.frames.at(-1).quotes[symbol].close=10000;sessionStorage.setItem('market-desk:site-file',JSON.stringify(result));dispatchEvent(new StorageEvent('storage',{key:null}));},{result,symbol});await p.locator('#up-verdict-head').filter({hasText:'검토 가능'}).waitFor();assert.match(await p.locator('#up-gates').innerText(),/보유 한도 이내/);assert.match(await p.locator('#up-board').innerText(),/확대 검토 가능/);
+ await p.evaluate(({result})=>{result.rows[0].sector=null;result.rows[0].currentBps=3000;result.comparison.frames.at(-1).quotes[result.rows[0].symbol].close=10000;sessionStorage.setItem('market-desk:site-file',JSON.stringify(result));dispatchEvent(new StorageEvent('storage',{key:null}));},{result});await p.locator('#up-gates').filter({hasText:'보유 한도 미확인'}).waitFor();assert.equal(await p.locator('#up-verdict-head').innerText(),'확인 부족');assert.deepEqual(errors,[]);
 });

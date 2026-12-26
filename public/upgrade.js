@@ -12,6 +12,7 @@ import {isKrxSession,missingCompletedKrxClose} from './krx-sessions.js';
 import {krxReviewRoles} from './krx-review-roles.js';
 import {krxSymbol} from './krx-result.js';
 import {STRIKE_LIMIT} from './krx-three-strike.js';
+import {riskBoard} from './site-risk.js';
 import {auditKey,auditStrike,commandRow,drop,isAudit,load,renderFlow,renderMemory,renderPreflight,replayKey,replayKind,replaySummary,startSpec,store} from './engine-tools.js';
 
 export const planKey='market-desk:engine-plan';
@@ -141,7 +142,7 @@ function resolveStrike(plan,audit,now){
   return {choice:strict||{...saved,state:'conflicting'},conflict:true,other};
 }
 
-export function engineGates({history,plan,audit=null,names=new Map(),now=Date.now(),initialCapital=null,calendar,resultCheckedAt=null}){
+export function engineGates({history,plan,audit=null,names=new Map(),now=Date.now(),initialCapital=null,calendar,resultCheckedAt=null,valuationGap=false,fillsAfterMark=0,exposureLimits=null}){
   const year=kstYear(plan?.checkedAt??plan?.preparedAt);
   const nameOf=symbol=>names.get(symbol)||(plan?.candidates||[]).find(c=>c.symbol===symbol)?.name||symbol;
   const points=(history||[]).map(p=>({t:p.t,value:p.v}));
@@ -150,10 +151,11 @@ export function engineGates({history,plan,audit=null,names=new Map(),now=Date.no
   // Prior observations remain visible, but cannot pass today's account gate
   // once a completed exchange session (including its closing mark) is missing.
   const missingCurrent=!!c&&(c.freshnessMissing||missingCompletedKrxClose(evalAt,now,calendar));
-  const staleNormal=missingCurrent&&c.state==='normal';
-  const asOf=c?koDay(evalDay,year)+' 평가 기준이에요. '+(missingCurrent?'그 뒤 거래일 평가 또는 마지막 마감 평가가 없어 지금과 다를 수 있어요. ':''):'';
+  const incomplete=valuationGap===true||Number.isSafeInteger(fillsAfterMark)&&fillsAfterMark>0;
+  const staleNormal=(missingCurrent||incomplete)&&c?.state==='normal';
+  const asOf=c?koDay(evalDay,year)+' 평가 기준이에요. '+(missingCurrent?'그 뒤 거래일 평가 또는 마지막 마감 평가가 없어 지금과 다를 수 있어요. ':'')+(incomplete?'최근 원장에 반영된 보유·현금의 새 공통 평가가 없습니다. ':''):'';
 
-  const back=missingCurrent||!c?.release?null:c.release.atLeast?`다음 거래일 평가액이 ${won(Math.ceil(c.release.atLeast))} 이상이면 풀려요.`
+  const back=missingCurrent||incomplete||!c?.release?null:c.release.atLeast?`다음 거래일 평가액이 ${won(Math.ceil(c.release.atLeast))} 이상이면 풀려요.`
     :`다음 거래일 평가액이 ${won(Math.ceil(c.release.above))}보다 높으면 풀려요.`;
   const circuit={key:'circuit',title:'낙폭 차단기',scope:'account',
     rule:'하루 −3% · 3거래일 연속 하락이면 쉬어 가기 · 고점 대비 낙폭은 표시만(검산상 멈추면 손해)',
@@ -216,6 +218,18 @@ export function engineGates({history,plan,audit=null,names=new Map(),now=Date.no
       :{state:'unknown',headline:w.status==='none'?'공시 기록 없음':w.status==='partial'?'공시 기록 빈 날 있음':w.status==='unknown'?'공시 확인 범위 불일치':'상장주식수 미확인',detail:coverage+shares+unseenText})};
 
   const list=[circuit,strike,event,dilution];
+  if(Array.isArray(exposureLimits)){
+    const over=exposureLimits.filter(x=>x.state==='over'),unknown=exposureLimits.filter(x=>x.state!=='ok'&&x.state!=='over');
+    const state=over.length?'stop':unknown.length||exposureLimits.length!==4?'unknown':'ok';
+    const describe=rows=>rows.map(x=>[x.label,x.text].filter(Boolean).join(' ')).join(' · ');
+    list.push({key:'exposure',title:'계좌 보유 한도',scope:'account',state,
+      rule:'종목·업종 30% 이하, 최대 10종목, 현금 20% 이상. 기존 초과는 확대 대신 비중을 줄이는 방향만 가능.',
+      headline:over.length?'보유 한도 초과':state==='unknown'?'보유 한도 미확인':'보유 한도 이내',
+      figure:exposureLimits.length===4?String(exposureLimits.filter(x=>x.state==='ok').length)+'/4':'—',figureNote:'확인된 통과 항목',
+      detail:over.length?'한도 밖: '+describe(over)+'. 기존 위험을 낮추기 전에는 다른 후보도 확대하지 않아요.':state==='unknown'?'확인되지 않은 한도: '+(describe(unknown)||'공통 평가 기록 없음')+'. 확인 전에는 확대하지 않아요.':'공통 평가 기준 네 가지 보유 한도를 지켰어요.',
+      release:over.length||state==='unknown'?'새 공통 평가와 일치하는 계획에서 모든 한도를 다시 확인해 주세요.':null,
+      blocks:over.map(x=>({who:'계좌 전체',what:x.label+' '+x.text,release:'해당 한도를 줄이고 새 평가로 확인'}))});
+  }
   return {list,verdict:verdictOf(list,plan)};
 }
 const drawText=v=>{const t=plain(Math.abs(v),1);return (v<0&&t!=='0.0'?'−':v>0&&t!=='0.0'?'+':'')+t+'%';};
@@ -432,7 +446,7 @@ export function startEngine(doc=document,win=window){
     }
     const warn=$('up-warn');warn.textContent=warns.join(' ');warn.hidden=!warns.length;
 
-    const {list,verdict}=engineGates({history:partial||exampleResult?null:view.history,plan,audit,names,initialCapital:exampleResult?null:view.capital,calendar:exampleResult?null:view.valuationCalendar,resultCheckedAt:source==='file'&&!exampleResult?view.checkedAt:null});
+    const {list,verdict}=engineGates({history:partial||exampleResult?null:view.history,plan,audit,names,initialCapital:exampleResult?null:view.capital,calendar:exampleResult?null:view.valuationCalendar,resultCheckedAt:source==='file'&&!exampleResult?view.checkedAt:null,valuationGap:!exampleResult&&view.valuationGap,fillsAfterMark:!exampleResult?view.fillsAfterMark:0,exposureLimits:riskBoard(partial||exampleResult?{capital:null}:view).limits});
     $('up-verdict').dataset.state=verdict.state;
     set('up-verdict-head',verdict.headline);set('up-verdict-detail',verdict.detail);
     const parts=[['계좌 차단',verdict.blocks.filter(b=>b.scope==='account'&&!b.warn).length,'건'],

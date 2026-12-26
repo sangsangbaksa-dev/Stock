@@ -36,7 +36,7 @@ test('a planted edge survives every round and the others are killed with a named
   const sessions=separateWindows();
   const lab=runEdgeLab({sessions,holdoutStart:day(275),costBps:30,minEvents:10,variants},{now:new Date('2026-12-09T00:00:00Z')});
   const inst=lab.results.find(r=>r.type==='institution');
-  assert.equal(inst.state,'survived',inst.reason);
+  assert.equal(inst.state,'survived',inst.reason);assert.equal(inst.crashStatus,'unobserved');assert.equal(inst.crashReason,'no-crash-in-holdout');assert.match(inst.reason,/폭락 미검증/);assert.equal(lab.fullyTested,0);assert.equal(lab.conditional,1);
   const retail=lab.results.find(r=>r.type==='retail');
   assert.equal(retail.state,'killed');
   assert.ok(retail.round>=1,retail.reason);
@@ -74,7 +74,7 @@ test('names that fall far harder than the market in an unseen crash week are kil
   const lab=runEdgeLab({sessions,holdoutStart:day(275),costBps:30,minEvents:10,variants:[variants[0]],crashFloorBps:-300});
   assert.ok(lab.crashSessionsInHoldout>=5);
   assert.equal(lab.results[0].state,'killed');
-  assert.equal(lab.results[0].round,5,lab.results[0].reason);
+  assert.equal(lab.results[0].round,5,lab.results[0].reason);assert.equal(lab.results[0].crashStatus,'failed');
   const calm=runEdgeLab({sessions:separateWindows({gross:800}),holdoutStart:day(275),costBps:30,
     minEvents:10,variants:[variants[0]],crashFloorBps:-300});
   assert.equal(calm.results[0].state,'survived',calm.results[0].reason);
@@ -180,10 +180,29 @@ test('a missing abnormal-volume signal cannot turn a known losing cohort into a 
  }
  const input={sessions,holdoutStart:days[45],costBps:20,minEvents:3,horizons:[1],variants:[{volumeRatio:5,horizon:1,type:'institution'}]};
  const full=runEdgeLab(input);assert.equal(full.results[0].state,'killed');assert.equal(full.results[0].round,2);assert.equal(full.results[0].holdoutMeanBps,-1060);
+ // Missing either the prior baseline volume or the losing spike's
+ // current volume must not manufacture +930bp by deleting that event.
+ for(const index of [57,58]){
+  const gap=structuredClone(input);delete gap.sessions[index].symbols['900017'].volume;
+  const lab=runEdgeLab(gap),flow=runFlowEventStudy(gap),cell=flow.cells.find(c=>c.period==='holdout'&&c.type==='institution');
+  assert.equal(lab.results[0].state,'killed');assert.equal(lab.results[0].round,0);assert.deepEqual(lab.results[0].volumeCoverage,{discovery:0,holdout:1});assert.equal(lab.results[0].holdoutMeanBps,930);
+  assert.deepEqual(flow.volumeCoverage,{discovery:0,holdout:1});assert.deepEqual(flow.signalCoverage,{discovery:0,holdout:0});assert.equal(cell.q4MinusQ1Bps,null);assert.equal(cell.Q4.meanBps,930);assert.equal(flow.verdicts[0].verdict,'insufficient');assert.match(flow.verdicts[0].reason,/거래량 급증 자격 근거 누락/);assert.match(edgeLabReport(lab),/거래량 급증 자격 근거 누락/);
+ }
+ const noSpike=structuredClone(input);delete noSpike.sessions[57].symbols['900017'].volume;noSpike.sessions[58].symbols['900017'].volume=100;assert.equal(runFlowEventStudy(noSpike).volumeCoverage.holdout,0);
+ const halt=structuredClone(input);delete halt.sessions[57].symbols['900017'].volume;halt.sessions[57].symbols['900017'].halted=true;assert.equal(runFlowEventStudy(halt).volumeCoverage.holdout,0);
+ const prelisting=structuredClone(input);for(let k=0;k<50;k++)delete prelisting.sessions[k].symbols['900017'];assert.equal(runFlowEventStudy(prelisting).volumeCoverage.holdout,0);
  const bad=structuredClone(input);delete bad.sessions[58].symbols['900017'].netBuyKrw;
  const lab=runEdgeLab(bad);assert.equal(lab.results[0].state,'killed');assert.equal(lab.results[0].round,0);assert.deepEqual(lab.results[0].signalCoverage,{discovery:0,holdout:1});assert.match(lab.results[0].reason,/수급 분류 근거 누락.*평가 1건/);assert.match(edgeLabReport(lab),/수급 분류 근거 누락/);
  const flow=runFlowEventStudy(bad);assert.equal(flow.missing['수급 분류 근거 미확인'],1);assert.ok(flow.verdicts.every(v=>v.verdict==='insufficient'));assert.deepEqual(flow.signalCoverage,{discovery:0,holdout:1});assert.equal(flow.cells.find(c=>c.period==='holdout'&&c.type==='institution').q4MinusQ1Bps,null);
  const training=structuredClone(input);training.sessions[20].symbols['900001'].marketCapKrw=0;assert.deepEqual(collectFlowEvents(training,{horizon:1}).signalCoverage,{discovery:1,holdout:0});assert.equal(runEdgeLab(training).results[0].round,0);
  const tie=structuredClone(input);tie.sessions[58].symbols['900017'].netBuyKrw={institution:2e7,foreign:2e7,retail:0};assert.deepEqual(runFlowEventStudy(tie).signalCoverage,{discovery:0,holdout:0});assert.equal(runFlowEventStudy(tie).events.tiedFlowExcluded,1);
  const zero=structuredClone(input);zero.sessions[58].symbols['900017'].netBuyKrw={institution:0,foreign:-1,retail:-2};assert.deepEqual(runFlowEventStudy(zero).signalCoverage,{discovery:0,holdout:0});
+});
+
+test('crash coverage distinguishes no crash, no overlap, observed pass and failure without upgrading calm evidence',()=>{
+ const base=separateWindows(),input={holdoutStart:day(275),costBps:30,minEvents:10,variants:[variants[0]]};
+ const calm=runEdgeLab({...input,sessions:base});assert.equal(calm.survived,1);assert.equal(calm.conditional,1);assert.match(edgeLabReport(calm),/폭락 미검증 조건부 1개/);assert.match(edgeLabReport(calm),/평가 구간 폭락 없음/);
+ const late=separateWindows();late.at(-1).marketClose=900;
+ const noOverlap=runEdgeLab({...input,sessions:late});assert.ok(noOverlap.crashSessionsInHoldout>0);assert.equal(noOverlap.results[0].crashReason,'no-overlap');assert.equal(noOverlap.conditional,1);assert.match(edgeLabReport(noOverlap),/폭락 겹침 사건 없음/);
+ const observed=runEdgeLab({...input,sessions:separateWindows({gross:800,crash:true}),crashFloorBps:-10000});assert.equal(observed.results[0].state,'survived');assert.equal(observed.results[0].crashStatus,'passed');assert.equal(observed.fullyTested,1);assert.equal(observed.conditional,0);
 });

@@ -62,7 +62,7 @@ main{--s-mute:#6d6963} /* 작은 글씨도 읽히게(카드 바탕 대비 4.5:1 
 .up-card-head p{margin:4px 0 0;font-size:12.5px;color:var(--s-ink-2)}
 
 /* 확대를 막는 장치 */
-.up-gates{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:1px;margin:0;padding:0;list-style:none;background:var(--s-line-2)}
+.up-gates{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:1px;margin:0;padding:0;list-style:none;background:var(--s-line-2)}
 .up-gate{display:grid;align-content:start;gap:6px;padding:14px 16px;background:var(--s-card);border-top:3px solid var(--st);min-width:0}
 .up-gate-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
 .up-gate h3{margin:0;font:700 13.5px/1.3 var(--s-sans)}

@@ -13,6 +13,7 @@ import {exposureHeadroom,krxCaps} from './krx-headroom.js';
 import {underwater,underwaterSentence} from './krx-underwater.js';
 import {dayGrid,dayGridSentence,dayChangeText} from './krx-day-grid.js';
 import {krxCircuit,circuitAt} from './krx-circuit.js';
+import {lastCompletedKrxSession} from './krx-sessions.js';
 import {renderXray} from './xray-panel.js';
 const get=id=>document.getElementById(id);
 const node=(tag,text,cls)=>{const result=document.createElement(tag);result.textContent=text;if(cls)result.className=cls;return result};
@@ -41,7 +42,7 @@ const viewKey=()=>{
   const book=state.snapshot?.performance||state.comparison?.strategies.ai,paper=paperPerformancePresentation(state.comparison,book);
   const now=Date.now(),markEvidence=Object.values(book?.positions||{}).map(p=>Number.isFinite(Date.parse(p.at))&&Date.parse(p.at)<=now);
   return JSON.stringify([imported?importSource:server,new Date(Date.now()+9*3600000).toISOString().slice(0,10),
-    Date.parse(state.nextAt)<now,paper.canShowValuation,paper.historical,markEvidence,state.mode==='desktop'?importedFreshness(state.check?.checkedAt,now)?.status:null]);
+    Date.parse(state.nextAt)<now,paper.canShowValuation,paper.historical,markEvidence,book?lastCompletedKrxSession(now,state.comparison?.valuationCalendar):null,state.mode==='desktop'?importedFreshness(state.check?.checkedAt,now)?.status:null]);
 };
 const stockLabel=(names,symbol)=>names?.get(symbol)?names.get(symbol)+' ('+symbol+')':symbol;
 function render() {
@@ -656,7 +657,8 @@ adoptShared=()=>{
     else if(wasShared)feedback('보관 파일이 지워져 이 화면의 기록도 닫았습니다.');
   }
 };
-window.addEventListener('pageshow',event=>{if(event.persisted)adoptShared();});
+window.addEventListener('pageshow',event=>{if(event.persisted){adoptShared();if(viewKey()!==shownKey)render();}});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&viewKey()!==shownKey)render();});
 window.addEventListener('storage',event=>{
   if(event.key===null||event.key===storageKey||event.key===storageKey+':local-override')adoptShared();
 });

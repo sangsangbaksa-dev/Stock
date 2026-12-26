@@ -52,3 +52,14 @@ test('actual home revisits freshness after close and X-ray does not display all-
  assert.equal(await p.locator('#xray-flags li').filter({hasText:'낙폭 차단기'}).getAttribute('data-state'),'ok');
  assert.deepEqual(errors,[]);await ctx.close();
 });
+
+test('legacy portfolio recalculates missing close across session boundary without re-import',{skip:!driver,timeout:30000},async t=>{
+ const {chromium}=await import(driver),browser=await chromium.launch({executablePath:process.env.MARKET_DESK_CHROMIUM});t.after(()=>browser.close());
+ const p=await browser.newPage({viewport:{width:390,height:844}}),errors=[];p.on('pageerror',e=>errors.push(e.message));
+ await p.route('**/*',async r=>{const u=new URL(r.request().url());if(u.origin!=='https://desk.test')return r.abort();if(u.pathname==='/api/status')return r.fulfill({json:{mode:'setup',market:'KRX'}});const f=u.pathname==='/'?'/index.html':u.pathname;if(!/^\/(?:assets\/)?[\w.-]+\.(html|css|js|svg|webp)$/.test(f))return r.abort();const types={html:'text/html',js:'text/javascript',css:'text/css',svg:'image/svg+xml',webp:'image/webp'},body=await readFile(new URL('../public'+f,import.meta.url)).catch(()=>null);return body?r.fulfill({body,contentType:types[f.split('.').at(-1)]}):r.fulfill({status:404,body:''});});
+ const raw=fixture();raw.checkedAt='2026-12-23T06:30:00Z';raw.rows[0].quoteAt=raw.checkedAt;const frame=raw.comparison.frames[0];raw.comparison.frames=[{...frame,at:'2026-12-22T06:00:00Z'},frame];
+ await p.clock.install({time:new Date(before)});await p.goto('https://desk.test/?view=portfolio');await p.locator('#desktop-file').setInputFiles({name:'prior-close.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(raw))});
+ await p.locator('#xray-flags').filter({hasText:'모든 보유 시세 확인'}).waitFor();assert.equal(await p.locator('#circuit-state').innerText(),'정상');
+ await p.clock.fastForward(121000);await p.locator('#xray-flags').filter({hasText:'최근 마감 평가 또는 시세 갱신 미확인'}).waitFor();assert.equal(await p.locator('#circuit-state').innerText(),'최근 평가 미확인');assert.match(await p.locator('#equity').innerText(),/1,000,000/);
+ await p.clock.setSystemTime(new Date(before));await p.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')));await p.locator('#xray-flags').filter({hasText:'모든 보유 시세 확인'}).waitFor();assert.equal(await p.locator('#circuit-state').innerText(),'정상');assert.deepEqual(errors,[]);
+});
