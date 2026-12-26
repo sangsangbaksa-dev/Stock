@@ -395,12 +395,22 @@ export function backtestOverfitting(series,{blocks=16,maxSplits=5000,seed=202612
   const size=Math.floor(T/blocks);
   const stats=series.map(s=>Array.from({length:blocks},(_,b)=>{
     const part=s.slice(b*size,b===blocks-1?T:(b+1)*size);
-    let sum=0,sq=0;for(const x of part){sum+=x;sq+=x*x;}
-    return {n:part.length,sum,sq};
+    // A centered second moment avoids the cancellation of sum(x^2) -
+    // n*mean^2 when the strategy varies only slightly around its mean.
+    const m=mean(part),m2=part.reduce((sum,x)=>sum+(x-m)**2,0);
+    return {n:part.length,m,m2};
   }));
   const sharpe=(i,set)=>{
-    let k=0,sum=0,sq=0;for(const b of set){const p=stats[i][b];k+=p.n;sum+=p.sum;sq+=p.sq;}
-    const m=sum/k,v=(sq-k*m*m)/(k-1);return v>0?m/Math.sqrt(v):0;
+    let count=0,m=0,m2=0;
+    for(const b of set){
+      const p=stats[i][b],combined=count+p.n,delta=p.m-m;
+      if(!count){count=p.n;m=p.m;m2=p.m2;continue;}
+      m2+=p.m2+delta*delta*(count*p.n/combined);
+      m+=delta*(p.n/combined);count=combined;
+    }
+    const stdev=Math.sqrt(m2/(count-1));
+    if(!finite(m)||!finite(stdev)||stdev<=1e-12*Math.abs(m))return null;
+    const ratio=m/stdev;return finite(ratio)?ratio:null;
   };
   const splits=[];
   (function pick(start,chosen){
@@ -412,13 +422,16 @@ export function backtestOverfitting(series,{blocks=16,maxSplits=5000,seed=202612
     const next=rng(seed);used=[];const taken=new Set();
     while(used.length<maxSplits){const i=Math.floor(next()*splits.length);if(!taken.has(i)){taken.add(i);used.push(splits[i]);}}
   }
-  const logits=[];let below=0,tiedSplits=0;
+  const logits=[];let below=0,tiedSplits=0,invalidSplits=0;
   for(const train of used){
     const inTrain=new Set(train),test=[...Array(blocks).keys()].filter(b=>!inTrain.has(b));
-    const ins=Array.from({length:n},(_,i)=>sharpe(i,train)), bestIs=Math.max(...ins);
-    const winners=ins.flatMap((x,i)=>x===bestIs?[i]:[]);
+    const ins=Array.from({length:n},(_,i)=>sharpe(i,train)),oos=Array.from({length:n},(_,i)=>sharpe(i,test));
+    // A strategy without a defined Sharpe cannot be ranked as zero; doing
+    // so can arbitrarily choose an in-sample winner or change its OOS rank.
+    if(ins.some(x=>x===null)||oos.some(x=>x===null)){invalidSplits++;continue;}
+    const bestIs=Math.max(...ins),winners=ins.flatMap((x,i)=>x===bestIs?[i]:[]);
     if(winners.length>1)tiedSplits++;
-    const oos=Array.from({length:n},(_,i)=>sharpe(i,test)), weight=1/winners.length;
+    const weight=1/winners.length;
     const splitLogits=[];
     for(const best of winners){
       const rank=oos.filter(x=>x<oos[best]).length+1+(oos.filter(x=>x===oos[best]).length-1)/2;
@@ -429,6 +442,7 @@ export function backtestOverfitting(series,{blocks=16,maxSplits=5000,seed=202612
     logits.push(...splitLogits.map(logit=>({logit,weight})));
     below+=splitLogits.filter(logit=>logit<=0).length*weight;
   }
+  if(invalidSplits)return {available:false,strategies:n,blocks,splits:used.length,invalidSplits,reason:`분할 ${invalidSplits}개에서 수익률 변동성이 0이거나 샤프 비율이 정의되지 않아 PBO 판정을 보류합니다.`};
   logits.sort((a,b)=>a.logit-b.logit||a.weight-b.weight);
   const middle=used.length/2;let acc=0, medianLogit=logits.at(-1).logit;
   for(let i=0;i<logits.length;i++){

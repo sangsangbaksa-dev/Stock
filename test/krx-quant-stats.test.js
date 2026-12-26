@@ -394,3 +394,45 @@ test('robustness verdict requires complete execution and the whole stressed date
  const row=robustnessGate(marks,1000,{strategies:['momentum']})[0];
  assert.equal(row.verdict,'insufficient');assert.equal(row.stressObservations,1);assert.ok(row.reasons.includes('missing-closes'));assert.equal(row.checks.find(c=>c.rule==='cost-stress').value,null);
 });
+
+test('CSCV refuses undefined Sharpe rankings regardless of constant return scale',async()=>{
+ const {backtestOverfitting}=await import('../public/krx-quant-stats.js');
+ const a=Array(20).fill(.001);
+ for(const scale of [.002,.003,.004]){
+  const p=backtestOverfitting([a,Array(20).fill(scale)],{blocks:4});
+  assert.equal(p.available,false);assert.equal(p.invalidSplits,6);assert.equal(p.splits,6);assert.equal(p.probability,undefined);
+ }
+ const mixed=[...Array(10).fill(.001),...Array.from({length:10},(_,i)=>.001+(i%5-2)*.0001)];
+ const p=backtestOverfitting([mixed,Array.from({length:20},(_,i)=>.001+(i%5-2)*.0002)],{blocks:4});
+ assert.equal(p.available,false);assert.ok(p.invalidSplits>0&&p.invalidSplits<p.splits);assert.equal(p.probability,undefined);
+});
+
+test('CSCV uses centered variance for genuinely tiny nonzero return variation',async()=>{
+ const {backtestOverfitting}=await import('../public/krx-quant-stats.js');
+ const a=Array.from({length:20},(_,i)=>.001+1e-12*(i%5-2));
+ const b=Array.from({length:20},(_,i)=>.001+2e-12*(i%5-2));
+ for(const [first,second] of [[a,b],[b,a]]){
+  const result=backtestOverfitting([first,second],{blocks:4});
+  assert.equal(result.available,true);assert.equal(result.splits,6);assert.equal(result.tiedSplits,0);assert.equal(result.probability,0);
+  assert.ok(Math.abs(result.medianLogit-Math.log(2))<1e-12);
+ }
+});
+
+test('CSCV centered block merges agree with direct sample variance across heterogeneous blocks',async()=>{
+ const {backtestOverfitting}=await import('../public/krx-quant-stats.js');
+ const series=[
+  Array.from({length:20},(_,i)=>.005+Math.floor(i/5)*.0005+(i%5-2)*.0001),
+  Array.from({length:20},(_,i)=>.004+Math.floor(i/5)*.0012+(i%5-2)*.0003),
+  Array.from({length:20},(_,i)=>.008-Math.floor(i/5)*.001+(i%5-2)*.0004)
+ ];
+ const score=(list,blocks)=>{const xs=blocks.flatMap(k=>list.slice(k*5,k*5+5));const m=xs.reduce((a,b)=>a+b,0)/xs.length;return m/Math.sqrt(xs.reduce((a,b)=>a+(b-m)**2,0)/(xs.length-1));};
+ const logits=[];
+ for(let first=0;first<4;first++)for(let second=first+1;second<4;second++){
+  const train=[first,second],test=[0,1,2,3].filter(i=>!train.includes(i)),ins=series.map(s=>score(s,train)),oos=series.map(s=>score(s,test));
+  const winner=ins.indexOf(Math.max(...ins));assert.equal(ins.filter(v=>v===ins[winner]).length,1);
+  const rank=oos.filter(v=>v<oos[winner]).length+1;const w=rank/4;logits.push(Math.log(w/(1-w)));
+ }
+ logits.sort((a,b)=>a-b);
+ const result=backtestOverfitting(series,{blocks:4});assert.equal(result.available,true);assert.equal(result.probability,logits.filter(x=>x<=0).length/6);
+ assert.ok(Math.abs(result.medianLogit-(logits[2]+logits[3])/2)<1e-12);
+});
