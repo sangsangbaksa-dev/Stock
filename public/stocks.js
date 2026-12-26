@@ -2,7 +2,7 @@
 // 현재가는 한국투자증권 연결이 있을 때만 보이는 줄에 덧붙이고, 없으면 목록만 그대로 둔다.
 import {currentView,recordStore,storageKey} from './site-data.js';
 import {exchangeBoards} from './market-scope.js';
-import {loadMarket,marketQuery,marketTime,maxCodes,quoteOf} from './market-live.js';
+import {loadMarket,marketQuery,marketTime,futureMarketTime,maxCodes,quoteOf,marketOrderConflict,marketOrderNote,quoteEvidence} from './market-live.js';
 
 export const watchKey='market-desk:watchlist';
 const listUrl='/api/universe?format=compact';
@@ -215,7 +215,7 @@ export function startStocks(doc,win,get=win.fetch.bind(win),{now=Date.now}={}){
   const readHeld=()=>{held=heldStocks(win);heldSet=new Set(held.map(row=>row.symbol));};
   readHeld();
   let universe=null,phase='loading',filter='all',limit=pageSize,matches=[],drawTimer=0,urlTimer=0,chips=new Map(),busy=false;
-  let slots=new Map(),quoteTimer=0,asking=false,connected=false,noKeys=false,restUntil=0;
+  let slots=new Map(),quoteTimer=0,asking=false,connected=false,noKeys=false,restUntil=0,quoteTimeProblem=false,quoteOrderProblem=false;
   const quotes=new Map();
 
   const params=()=>new URL(win.location.href).searchParams;
@@ -335,9 +335,10 @@ export function startStocks(doc,win,get=win.fetch.bind(win),{now=Date.now}={}){
     // 묶음마다 받은 때가 다르면 가장 오래된 시각을 적는다.
     const taken=on?rows.map(row=>quotes.get(row.symbol)).filter(known=>known?.quote).map(known=>known.data):[];
     const oldest=taken.reduce((a,b)=>a&&Date.parse(a.fetchedAt)<=Date.parse(b.fetchedAt)?a:b,null);
-    source.textContent=oldest?'한국투자증권 · '+marketTime(oldest):'';
+    source.textContent=oldest?'한국투자증권 · '+marketTime(oldest,now()):'';
     source.hidden=!oldest;
-    $('s-quote-note').hidden=!connected;
+    const note=$('s-quote-note');note.hidden=!connected&&!quoteTimeProblem&&!quoteOrderProblem;
+    note.textContent='현재가와 등락률은 한국투자증권에서 조회한 때의 값이고 실시간이 아니에요. 장외 종목이나 받지 못한 종목은 —로 나와요.'+(quoteTimeProblem?' 조회 시각이 현재보다 뒤여서 새 시세를 표시하지 않았어요.':'')+(quoteOrderProblem?' '+marketOrderNote:'');
   }
   function planQuotes(){
     win.clearTimeout(quoteTimer);
@@ -352,14 +353,16 @@ export function startStocks(doc,win,get=win.fetch.bind(win),{now=Date.now}={}){
     if(!codes.length)return;
     asking=true;
     const data=await loadMarket({codes},{fetcher:get});
-    asking=false;
-    if(!['ok','partial'].includes(data?.state)||!marketTime(data)){
+    asking=false;quoteTimeProblem=futureMarketTime(data,now());quoteOrderProblem=false;
+    if(!['ok','partial'].includes(data?.state)||!marketTime(data,now())){
       noKeys=data?.state==='off';restUntil=now()+quoteFresh;
       drawQuotes();return;
     }
     for(const code of codes){
+      const previous=quotes.get(code),accepted=previous?.accepted,conflict=marketOrderConflict(accepted,data,d=>quoteEvidence(d,code));
+      if(conflict){quoteOrderProblem=true;quotes.set(code,{quote:quoteOf(accepted,code),data:accepted,accepted,at:now()});continue;}
       const quote=quoteOf(data,code);
-      quotes.set(code,{quote,data,at:now()});
+      quotes.set(code,{quote,data,accepted:quote?data:accepted,at:now()});
       if(quote)connected=true;
     }
     drawQuotes();

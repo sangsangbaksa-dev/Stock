@@ -56,16 +56,32 @@ export async function loadMarket(ask={},{fetcher=globalThis.fetch?.bind(globalTh
 const hhmm=iso=>new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Seoul',hour:'2-digit',minute:'2-digit',hour12:false}).format(new Date(iso));
 const monthDay=iso=>{const [,m,d]=new Date(Date.parse(iso)+9*3600000).toISOString().slice(0,10).split('-');return Number(m)+'/'+Number(d);};
 
-// 조회 시각을 그대로 적는다. 실시간이라고 쓰지 않는다.
-export function marketTime(data){
-  if(!data||!Number.isFinite(stamp(data.fetchedAt)))return '';
+// Do not let an otherwise valid response claim observations after the
+// device/request clock. A mismatched clock is unverified, not current data.
+export const futureMarketTime=(data,now=Date.now())=>Number.isFinite(stamp(data?.fetchedAt))&&stamp(data.fetchedAt)>now;
+export function marketTime(data,now=Date.now()){
+  if(!data||!Number.isFinite(now)||!Number.isFinite(stamp(data.fetchedAt))||futureMarketTime(data,now))return '';
   const at=monthDay(data.fetchedAt)+' '+hhmm(data.fetchedAt)+' 조회';
   return {open:at+' · 장중, 실시간은 아니에요',before:at+' · 장 시작 전이라 직전 거래일 값이에요',
     after:at+' · 정규장이 끝난 뒤 값이에요',closed:at+' · 휴장일이라 직전 거래일 값이에요'}[data.session]??at;
 }
 
+// Equal observations must not silently revise price evidence. Compare only
+// normalized display evidence, not transport metadata or object key order.
+export function marketOrderConflict(previous,received,project){
+  const a=stamp(previous?.fetchedAt),b=stamp(received?.fetchedAt);
+  if(!Number.isFinite(a)||!Number.isFinite(b))return false;
+  if(b<a)return true;
+  return b===a&&(previous.session!==received.session||JSON.stringify(project(previous))!==JSON.stringify(project(received)));
+}
+export const quoteEvidence=(data,code)=>{
+  const q=quoteOf(data,code);
+  return q?['price','change','rate','prevClose','open','high','low','volume'].map(k=>q[k]??null):null;
+};
+export const marketOrderNote='이전 조회 시각이거나 같은 시각의 값이 달라 새 시세를 표시하지 않았어요.';
 // 왜 안 보이는지 주인이 바로 고칠 수 있는 말로.
-export function marketReason(data){
+export function marketReason(data,now=Date.now()){
+  if(futureMarketTime(data,now))return '조회 시각이 현재보다 뒤예요. 기기의 날짜와 시각을 확인해 주세요.';
   if(!data||data.state==='ok')return '';
   if(data.state==='partial')return '일부 시세를 받지 못했어요.';
   return {keys:'한국투자증권 키를 넣으면 시세가 나와요.',mode:'KIS_MODE는 real이나 paper로 넣어야 해요.',

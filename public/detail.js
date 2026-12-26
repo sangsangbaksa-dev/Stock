@@ -1,7 +1,7 @@
 // 상세항목: 종목별 가격 그래프·평단·체결, 시장 시세, 계좌 비용 내역, 손익 맞춰 보기, 전체 체결 기록.
 import {krxPaperFillPriceBasis} from './krx-paper-execution.js';
 import {krxTick,kst,pct,plain,signedWon,tone,won} from './site-data.js';
-import {loadMarket,marketTime,quoteOf} from './market-live.js';
+import {loadMarket,marketTime,marketReason,futureMarketTime,quoteOf,marketOrderConflict,marketOrderNote,quoteEvidence} from './market-live.js';
 import {chartColors,mountLineChart,seriesStats,summaryText} from './site-chart.js';
 import {forecastBand,tickRange} from './site-forecast.js';
 import {el,startShell} from './site-shell.js';
@@ -55,12 +55,13 @@ const quoteEvery=60000,dailyEvery=10*60000,turnWait=400,dailyMax=100;
 const above0=n=>Number.isFinite(n)&&n>0;
 
 const calendarDay=d=>typeof d==='string'&&/^\d{4}-\d\d-\d\d$/.test(d)&&Number.isFinite(Date.parse(d+'T00:00:00Z'))&&new Date(d+'T00:00:00Z').toISOString().slice(0,10)===d;
-export function dailyCloses(data,expectedSymbol=null){
+export function dailyCloses(data,expectedSymbol=null,now=Date.now()){
   const by=new Map(),conflicts=new Set();
-  if(expectedSymbol!==null&&(data?.code!==expectedSymbol||!marketTime(data)))return [];
-  const through=kstIso(data?.fetchedAt).slice(0,10);
+  if(expectedSymbol!==null&&(data?.code!==expectedSymbol||!marketTime(data,now)))return [];
+  const through=kstIso(data?.fetchedAt).slice(0,10),today=kstIso(new Date(now).toISOString()).slice(0,10);
+  if(futureMarketTime(data,now))return [];
   if(data?.state==='ok'||data?.state==='partial')for(const d of Array.isArray(data.days)?data.days:[]){
-    if(!calendarDay(d?.day)||!isKrxSession(d.day)||(through&&d.day>through)||!above0(d.close)||conflicts.has(d.day))continue;
+    if(!calendarDay(d?.day)||!isKrxSession(d.day)||(through&&d.day>through)||(today&&d.day>today)||!above0(d.close)||conflicts.has(d.day))continue;
     if(by.has(d.day)&&by.get(d.day)!==d.close){by.delete(d.day);conflicts.add(d.day);continue;}
     by.set(d.day,d.close);
   }
@@ -90,7 +91,7 @@ function mountMarket(doc,win){
   function plan(wait=0){
     clearTimeout(timer);timer=null;
     if(!target||off||away||doc.hidden||busy.has(target.symbol))return;
-    const e=quotes.get(target.symbol),left=e?e.at+quoteEvery-Date.now():0,next=e?nextQuoteAt(e.session,e.at,quoteEvery):null;
+    const e=quotes.get(target.symbol),left=e?e.at+quoteEvery-Date.now():0,next=e?nextQuoteAt(e.session,e.at,quoteEvery)??(!e.session&&e.future?e.at+quoteEvery:null):null;
     if(left>0)want=false;
     if(e&&next===null&&!want)return;
     timer=setTimeout(ask,Math.max(wait,!e||want?left:next-Date.now(),0));
@@ -98,16 +99,24 @@ function mountMarket(doc,win){
   async function ask(){
     timer=null;want=false;
     const symbol=target.symbol;busy.add(symbol);
-    const data=await loadMarket({codes:[symbol]}),session=data?data.session:quotes.get(symbol)?.session;
-    quotes.set(symbol,{at:Date.now(),data,session});
+    const data=await loadMarket({codes:[symbol]}),at=Date.now(),future=futureMarketTime(data,at),prev=quotes.get(symbol);
+    const accepted=prev?.accepted,conflict=['ok','partial'].includes(data?.state)&&marketOrderConflict(accepted,data,d=>quoteEvidence(d,symbol));
+    const rejected=future||conflict,valid=!rejected&&['ok','partial'].includes(data?.state)&&marketTime(data,at)&&quoteOf(data,symbol);
+    const session=rejected?prev?.session:data?data.session:prev?.session;
+    quotes.set(symbol,{at,data:rejected?accepted:data,accepted:valid?data:accepted,session,future,conflict});
     const found=!!quote(symbol);
     // 늦은 이전 종목 응답은 캐시에만 남긴다. 현재 종목의 연결 상태나
     // 새 종목의 시세 조회를 그 응답 하나로 꺼 버리지 않는다.
-    if(target?.symbol===symbol){off=data?.state==='off';works=found||works&&!!data&&!off;}
+    if(target?.symbol===symbol){off=!rejected&&data?.state==='off';works=found||works&&!!data&&!off;}
     const day=dailies.get(symbol);
     const old=!day||day.session!==data?.session||Date.now()-day.at>=(dailyCloses(day.data,symbol).length>1?dailyEvery:quoteEvery);
     render();
-    if(found&&old){dailies.set(symbol,{at:Date.now(),session:data.session,data:await loadMarket({chart:symbol})});render();}
+    if(found&&old&&!rejected){
+      const received=await loadMarket({chart:symbol}),chartAt=Date.now(),bad=futureMarketTime(received,chartAt);
+      const conflict=['ok','partial'].includes(received?.state)&&marketOrderConflict(day?.accepted,received,d=>dailyCloses(d,symbol,chartAt));
+      const valid=!bad&&!conflict&&dailyCloses(received,symbol,chartAt).length>0;
+      dailies.set(symbol,{at:chartAt,session:data.session,data:bad||conflict?day?.accepted:received,accepted:valid?received:day?.accepted,future:bad,conflict});render();
+    }
     busy.delete(symbol);
     if(target?.symbol===symbol)plan();
   }
@@ -115,8 +124,8 @@ function mountMarket(doc,win){
   // 늘 지금 종목의 값만 그린다. 늦게 온 다른 종목의 답은 담아 두기만 한다.
   function render(){
     const symbol=target?.symbol,entry=quotes.get(symbol),q=quote(symbol),loading=!!target&&!entry&&works;
-    $('d-market').hidden=!(q||loading);
-    if(!q&&!loading)return;
+    $('d-market').hidden=!(q||loading||entry?.future);
+    if(!q&&!loading&&!entry?.future)return;
     $('d-market-note').textContent=target.demo?'예시 기록의 가격과는 상관없는 실제 시세예요.':'위 기록과 따로 받은 값이라 기록 속 가격과 손익은 바뀌지 않아요.';
     $('d-market-price').textContent=won(q?.price);
     const c=$('d-market-change');c.textContent=q?'전일 대비 '+signedWon(q.change)+' ('+pct(q.rate/100)+')':'—';c.dataset.tone=tone(q?.change);
@@ -127,8 +136,12 @@ function mountMarket(doc,win){
     row('거래량',Number.isSafeInteger(q?.volume)&&q.volume>=0?plain(q.volume)+'주':'—');
     const gap=target.demo?null:recordGap(q?.price,target.mark);
     if(gap)row('기록 속 가격과 차이',gap.text,tone(gap.gap),'기록 '+won(target.mark)+' · '+kst(target.markAt));
-    $('d-market-source').textContent='한국투자증권 · '+(q?marketTime(entry.data)||'조회 시각 미확인':'시세를 받는 중이에요');
     const got=dailies.get(symbol),points=dailyCloses(got?.data,symbol),ready=points.length>1;
+    $('d-market-source').textContent='한국투자증권 · '+(q?marketTime(entry.data)||'조회 시각 미확인':entry?.future?'현재 시세 미확인':'시세를 받는 중이에요')+
+      (entry?.future?' · 조회 시각이 현재보다 뒤예요.'+(q?' 앞서 받은 값이에요.':''):'')+
+      (entry?.conflict?' · '+marketOrderNote+(q?' 앞서 받은 값이에요.':''):'')+
+      (got?.future?' · 일봉 조회 시각이 현재보다 뒤예요.'+(ready?' 앞서 받은 일봉이에요.':''):'')+
+      (got?.conflict?' · 일봉 조회 시각 또는 값이 이전 기록과 충돌해 이전 일봉을 표시해요.':'');
     $('d-daily-box').hidden=!!got&&!ready;
     if(got&&!ready)return;
     $('d-daily-count').textContent=ready?'최근 '+points.length+'거래일':'';
@@ -226,9 +239,9 @@ export function startDetail(doc=document,win=window){
     const change=seen&&seen.count>1?seen.last.v/seen.first.v-1:null;
     const c=$('d-change');c.textContent=(days?days+'일 ':'기간 ')+pct(change);c.dataset.tone=tone(change);
     $('d-range').textContent=seen?monthDay(seen.first.t)+' ~ '+monthDay(seen.last.t)+' 종가 · 최고 '+plain(seen.high.v)+' ('+kst(seen.high.t)+') · 최저 '+plain(seen.low.v)+' ('+kst(seen.low.t)+')':'';
-    const markers=h.fills.map(f=>{const t=new Date(Date.parse(f.at)+30*60*1000).toISOString();return {t,v:f.referencePrice??f.price,side:f.side};});
+    const markers=h.fills.filter(f=>!view.fileFuture||Date.parse(f.at)+30*60000<=Date.now()).map(f=>{const t=new Date(Date.parse(f.at)+30*60*1000).toISOString();return {t,v:f.referencePrice??f.price,side:f.side};});
     // 향후 30분봉 13개 예측 범위. 변동성은 보이는 기간과 상관없이 전체 기록으로 잡고, 중앙선은 '변화 없음'.
-    const fc=open&&!view.valuationGap&&h.series.at(-1)?.t===h.markAt?forecastBand(h.series,{horizon:13,cadence:'30min',calendar:view.valuationCalendar}):null;
+    const fc=open&&view.valued&&!view.valuationGap&&h.series.at(-1)?.t===h.markAt?forecastBand(h.series,{horizon:13,cadence:'30min',calendar:view.valuationCalendar}):null;
     const day=fc?monthDay(fc.band.at(-1).t):'';
     const range=(lo,hi)=>{const r=tickRange(lo,hi,krxTick);return r?plain(r.lo)+' ~ '+plain(r.hi):'—';};
     chart.set({series:[{name:'종가',points:series,color:chartColors.INK,width:1.5,fill:'rgba(22,22,22,.06)'},
@@ -242,17 +255,17 @@ export function startDetail(doc=document,win=window){
     const stats=$('d-stats');stats.replaceChildren();
     const row=(k,v,t,sub)=>{const d=el('div'),dd=el('dd',null,v);if(t)dd.dataset.tone=t;if(sub)dd.append(el('small',null,sub));d.append(el('dt',null,k),dd);stats.append(d);};
     if(open){
-      row('보유 수량',plain(h.units)+'주');row('평단 · 비용 포함',won(h.avgCost));row('평가액',won(h.value));
+      row(view.fileFuture?'파일 원장 수량':'보유 수량',plain(h.units)+'주');row(view.fileFuture?'파일 원장 평단 · 비용 포함':'평단 · 비용 포함',won(h.avgCost));row('평가액',won(h.value));
       const measure=holdingWeightStatus(view,h),over=measure.state==='over';
       row('계좌 비중 · 한도 '+KRX_PAPER_LIMITS.maxSymbolWeight*100+'%',measure.text+(over?' · 한도 밖':''),over?'up':undefined);
       row('평가손익',signedWon(h.unrealized),tone(h.unrealized),pct(h.unrealizedPct));
     }
-    row('실현손익',signedWon(h.realized),tone(h.realized));
+    row(view.fileFuture?'파일 원장 실현손익':'실현손익',signedWon(h.realized),tone(h.realized));
     row('이 종목 비용',won(h.fee+h.tax+h.slippage));
     // 손익 기여: 이 종목 평가·실현 손익을 원금으로 나눈 값. 비용은 평단·실현에 이미 들어 있다.
     // 평가를 못 한 종목은 실현손익만으로 채우지 않고 비워 둔다.
     const pl=open?(Number.isFinite(h.unrealized)?h.unrealized+(h.realized||0):null):h.realized||0;
-    row('계좌 수익 기여',!view.valuationGap&&view.capital>0&&pl!==null?pct(pl/view.capital):'—',view.valuationGap?'flat':tone(pl));
+    row('계좌 수익 기여',view.valued&&!view.valuationGap&&view.capital>0&&pl!==null?pct(pl/view.capital):'—',!view.valued||view.valuationGap?'flat':tone(pl));
     const fromPeak=seen?last/seen.high.v-1:null;
     row((days?days+'일':'기간')+' 고점 대비',fromPeak===null?'—':pct(fromPeak),fromPeak<0?'down':undefined);
     if(open)row('마지막 평가',h.markAt?kst(h.markAt)+' KST':'—');

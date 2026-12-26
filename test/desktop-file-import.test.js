@@ -15,9 +15,9 @@ const result={
       halted:false,corporateAction:false}}}]},
 };
 const inputFile=value=>{const raw=JSON.stringify(value);return {size:Buffer.byteLength(raw),text:async()=>raw};};
-function fixture({getStorage}={}){
+function fixture({getStorage,selected}={}){
   const el=()=>({events:{},value:'',focus(){this.focused=true;},addEventListener(key,fn){this.events[key]=fn;}});
-  const input=el(),clear=el();
+  const input=el(),clear=el();if(selected)input.files=[selected];
   const old=[
     ['market-desk.desktop.v1','RAW-OLD-FIXTURE'],
     ['market-desk.desktop.debates.v1','OLD-COUNTS'],
@@ -109,4 +109,11 @@ test('Windows BOM JSON imports identically to UTF-8 without writing the original
   assert.equal(t.applied.length,3);
   assert.deepEqual(t.applied[0],t.applied[1]);assert.deepEqual(t.applied[1],t.applied[2]);
   assert.ok(t.calls.every(([op])=>op==='delete'));
+});
+
+test('a file selected before lazy desk initialization is consumed once; clear and new selection still win',async()=>{
+ const t=fixture({selected:inputFile(result)});await new Promise(r=>setImmediate(r));assert.equal(t.applied.length,1);
+ const old=deferred(),u=fixture({selected:{size:500,text:()=>old.promise}});
+ await u.choose(inputFile(result));old.done(JSON.stringify(result));await new Promise(r=>setImmediate(r));assert.equal(u.applied.length,1);
+ const pending=deferred(),v=fixture({selected:{size:500,text:()=>pending.promise}});v.close();pending.done(JSON.stringify(result));await new Promise(r=>setImmediate(r));assert.equal(v.applied.length,0);
 });

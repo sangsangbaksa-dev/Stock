@@ -261,3 +261,27 @@ test('holding row uses exact won limit just like risk summary, including roundin
  assert.match(weight.textContent,/30% 초과\(반올림 표시\) · 한도 밖/);assert.equal(weight.find('h-bar').dataset.over,'true');
  const equal=open({raw:exactWeightFixture(100000000)});t.after(equal.close);const e=equal.$('h-rows').children.find(r=>r.dataset.symbol==='900001').find('c-weight');assert.equal(e.textContent,'30.0%');assert.equal(e.find('h-bar').dataset.over,undefined);
 });
+
+function futureValuationFixture(){
+ const symbol='900001',checkedAt='2026-12-28T06:30:00.000Z',start=Date.parse('2026-12-28T00:00:00.000Z');
+ return {version:1,market:'KRX',state:'complete',checkedAt,rows:[{symbol,name:'가상 A',sector:'가상',route:'skip',currentBps:800,quoteAt:checkedAt,reason:'유지',invalidate:'근거 변경'}],
+ comparison:{symbols:[symbol],initialWeights:{[symbol]:800},initialKrw:1000000,feeBps:0,slippageBps:0,sellTaxBps:{[symbol]:0},participationBps:100,frames:Array.from({length:13},(_,i)=>({at:new Date(start+i*1800000).toISOString(),quotes:{[symbol]:{open:10000,close:10000+i*100+(i%2?100:0),openVolume:100000,halted:false,corporateAction:false}}}))}};
+}
+test('future replay does not leak holdings valuation into modern home or price series',t=>{
+ const raw=futureValuationFixture(),view=readSiteFile(raw,{now});
+ assert.equal(view.valued,false);assert.equal(view.fileFuture,true);assert.equal(view.equity,null);assert.equal(view.unrealized,null);
+ assert.equal(view.holdings[0].mark,null);assert.equal(view.holdings[0].value,null);assert.equal(view.holdings[0].unrealized,null);assert.deepEqual(view.holdings[0].series,[]);assert.ok(view.holdings[0].fills.length);
+ const p=open({raw});t.after(p.close);const row=p.$('h-rows').children[0];assert.equal(row.find('c-mark').textContent,'—');assert.equal(row.find('c-value').textContent,'—');assert.doesNotMatch(row.find('c-pl').textContent,/9,600|12\.00%/);assert.match(p.text('k-cash-sub'),/미래 시각/);
+ const after=Date.parse('2026-12-28T06:31:00.000Z'),valid=readSiteFile(raw,{now:after});assert.equal(valid.valued,true);assert.equal(valid.fileFuture,false);assert.equal(valid.holdings[0].mark,11200);assert.equal(valid.holdings[0].value,89600);assert.equal(valid.unrealized,9600);
+ const next=open({raw,at:after});t.after(next.close);assert.equal(next.$('h-rows').children[0].find('c-mark').textContent,'11,200원');
+});
+test('actual future file import hides holding value and forecast, then becomes valid at recorded time',{skip:!driver,timeout:45000},async t=>{
+ const {chromium}=await import(driver),b=await chromium.launch({executablePath:process.env.MARKET_DESK_CHROMIUM});t.after(()=>b.close());
+ const p=await b.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true});const errors=[];p.on('pageerror',e=>errors.push(e.message));
+ await p.route('**/*',async r=>{const u=new URL(r.request().url());if(u.origin!=='https://stock.test')return r.abort();const name=u.pathname==='/'?'home.html':u.pathname.slice(1);if(!/^[a-z0-9-]+\.(html|css|js)$/.test(name))return r.fulfill({status:404,body:''});const body=await readFile(new URL('../public/'+name,import.meta.url)).catch(()=>null);return body?r.fulfill({contentType:({html:'text/html',css:'text/css',js:'text/javascript'})[name.split('.').at(-1)],body}):r.fulfill({status:404,body:''});});
+ await p.clock.setFixedTime(new Date(now));await p.goto('https://stock.test/home.html');
+ await p.locator('#site-file').setInputFiles({name:'future.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(futureValuationFixture()))});
+ const row=p.locator('[data-symbol="900001"]');await row.waitFor();assert.equal(await row.locator('.c-mark').innerText(),'—');assert.equal(await row.locator('.c-value').innerText(),'—');assert.doesNotMatch(await row.locator('.c-pl').innerText(),/9,600|12\.00%/);
+ await row.locator('a.h-name').click();await p.locator('#d-stats').filter({hasText:'파일 원장 수량'}).waitFor();assert.equal(await p.locator('#d-mark').innerText(),'—');assert.ok(!(await p.locator('#d-key-band').isVisible()));assert.doesNotMatch(await p.locator('#d-stats').innerText(),/9,600원|11,200원|89,600원/);
+ await p.clock.setFixedTime(new Date('2026-12-28T06:31:00.000Z'));await p.reload();await p.locator('#d-mark').filter({hasText:'11,200원'}).waitFor();await p.locator('#d-key-band').waitFor({state:'visible'});assert.ok(await p.locator('#d-key-band').isVisible());assert.match(await p.locator('#d-stats').innerText(),/89,600원/);assert.deepEqual(errors,[]);
+});

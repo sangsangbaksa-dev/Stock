@@ -62,10 +62,13 @@ test('the investment dashboard shows the actual initial fill without attributing
     const browser=await chromium.launch({executablePath:process.env.MARKET_DESK_CHROMIUM});
     t.after(()=>browser.close());
     const page=await browser.newPage({viewport:{width:390,height:844}});
+    let release,requested;const gate=new Promise(r=>release=r),waiting=new Promise(r=>requested=r);
+    t.after(()=>release());
     await page.route('**/*',async route=>{
       const u=new URL(route.request().url());
       if(u.origin!=='https://paper.test')return route.abort();
       const name=u.pathname==='/'?'index.html':u.pathname.slice(1);
+      if(name==='app.js'){requested();await gate;}
       if(!/^[a-z0-9-]+\.(html|css|js)$/.test(name))return route.fulfill({status:404,body:''});
       const body=await readFile(new URL('../public/'+name,import.meta.url)).catch(()=>null);
       return body?route.fulfill({contentType:({js:'text/javascript',css:'text/css',html:'text/html'})[name.split('.').at(-1)],body}):route.fulfill({status:404,body:''});
@@ -76,7 +79,8 @@ test('the investment dashboard shows the actual initial fill without attributing
     const data={version:1,market:'KRX',state:'complete',checkedAt:stamp('02:00'),
       rows:[{symbol,route:'skip',currentBps:800,quoteAt:stamp('02:00')}],comparison};
     const load=()=>page.locator('#desktop-file').setInputFiles({name:'synthetic.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(data))});
-    await load();
+    await waiting;await load(); // selected while runtime module is deliberately blocked
+    assert.equal(await page.locator('#desktop-file').evaluate(x=>x.files.length),1);release();
     await page.getByRole('button',{name:'전체 모의 체결 기록 내보내기'}).waitFor({state:'visible'});
     assert.match(await page.locator('#fills').innerText(),/800/);
     for(const id of ['equity','pnl','return','drawdown','baseline-pnl','ai-delta-amount'])

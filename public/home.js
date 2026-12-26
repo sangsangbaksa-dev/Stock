@@ -5,7 +5,7 @@ import {chartColors,mountLineChart} from './site-chart.js';
 import {forecastBand} from './site-forecast.js';
 import {el,startShell} from './site-shell.js';
 import {krxCircuit,circuitAt} from './krx-circuit.js';
-import {loadMarket,marketReason,marketTime,validMarketMove} from './market-live.js';
+import {loadMarket,marketReason,marketTime,futureMarketTime,validMarketMove,marketOrderConflict,marketOrderNote} from './market-live.js';
 import {nextQuoteAt,isKrxEvidenceDay} from './krx-sessions.js';
 import {KRX_PAPER_LIMITS,holdingWeightStatus,bestTestedMonthly,dayChange,dayChangeMissing,drawdownNow,holdingRows,holdingSorts,kstDay,limitSummary,periodReturn,riskBoard} from './site-risk.js';
 
@@ -68,11 +68,14 @@ const signed2=n=>{const c=Math.round(n*100);return (c>0?'+':c<0?'−':'')+plain(
 
 export function startMarketStrip(doc,win,{load=loadMarket,clock=Date.now}={}){
   const box=doc.getElementById('h-market'),list=doc.getElementById('h-market-list'),note=doc.getElementById('h-market-note');
-  let shown='',session='',busy=false,asked=-Infinity,timer=null;
+  let shown='',shownData=null,session='',busy=false,asked=-Infinity,timer=null,futureRetry=false;
+  const evidence=d=>indexRows(d).map(q=>[q.code,q.price,q.change,q.rate,q.up,q.down,q.flat]);
+  const older=d=>['ok','partial'].includes(d?.state)&&marketOrderConflict(shownData,d,evidence);
   const visible=()=>doc.visibilityState==='visible';
-  function draw(data){
-    const fetched=marketTime(data);
-    const rows=fetched&&['ok','partial'].includes(data?.state)?indexRows(data):[];
+  function draw(data,conflict){
+    const now=clock(),future=futureMarketTime(data,now),fetched=marketTime(data,now);
+    if(shownData&&!marketTime(shownData,now)){shown='';shownData=null;list.replaceChildren();}
+    const rows=!conflict&&fetched&&['ok','partial'].includes(data?.state)?indexRows(data):[];
     if(rows.length){
       list.replaceChildren(...rows.map(q=>{
         const li=el('li'),move=[el('span',null,signed2(q.change)),el('span',null,pct(q.rate/100))];
@@ -81,19 +84,19 @@ export function startMarketStrip(doc,win,{load=loadMarket,clock=Date.now}={}){
         if(Number.isInteger(q.up)&&Number.isInteger(q.down))li.append(' ',el('span','m-count','상승 '+plain(q.up)+' 하락 '+plain(q.down)));
         return li;
       }));
-      shown='한국투자증권 · '+fetched;
-      note.textContent=[shown,marketReason(data)].filter(Boolean).join(' · ');
+      shownData=data;shown='한국투자증권 · '+fetched;
+      note.textContent=[shown,marketReason(data,now)].filter(Boolean).join(' · ');
     }
     // 새로 받지 못하면 앞서 받은 값과 그 조회 시각을 그대로 둔다.
-    else if(shown)note.textContent=shown+' · 새로 받지 못해 앞서 받은 값이에요';
-    else if(data)note.textContent=marketReason(data.state==='ok'||data.state==='partial'?{state:'error'}:data);
+    else if(shown)note.textContent=shown+' · '+(future?marketReason(data,now)+' · ':conflict?marketOrderNote+' · ':'')+'새로 받지 못해 앞서 받은 값이에요';
+    else if(data)note.textContent=future?marketReason(data,now):marketReason(data.state==='ok'||data.state==='partial'?{state:'error'}:data,now);
     else return;
     list.hidden=!shown;box.hidden=false;
   }
   // 탭이 보일 때만 다음 조회를 잡는다. 장중에는 60초마다, 장 시작 전이면 09:00 직후.
   function plan(){
     if(timer!==null){win.clearTimeout(timer);timer=null;}
-    const next=nextQuoteAt(session,asked,marketEveryMs);if(next===null||busy||!visible())return;
+    const next=nextQuoteAt(session,asked,marketEveryMs)??(!session&&futureRetry?asked+marketEveryMs:null);if(next===null||busy||!visible())return;
     const wait=Math.max(0,next-clock());
     timer=win.setTimeout(()=>{timer=null;refresh();},session==='open'?Math.min(marketEveryMs,wait):wait);
   }
@@ -102,8 +105,11 @@ export function startMarketStrip(doc,win,{load=loadMarket,clock=Date.now}={}){
     busy=true;asked=clock();
     try{
       const data=await load();
-      if(data)session=data.state==='off'?'':data.session;
-      draw(data);
+      const conflict=older(data);
+      futureRetry=futureMarketTime(data,clock());
+      if(data?.state==='off')session='';
+      else if(data&&!futureRetry&&!conflict&&(!['ok','partial'].includes(data.state)||marketTime(data,clock())))session=data.session;
+      draw(data,conflict);
     }finally{busy=false;plan();}
   }
   doc.addEventListener('visibilitychange',()=>{if(visible()&&clock()-asked>=marketEveryMs)refresh();else plan();});
@@ -136,7 +142,7 @@ export function startHome(doc=document,win=window){
     const ai=lastSessions(view.history,prefs.days,view.valuationCalendar),base=lastSessions(view.baselineHistory,prefs.days,view.valuationCalendar);
     const up=(ai.at(-1)?.v??0)>=(view.capital??0);
     // 변동성은 전체 기록으로 잡고, 향후 관측 구간 13개만 그린다. 중앙선은 '변화 없음'.
-    const fc=ai.length>1&&!view.valuationGap?forecastBand(view.history,{horizon:13,cadence:'30min',calendar:view.valuationCalendar}):null;
+    const fc=view.valued&&ai.length>1&&!view.valuationGap?forecastBand(view.history,{horizon:13,cadence:'30min',calendar:view.valuationCalendar}):null;
     const bandKey=$('h-key-band');if(bandKey)bandKey.hidden=!fc;
     chart.set({band:fc?{points:fc.band,name:'예측 80%',color:'rgba(228,87,42,.12)'}:null,series:[
       {name:'단순 보유',points:base,color:chartColors.GREY,width:1.3,dash:[4,3]},
@@ -170,7 +176,7 @@ export function startHome(doc=document,win=window){
     set('h-day-note',!day?(dayChangeMissing(view)?'직전 거래일 마감 평가 기록 없음':'평가 기록 없음'):(day.prevDay?dayLabel(day.prevDay)+' 마감 평가':'원금')+' 대비 · '+kst(day.at,{date:false})+'까지');
     set('k-equity',won(view.equity));
     set('k-equity-sub',view.valued&&Number.isFinite(view.valuationCash)?(view.valuationGap?'평가 당시 ':'')+'주식 '+won(view.equity-view.valuationCash)+' + 현금 '+won(view.valuationCash):'평가 시점이 맞지 않아 비워 뒀어요');
-    set('k-cash',won(view.cash));set('k-cash-sub',view.valuationGap?'현재 체결 원장 · 평가 비중 보류':'비중 '+cashWeight(view));
+    set('k-cash',won(view.cash));set('k-cash-sub',view.fileFuture?'파일 원장 · 미래 시각, 평가 비중 보류':view.valuationGap?'현재 체결 원장 · 평가 비중 보류':'비중 '+cashWeight(view));
     set('k-edge',signedWon(view.aiDelta),tone(view.aiDelta));
     set('k-edge-sub',Number.isFinite(view.aiDelta)?'단순 보유 '+signedWon(view.baseline.pnl)+' · AI 판단 '+view.appliedRounds+'회':'같은 조건 비교 기록 없음');
     set('k-cost',signedWon(view.costs.total===null?null:-view.costs.total));
@@ -178,7 +184,7 @@ export function startHome(doc=document,win=window){
     // 큰 숫자는 제목 그대로 보유 중 손익만. 확정 손익과 더하면 맨 위 총 환산 수익이 된다.
     const open=view.valued?view.unrealized:null;
     set('k-split',signedWon(open),tone(open));
-    set('k-split-sub','팔아서 확정 '+signedWon(view.realized)+(view.valuationGap?' · 마지막 평가와 합산 보류':Number.isFinite(open)?' · 더하면 '+signedWon(view.pnl):''));
+    set('k-split-sub',(view.fileFuture?'파일 원장 실현손익 ':'팔아서 확정 ')+signedWon(view.realized)+(view.valuationGap?' · 마지막 평가와 합산 보류':Number.isFinite(open)?' · 더하면 '+signedWon(view.pnl):''));
     set('k-dd',view.drawdown===null?'—':pct(-view.drawdown),view.drawdown>0?'down':'flat');
     const off=drawdownNow(view);
     set('k-dd-sub',off===null?'평가 기록 없음':off>0?(view.historical?'마지막 평가는':'지금은')+' 고점 대비 '+pct(-off):view.historical?'마지막 평가가 가장 높은 평가액이에요':'지금이 가장 높은 평가액이에요');

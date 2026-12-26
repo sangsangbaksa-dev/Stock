@@ -41,8 +41,8 @@ function fakeDom({width=900,height=400}={}){
     querySelectorAll:()=>ranges,addEventListener:(t,f)=>{(docEvents[t]??=[]).push(f);}};
   return {document,byId,ranges,active,docEvents,Node};
 }
-function openDetail(t,raw,search='',size){
-  t.mock.method(Date,'now',()=>now);
+function openDetail(t,raw,search='',size,at=now){
+  t.mock.method(Date,'now',()=>at);
   const dom=fakeDom(size),store=new Map(),events={};
   const win={location:{href:'https://desk.test/detail.html'+search},devicePixelRatio:3,
     history:{log:[],pushState(_,__,u){this.log.push('push');win.location.href=String(u);},replaceState(_,__,u){this.log.push('replace');win.location.href=String(u);}},
@@ -310,4 +310,18 @@ test('detail flags exact won excess even if normal percent rounds to the thresho
  const raw={version:1,market:'KRX',state:'complete',checkedAt,rows:[{symbol:a,name:'가상 A',sector:'업종 A',route:'skip',currentBps:3000,quoteAt:checkedAt,reason:'유지',invalidate:'근거 변경'},{symbol:b,name:'가상 B',sector:'업종 B',route:'skip',currentBps:1,quoteAt:checkedAt,reason:'유지',invalidate:'근거 변경'}],
  comparison:{symbols:[a,b],initialWeights:{[a]:3000,[b]:1},initialKrw:1e12,feeBps:0,slippageBps:0,sellTaxBps:{[a]:0,[b]:0},participationBps:100,frames:[{at:'2026-12-24T00:00:00.000Z',quotes:{[a]:q(100000000),[b]:q(99997000)}}]}};
  const p=openDetail(t,raw,'?code='+a),row=p.byId('d-stats').children.find(d=>/계좌 비중/.test(d.textContent));assert.match(row.textContent,/30% 초과\(반올림 표시\) · 한도 밖/);assert.equal(row.children[1].dataset.tone,'up');
+});
+
+function futureValuationFixture(){
+ const symbol='900001',checkedAt='2026-12-28T06:30:00.000Z',start=Date.parse('2026-12-28T00:00:00.000Z');
+ return {version:1,market:'KRX',state:'complete',checkedAt,rows:[{symbol,name:'가상 A',sector:'가상',route:'skip',currentBps:800,quoteAt:checkedAt,reason:'유지',invalidate:'근거 변경'}],
+ comparison:{symbols:[symbol],initialWeights:{[symbol]:800},initialKrw:1000000,feeBps:0,slippageBps:0,sellTaxBps:{[symbol]:0},participationBps:100,frames:Array.from({length:13},(_,i)=>({at:new Date(start+i*1800000).toISOString(),quotes:{[symbol]:{open:10000,close:10000+i*100+(i%2?100:0),openVolume:100000,halted:false,corporateAction:false}}}))}};
+}
+test('future file cannot expose holding contribution or forecast on detail before observed time',t=>{
+ const p=openDetail(t,futureValuationFixture(),'?code=900001'),stat=label=>p.byId('d-stats').children.find(d=>d.children[0].textContent.includes(label)).children[1].textContent;
+ assert.equal(p.text('d-mark'),'—');assert.equal(stat('평가액'),'—');assert.doesNotMatch(stat('평가손익'),/9,600/);assert.equal(stat('계좌 수익 기여'),'—');assert.equal(stat('예측 범위'),'—');assert.ok(p.byId('d-key-band').hidden);assert.match(p.text('d-stats'),/파일 원장 수량/);
+});
+test('same imported record legitimately exposes valuation and forecast after observed close',t=>{
+ const p=openDetail(t,futureValuationFixture(),'?code=900001',undefined,Date.parse('2026-12-28T06:31:00.000Z')),stat=label=>p.byId('d-stats').children.find(d=>d.children[0].textContent.includes(label)).children[1].textContent;
+ assert.equal(p.text('d-mark'),'11,200원');assert.equal(stat('평가액'),'89,600원');assert.match(stat('평가손익'),/9,600원/);assert.match(stat('계좌 수익 기여'),/0.96%/);assert.notEqual(stat('예측 범위'),'—');assert.equal(p.byId('d-key-band').hidden,false);
 });

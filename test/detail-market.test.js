@@ -259,5 +259,24 @@ test('a malformed quote timestamp hides the quote and malformed history timestam
 test('detail daily series excludes KRX holidays and weekends while retaining valid and current provisional dates',()=>{
  const data={state:'ok',session:'after',code:'900001',fetchedAt:'2026-12-28T07:00:00Z',days:[
    {day:'2026-12-24',close:10000},{day:'2026-12-25',close:11000},{day:'2026-12-26',close:12000},{day:'2026-12-28',close:13000},{day:'2026-12-29',close:14000}]};
- assert.deepEqual(dailyCloses(data,'900001').map(x=>x.v),[10000,13000]);
+ assert.deepEqual(dailyCloses(data,'900001',Date.parse('2026-12-28T07:01:00Z')).map(x=>x.v),[10000,13000]);
+});
+
+test('future quote and daily response stay unverified without replacing prior valid data',async t=>{
+ const future='2026-12-28T01:00:00.000Z';
+ await t.test('first future quote then normal',async t=>{
+   const p=await open(t,{answer:url=>quoteBody(codeOf(url),70000,{fetchedAt:future,session:'closed'})});
+   assert.ok(p.shown());assert.equal(p.text('d-market-price'),'—');assert.match(p.text('d-market-source'),/현재보다 뒤/);assert.deepEqual(p.calls,['/api/market?codes=005930']);
+   p.answer=normal;await p.tick(60000);assert.equal(p.text('d-market-price'),'70,000원');assert.doesNotMatch(p.text('d-market-source'),/현재보다 뒤/);
+ });
+ await t.test('prior quote held and future chart rejected',async t=>{
+   const p=await open(t);
+   const normalPrice=p.text('d-market-price');p.answer=url=>quoteBody(codeOf(url),90000,{fetchedAt:future,session:'closed'});
+   await p.tick(60000);assert.equal(p.text('d-market-price'),normalPrice);assert.match(p.text('d-market-source'),/현재보다 뒤.*앞서 받은 값/);
+   const before=p.calls.length;p.answer=normal;await p.tick(60000);assert.ok(p.calls.length>before);assert.doesNotMatch(p.text('d-market-source'),/현재보다 뒤/);
+ });
+ await t.test('future chart rejected with otherwise valid quote',async t=>{
+   const q=await open(t,{answer:url=>url.includes('chart=')?chartBody(codeOf(url),{fetchedAt:future,days:[{day:'2026-12-24',close:10000},{day:'2026-12-28',close:20000}]}):normal(url)});
+   assert.equal(q.text('d-market-price'),'70,000원');assert.ok(q.byId('d-daily-box').hidden);assert.match(q.text('d-market-source'),/일봉 조회 시각이 현재보다 뒤/);
+ });
 });

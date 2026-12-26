@@ -90,13 +90,13 @@ export function readSiteFile(raw,{now=Date.now()}={}){
   return portfolioView(parsed.state,body,{now,demo:raw?.demo===true||body?.demo===true});
 }
 
-export function priceSeries(frames,symbol,calendar,{markAt=null,fillAt=null}={}){
+export function priceSeries(frames,symbol,calendar,{markAt=null,fillAt=null,observedThrough=Infinity}={}){
   if(!Array.isArray(frames))return [];
   const segments=[{from:-Infinity,to:Infinity,points:[]}];
   let segment=segments[0];
   for(const f of frames){
     const t=krxPaperTime(f?.at);
-    if(!Number.isFinite(t))continue;
+    if(!Number.isFinite(t)||t+barMs>observedThrough)continue;
     const day=kstDay(t);
     const sessions=calendar??(isKrxSession(day)?{[day]:{open:krxOpenAt(day),close:'15:30'}}:{});
     const session=krxHalfHourSession(t,sessions);
@@ -146,6 +146,7 @@ export function portfolioView(state,body,{now=Date.now(),demo=false}={}){
   const attribution=performanceAttribution(paper.canShowValuation?comparison:null,ai,{throughLastMark:paper.valuationGap});
   const capital=comparison?.initialCapital??null;
   const valued=paper.canShowValuation&&Number.isFinite(capital)&&capital>0;
+  const fileFuture=[state.check?.checkedAt,comparison?.asOf,comparison?.replayThrough].some(at=>Date.parse(at)>now);
   const identity=r=>({name:typeof r.name==='string'?r.name.trim().slice(0,60):'',
     sector:cleanIndustryLabel(r.sector)||'',sectorCode:canonicalIndustryCode(r.sectorCode),
     sectorSource:r.sectorSource==='KRX KIND'?'KRX KIND':null});
@@ -165,17 +166,19 @@ export function portfolioView(state,body,{now=Date.now(),demo=false}={}){
   const valuationCash=valued&&Number.isFinite(markCash)&&markCash>=0&&markCash<=equity?markCash:null;
   const holdings=Object.entries(ai?.positions||{}).map(([symbol,p])=>{
     const b=basis.get(symbol)||{units:p.units,basis:null,realized:0,fee:0,tax:0,slippage:0,fills:[]};
-    const value=Number.isFinite(p.mark)?p.units*p.mark:null;
+    const mark=valued&&Number.isFinite(p.mark)&&Number.isFinite(Date.parse(p.at))&&Date.parse(p.at)<=now?p.mark:null;
+    const markAt=mark!==null?p.at:null;
+    const value=mark!==null?p.units*mark:null;
     const avg=b.units>0&&Number.isFinite(b.basis)?b.basis/b.units:null;
     const unrealized=value!==null&&avg!==null?value-b.basis:null;
-    return {symbol,name:names.get(symbol)?.name||symbol,sector:names.get(symbol)?.sector||'',sectorCode:names.get(symbol)?.sectorCode??null,sectorSource:names.get(symbol)?.sectorSource??null,units:p.units,mark:p.mark,markAt:p.at,
+    return {symbol,name:names.get(symbol)?.name||symbol,sector:names.get(symbol)?.sector||'',sectorCode:names.get(symbol)?.sectorCode??null,sectorSource:names.get(symbol)?.sectorSource??null,units:p.units,mark,markAt,
       value,weight:!paper.valuationGap&&value!==null&&equity>0?value/equity:null,avgCost:avg,basis:avg===null?null:b.basis,
       unrealized,unrealizedPct:unrealized!==null&&b.basis>0?unrealized/b.basis:null,realized:b.realized,
-      fee:b.fee,tax:b.tax,slippage:b.slippage,fills:b.fills,series:priceSeries(frames,symbol,calendar,{markAt:p.at})};
+      fee:b.fee,tax:b.tax,slippage:b.slippage,fills:b.fills,series:priceSeries(frames,symbol,calendar,{markAt,observedThrough:now})};
   }).sort((a,b)=>(b.value??-1)-(a.value??-1));
   const held=new Set(holdings.map(h=>h.symbol));
   const closed=[...basis.values()].filter(b=>!held.has(b.symbol)).map(b=>({symbol:b.symbol,name:names.get(b.symbol)?.name||b.symbol,
-    sector:names.get(b.symbol)?.sector||'',realized:b.realized,fee:b.fee,tax:b.tax,slippage:b.slippage,fills:b.fills,series:priceSeries(frames,b.symbol,calendar,{fillAt:b.fills.at(-1)?.at})}));
+    sector:names.get(b.symbol)?.sector||'',realized:b.realized,fee:b.fee,tax:b.tax,slippage:b.slippage,fills:b.fills,series:priceSeries(frames,b.symbol,calendar,{fillAt:b.fills.at(-1)?.at,observedThrough:now})}));
   const fills=ai?.fills||[];
   // 모의 계좌가 없는 파일은 비용도 0원이 아니라 빈칸이다.
   const sum=k=>!ai?null:fills.reduce((n,f)=>n+(Number.isFinite(f[k])?f[k]:0),0);
@@ -186,7 +189,7 @@ export function portfolioView(state,body,{now=Date.now(),demo=false}={}){
   const costAfter=after.reduce((n,f)=>n+(f.fee||0)+(f.tax||0)+(f.slippage||0),0);
   return {
     demo,valuationCalendar:state.comparison?.valuationCalendar,calendarBasis:state.comparison?.calendarBasis,checkedAt:state.check?.checkedAt||null,valuationAt:paper.at,historical:paper.historical,
-    openingUnverified:paper.openingUnverified,valuationGap:paper.valuationGap,valued,capital,equity,valuationCash,cash:ai?.cash??null,
+    openingUnverified:paper.openingUnverified,valuationGap:paper.valuationGap,valued,fileFuture,capital,equity,valuationCash,cash:ai?.cash??null,
     pnl,returnPct:pnl===null?null:pnl/capital,preCostPnl:pnl===null?null:pnl+costs.total-costAfter,fillsAfterMark:after.length,
     drawdown:valued&&Number.isFinite(ai.drawdown)?ai.drawdown:null,
     intrabarDrawdown:valued&&comparison?.market==='KRX'&&comparison.intrabar?.status==='observed'&&Number.isFinite(ai.intrabarDrawdown)?ai.intrabarDrawdown:null,
@@ -197,7 +200,7 @@ export function portfolioView(state,body,{now=Date.now(),demo=false}={}){
     costs,fills,holdings,closed,
     // 모의 계좌가 없는 파일은 0원이 아니라 빈칸이다.
     realized:ai?[...basis.values()].reduce((n,b)=>n+b.realized,0):null,
-    unrealized:ai&&!paper.valuationGap&&holdings.every(h=>h.unrealized!==null)?holdings.reduce((n,h)=>n+h.unrealized,0):null,
+    unrealized:valued&&ai&&!paper.valuationGap&&holdings.every(h=>h.unrealized!==null)?holdings.reduce((n,h)=>n+h.unrealized,0):null,
     baseline:{pnl:attribution.baselinePnl,returnPct:attribution.baselineReturn},
     aiDelta:attribution.aiDeltaPnl,aiDeltaPct:attribution.aiDelta,appliedRounds:attribution.appliedRounds,
     history:valued?ai.history.map(p=>({t:p.t,v:p.value})):[],

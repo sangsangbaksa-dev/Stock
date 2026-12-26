@@ -25,7 +25,7 @@ async function open({count=50,reference,local=new Map(),href='https://desk.test/
       focus(){this.focused++;},blur(){}};
   };
   const nodes=new Map(),timers=new Map(),asked=[],waiting=[],events={};
-  let clock=0,nextTimer=1,busy=0,peak=0;
+  let clock=Date.parse('2026-12-24T05:10:00Z'),nextTimer=1,busy=0,peak=0;
   const doc={createElement:makeNode,getElementById:id=>{if(!nodes.has(id))nodes.set(id,makeNode(id));return nodes.get(id);}};
   const area=map=>({getItem:key=>map.get(key)??null,setItem:(key,value)=>map.set(key,String(value))});
   const win={location:{href},navigator:{onLine:true},matchMedia:()=>({matches:false}),
@@ -189,4 +189,25 @@ test('화면 문구는 시세가 있을 때나 없을 때나 맞고, 가격 칸�
   const narrow=css.match(/@media \(max-width:480px\)\{[\s\S]*?\n\}/)[0];
   assert.match(narrow,/\.s-link\{grid-area:2\/2\/3\/3/);
   assert.match(narrow,/grid-template-columns:auto minmax\(min-content,1fr\) \d+px 48px/);
+});
+
+test('미래 시각 시세는 기존 값을 바꾸지 않고 시각 경고를 표시한다',async()=>{
+ const p=await open({count:50});await p.tick(600);
+ await p.answer(market(p.asked[0],{fetchedAt:'2026-12-28T02:00:00.000Z'}));
+ assert.deepEqual(p.quoted(code(0)),[]);assert.match(p.$('s-quote-note').textContent,/조회 시각이 현재보다 뒤/);
+});
+
+test('older or conflicting same-time stock quotes preserve the last accepted quote by symbol',async()=>{
+ const p=await open({count:1});await p.tick(600);
+ const symbol=code(0);
+ const answer=(price,at=fetchedAt)=>p.answer(market([symbol],{fetchedAt:at,quotes:{[symbol]:quote(price)}}));
+ await answer(71000);assert.deepEqual(p.quoted(symbol),['71,000','0.00%']);
+ for(const at of ['2026-12-23T05:05:00Z',fetchedAt]){
+   await p.tick(60000);p.type('종목0');await p.tick(1000);await answer(40000,at);
+   assert.deepEqual(p.quoted(symbol),['71,000','0.00%']);assert.match(p.$('s-quote-note').textContent,/이전 조회 시각/);
+ }
+ await p.tick(60000);p.type('종목0');await p.tick(1000);await answer(71000);
+ assert.doesNotMatch(p.$('s-quote-note').textContent,/이전 조회 시각/);
+ await p.tick(60000);p.type('종목0');await p.tick(1000);await answer(72000,'2026-12-24T05:06:00Z');
+ assert.deepEqual(p.quoted(symbol),['72,000','0.00%']);
 });
