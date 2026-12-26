@@ -67,6 +67,7 @@ export function startShell(doc,win,render,{claim=null,clock=Date.now}={}){
       else if(view.openingUnverified){lines.push('초기 편입 체결이 확인되지 않아 평가액과 수익을 계산하지 않았어요.');tone='error';}
       else if(!view.valued){lines.push('공통 평가 시점이 맞지 않아 평가액과 수익은 비워 뒀어요. 보유 수량과 체결 기록은 그대로 보여 드립니다.');tone='error';}
       else if(view.historical)lines.push('마지막 평가 '+kst(view.valuationAt,{now})+' KST 기준이에요.');
+      if(view.actionBasisGap){lines.push('보유 종목의 기업행사 여부가 누락되어 가격 기준의 연속성을 확인하지 못했습니다. 이후 평가와 한도 판정을 보류합니다.');tone='error';}
       if(view.fileFuture)lines.push('미래 시각이 포함된 파일입니다. 모의 체결 원장은 그대로 표시하되 아직 관측할 수 없는 평가와 예측은 표시하지 않습니다.');
       if(view.valuationCalendar)lines.push('파일에 입력된 거래일과 거래시간을 기준으로 계산합니다. 거래소 별도 확인은 하지 않았습니다.');
       if(view.fillsAfterMark)lines.push('그 뒤 체결 '+view.fillsAfterMark+'건은 아직 평가액에 들어 있지 않아요.');

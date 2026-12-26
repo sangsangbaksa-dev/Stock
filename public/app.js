@@ -320,6 +320,8 @@ function renderComparison(comparison,paper,attribution) {
     comparison.unverifiedRounds?'체결 근거 미확인 '+comparison.unverifiedRounds+'구간':null,
     comparison.unmarkedFrames?'종가 평가 보류 '+comparison.unmarkedFrames+'구간':null,
     comparison.halted?'주 비교 보유 종목의 기업행사로 이후 성과 중지':null,
+    comparison.actionBasisGap?'주 비교 보유 종목 기업행사 여부 미확인 · 가격 기준 검증 전 이후 성과 보류':null,
+    comparison.peerUnavailable==='corporate-action-unverified'?'토론 생략 전략만 기업행사 여부 미확인으로 비교 제외':null,
     comparison.peerUnavailable==='corporate-action'&&!comparison.halted?'토론 생략 전략만 기업행사로 비교 제외':null,
   ].filter(Boolean):[];
   const unfilled=(limits.length?' · '+limits.join(' · '):'')+(comparison?.partialRounds||comparison?.peerPartialRounds||comparison?.initialStatus==='partial'?' · 실제 모의 체결 기준이며 목표 비중 모두 체결 비교가 아닙니다. 그렇기 때문에 전략 자체의 우위로 해석하지 마세요.':'');

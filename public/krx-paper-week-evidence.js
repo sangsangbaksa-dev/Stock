@@ -1,3 +1,4 @@
+import {isKrxSession} from './krx-sessions.js';
 const topFields=['version','kind','mode','state','weekId','generatedAt','expectedDays','days','verifiedDays','noLiveOrders'];
 const detailedFields=[...topFields,'comparisonState'];
 const states=new Set(['waiting','complete','expired']);
@@ -42,7 +43,7 @@ export function parseKrxPaperWeekEvidence(value,{now=Date.now()}={}){
     const dateAt=Date.parse(day+'T00:00:00.000Z');
     if(!Number.isFinite(dateAt))throw invalid();
     const actual=new Date(dateAt);
-    if(actual.toISOString().slice(0,10)!==day||[0,6].includes(actual.getUTCDay()))throw invalid();
+    if(actual.toISOString().slice(0,10)!==day||!isKrxSession(day))throw invalid();
     return day;
   });
   if(Date.parse(expectedDays[4])-Date.parse(expectedDays[0])>=21*86400000)throw invalid();

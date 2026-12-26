@@ -229,3 +229,32 @@ test('deleting only elapsed losing outcomes cannot turn a fixed flow cohort into
  const q1=runFlowEventStudy(comparator);assert.equal(q1.verdicts[0].verdict,'insufficient');assert.equal(q1.cells.find(c=>c.period==='holdout'&&c.type==='institution').coverage.Q1.missing,1);
 
 });
+
+test('historical flow and Edge Lab reject aliases that clone a single winning symbol',async()=>{
+ const {runEdgeLab}=await import('../public/krx-edge-lab.js');
+ const dates=[],calendar={};
+ for(let t=Date.UTC(2023,0,2);dates.length<540;t+=86400000){
+   const date=new Date(t).toISOString().slice(0,10);
+   if([0,6].includes(new Date(t).getUTCDay()))calendar[date]=null;
+   else{calendar[date]={open:'09:00',close:'15:30'};dates.push(date);}
+ }
+ const discovery=Array.from({length:12},(_,i)=>21+21*i),holdout=Array.from({length:12},(_,i)=>280+21*i),eventDates=new Set([...discovery,...holdout]);
+ const sessions=dates.map((date,i)=>({date,marketClose:1000,symbols:Object.fromEntries(Array.from({length:8},(_,n)=>{
+   const event=eventDates.has(i),after=eventDates.has(i-1),p=(i-1<275?discovery:holdout).indexOf(i-1);
+   const delta=after&&n>=6?(n===7&&i>=275?-2000:1000+(p%3)*10):0;
+   return [String(310000+n),{open:10000,close:10000+delta,volume:event?1000:100,marketCapKrw:1e9,
+     netBuyKrw:{institution:(n+1)*1e6,foreign:0,retail:0},halted:false,corporateAction:false}];
+ }))}));
+ const input={inputKind:'historical-unverified',source:'synthetic alias validation fixture',sessions,calendar,holdoutStart:dates[275],costBps:20,horizons:[1],minEvents:10,variants:[{volumeRatio:5,horizon:1,type:'institution'}]};
+ const base=runEdgeLab(input);assert.equal(base.results[0].state,'killed');assert.equal(base.results[0].round,2);
+ assert.equal(runFlowEventStudy(input).verdicts.find(v=>v.type==='institution').verdict,'not-supported');
+ const aliased=structuredClone(input);
+ for(const day of aliased.sessions.slice(259))for(const alias of ['A310006','KRX310006','310006.KS'])day.symbols[alias]=structuredClone(day.symbols['310006']);
+ assert.throws(()=>runFlowEventStudy(aliased),/표준 6자리 국내 종목코드/);
+ assert.throws(()=>runEdgeLab(aliased),/표준 6자리 국내 종목코드/);
+ const simulated=runEdgeLab({...aliased,inputKind:'synthetic'});assert.equal(simulated.results[0].state,'survived','synthetic aliases verify the prior weighting distortion without historical evidence');
+ const letters=structuredClone(input);for(const d of letters.sessions){d.symbols['31A006']=d.symbols['310006'];delete d.symbols['310006'];}
+ assert.equal(runEdgeLab(letters).results[0].holdoutMeanBps,base.results[0].holdoutMeanBps);
+ assert.throws(()=>runFlowEventStudy({...input,costBps:{default:20,symbols:{'310006.KS':10}}}),/비용의 종목코드/);
+ const malformed=structuredClone(input);malformed.sessions[0].symbols=[];assert.throws(()=>runFlowEventStudy(malformed),/종목 자료 형식/);
+});

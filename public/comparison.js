@@ -88,7 +88,7 @@ function runKoreanComparison(input,expectedSymbols,sectors) {
   const initialWindow=krxOrderWindow(records[0].open,calendar);
   let initialStatus=[...initial.values()].some(n=>n>0)?'pending':'cash';
   let next=0,pending=null,pairedRounds=0,appliedRounds=0,supersededRounds=0,expiredRounds=0,unverifiedRounds=0,
-    partialRounds=0,peerPartialRounds=0,fullyPairedRounds=0,unmarkedFrames=0,completeComparison=true,peerUnavailable=null,halted=false;
+    partialRounds=0,peerPartialRounds=0,fullyPairedRounds=0,unmarkedFrames=0,completeComparison=true,peerUnavailable=null,halted=false,actionBasisGap=false;
   const expire=stamp=>{
     if(pending&&(!pending.window||stamp>=pending.window.expires)){expiredRounds++;pending=null;}
   };
@@ -96,6 +96,7 @@ function runKoreanComparison(input,expectedSymbols,sectors) {
     if(completeComparison){completeComparison=false;peerUnavailable=reason;}
   };
   const holdingCorporateAction=(book,frame)=>[...book.positions.keys()].some(s=>frame.quotes[s]?.corporateAction===true);
+  const holdingActionUnknown=(book,frame)=>[...book.positions.keys()].some(s=>Object.hasOwn(frame.quotes,s)&&frame.quotes[s]?.corporateAction==null);
   for(const frame of records){
     const session=krxHalfHourSession(frame.open,calendar);
     if(!session) {expire(frame.close);intrabarTracker.skip();unmarkedFrames++;continue;}
@@ -120,8 +121,10 @@ function runKoreanComparison(input,expectedSymbols,sectors) {
       }
     }
     if(holdingCorporateAction(books.ai,frame)||holdingCorporateAction(books.equal,frame)) halted=true;
+    if(holdingActionUnknown(books.ai,frame)||holdingActionUnknown(books.equal,frame))actionBasisGap=true;
     if(completeComparison&&holdingCorporateAction(books.noDebate,frame)) omitPeer('corporate-action');
-    if(!halted&&!initialJustFilled&&!['pending','unfilled'].includes(initialStatus)&&pending&&krxCanTry(frame,pending.window)){
+    if(completeComparison&&holdingActionUnknown(books.noDebate,frame))omitPeer('corporate-action-unverified');
+    if(!halted&&!actionBasisGap&&!initialJustFilled&&!['pending','unfilled'].includes(initialStatus)&&pending&&krxCanTry(frame,pending.window)){
       const before=books.ai.fills.length;
       const played=pending.ai===null?'filled':rebalanceKrxPaper(books.ai,pending.ai,frame,config,{decisionAt:pending.at});
       if(played==='action') {unverifiedRounds++;pending=null;}
@@ -144,7 +147,7 @@ function runKoreanComparison(input,expectedSymbols,sectors) {
     if(initialStatus==='pending'&&initialWindow&&frame.close>=initialWindow.expires) initialStatus='unfilled';
     // Evaluate with the comparison peers that survived this exact frame.
     const markedNames=names.filter(n=>n!=='noDebate'||completeComparison);
-    if(halted||markedNames.some(name=>!krxPaperCanMark(books[name],frame.quotes))) {intrabarTracker.skip();unmarkedFrames++;continue;}
+    if(halted||actionBasisGap||markedNames.some(name=>!krxPaperCanMark(books[name],frame.quotes))) {intrabarTracker.skip();unmarkedFrames++;continue;}
     for(const name of markedNames){
       const book=books[name];
       book.markedPositions=new Map([...book.positions].map(([s,n])=>[s,{units:n,mark:frame.quotes[s].close,at:new Date(frame.close).toISOString()}]));
@@ -181,7 +184,7 @@ function runKoreanComparison(input,expectedSymbols,sectors) {
     ...(calendar!==undefined?{valuationCalendar:Object.fromEntries(Object.entries(calendar).map(([day,v])=>[day,v===null?null:{open:v.open,close:v.close}]))}:{}),initialCapital:capital,startedAt:new Date(records[0].open).toISOString(),asOf,
     replayThrough:new Date(cutoff).toISOString(),symbolCount:symbols.length,initialStatus,observations:books.ai.history.length,pairedRounds,fullyPairedRounds,peerPartialRounds,appliedRounds,appliedDecisions,supersededRounds,
     pendingRounds:plans.length-next+(pending?1:0),expiredRounds,unverifiedRounds,partialRounds,unmarkedFrames,
-    liquidityConfigured:participationBps>0,halted,peerUnavailable,intrabar,strategies};
+    liquidityConfigured:participationBps>0,halted,actionBasisGap,peerUnavailable,intrabar,strategies};
 }
 
 export function runComparison(input,expectedSymbols,korean=false,sectors) {

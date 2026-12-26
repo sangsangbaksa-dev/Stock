@@ -4,6 +4,7 @@
 // 옮기지 않고, 사용자가 가진 국내 자료에서 같은 가설이 비용 차감 후에도 남는지만 다시 확인한다.
 // 투자자별 수급은 장 마감 뒤 확정되므로 진입은 항상 사건 다음 거래일 시가다.
 
+import {krxSymbol} from './krx-result.js';
 import {isKrxSession,krxKnown} from './krx-sessions.js';
 import {krxReplaySession} from './krx-paper-execution.js';
 import {centered,centeredSd} from './krx-quant-stats.js';
@@ -12,6 +13,7 @@ const TYPES=['institution','foreign','retail'];
 const DEFAULT_HORIZONS=[5,20,50];
 const LOOKBACK=20;
 
+const plain=value=>!!value&&typeof value==='object'&&!Array.isArray(value)&&(Object.getPrototypeOf(value)===Object.prototype||Object.getPrototypeOf(value)===null);
 const finite=value=>typeof value==='number'&&Number.isFinite(value);
 const isDate=value=>typeof value==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(value)&&Number.isFinite(Date.parse(value+'T00:00:00Z'))&&new Date(value+'T00:00:00Z').toISOString().slice(0,10)===value;
 const validCost=v=>finite(v)&&v>=0&&v<=2000;
@@ -76,13 +78,18 @@ function validate(input) {
     if (!isDate(s?.date)) throw Error(`${i+1}번째 거래일 날짜가 없습니다.`);
     if (i&&s.date<=sessions[i-1].date) throw Error('거래일은 중복 없이 오름차순이어야 합니다.');
     if (!finite(s.marketClose)||s.marketClose<=0) throw Error(`${s.date}의 시장 지수 종가(marketClose)가 필요합니다.`);
-    if (!s.symbols||typeof s.symbols!=='object') throw Error(`${s.date}의 종목 자료가 없습니다.`);
+    if (!plain(s.symbols)||Object.values(s.symbols).some(row=>row!==null&&!plain(row))) throw Error(s.date+'의 종목 자료 형식을 확인하세요.');
+    if(input.inputKind==='historical-unverified'&&Object.keys(s.symbols).some(symbol=>!krxSymbol(symbol)))
+      throw Error(s.date+' 종목코드는 표준 6자리 국내 종목코드로 입력하세요. 별칭·접두사·접미사는 지원하지 않습니다.');
   }
   const calendarBasis=validateFlowCalendar(input);
   const horizons=input.horizons??DEFAULT_HORIZONS;
   if (!Array.isArray(horizons)||!horizons.length||horizons.some(h=>!Number.isInteger(h)||h<1||h>120))
     throw Error('horizons는 1~120 거래일 정수 목록이어야 합니다.');
-  validateCosts(input.costBps??input.costs);
+  const costs=input.costBps??input.costs;
+  validateCosts(costs);
+  if(input.inputKind==='historical-unverified'&&costs?.symbols&&Object.keys(costs.symbols).some(symbol=>!krxSymbol(symbol)))
+    throw Error('종목별 비용의 종목코드도 표준 6자리 국내 종목코드로 입력하세요.');
   return {horizons:[...new Set(horizons)].sort((a,b)=>a-b),calendarBasis};
 }
 

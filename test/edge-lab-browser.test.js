@@ -53,6 +53,9 @@ test('edge lab renders the kill report from synthetic data without leaving the p
       await page.locator('#lab-file').setInputFiles({name:'gap.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(missing))});
       await page.waitForFunction(()=>document.querySelector('#lab-status').textContent.includes('거래일 자료가 누락'));
       assert.equal(await page.locator('#lab-output').isHidden(),true);
+      const alias={...missing,sessions:dates.map(date=>({date,marketClose:1000,symbols:{'A310006':{open:100,close:100,volume:100,marketCapKrw:1e9,netBuyKrw:{institution:0,foreign:0,retail:0}}}}))};
+      await page.locator('#lab-file').setInputFiles({name:'historical-alias.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(alias))});
+      await page.waitForFunction(()=>document.querySelector('#lab-status').textContent.includes('표준 6자리 국내 종목코드'));assert.equal(await page.locator('#lab-output').isHidden(),true);
       const {separateWindows}=await import('./fixtures/edge-independent.js');const sessions=separateWindows(),calm={sessions,holdoutStart:sessions[275].date,costBps:30,minEvents:10,variants:[{volumeRatio:5,horizon:20,type:'institution'}]};
       await page.locator('#lab-file').setInputFiles({name:'calm.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(calm))});await page.locator('#lab-summary').filter({hasText:'폭락 미검증 조건부 1개'}).waitFor();assert.match(await page.locator('#lab-survivors').innerText(),/미검증 · 평가 구간 폭락 없음/);assert.match(await page.locator('#lab-funnel').innerText(),/폭락 미검증 1개/);assert.doesNotMatch(await page.locator('#lab-summary').innerText(),/모든 관문을 통과/);
       const {missing:cohort}=flowMissingOutcomesFixture();

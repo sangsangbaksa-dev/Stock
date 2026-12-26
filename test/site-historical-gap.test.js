@@ -29,6 +29,28 @@ test('historical common valuation is never decomposed using later cash or used f
  const costView=readSiteFile(profitable,{now});assert.ok(costView.preCostPnl>0&&costView.costs.total>0);
  assert.equal(riskBoard(costView).cost.shareOfGain,null,'later costs cannot be divided by earlier gains');
 });
+const actionNow=Date.parse('2026-12-10T01:00:00.000Z');
+function actionInput(flag){
+ const raw=input();raw.checkedAt='2026-12-10T01:00:00.000Z';raw.rows[0].quoteAt=raw.checkedAt;raw.rows[0].currentBps=3000;
+ Object.assign(raw.comparison,{initialKrw:1_000_000,initialWeights:{[symbol]:3000},frames:[
+  {at:'2026-12-09T06:00:00.000Z',quotes:{[symbol]:q(10000,10000)}},
+  {at:'2026-12-10T00:00:00.000Z',quotes:{[symbol]:{...q(5000,5000),corporateAction:flag}}},
+  {at:'2026-12-10T00:30:00.000Z',quotes:{[symbol]:q(5000,5000)}}
+ ]});return raw;
+}
+test('unknown held corporate-action basis cannot resume later valuation or connect unadjusted prices',()=>{
+ for(const flag of [undefined,null,true]){
+   const raw=actionInput(flag),view=readSiteFile(raw,{now:actionNow});
+   assert.equal(view.equity,1_000_000);assert.equal(view.valuationGap,true);
+   assert.equal(view.actionBasisGap,flag!==true);
+   assert.equal(view.unrealized,null);assert.equal(view.holdings[0].weight,null);
+   assert.deepEqual(view.holdings[0].series.map(p=>p.v),[10000]);
+   assert.deepEqual(riskBoard(view).limits.filter(x=>['cash','symbol','sector'].includes(x.key)).map(x=>x.state),['unknown','unknown','unknown']);
+ }
+ const normal=actionInput(false);normal.comparison.frames[1].quotes[symbol].close=null;
+ const reopened=readSiteFile(normal,{now:actionNow});assert.equal(reopened.equity,850000);assert.equal(reopened.valuationGap,false);assert.equal(reopened.actionBasisGap,false);
+ assert.deepEqual(reopened.holdings[0].series.map(p=>p.v),[10000,5000]);
+});
 const driver=process.env.MARKET_DESK_PLAYWRIGHT_MODULE;
 test('dashboard keeps old common mark and later cash separate on actual mobile page',{skip:!driver,timeout:60_000},async t=>{
  const {chromium}=await import(driver);const browser=await chromium.launch({...process.env.MARKET_DESK_CHROMIUM&&{executablePath:process.env.MARKET_DESK_CHROMIUM}});t.after(()=>browser.close());
@@ -53,5 +75,10 @@ test('dashboard keeps old common mark and later cash separate on actual mobile p
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
  await page.goto('https://desk.test/detail.html?code=005930');await page.waitForSelector('#d-recon li');
  assert.match(await page.locator('#d-recon').textContent(),/합산 보류.*마지막 공통 평가 수익/);
+ await page.goto('https://desk.test/home.html');await page.waitForSelector('#h-rows');await page.clock.setFixedTime(new Date(actionNow));
+ await page.locator('#site-file').setInputFiles({name:'unknown-action.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(actionInput(null)))});
+ await page.getByText(/기업행사 여부가 누락되어 가격 기준의 연속성을 확인하지 못했습니다/).waitFor();
+ assert.equal(await page.locator('#k-equity').textContent(),'1,000,000원');assert.doesNotMatch(await page.locator('#h-day').textContent(),/150,000원/);
+ assert.doesNotMatch(await page.locator('body').innerText(),/한도 4개를 모두 지키고 있어요/);
  assert.deepEqual(errors,[]);await context.close();
 });

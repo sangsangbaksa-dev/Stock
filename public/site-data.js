@@ -104,7 +104,7 @@ export function priceSeries(frames,symbol,calendar,{markAt=null,fillAt=null,obse
     const q=f.quotes?.[symbol]??(f.quotes===undefined?{close:f.close?.[symbol],halted:f.halted?.[symbol],corporateAction:f.corporateAction?.[symbol]}:null);
     // No independently adjusted prices: the replay halts on a held corporate action.
     // Do not join the pre-action and post-action price bases.
-    if(q?.corporateAction===true){
+    if(q?.corporateAction===true||(q&&q.corporateAction==null&&(f.quotes!==undefined||q.close!=null||q.halted!=null))){
       segment.to=t;segment={from:t+barMs,to:Infinity,points:[]};segments.push(segment);continue;
     }
     if(q?.halted!==false||q?.corporateAction!==false||!krxPaperPrice(q?.close))continue;
@@ -190,7 +190,7 @@ export function portfolioView(state,body,{now=Date.now(),demo=false}={}){
   const costAfter=after.reduce((n,f)=>n+(f.fee||0)+(f.tax||0)+(f.slippage||0),0);
   return {
     demo,startedAt:comparison?.startedAt??null,valuationCalendar:state.comparison?.valuationCalendar,calendarBasis:state.comparison?.calendarBasis,checkedAt:state.check?.checkedAt||null,valuationAt:paper.at,historical:paper.historical,
-    openingUnverified:paper.openingUnverified,valuationGap:paper.valuationGap,valued,fileFuture,nextEvidenceAt:laterEvidence.length?Math.min(...laterEvidence):null,capital,equity,valuationCash,cash:ai?.cash??null,
+    openingUnverified:paper.openingUnverified,valuationGap:paper.valuationGap,actionBasisGap:comparison?.actionBasisGap===true,valued,fileFuture,nextEvidenceAt:laterEvidence.length?Math.min(...laterEvidence):null,capital,equity,valuationCash,cash:ai?.cash??null,
     pnl,returnPct:pnl===null?null:pnl/capital,preCostPnl:pnl===null?null:pnl+costs.total-costAfter,fillsAfterMark:after.length,
     drawdown:valued&&Number.isFinite(ai.drawdown)?ai.drawdown:null,
     intrabarDrawdown:valued&&comparison?.market==='KRX'&&comparison.intrabar?.status==='observed'&&Number.isFinite(ai.intrabarDrawdown)?ai.intrabarDrawdown:null,

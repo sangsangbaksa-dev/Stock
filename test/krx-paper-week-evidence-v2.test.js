@@ -149,3 +149,43 @@ test('public five-day receipts cannot span three weeks or use dates outside the 
    assert.throws(()=>parse(legacy),rejected);
  }
 });
+
+test('known holidays cannot count toward completed weekly operations evidence or plan',async()=>{
+ const {validateKrxPaperWeekPlan}=await import('../lib/krx-paper-week.js');
+ const dates=['2026-12-21','2026-12-22','2026-12-23','2026-12-24','2026-12-25'];
+ const receipt=days=>({...aggregate('complete','complete'),generatedAt:'2027-01-05T07:00:00.000Z',expectedDays:days,days:days.map(day=>({day,state:'verified',reasonCode:null}))});
+ const check=val=>parseKrxPaperWeekEvidence(val,{now:Date.parse('2027-01-05T08:00:00Z')});
+ assert.throws(()=>check(receipt(dates)),rejected);
+ const badEnd=['2026-12-23','2026-12-24','2026-12-28','2026-12-29','2026-12-31'];
+ assert.throws(()=>check(receipt(badEnd)),rejected);
+ const validDays=['2026-12-24','2026-12-28','2026-12-29','2026-12-30','2027-01-04'];
+ assert.equal(check(receipt(validDays)).verifiedDays,5);
+ const legacy=receipt(dates);delete legacy.comparisonState;legacy.version=1;legacy.days=legacy.days.map(({day,state})=>({day,state}));
+ assert.throws(()=>check(legacy),rejected);
+ const plan=days=>({version:1,kind:'krx-paper-week-plan',weekId:'calendar-fixture',evidenceDirectory:'calendar-fixture',expiresAt:'2027-01-05T07:00:00.000Z',calendar:Object.fromEntries(days.map(day=>[day,{open:day==='2027-01-04'?'10:00':'09:00',close:'15:30'}]))});
+ assert.throws(()=>validateKrxPaperWeekPlan(plan(dates)),/invalid-session/);
+ assert.throws(()=>validateKrxPaperWeekPlan(plan(badEnd)),/invalid-session/);
+ assert.deepEqual(validateKrxPaperWeekPlan(plan(validDays)).days,validDays);
+ const late=plan(validDays);late.calendar['2027-01-04'].open='09:00';assert.throws(()=>validateKrxPaperWeekPlan(late),/invalid-session/);
+});
+
+test('mobile operations refuses a completed receipt containing a confirmed market holiday', {skip:!process.env.MARKET_DESK_PLAYWRIGHT_MODULE,timeout:30000},async t=>{
+ const {createServer}=await import('node:http'),{once}=await import('node:events'),{readFile}=await import('node:fs/promises');
+ const server=createServer(async(req,res)=>{
+   const path=new URL(req.url,'http://localhost').pathname;
+   if(req.method!=='GET'||!/^\/[a-z0-9-]+\.(html|js|css|svg)$/.test(path))return res.writeHead(404).end();
+   const data=await readFile(new URL('../public'+path,import.meta.url)).catch(()=>null);
+   return data?res.writeHead(200,{'content-type':{html:'text/html',js:'text/javascript',css:'text/css',svg:'image/svg+xml'}[path.split('.').at(-1)]}).end(data):res.writeHead(404).end();
+ });
+ server.listen(0,'127.0.0.1');await once(server,'listening');t.after(()=>new Promise(resolve=>server.close(resolve)));
+ const {chromium}=await import(process.env.MARKET_DESK_PLAYWRIGHT_MODULE),browser=await chromium.launch({headless:true,...(process.env.MARKET_DESK_CHROMIUM?{executablePath:process.env.MARKET_DESK_CHROMIUM}:{})});t.after(()=>browser.close());
+ const page=await browser.newPage({viewport:{width:390,height:844}});
+ await page.clock.setFixedTime(new Date('2027-01-05T08:00:00Z'));
+ await page.goto('http://127.0.0.1:'+server.address().port+'/index.html?view=ops');
+ const data=days=>({...aggregate('complete','complete'),generatedAt:'2027-01-05T07:00:00.000Z',expectedDays:days,days:days.map(day=>({day,state:'verified',reasonCode:null}))});
+ const input=page.locator('#ops-health-file'),panel=page.locator('#ops-paper-week');
+ await input.setInputFiles({name:'invalid-week.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(data(['2026-12-21','2026-12-22','2026-12-23','2026-12-24','2026-12-25'])))});
+ await page.getByText(/모의 5거래일 상태 JSON 형식이 아닙니다/).waitFor();assert.equal(await panel.isVisible(),false);
+ await input.setInputFiles({name:'valid-week.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(data(['2026-12-24','2026-12-28','2026-12-29','2026-12-30','2027-01-04'])))});
+ await page.getByText(/합성 모의 비교 검산 통과/).waitFor();assert.equal(await panel.isVisible(),true);assert.equal(await panel.locator('li').count(),5);
+});
