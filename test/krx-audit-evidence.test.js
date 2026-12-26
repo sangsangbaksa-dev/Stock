@@ -176,3 +176,27 @@ test('weekend audit evidence cannot manufacture a profitable next-session openin
  const actual=auditDecisionRecords([rec],prepareKrxAuditEvidence(input)).rounds[0].rows[0].nextSessionOpen;
  assert.equal(actual.state,'scored');assert.equal(actual.entryDay,monday);near(actual.netBps,-1020);
 });
+test('known weekday exchange holidays cannot create a fictitious profitable audit entry or hide the true session',()=>{
+ const a='2026-10-07',b='2026-10-08',holiday='2026-10-09',c='2026-10-12',input=fixture();
+ input.asOf=stamp(c,'16:00');input.calendar={source:'synthetic exchange-calendar contradiction',complete:true,from:a,through:c,sessions:{[a]:regular,[b]:regular,[holiday]:regular,[c]:regular}};
+ const item=input.stocks[symbol];item.basis.actions.from=a;item.basis.actions.through=c;item.intraday=[];item.daily=[daily(a,100,100),daily(b,100,100),daily(holiday,100,110),daily(c,100,90)];
+ const rec=record(trade);rec.recordedAt=stamp(b,'09:40');rec.result.checkedAt=stamp(b,'09:32');
+ assert.throws(()=>prepareKrxAuditEvidence(input),/2026-10-09.*개장.*휴장/);
+ input.calendar.sessions[holiday]=null;item.daily=item.daily.filter(x=>x.day!==holiday);
+ const actual=auditDecisionRecords([rec],prepareKrxAuditEvidence(input)).rounds[0].rows[0].nextSessionOpen;
+ assert.equal(actual.state,'scored');assert.equal(actual.entryDay,c);near(actual.netBps,-1020);
+ input.calendar.sessions[c]=null;item.daily=item.daily.filter(x=>x.day!==c);
+ assert.throws(()=>prepareKrxAuditEvidence(input),/2026-10-12.*개장.*휴장/);
+});
+test('dates outside the bounded session table retain declared weekday closure and special hours',()=>{
+ const input=fixture();input.calendar={source:'synthetic 2024 calendar',complete:true,from:'2024-01-01',through:'2024-01-02',sessions:{'2024-01-01':null,'2024-01-02':{open:'10:00',close:'15:30'}}};input.asOf='2024-01-02T16:00:00+09:00';input.stocks={};
+ const result=prepareKrxAuditEvidence(input);assert.deepEqual(result.dates,['2024-01-02']);
+});
+
+test('explicit confirmed later opening cannot be moved to an earlier audit fill',()=>{
+ const input=fixture();input.calendar={source:'synthetic session hours',complete:true,from:'2027-01-04',through:'2027-01-04',sessions:{'2027-01-04':regular}};
+ input.asOf='2027-01-04T16:00:00+09:00';input.stocks={};const now=new Date('2027-01-05T00:00:00Z');
+ assert.throws(()=>prepareKrxAuditEvidence(input,now),/2027-01-04.*개장 시각/);
+ input.calendar.sessions['2027-01-04']={open:'10:00',close:'15:30'};
+ assert.equal(prepareKrxAuditEvidence(input,now).sessions.get('2027-01-04').start,Date.parse('2027-01-04T10:00:00+09:00'));
+});

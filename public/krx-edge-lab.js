@@ -1,7 +1,7 @@
 // 밤새 돌리는 가설 판정실. 미리 정한 변형 목록을 같은 라운드에 차례로 넣고
 // 한 라운드라도 떨어지면 폐기한다. 살아남아도 매매 승인이 아니라 다음 모의 회차에서 볼 후보다.
 // 착안: X에 공유된 Scout/Judge/Risk 봇 "엣지 랩" 예시(비용·슬리피지·처음 보는 폭락 주간·거래 횟수 상한·아침 폐기 보고서).
-import {collectFlowEvents,flowInputProvenance,flowCalendarNotice} from './krx-flow-events.js';
+import {collectFlowEvents,flowInputProvenance,flowCalendarNotice,summarizeFlowWindows} from './krx-flow-events.js';
 import {normalInv,studentTInv,centered,centeredSd} from './krx-quant-stats.js';
 
 const TYPES=['institution','foreign','retail'];
@@ -72,7 +72,7 @@ export function runEdgeLab(input,options={}) {
      !finite(rules.familyAlpha)||rules.familyAlpha<=0||rules.familyAlpha>=1)throw Error('가설 판정 기준(표본 수, 비용, 폭락, 유의수준)을 확인하세요.');
   const passLevel=1-rules.familyAlpha/(2*variants.length);
   if(!(passLevel<1&&passLevel>0.5))throw Error('가설 판정 유의수준을 확인하세요.');
-  // 표본이 아주 많을 때의 문턱. 실제 판정은 변형마다 사건일 수에 맞춰 더 높인 문턱(hurdleT)을 쓴다.
+  // 표본이 아주 많을 때의 문턱. 실제 판정은 변형마다 겹치지 않는 평가 기간 수에 맞춰 더 높인 문턱(hurdleT)을 쓴다.
   const tHurdle=normalInv(passLevel);
   const cache=new Map();
   const load=(v,mult)=>{
@@ -90,23 +90,26 @@ export function runEdgeLab(input,options={}) {
     const base=load(v,1);
     const disc=pick(base,'discovery'),hold=pick(base,'holdout');
     const net=hold.map(e=>e.netBps);
-    const {t,days}=clusteredT(hold);
-    const hurdleT=days>1?studentTInv(passLevel,days-1):null;
+    const d=summarizeFlowWindows(disc,v.horizon),o=summarizeFlowWindows(hold,v.horizon);
+    const t=o.tStat,days=new Set(hold.map(e=>e.index)).size;
+    const hurdleT=o.windows>1?studentTInv(passLevel,o.windows-1):null;
     const coverage={discovery:base.outcomeCoverage.discovery[v.type].Q4,holdout:base.outcomeCoverage.holdout[v.type].Q4};
-    const stats={coverage,discoveryN:disc.length,holdoutN:hold.length,holdoutDays:days,holdoutMeanBps:r2(mean(net)),holdoutT:r2(t),hurdleT:r2(hurdleT)};
+    const stats={coverage,discoveryN:disc.length,holdoutN:hold.length,holdoutDays:days,discoveryWindows:d.windows,holdoutWindows:o.windows,holdoutWindowMeanBps:r2(o.windowMeanBps),holdoutMeanBps:r2(mean(net)),holdoutT:r2(t),hurdleT:r2(hurdleT)};
     const kill=(round,reason,extra={})=>({id,...v,state:'killed',round,reason,...stats,...extra});
     // 0. Hold the verdict if any elapsed required outcomes are missing.
     if(coverage.discovery.missing||coverage.holdout.missing)return kill(0,`종료 사건 결과 누락 ${coverage.discovery.missing+coverage.holdout.missing}건 (탐색 ${coverage.discovery.missing}, 평가 ${coverage.holdout.missing}); 관측된 성과만으로 통과시키지 않습니다.`);
     if (disc.length<rules.minEvents||hold.length<rules.minEvents) return kill(0,`상위 사분위 표본 부족(탐색 ${disc.length}, 평가 ${hold.length}, 최소 ${rules.minEvents})`);
+    const minWindows=Math.max(2,rules.minEvents);
+    if(d.windows<minWindows||o.windows<minWindows)return kill(0,`겹치지 않는 평가 기간 부족(탐색 ${d.windows}개, 평가 ${o.windows}개, 각 ${minWindows}개 이상)`);
     // 1. 탐색 구간에서 이미 비용을 못 넘으면 평가 구간을 볼 이유가 없다.
-    if (!(mean(disc.map(e=>e.netBps))>0)) return kill(1,'탐색 구간에서 비용 차감 후 평균이 0 이하');
+    if (!(d.meanBps>0&&d.windowMeanBps>0)) return kill(1,'탐색 구간에서 비용 차감 후 평균이 0 이하');
     // 2. 처음 보는 평가 구간, 다중검정 문턱
-    if (!(mean(net)>0)||t===null||hurdleT===null||!(t>=hurdleT)) return kill(2,`평가 구간 t ${show(t)}, 문턱 ${show(hurdleT)} 미달(변형 ${variants.length}개, 사건일 ${days}일 기준)`);
+    if (!(o.meanBps>0&&o.windowMeanBps>0)||t===null||hurdleT===null||!(t>=hurdleT)) return kill(2,`평가 구간 t ${show(t)}, 문턱 ${show(hurdleT)} 미달(변형 ${variants.length}개, 겹치지 않는 평가 기간 ${o.windows}개 기준)`);
     // 3. 비용 2배
     const stressSet=load(v,rules.costStress),stressQ=stressSet.outcomeCoverage.holdout[v.type].Q4;
     if(stressQ.missing||stressQ.scored!==coverage.holdout.scored)return kill(3,'비용 스트레스 결과가 같은 종료 사건 전체와 일치하지 않습니다.');
-    const stressed=pick(stressSet,'holdout').map(e=>e.netBps);
-    if (!(mean(stressed)>0)) return kill(3,`비용 ${rules.costStress}배에서 평균 ${show(mean(stressed))}bp`);
+    const stressEvents=pick(stressSet,'holdout'),stressed=stressEvents.map(e=>e.netBps);
+    if (!(mean(stressed)>0&&summarizeFlowWindows(stressEvents,v.horizon).windowMeanBps>0)) return kill(3,`비용 ${rules.costStress}배에서 평균 ${show(mean(stressed))}bp`);
     // 4. 상위 몇 건에 기대는지
     const sorted=[...net].sort((a,b)=>b-a);
     const trimmed=sorted.slice(Math.ceil(sorted.length*rules.trimTop));
@@ -135,7 +138,7 @@ export function runEdgeLab(input,options={}) {
     caveats:[
       '변형 목록과 판정 기준은 결과를 보기 전에 고정해야 합니다. 결과를 보고 고친 뒤 다시 돌린 회차는 탐색용입니다.',
       '종료된 상위 사분위 사건의 결과가 누락되면 통과시키지 않습니다. 미종료 사건은 별도로 대기합니다.',
-      '같은 날 사건은 한 묶음으로 봤지만, 보유 기간이 겹치는 사건끼리는 여전히 같은 시장 흐름을 탈 수 있습니다.',
+      '같은 날 및 보유 기간이 연결되어 겹치는 사건은 하나의 기간으로 묶습니다. 서로 다른 기간도 독립임을 입증한 것은 아닙니다.',
       '거래정지·기업행사 표시가 없는 구형 입력은 시세만으로 계산한 자료이며, 실제 거래 가능성을 확인한 것은 아닙니다.',
       '살아남은 변형도 실전 신호가 아닙니다. 기존 검토권·비용 기준·배심 규칙을 그대로 거칩니다.',
     ],
@@ -151,13 +154,13 @@ export function edgeLabReport(lab) {
     `**입력 자료:** ${provenance.provenanceNotice}`,
     `**거래일 범위:** ${flowCalendarNotice(lab.calendarBasis)}`,
     ...(plain?[`입력자가 표시한 출처(미검증): ${plain}`]:[]),'',
-    `변형 ${lab.variantsTested}개 중 ${lab.survived}개 생존. 평가 ${lab.holdoutStart}~${lab.holdoutEnd}(${lab.holdoutSessions}${lab.calendarBasis==='input-sequence'||!lab.calendarBasis?'개 입력 행':'거래일'}), 비용 차감·배당 제외, 다중검정 t 문턱 ${lab.tHurdle}(사건일이 적으면 더 높음), 평가 구간 폭락 ${lab.crashSessionsInHoldout}개 행. 비용 스트레스 ${lab.rules.costStress}배, 상위 ${r2(lab.rules.trimTop*100)}% 제외.`,''];
+    `변형 ${lab.variantsTested}개 중 ${lab.survived}개 생존. 평가 ${lab.holdoutStart}~${lab.holdoutEnd}(${lab.holdoutSessions}${lab.calendarBasis==='input-sequence'||!lab.calendarBasis?'개 입력 행':'거래일'}), 비용 차감·배당 제외, 다중검정 t 문턱 ${lab.tHurdle}(겹치지 않는 평가 기간이 적으면 더 높음), 평가 구간 폭락 ${lab.crashSessionsInHoldout}개 행. 비용 스트레스 ${lab.rules.costStress}배, 상위 ${r2(lab.rules.trimTop*100)}% 제외.`,''];
   const dropped=Object.entries(lab.killedByRound).map(([k,n])=>`${ROUND_NAMES[k]} ${n}`).join(', ');
   if (dropped) lines.push(`폐기 라운드: ${dropped}`,'');
   lines.push('## 생존');
   const alive=lab.results.filter(r=>r.state==='survived');
   if (!alive.length) lines.push('- 없음. 이 판정에서 추가 모의 검증을 통과한 후보가 없습니다.');
-  for (const r of alive) lines.push(`- ${r.id}: 평가 ${r.holdoutN}건(${r.holdoutDays}일) 평균 ${show(r.holdoutMeanBps)}bp (t ${show(r.holdoutT)}, 문턱 ${show(r.hurdleT)}), 비용 ${lab.rules.costStress}배 ${show(r.stressedMeanBps)}bp, 평가 대기 ${r.coverage?.holdout.pending??0}건, 폭락 겹침 ${r.crashOverlapN}건`);
+  for (const r of alive) lines.push(`- ${r.id}: 평가 ${r.holdoutN}건(사건일 ${r.holdoutDays}일, 겹치지 않는 기간 ${r.holdoutWindows}개) 사건 평균 ${show(r.holdoutMeanBps)}bp, 기간 평균 ${show(r.holdoutWindowMeanBps)}bp (t ${show(r.holdoutT)}, 문턱 ${show(r.hurdleT)}), 비용 ${lab.rules.costStress}배 ${show(r.stressedMeanBps)}bp, 평가 대기 ${r.coverage?.holdout.pending??0}건, 폭락 겹침 ${r.crashOverlapN}건`);
   lines.push('','## 폐기');
   for (const r of lab.results.filter(x=>x.state==='killed')) lines.push(`- ${r.id}: ${ROUND_NAMES[r.round]}에서 탈락. ${r.reason}`);
   lines.push('','거래정지·기업행사 표시가 없는 구형 입력은 실제 거래 가능성을 확인한 것이 아닙니다.','살아남은 변형도 매매 승인이 아닙니다. 다음 모의 회차에서 따로 확인합니다.');

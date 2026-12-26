@@ -52,15 +52,16 @@ test('entry uses the next session open so the event-day move is never counted',(
   for (const q of ['Q1','Q2','Q3','Q4']) if (cell[q].n) assert.equal(cell[q].meanBps,-30);
 });
 
-test('quartile cuts come only from discovery and an edge that exceeds cost survives the holdout',()=>{
+test('quartile cuts come only from discovery and dense overlapping events cannot establish independent significance',()=>{
   const constant=runFlowEventStudy({sessions:build({drift:(type,x)=>type==='institution'&&x>0.004?15:0}),holdoutStart:day(250),horizons:[5,20],costBps:30,minEvents:10});
-  const fixed=constant.verdicts.find(v=>v.type==='institution');assert.equal(fixed.holdoutQ4.tStat,null);assert.equal(fixed.verdict,'not-supported');
+  const fixed=constant.verdicts.find(v=>v.type==='institution');assert.equal(fixed.holdoutQ4.tStat,null);assert.equal(fixed.verdict,'insufficient');
   const sessions=build({drift:(type,x)=>type==='institution'&&x>0.004?10+1000*x:0});
   const out=runFlowEventStudy({sessions,holdoutStart:day(250),horizons:[5,20],costBps:30,minEvents:10});
   const inst=out.verdicts.find(v=>v.type==='institution');
-  assert.equal(inst.verdict,'hypothesis-survives');
+  assert.equal(inst.verdict,'insufficient');
+  assert.ok(inst.discoveryQ4.windows<10||inst.holdoutQ4.windows<10);
   assert.ok(inst.holdoutQ4.meanBps>0);
-  for (const type of ['foreign','retail']) assert.equal(out.verdicts.find(v=>v.type===type).verdict,'not-supported');
+  for (const type of ['foreign','retail']) assert.notEqual(out.verdicts.find(v=>v.type===type).verdict,'hypothesis-survives');
   // 평가 구간 강도를 바꿔도 동결한 경계는 그대로다
   const changed=structuredClone(sessions);
   for (const s of changed.slice(250)) for (const row of Object.values(s.symbols)) for (const k in row.netBuyKrw) if (row.netBuyKrw[k]>0) row.netBuyKrw[k]*=3;
@@ -71,7 +72,8 @@ test('quartile cuts come only from discovery and an edge that exceeds cost survi
 test('a gross edge smaller than the round-trip cost is not supported',()=>{
   const sessions=build({drift:(type,x)=>type==='institution'&&x>0.004?0.5:0});
   const out=runFlowEventStudy({sessions,holdoutStart:day(250),horizons:[20],costBps:60,minEvents:10});
-  assert.equal(out.verdicts.find(v=>v.type==='institution').verdict,'not-supported');
+  const v=out.verdicts.find(v=>v.type==='institution');
+  assert.notEqual(v.verdict,'hypothesis-survives');assert.ok(v.holdoutQ4.meanBps<0);
 });
 
 test('overlapping events for the same name inside the longest horizon are dropped',()=>{
@@ -215,7 +217,7 @@ test('deleting only elapsed losing outcomes cannot turn a fixed flow cohort into
  const complete=runFlowEventStudy(input),labComplete=runEdgeLab(input);
  const completeCell=complete.cells.find(c=>c.period==='holdout'&&c.type==='institution');
  assert.equal(complete.events.detected,25);assert.equal(completeCell.Q4.n,12);assert.equal(completeCell.Q4.meanBps,-3495);
- assert.equal(labComplete.results[0].state,'killed');assert.equal(complete.verdicts[0].verdict,'not-supported');
+ assert.equal(labComplete.results[0].state,'killed');assert.notEqual(complete.verdicts[0].verdict,'hypothesis-survives');
  const result=runFlowEventStudy(missing),lab=runEdgeLab(missing),cell=result.cells.find(c=>c.period==='holdout'&&c.type==='institution');
  assert.equal(result.events.detected,25);assert.equal(cell.Q4.n,3);assert.equal(cell.Q4.meanBps,1080);assert.equal(cell.q4MinusQ1Bps,null);assert.equal(cell.observedQ4MinusQ1Bps,1100);
  assert.equal(result.verdicts[0].verdict,'insufficient');assert.match(result.verdicts[0].reason,/누락/);

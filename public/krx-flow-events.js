@@ -155,14 +155,22 @@ const crossesHoldout=(sessions,event,h,holdoutStart)=>{
   return !!exit&&exit.date>=holdoutStart;
 };
 
-function summarize(values) {
-  const n=values.length;
-  if (!n) return {n:0,meanBps:null,tStat:null,hitRate:null};
-  const sample=centered(values),mean=finite(sample.average)?sample.average:null,s= centeredSd(sample);
-  const t=mean!==null&&finite(s)&&s>0?mean/(s/Math.sqrt(n)):null;
-  const tStat=finite(t)?t:null;
-  // The numerical report is evidence, not display text. Do not round before a verdict.
-  return {n,meanBps:mean,tStat,hitRate:values.filter(v=>v>0).length/n};
+export function summarizeFlowWindows(events,h) {
+  const values=events.map(e=>e.netBps),n=values.length;
+  if(!n)return {n:0,meanBps:null,windows:0,windowMeanBps:null,tStat:null,hitRate:null};
+  const avg=centered(values).average,mean=finite(avg)?avg:null;
+  // Multiple names exposed to the same (including transitively overlapping)
+  // forward holding period share market outcomes. Give each distinct window
+  // equal inferential weight, retaining the per-name descriptive mean.
+  const blocks=[];
+  for(const e of [...events].sort((a,b)=>a.index-b.index)){
+    const entry=e.index+1,exit=e.index+h,last=blocks.at(-1);
+    if(last&&entry<=last.end){last.end=Math.max(last.end,exit);last.offset+=e.netBps-last.anchor;last.n++;}
+    else blocks.push({end:exit,anchor:e.netBps,offset:0,n:1});
+  }
+  const means=blocks.map(g=>g.anchor+g.offset/g.n),sample=centered(means),windowMeanBps=finite(sample.average)?sample.average:null,s=centeredSd(sample);
+  const t=windowMeanBps!==null&&finite(s)&&s>0?windowMeanBps/(s/Math.sqrt(means.length)):null;
+  return {n,meanBps:mean,windows:means.length,windowMeanBps,tStat:finite(t)?t:null,hitRate:values.filter(v=>v>0).length/n};
 }
 
 // 탐색 구간에서만 사분위 경계를 정해 동결하고 평가 구간에 그대로 적용한다.
@@ -225,10 +233,10 @@ export function runFlowEventStudy(input) {
           const r=outcome(sessions,e,h,costFor(input.costBps??input.costs,e.symbol));
           if (r.state==='pending') {pending+=1;cohort.pending++;continue;}
           if (r.state==='missing') {missing[r.reason]=(missing[r.reason]||0)+1;cohort.missing++;continue;}
-          byQ[quartile].push(r.netBps);cohort.scored++;
+          byQ[quartile].push({index:e.index,netBps:r.netBps});cohort.scored++;
         }
         const q={};
-        for (const k of [1,2,3,4]) q[`Q${k}`]=summarize(byQ[k]);
+        for (const k of [1,2,3,4]) q[`Q${k}`]=summarizeFlowWindows(byQ[k],h);
         const observedSpread=q.Q4.n&&q.Q1.n?q.Q4.meanBps-q.Q1.meanBps:null;
         const spread=measured.Q4.missing||measured.Q1.missing?null:observedSpread;
         cells.push({period,type,horizon:h,pending,purged,coverage:measured,...q,q4MinusQ1Bps:spread,observedQ4MinusQ1Bps:observedSpread});
@@ -243,8 +251,11 @@ export function runFlowEventStudy(input) {
     if(dc.missing||oc.missing||comparison.missing)return {type,verdict:'insufficient',
       reason:`종료된 사건의 결과 누락(탐색 Q4 ${dc.missing}건, 평가 Q4 ${oc.missing}건, 평가 Q1 ${comparison.missing}건). 관측된 성과만으로 판정하지 않음`,
       holdoutQ4:o.Q4,discoveryQ4:d.Q4,coverage:{discoveryQ4:dc,holdoutQ4:oc,holdoutQ1:comparison}};
-    if (o.Q4.n<minEvents||d.Q4.n<minEvents) return {type,verdict:'insufficient',reason:`상위 사분위 표본이 ${minEvents}건 미만`};
-    const holds=d.Q4.meanBps>0&&o.Q4.meanBps>0&&o.Q4.tStat!==null&&o.Q4.tStat>=2&&o.q4MinusQ1Bps>0;
+    if(o.Q4.n<minEvents||d.Q4.n<minEvents)return {type,verdict:'insufficient',reason:`상위 사분위 표본이 ${minEvents}건 미만`,holdoutQ4:o.Q4,discoveryQ4:d.Q4};
+    const minWindows=Math.max(2,minEvents);
+    if(o.Q4.windows<minWindows||d.Q4.windows<minWindows)return {type,verdict:'insufficient',
+      reason:`겹치지 않는 평가 기간 부족: 탐색 ${d.Q4.windows}개, 평가 ${o.Q4.windows}개 (각 ${minWindows}개 이상 필요)`,holdoutQ4:o.Q4,discoveryQ4:d.Q4};
+    const holds=d.Q4.meanBps>0&&o.Q4.meanBps>0&&d.Q4.windowMeanBps>0&&o.Q4.windowMeanBps>0&&o.Q4.tStat!==null&&o.Q4.tStat>=2&&o.q4MinusQ1Bps>0;
     return {type,verdict:holds?'hypothesis-survives':'not-supported',
       reason:holds?'비용 차감 후 평가 구간 상위 사분위가 양수이고 t≥2, Q4>Q1. 매매 승인 아님':'평가 구간에서 비용 차감 후 조건을 충족하지 못함',
       holdoutQ4:o.Q4,discoveryQ4:d.Q4};
@@ -265,7 +276,7 @@ export function runFlowEventStudy(input) {
       '투자자별 수급 자료의 확정·공개 시각을 입력자가 확인해야 합니다. 장중 잠정치는 쓰지 마세요.',
       '거래정지·기업행사 표시가 없는 구형 입력은 시세만으로 계산한 연구 자료이며, 실제 거래 가능성을 확인한 것은 아닙니다.',
       '세 유형·여러 기간을 함께 보므로 우연히 하나가 통과할 수 있습니다. 통과해도 실전 신호가 아니라 다음 모의 회차에서 따로 검증할 가설입니다.',
-      '같은 날 여러 종목 사건은 시장 충격을 공유해 t값이 과대할 수 있습니다.',
+      '같은 날이나 평가 기간이 겹치는 종목 사건은 하나의 연결된 기간으로 묶고, 기간 평균에 같은 비중을 둬 t를 계산합니다. 서로 다른 기간도 독립임을 입증하지는 않습니다.',
     ],
   };
 }

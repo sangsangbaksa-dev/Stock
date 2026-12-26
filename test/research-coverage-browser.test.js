@@ -58,6 +58,14 @@ test('research flags synthetic gaps and then clears warnings on a complete run',
       assert.equal(await sheet.locator('tr').filter({hasText:'비용 차감 누적 수익률'}).locator('td').first().textContent(),'—');
       assert.equal(await sheet.locator('tr').filter({hasText:'최대 낙폭'}).locator('td').first().textContent(),'—');
       assert.equal(await sheet.locator('tr').filter({hasText:'평가 누락일 / 누락 구간'}).locator('td').first().textContent(),'1 / 1');
+      const orphan=makeKrxResearchDemo();
+      orphan.sessions.at(-1).universe={};
+      for(const q of Object.values(orphan.sessions.at(-1).quotes))q.close*=2;
+      await page.locator('#research-file').setInputFiles({name:'orphan-terminal-quotes.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(orphan))});
+      await page.getByText(/공통 종가 74 \/ 75거래일/).waitFor();
+      assert.match(await quality.innerText(),/보유 종목 목록과 가격이 모두 확인/);
+      assert.match(await page.locator('#research-pair').innerText(),/비교 보류.*공통 종가 누락/s);
+      assert.equal(await page.locator('#rq-sheet-h1').locator('..').locator('tr').filter({hasText:'비용 차감 누적 수익률'}).locator('td').first().textContent(),'—');
       const complete=makeKrxResearchDemo();
       complete.feeBps=1;complete.slippageBps=0;
       for(const day of complete.sessions)for(const item of Object.values(day.universe))item.sellTaxBps=0;

@@ -52,7 +52,7 @@ function render(result){
   const quality=e('research-quality'), flags=[];
   const reports=Object.values(variants);
   if(!holdout.commonFrames)flags.push('모든 전략을 함께 평가할 수 있는 종가가 없습니다.');
-  else if(holdout.commonFrames<holdout.sessions)flags.push('수익률·낙폭은 빠진 날을 제외한 공통 종가만 반영합니다.');
+  else if(holdout.commonFrames<holdout.sessions)flags.push('수익률·낙폭은 빠진 날을 제외한 공통 종가만 반영합니다. 해당 날짜의 보유 종목 목록과 가격이 모두 확인되어야 합니다.');
   if(rounds.skipped)flags.push('자료가 부족한 선별 회차가 있습니다.');
   if(reports.some(v=>v.paused))flags.push('보유 종목의 기업행사로 일부 비교가 중단됐습니다.');
   if(reports.some(v=>v.blockedRounds||v.partialRounds))flags.push('미체결·부분체결 회차가 있습니다.');

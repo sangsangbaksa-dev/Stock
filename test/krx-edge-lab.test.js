@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {clusteredT,edgeLabReport,runEdgeLab} from '../public/krx-edge-lab.js';
 import {studentTInv} from '../public/krx-quant-stats.js';
+import {separateWindows} from './fixtures/edge-independent.js';
 
 const day=i=>new Date(Date.UTC(2023,0,2+i)).toISOString().slice(0,10);
 function rng(seed) {let s=seed;return ()=>((s=(s*1103515245+12345)%2147483648)/2147483648);}
@@ -32,8 +33,8 @@ function build({days=420,names=60,drift=()=>0,noise=40,seed=11,crashAt=null}={})
 const variants=[{volumeRatio:5,horizon:20,type:'institution'},{volumeRatio:5,horizon:20,type:'retail'}];
 
 test('a planted edge survives every round and the others are killed with a named round',()=>{
-  const sessions=build({drift:(t,x)=>t==='institution'&&x>0.004?20:0});
-  const lab=runEdgeLab({sessions,holdoutStart:day(220),costBps:30,minEvents:10,variants},{now:new Date('2026-12-09T00:00:00Z')});
+  const sessions=separateWindows();
+  const lab=runEdgeLab({sessions,holdoutStart:day(275),costBps:30,minEvents:10,variants},{now:new Date('2026-12-09T00:00:00Z')});
   const inst=lab.results.find(r=>r.type==='institution');
   assert.equal(inst.state,'survived',inst.reason);
   const retail=lab.results.find(r=>r.type==='retail');
@@ -47,15 +48,15 @@ test('a planted edge survives every round and the others are killed with a named
 
 test('an edge that only clears the base cost is killed by the doubled-cost round',()=>{
   // 20일 동안 하루 2.5bp ≈ 50bp, 비용 30bp는 넘고 60bp는 못 넘는다.
-  const sessions=build({drift:(t,x)=>t==='institution'&&x>0.004?2.5:0,noise:4});
-  const lab=runEdgeLab({sessions,holdoutStart:day(220),costBps:30,minEvents:10,variants:[variants[0]]});
+  const sessions=separateWindows({gross:50});
+  const lab=runEdgeLab({sessions,holdoutStart:day(275),costBps:30,minEvents:10,variants:[variants[0]]});
   assert.equal(lab.results[0].state,'killed');
   assert.equal(lab.results[0].round,3,lab.results[0].reason);
 });
 
 test('too many events per month are killed by the turnover cap',()=>{
-  const sessions=build({drift:(t,x)=>t==='institution'&&x>0.004?20:0});
-  const lab=runEdgeLab({sessions,holdoutStart:day(220),costBps:30,minEvents:10,variants:[variants[0]],maxEventsPerMonth:1});
+  const sessions=separateWindows();
+  const lab=runEdgeLab({sessions,holdoutStart:day(275),costBps:30,minEvents:10,variants:[variants[0]],maxEventsPerMonth:1});
   assert.equal(lab.results[0].round,6);
 });
 
@@ -69,12 +70,12 @@ test('the multiple-testing hurdle rises with the number of variants',()=>{
 });
 
 test('names that fall far harder than the market in an unseen crash week are killed',()=>{
-  const sessions=build({drift:(t,x)=>t==='institution'&&x>0.004?40:0,crashAt:330});
-  const lab=runEdgeLab({sessions,holdoutStart:day(220),costBps:30,minEvents:10,variants:[variants[0]],crashFloorBps:-300});
+  const sessions=separateWindows({gross:800,crash:true});
+  const lab=runEdgeLab({sessions,holdoutStart:day(275),costBps:30,minEvents:10,variants:[variants[0]],crashFloorBps:-300});
   assert.ok(lab.crashSessionsInHoldout>=5);
   assert.equal(lab.results[0].state,'killed');
   assert.equal(lab.results[0].round,5,lab.results[0].reason);
-  const calm=runEdgeLab({sessions:build({drift:(t,x)=>t==='institution'&&x>0.004?40:0}),holdoutStart:day(220),costBps:30,
+  const calm=runEdgeLab({sessions:separateWindows({gross:800}),holdoutStart:day(275),costBps:30,
     minEvents:10,variants:[variants[0]],crashFloorBps:-300});
   assert.equal(calm.results[0].state,'survived',calm.results[0].reason);
 });
@@ -94,8 +95,8 @@ test('events entered on the same day count as one market draw, and few days rais
   assert.equal(clusteredT([]).t,null);
   const lab=runEdgeLab({sessions:build({drift:(t,v)=>t==='institution'&&v>0.004?20:0}),holdoutStart:day(220),costBps:30,minEvents:10,variants});
   const inst=lab.results.find(r=>r.type==='institution');
-  assert.equal(inst.hurdleT,Math.round(studentTInv(1-0.05/(2*2),inst.holdoutDays-1)*100)/100);
-  assert.ok(inst.hurdleT>lab.tHurdle);
+  assert.equal(inst.hurdleT,Math.round(studentTInv(1-0.05/(2*2),inst.holdoutWindows-1)*100)/100);
+  assert.ok(inst.hurdleT>lab.tHurdle);assert.ok(inst.holdoutWindows<inst.holdoutDays);assert.equal(inst.round,0);
   assert.ok(lab.holdoutEnd>lab.holdoutStart&&lab.holdoutSessions===200);
 });
 

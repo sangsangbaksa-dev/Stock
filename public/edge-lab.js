@@ -30,7 +30,7 @@ function busy(on) {
 
 function render(lab,sourceText) {
   last=lab;
-  $('lab-summary').textContent=`변형 ${lab.variantsTested}개 중 ${lab.survived}개가 모든 관문을 통과했습니다. 평가 기간은 ${lab.holdoutStart}~${lab.holdoutEnd}(${lab.holdoutSessions}${lab.calendarBasis==='input-sequence'||!lab.calendarBasis?'개 입력 행':'거래일'})이고 비용은 빼고 배당은 넣지 않았습니다. 변형 수로 높인 t 문턱은 ${lab.tHurdle}부터이며 사건일이 적으면 더 높습니다. 평가 구간 폭락 표본은 ${lab.crashSessionsInHoldout}개입니다.`;
+  $('lab-summary').textContent=`변형 ${lab.variantsTested}개 중 ${lab.survived}개가 모든 관문을 통과했습니다. 평가 기간은 ${lab.holdoutStart}~${lab.holdoutEnd}(${lab.holdoutSessions}${lab.calendarBasis==='input-sequence'||!lab.calendarBasis?'개 입력 행':'거래일'})이고 비용은 빼고 배당은 넣지 않았습니다. 변형 수로 높인 t 문턱은 ${lab.tHurdle}부터이며 겹치지 않는 평가 기간이 적으면 더 높습니다. 평가 구간 폭락 표본은 ${lab.crashSessionsInHoldout}개입니다.`;
   $('lab-source').textContent=[lab.provenanceNotice,lab.calendarNotice,lab.inputSource?'입력자가 표시한 출처(미검증): '+lab.inputSource:'',sourceText].filter(Boolean).join(' ');
   // 관문별 깔때기: 들어온 수와 떨어진 수
   const funnel=$('lab-funnel');
@@ -61,9 +61,10 @@ function render(lab,sourceText) {
       el('h3',{},label(r)),
       el('p',{},'다음 모의 회차에서 따로 확인할 후보입니다. 매매 승인이 아닙니다.'),
       el('dl',{},
-        metric('평가 구간 평균(비용 차감)',bp(r.holdoutMeanBps)),
+        metric('평가 사건 평균(비용 차감)',bp(r.holdoutMeanBps)),
+        metric('겹치지 않는 기간 평균',bp(r.holdoutWindowMeanBps)),
         metric('t값 / 문턱',`${num(r.holdoutT)} / ${num(r.hurdleT)}`),
-        metric('표본',`${r.holdoutN}건 · 사건일 ${r.holdoutDays}일 · 대기 ${r.coverage?.holdout.pending??0}건`),
+        metric('표본',`${r.holdoutN}건 · 사건일 ${r.holdoutDays}일 · 기간 ${r.holdoutWindows}개 · 대기 ${r.coverage?.holdout.pending??0}건`),
         metric(`비용 ${lab.rules.costStress}배`,bp(r.stressedMeanBps)),
         metric(`상위 ${Math.round(lab.rules.trimTop*10000)/100}% 제외`,bp(r.trimmedMeanBps)),
         metric('폭락 주간 겹침',`${r.crashOverlapN}건 · ${bp(r.crashOverlapMeanBps)}`),

@@ -309,7 +309,10 @@ export function compareKrxResearch(input,{asOf=Date.now(),targetBps=800}={}) {
     const all=Object.values(books);
     const valid=all.map(book=>{
       if([...book.positions.keys()].some(s=>row.quotes[s]?.corporateAction)) book.paused=true;
-      if(book.paused||!krxPaperCanMark(book,row.quotes)) {book.unmarked++;return false;}
+      // A close is only attributable to a held security if its ticker was
+      // confirmed in that date's roster. Known excluded securities may still
+      // be marked (eligibility governs entry); orphan quote rows may not.
+      if(book.paused||[...book.positions.keys()].some(s=>!Object.hasOwn(row.universe,s))||!krxPaperCanMark(book,row.quotes)) {book.unmarked++;return false;}
       return true;
     });
     if(!valid.every(Boolean)){
@@ -360,7 +363,7 @@ export function compareKrxResearch(input,{asOf=Date.now(),targetBps=800}={}) {
       '시가 체결량이 없거나 기업행사를 확인할 수 없으면 체결하지 않습니다.',
       '수량은 입력 시가를 본 뒤 산출하는 모의 가정입니다. 같은 시가 단일가에 미리 그 수량을 냈거나 결제됐다는 증거가 아닙니다.',
       '수익률은 거래비용을 차감한 가격 수익률입니다. 배당과 예수금 이자는 포함하지 않습니다.',
-      '모든 전략의 가격을 확인한 공통 종가만 평가하며 장중 저점은 포함하지 않습니다.',
+      '모든 전략의 보유 종목이 해당 날짜 목록에 확인되고 가격도 검증된 공통 종가만 평가합니다. 진입 제외 종목도 보유 중이면 확인된 가격으로 평가할 수 있지만 장중 저점은 포함하지 않습니다.',
       '편입 수 대조군은 선별 당시 목표 비중만 맞춥니다. 실제 체결량과 보유 비중은 달라질 수 있습니다.',
       '월별 수익률은 공통 종가가 모두 있고 직전 거래일 기준값이 있을 때만 표시합니다.',
       '원본 거래일·적격 종목·상장폐지·가격 조정·세율의 완전성은 이 도구가 인증하지 않습니다.']};
