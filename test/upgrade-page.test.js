@@ -676,3 +676,20 @@ test('actual 390px engine withholds incomplete whole-book review and restores on
  await p.goto('https://desk.test/upgrade.html');await p.locator('#up-gates').filter({hasText:'보유 전수 확인 미완료'}).waitFor();assert.equal(await p.locator('#up-verdict-head').innerText(),'확인 부족');assert.match(await p.locator('#up-meta').innerText(),/보유 확인 1\/2/);assert.doesNotMatch(await p.locator('#up-board').innerText(),/확대 검토 가능|approve-scale/);assert.doesNotMatch(await p.locator('#up-checks').innerText(),/approve-scale|claim-fable/);
  await p.evaluate(rawPlan=>{rawPlan.checkedHoldings=2;rawPlan.holdingAlerts.unverified=[];sessionStorage.setItem('market-desk:engine-plan',JSON.stringify(rawPlan));dispatchEvent(new StorageEvent('storage',{key:null}));},rawPlan);await p.locator('#up-verdict-head').filter({hasText:'검토 가능'}).waitFor();assert.match(await p.locator('#up-board').innerText(),/확대 검토 가능/);assert.deepEqual(errors,[]);
 });
+
+test('actual 390px preflight expires at earliest changed quote with no plan or comparison',{skip:!driver,timeout:40000},async t=>{
+ const {chromium}=await import(driver),browser=await chromium.launch({executablePath:process.env.MARKET_DESK_CHROMIUM});t.after(()=>browser.close());
+ const p=await browser.newPage({viewport:{width:390,height:844},reducedMotion:'reduce'}),errors=[];p.on('pageerror',e=>errors.push(e.message));
+ const at=Date.parse('2026-12-24T01:29:30Z');await p.clock.install({time:new Date(at)});
+ await p.route('**/*',async r=>{const u=new URL(r.request().url());if(u.origin!=='https://desk.test')return r.abort();if(!/^\/(?:assets\/)?[\w.-]+\.(html|css|js|svg|webp)$/.test(u.pathname))return r.abort();const type={html:'text/html',js:'text/javascript',css:'text/css',svg:'image/svg+xml',webp:'image/webp'}[u.pathname.split('.').at(-1)];const body=await readFile(new URL('../public'+u.pathname,import.meta.url)).catch(()=>null);return body?r.fulfill({body,contentType:type}):r.fulfill({status:404,body:''});});
+ await p.goto('https://desk.test/upgrade.html');await p.waitForSelector('#pf-out');
+ const base={version:1,market:'KRX',state:'complete',reviewPolicy:4,checkedAt:'2026-12-24T01:01:00Z',rows:[{symbol:'900001',name:'가상',sector:'가상',route:'urgent',trigger:'price',currentBps:1000,targetBps:500,quoteAt:'2026-12-24T01:00:00Z',reason:'가상 확인',invalidate:'조건',votes:[],riskReview:{role:'독립 위험',verdict:'allow',origin:'krx:price:900001',note:'독립 확인',targetBps:500},tradeCase:{horizonSessions:5,roundTripCostBps:20,grossEdgeBps:50,basis:'가상'}}]};
+ const upload=raw=>p.locator('#site-file').setInputFiles({name:'synthetic.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(raw))});
+ await upload(base);const head=p.locator('#pf-out .up-pf-overall');await p.locator('#pf-out .up-pf-overall[data-state="ok"]').waitFor();assert.equal(await p.locator('#up-plan-chip').innerText(),'계획 없음');
+ await p.clock.fastForward(40000);await p.locator('#pf-out').filter({hasText:'기록 시점에 30분 이상 지난 시세'}).waitFor();assert.equal(await head.getAttribute('data-state'),'stop');
+ // Replacing the file cancels its earlier deadline; a clock jump while visible
+ // is caught when the engine regains focus, not only on page reload.
+ const fresh=structuredClone(base);fresh.checkedAt='2026-12-24T01:29:00Z';fresh.rows[0].quoteAt='2026-12-24T01:28:00Z';
+ await upload(fresh);await p.locator('#pf-out .up-pf-overall[data-state="ok"]').waitFor();await p.clock.fastForward(70000);assert.equal(await head.getAttribute('data-state'),'ok');
+ await p.clock.setSystemTime(new Date('2026-12-24T02:00:00Z'));await p.evaluate(()=>dispatchEvent(new Event('focus')));await p.locator('#pf-out .up-pf-overall[data-state="stop"]').waitFor();assert.deepEqual(errors,[]);
+});

@@ -11,6 +11,7 @@ import {koDay,krxPostEventLabel,krxPostEventRelease} from './krx-event-guard.js'
 import {isKrxSession,missingCompletedKrxClose} from './krx-sessions.js';
 import {krxReviewRoles} from './krx-review-roles.js';
 import {krxSymbol} from './krx-result.js';
+import {preflightNextBoundary} from './agent-workbench-core.js';
 import {STRIKE_LIMIT} from './krx-three-strike.js';
 import {riskBoard} from './site-risk.js';
 import {auditKey,auditStrike,commandRow,drop,isAudit,load,renderFlow,renderMemory,renderPreflight,replayKey,replayKind,replaySummary,startSpec,store} from './engine-tools.js';
@@ -393,7 +394,7 @@ export function startEngine(doc=document,win=window){
     try{t=storage?.getItem(planKey);return {present:!!t,plan:t?readEnginePlan(JSON.parse(t)):null,error:null};}
     catch(e){return {present:!!t,plan:null,error:/미래/.test(e?.message||'')?'저장한 검토 계획의 시각이 기기 현재보다 뒤입니다. 파일은 보존하고 검토는 보류합니다.':'저장한 검토 계획을 확인할 수 없습니다. 파일을 보존했으니 다시 확인하거나 지워 주세요.'};}
   }
-  let memExample=false,pfExample=null,expiry=null;
+  let memExample=false,pfExample=null,expiry=null,expiryAt=null,lastRenderNow=null;
   function claim(raw,storage){
     if(raw?.kind===replayKind){
       const replay=replaySummary(raw);
@@ -423,9 +424,6 @@ export function startEngine(doc=document,win=window){
     const mine=source==='file'||savedEntry.present||!!audit||!!replaySummary(load(storage,replayKey));
     const demo=!mine,partial=mine&&source==='demo',exampleResult=source==='file'&&view.demo===true,mixedExample=exampleResult&&!!(saved||audit);
     if(mine)memExample=false;
-    // 화면을 켜 둔 채 30분이 지나면 '검토 가능'이 남아 있지 않게 그 순간 다시 그린다.
-    if(expiry!==null)win.clearTimeout(expiry);
-    expiry=saved?.stale===false?win.setTimeout(()=>{expiry=null;shell?.refresh();},Math.max(0,Date.parse(saved.checkedAt)+slotMs-Date.now())+500):null;
     let plan=saved||(demo?demoPlan():null);
     const planSource=saved?'file':savedEntry.present?'invalid':plan?'demo':'none';
     const chip=$('up-plan-chip');chip.dataset.source=planSource;
@@ -440,6 +438,14 @@ export function startEngine(doc=document,win=window){
 
     // 결과 파일의 종목 경로(대시보드와 같은 파일, 같은 검증기)
     let rows=[];const resultRaw=source==='file'?loadSaved(storage):null;
+    // A changed row may expire before the plan/checkedAt. Use the earliest
+    // actual boundary, including a result-only import without valuations.
+    if(expiry!==null)win.clearTimeout(expiry);expiry=null;
+    const now=Date.now();lastRenderNow=now;
+    const preflightBody=resultRaw&&Object.hasOwn(resultRaw,'recordedAt')&&Object.hasOwn(resultRaw,'result')?resultRaw.result:resultRaw;
+    const deadlines=[saved?.stale===false?Date.parse(saved.checkedAt)+slotMs:null,preflightNextBoundary(preflightBody,now)].filter(t=>Number.isFinite(t)&&t>now);
+    expiryAt=deadlines.length?Math.min(...deadlines):null;
+    if(expiryAt!==null)expiry=win.setTimeout(()=>{expiry=null;shell?.refresh();},Math.min(2147483647,expiryAt-now+100));
     try{rows=demo?demoRows(plan):resultRaw&&!mixedExample?parseFlowImport(resultRaw).record.rows:[];}catch{rows=[];}
     const names=new Map(rows.filter(r=>r.name).map(r=>[r.symbol,r.name]));
     if(source==='file'&&plan)plan=bindPlanRoster(plan,exampleResult?[]:rows);
@@ -561,6 +567,9 @@ export function startEngine(doc=document,win=window){
   }
 
   shell=startShell(doc,win,render,{claim});
+  const recheckExpiry=()=>{const now=Date.now();if(lastRenderNow!==null&&(now<lastRenderNow||expiryAt!==null&&now>=expiryAt))shell?.refresh();};
+  win.addEventListener('focus',recheckExpiry);
+  doc.addEventListener('visibilitychange',()=>{if(!doc.hidden)recheckExpiry();});
   startSpec(doc,win);
   if(win.location?.hash==='#spec')$('spec').open=true;
   spinEngine($('up-engine'),win);

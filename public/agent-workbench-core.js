@@ -40,6 +40,14 @@ const elapsed=ms=>{
   const m=Math.max(0,Math.floor(ms/60000)),h=Math.floor(m/60);
   return m<60?m+'분':h<48?`${h}시간 ${m%60}분`:Math.floor(h/24)+'일';
 };
+// Keep the display's green state from surviving the earliest record-time
+// evidence boundary even if there is no saved plan or comparison history.
+export function preflightNextBoundary(result,now=Date.now()){
+  if(!result||result.market!=='KRX'||!Array.isArray(result.rows)||!Number.isFinite(now))return null;
+  const stamps=[result.checkedAt,...result.rows.filter(row=>row&&typeof row==='object'&&Object.hasOwn(row,'targetBps')&&row.targetBps!==row.currentBps).map(row=>row.quoteAt)];
+  const future=stamps.flatMap(value=>{const t=Date.parse(value);return Number.isFinite(t)?[t,t+krxBarMs]:[];}).filter(t=>t>now);
+  return future.length?Math.min(...future):null;
+}
 export function preflight(result,now=Date.now()) {
   const checks=[],add=(name,ok,detail)=>checks.push({name,ok,detail});
   const shape=result&&typeof result==='object'&&result.market==='KRX'&&Array.isArray(result.rows)&&result.rows.length>0;
