@@ -61,7 +61,8 @@ export function parseKrxSchedulerDay(value,{now=Date.now()}={}){
     !Array.isArray(value.slots)||value.slots.length>47)throw fail();
   const day=Date.parse(value.day+'T00:00:00.000Z'),dayStart=day-9*60*minute,generatedAt=Date.parse(value.generatedAt);
   if(!Number.isFinite(day)||new Date(day).toISOString().slice(0,10)!==value.day||
-    Boolean(value.slots.length)!==(value.calendar==='planned-session'))throw fail();
+    Boolean(value.slots.length)!==(value.calendar==='planned-session')||
+    (value.calendar==='planned-session'&&[0,6].includes(new Date(day).getUTCDay())))throw fail();
   let previous=null;
   const slots=value.slots.map(s=>{
     const minimal=s?.state==='unreadable'&&exactKeys(s,['at','dueAt','state']);

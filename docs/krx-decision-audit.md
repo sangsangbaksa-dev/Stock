@@ -17,7 +17,7 @@
 | `version: 1`, `market: "KRX"` | 파일 형식 |
 | `asOf` | 해당 자료로 완결을 확인한 날짜·시각. 시간대 포함, 현재보다 미래일 수 없음 |
 | `participationBps` | 시가 공급량 참여율 1~1,000bp |
-| `calendar` | `{source, complete:true, from, through, sessions}`. 모든 평일은 `{"YYYY-MM-DD": {open:"09:00",close:"15:30"}}` 또는 휴장 `null`로 명시. `from`, `through`는 포함 |
+| `calendar` | `{source, complete:true, from, through, sessions}`. 모든 평일은 `{"YYYY-MM-DD": {open:"09:00",close:"15:30"}}` 또는 휴장 `null`로 명시. 내장 거래일 표의 확인 기간에는 알려진 개장·휴장일(및 별도로 확인된 지연 개장 시각)과 모순되는 선언을 거부. 확인 기간 밖은 입력자가 달력을 명시해야 함. `from`, `through`는 포함 |
 | `stocks` | 종목코드별 `{source, basis, intraday, daily}` |
 
 종목의 `basis`는 `{kind:"raw" | "adjusted", id, actions}`입니다. 수정주가는 `adjustment:"split-adjusted"`도 넣습니다. `actions`는 `{source, from, through, complete:true, events}`이며, 출처를 확인해 조회한 실제 기간만 넣습니다. `events`의 행은 `{day, type:"split" | "reverse-split" | "other"}`입니다. 미확인 기간을 빈 이벤트 전체 확인으로 입력하지 마세요. 외부 제공자가 원시·수정 시세 여부를 명시하지 않은 OHLCV만으로는 채점할 수 없습니다.

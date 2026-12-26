@@ -103,3 +103,44 @@ test('actual automatic CLI with missing usage falls back locally even when auto 
     assert.ok(saved.rows.every(row=>!('targetBps' in row)));
   } finally {await rm(dir,{recursive:true,force:true});}
 });
+
+test('rule producer does not turn nonexistent dates into fresh quotes',()=>{
+ const p=structuredClone(packet);
+ const current=new Date('2026-12-01T00:05:00Z');
+ p.draft.checkedAt='2026-12-01T00:04:00Z';
+ p.draft.rows[0].quoteAt='2026-11-31T00:03:00Z';
+ const result=buildRuleObservation(p,{now:current});
+ assert.equal(result.ruleReport.counts.fresh,0);
+ assert.equal(result.rows[0].quoteAt,null);assert.equal(result.rows[0].route,'skip');
+ p.draft.checkedAt='2026-11-31T00:04:00Z';
+ assert.throws(()=>buildRuleObservation(p,{now:current}),/원본 점검/);
+});
+
+test('local observation preserves official industry aliases, code-only evidence and concentration on import',async()=>{
+ const {desktopState}=await import('../public/desktop.js'),{exposureHeadroom}=await import('../public/krx-headroom.js');
+ const p=structuredClone(packet), base={route:'skip',quoteAt:p.draft.checkedAt};
+ p.draft.rows=[
+  {...base,symbol:'900001',sector:'반도체',sectorCode:'261',sectorSource:'KRX KIND',currentBps:1600},
+  {...base,symbol:'900002',sector:'반도체 제조업',sectorCode:'261',sectorSource:'KRX KIND',currentBps:1600},
+  {...base,symbol:'900003',sector:'반도체 제조업',currentBps:0},
+  {...base,symbol:'900004',sector:'-',sectorCode:'261',sectorSource:'KRX KIND',currentBps:100},
+  {...base,symbol:'900005',sector:'다른 업종',sectorCode:'261',sectorSource:'unverified',currentBps:200}
+ ];
+ p.daily=p.draft.rows.map(row=>({symbol:row.symbol,sessions:25}));
+ p.facts=p.draft.rows.map(row=>({symbol:row.symbol,fresh:true}));p.issues=[];
+ p.roundTripCostBps=Object.fromEntries(p.draft.rows.map(row=>[row.symbol,20]));
+ p.portfolioBaseline={version:1,source:'configured',symbols:['900001','900002','900004','900005']};
+ const r=buildRuleObservation(p,{now});assert.equal(r.ruleReport.counts.missingIndustry,0);
+ assert.deepEqual(r.ruleReport.sectors.map(g=>g.bps),[3300,200]);
+ assert.equal(r.ruleReport.alerts.filter(x=>x.code==='industry-cap').length,1);
+ assert.equal(r.rows[0].sectorCode,'261');assert.equal(r.rows[3].sectorCode,'261');assert.equal(r.rows[4].sectorCode,null);
+ const groups=exposureHeadroom(desktopState(r).snapshot.publication.routing).groups;
+ assert.deepEqual(groups.map(g=>[g.currentBps,g.status]),[[3300,'over'],[200,'ok']]);
+ assert.equal(groups[0].members.length,3);
+ // Unheld code/label bridge joins otherwise separate held names.
+ p.draft.rows[0].sector='코드 없는 별칭';delete p.draft.rows[0].sectorCode;delete p.draft.rows[0].sectorSource;
+ p.draft.rows[2].sector='코드 없는 별칭';p.draft.rows[2].sectorCode='261';p.draft.rows[2].sectorSource='KRX KIND';
+ const bridge=buildRuleObservation(p,{now});
+ assert.equal(bridge.ruleReport.sectors[0].bps,3300);
+ assert.equal(exposureHeadroom(desktopState(bridge).snapshot.publication.routing).groups[0].status,'over');
+});

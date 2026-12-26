@@ -207,3 +207,13 @@ test('reference portfolio is always read-only even with verified eligible direct
   assert.equal(screen.holdings[0].scope,'observation-only');
   assert.equal(screen.candidates[0].scope,'observation-only');
 });
+
+test('triage only clears increases for the exact previous completed session',async()=>{
+ const {buildKrxTriageScreen}=await import('../lib/krx-triage.js');
+ const input=packet();
+ for(const [sampleDay,state] of [[day,'clear'],['2026-12-01','unknown'],['2026-12-07','unknown']]){
+  input.daily=input.daily.map(row=>row.symbol===volumeOnly?quietDaily(volumeOnly,26,sampleDay):row);
+  const screen=buildKrxTriageScreen(input,[volumeOnly],usage,now),c=screen.candidates.find(c=>c.symbol===volumeOnly);
+  assert.equal(c.postEvent,state);assert.equal(c.scope,state==='clear'?'paper-increase-review':'observation-only');
+ }
+});

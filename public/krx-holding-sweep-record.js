@@ -38,7 +38,9 @@ export function normaliseKrxHoldingSweep(report,bodyRows,checkedAt) {
      sweep.expected!==0||bodyRows.some(row=>row.currentBps!==0))||
      sweep.complete&&sweep.expected===0&&!allCash) return null;
 
+  const unknownWeights=sweep.source==='configured'?bodyRows.filter(row=>!Number.isSafeInteger(row.currentBps)||row.currentBps<0||row.currentBps>10000).map(row=>row.symbol):[];
   const missing=new Map(), urgent=new Map(), seen=new Set();
+  let configuredBps=0;
   for(const position of sweep.positions) {
     const symbol=position?.symbol, row=rows.get(symbol);
     if(!krxSymbol(symbol)||seen.has(symbol)) return null;
@@ -52,17 +54,19 @@ export function normaliseKrxHoldingSweep(report,bodyRows,checkedAt) {
       const quoteAt=time(row.quoteAt);
       if(!(quoteAt<=at&&generated-quoteAt<krxBarMs)||
          sweep.source==='configured'&&!(Number.isSafeInteger(row.currentBps)&&row.currentBps>0&&row.currentBps<=10000)) return null;
+      if(sweep.source==='configured') configuredBps+=row.currentBps;
       const confirmed=validUrgent(row,quoteAt);
       if((position.route==='urgent')!==confirmed) return null;
       if(confirmed) urgent.set(symbol,row.trigger);
     }
   }
   if(seen.size-missing.size!==sweep.verified||urgent.size!==alerts.verifiedUrgent.length||
-     sweep.complete&&bodyRows.some(row=>row.currentBps>0&&(sweep.source==='paper'||!seen.has(row.symbol)))) return null;
+     sweep.complete&&(configuredBps>10000||bodyRows.some(row=>row.currentBps>0&&(sweep.source==='paper'||!seen.has(row.symbol))))) return null;
   const agrees=(list,map,key)=>new Set(list.map(item=>item?.symbol)).size===list.length&&
     list.every(item=>map.has(item?.symbol)&&map.get(item.symbol)===item[key]);
   if(!agrees(alerts.unverified,missing,'reason')||!agrees(alerts.verifiedUrgent,urgent,'trigger')) return null;
-  return {source:sweep.source,expected:sweep.expected,verified:sweep.verified,complete:sweep.complete,allCash,
+  return {source:sweep.source,expected:sweep.expected,verified:sweep.verified,complete:sweep.complete&&!unknownWeights.length,allCash,
+    ...(unknownWeights.length?{unknownWeights}:{}),
     unverified:[...missing].map(([symbol,reason])=>({symbol,reason})),
     verifiedUrgent:[...urgent].map(([symbol,trigger])=>({symbol,trigger}))};
 }

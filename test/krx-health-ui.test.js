@@ -193,3 +193,29 @@ test('the same model reply can be rules-complete, recovered, stale or failed; le
     ])assert.throws(()=>parseKrxHealth(bad,{now}),/규칙 관찰 상태/);
   }
 });
+
+test('operations imports a Windows UTF-16LE status file with the same schema and byte limits',async()=>{
+  const keys=['file','clear','message','scheduled','provided'],ui=Object.fromEntries(keys.map(key=>['ops-health-'+key,{dataset:{},listeners:{},addEventListener(name,fn){this.listeners[name]=fn;}}]));
+  const doc={getElementById:id=>ui[id]},data=new Map();
+  startKrxHealthPanel(doc,{localStorage:{getItem:key=>data.get(key),setItem:(key,val)=>data.set(key,val)}});
+  const {health}=await runKrxAutoCycle({checkMarket:()=>({mode:'closed'}),now:()=>fixed});
+  const input=ui['ops-health-file'];
+  input.files=[new File([Buffer.from([0xff,0xfe]),Buffer.from(JSON.stringify(health),'utf16le')],'health.json')];
+  await input.listeners.change();
+  assert.equal(ui['ops-health-scheduled'].dataset.healthState,'closed');
+  assert.match(ui['ops-health-scheduled'].textContent,/시장 시간 외 또는 휴장/);
+});
+
+test('actual phone operations rejects a contradictory next-slot meter receipt and retains correct refresh warning',{skip:!process.env.MARKET_DESK_PLAYWRIGHT_MODULE,timeout:30000},async t=>{
+ const {chromium}=await import(process.env.MARKET_DESK_PLAYWRIGHT_MODULE),browser=await chromium.launch({executablePath:process.env.MARKET_DESK_CHROMIUM});t.after(()=>browser.close());
+ const p=await browser.newPage({viewport:{width:390,height:844}}),errors=[];p.on('pageerror',e=>errors.push(e.message));
+ await p.clock.setFixedTime(new Date('2026-12-24T02:06:00Z'));
+ await p.route('**/*',async r=>{const u=new URL(r.request().url());if(u.origin!=='https://desk.test')return r.abort();const f=u.pathname==='/'?'index.html':u.pathname.slice(1);if(!/^[-\w.]+\.(?:html|css|js|json)$/.test(f))return r.fulfill({status:404});const data=await readFile(new URL('../public/'+f,import.meta.url)).catch(()=>null);return data?r.fulfill({body:data,contentType:({html:'text/html',css:'text/css',js:'text/javascript',json:'application/json'})[f.split('.').at(-1)]}):r.fulfill({status:404});});
+ await p.goto('https://desk.test/?view=ops');const file=p.locator('#ops-health-file'),row=p.locator('#ops-health-scheduled');
+ const readiness={state:'usage-required',nextSlotAt:'2026-12-24T02:30:00.000Z',usageExpiresAt:'2026-12-24T02:20:00.000Z',recoveryPending:false,failureKind:null};
+ const base={version:1,kind:'krx-auto-health',market:'KRX',state:'rules',source:'scheduled',startedAt:'2026-12-24T02:02:00.000Z',finishedAt:'2026-12-24T02:05:00.000Z',readiness};
+ const upload=raw=>file.setInputFiles({name:'health.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(raw))});
+ await upload(base);await row.filter({hasText:'다음 슬롯 전 사용량 기록 갱신 필요'}).waitFor();const before=await row.innerText();
+ await upload({...base,finishedAt:'2026-12-24T02:05:01.000Z',readiness:{...readiness,state:'conditional'}});
+ await p.locator('#ops-health-message').filter({hasText:'형식'}).waitFor();assert.equal(await row.innerText(),before);assert.deepEqual(errors,[]);
+});

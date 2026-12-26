@@ -24,6 +24,14 @@ export function normaliseKrxAutoReadiness(value) {
     (value.usageExpiresAt!==null&&!krxReadinessStamp(value.usageExpiresAt))||
     typeof value.recoveryPending!=='boolean'||(value.failureKind!==null&&!failures.has(value.failureKind))) return null;
   if (['usage-required','budget-blocked','conditional'].includes(value.state)&&!value.nextSlotAt) return null;
+  // These states are mutually exclusive in the local readiness writer:
+  // the meter must still be valid at the candidate slot before budget or
+  // conditional review can be considered. Equality is a valid boundary.
+  if(['conditional','budget-blocked'].includes(value.state)&&
+     (!value.usageExpiresAt||Date.parse(value.usageExpiresAt)<Date.parse(value.nextSlotAt)))return null;
+  if(value.state==='usage-required'&&value.usageExpiresAt&&
+     Date.parse(value.usageExpiresAt)>=Date.parse(value.nextSlotAt))return null;
+  if(value.state==='schedule-unknown'&&value.nextSlotAt)return null;
   return Object.fromEntries(fields.map(key=>[key,value[key]]));
 }
 

@@ -8,7 +8,7 @@ const NS='http://www.w3.org/2000/svg';
 const labels={fixed:'첫 바스켓 보유',momentum:'모멘텀',matched:'편입 수 맞춘 모멘텀',filtered:'위험 필터 추가'};
 const verdictText={survived:['탈락 조건 통과','accent'],rejected:['탈락','up'],insufficient:['판단 보류','']};
 const factorVerdict={consistent:['탐색적 방향 일치','accent'],'not-confirmed':['방향 미확인',''],insufficient:['자료 부족','']};
-const reasonText={'short-sample':'관측 40일 미만','missing-closes':'공통 종가 누락','unmeasured-check':'계산 불가 항목 있음','few-snapshots':'구간별 4회 미만'};
+const reasonText={'short-sample':'관측 40일 미만','missing-closes':'공통 종가 누락','unmeasured-check':'계산 불가 항목 있음','few-snapshots':'구간별 4회 미만','incomplete-frozen-cohort':'고정 종목군의 신호·수익 확인 누락으로 재현 판정 보류','constant-confirmation-ic':'확인 회차 순위 상관의 변동이 없어 유의성 계산 불가','incomplete-selection':'종목 선정 검증 미완료','execution-unverified':'기본·2배 비용 체결 또는 평가 미확인','no-observed-fills':'실제 모의 체결 없음','invalid-date-grid':'거래일 순서 또는 중복 확인 필요'};
 
 function el(tag,cls,text){const n=document.createElement(tag);if(cls)n.className=cls;if(text!==undefined)n.textContent=text;return n;}
 function svg(tag,attrs){const n=document.createElementNS(NS,tag);for(const [k,v] of Object.entries(attrs))n.setAttribute(k,String(v));return n;}
@@ -18,7 +18,7 @@ const pct=(x,d=2)=>typeof x==='number'&&Number.isFinite(x)?minus((x*100).toFixed
 const signedPct=(x,d=2)=>typeof x==='number'&&Number.isFinite(x)?(x>0?'+':'')+minus((x*100).toFixed(d))+'%':'—';
 // 몇 달 치 수익률을 1년으로 늘리면 실제보다 커 보인다. 1년(252거래일)이 안 되면 연환산 수익률은 적지 않는다.
 const fullYear=s=>s.observations>=QUANT_PERIODS;
-export const annualized=(s,text)=>fullYear(s)?text:'1년 미만 · 보류';
+export const annualized=(s,text)=>s.complete===false?'누락 · 보류':fullYear(s)?text:'1년 미만 · 보류';
 const tone=x=>typeof x==='number'&&x!==0?(x>0?'ds-up':'ds-down'):'';
 function chip(text,t){const c=el('span','ds-chip',text);if(t)c.dataset.tone=t;return c;}
 
@@ -66,11 +66,11 @@ export const sheetRows=[
   ['샤프 (무위험 0%)',s=>f(s.sharpe)],
   ['소르티노',s=>f(s.sortino)],
   ['최대 낙폭',s=>pct(s.maxDrawdown)],
-  ['최장 낙폭 기간',s=>s.longestDrawdownSessions+'거래일'],
+  ['최장 낙폭 기간',s=>s.longestDrawdownSessions==null?'—':s.longestDrawdownSessions+'거래일'],
   ['칼마',s=>annualized(s,f(s.calmar))],
   ['일간 VaR 95%',s=>pct(s.var95)],
   ['일간 CVaR 95%',s=>pct(s.cvar95)],
-  ['상승일 비율',s=>pct(s.winRate,1)],
+  ['상승일 비율',s=>pct(s.risingDayRate,1)],
   ['이익 합 ÷ 손실 합',s=>f(s.profitFactor)],
   ['왜도 / 초과첨도',s=>f(s.skew)+' / '+f(s.excessKurtosis)],
   ['첫 바스켓 대비 초과 누적',s=>signedPct(s.versus?.excessTotal),s=>s.versus?.excessTotal],
@@ -78,12 +78,13 @@ export const sheetRows=[
   ['연환산 알파',s=>annualized(s,signedPct(s.versus?.alphaAnnual)),s=>fullYear(s)?s.versus?.alphaAnnual:null],
   ['정보비율',s=>f(s.versus?.informationRatio)],
   ['상승 / 하락 포착률',s=>s.versus?f(s.versus.upCapture)+' / '+f(s.versus.downCapture):'—'],
-  ['관측일 / 누락',s=>s.observations+' / '+s.gaps],
+  ['일간 수익 관측 / 계산 불가',s=>s.observations+' / '+(s.unavailableReturns??'—')],
+  ['평가 누락일 / 누락 구간',s=>(s.missingMarks??'—')+' / '+s.gaps],
 ];
 function renderSheet(sheets,cost){
   const days=sheets['fixed-'+cost]?.observations??0;
   const s=section('rq-sheet-h'+cost,'지표','성과 지표 '+(cost===1?'· 기본 비용':'· 비용 2배'),
-    '평가 '+days+'거래일의 비용 차감 가격 수익률입니다(배당 제외). 종가가 빠진 날은 0%로 채우지 않고 그 구간을 끊어 셉니다.'+
+    '평가 '+days+'거래일의 비용 차감 가격 수익률입니다(배당 제외). 종가가 빠진 날은 0%로 채우지 않습니다. 누락 구간을 이어 붙인 누적 수익·낙폭은 표시하지 않으며, 일간 통계는 확인된 연속 일간 수익만 사용합니다. 상승일 비율의 분모에는 수익률 0%인 날도 포함합니다.'+
     (days<QUANT_PERIODS?' 1년이 안 되는 기록이라 연환산 수익률은 적지 않고, 샤프·변동성도 표본이 짧아 크게 흔들릴 수 있습니다.':' 과거 기록이며 앞으로의 수익을 뜻하지 않습니다.'));
   const wrap=el('div','rq-table');wrap.tabIndex=0;wrap.setAttribute('role','region');wrap.setAttribute('aria-label','성과 지표 표');
   const table=el('table');const tr=el('tr');tr.append(el('th',undefined,'지표'));
@@ -153,12 +154,13 @@ function renderFactors(fc){
       ['하위 분위 수익 확인',formatCoverage(e.all.quantileCoverage[0])],
       ['상·하위 모두 확인한 회차',String(e.all.completeSpreadSnapshots)],
       ['다섯 분위 모두 확인한 회차',String(e.all.completeQuantileSnapshots)],
+      ['동점이 분위 경계를 가른 회차',String(e.all.tiedQuantileSnapshots??0)],
       ['분위 순서와 수익률의 순위 상관',f(e.all.monotonic,3)],
       ['BH 보정 q (탐색용)',f(e.qValue,3)],['Q5−Q1 평균 (전체 · 비용 전)',signedPct(e.all.spreadMean)],['Q5−Q1 (확인 · 단순 비용 차감)',signedPct(e.netSpreadAfterCosts)],
       ['상위 분위 교체율',pct(e.all.topTurnover,0)],['관측 / 예정 / 대기',e.all.observed+' / '+e.all.scheduled+' / '+e.all.pending],
     ]){const d=el('div');d.append(el('dt',undefined,k),el('dd','ds-num',v));dl.append(d);}
     detail.append(e.all.completeQuantileSnapshots?quantileBars(e.all.quantileMeans):
-      el('p','rq-note','다섯 분위가 모두 확인된 회차가 없어 같은 날짜의 평균 수익률은 비교하지 않습니다.'),dl);
+      el('p','rq-note','다섯 분위가 모두 확인된 회차가 없어 같은 날짜의 평균 수익률은 비교하지 않습니다.'+(e.all.tiedQuantileSnapshots?' 동점인 점수를 종목코드 순서로 나누어 수익을 만들지 않습니다.':'')),dl);
     if(e.reasons.length)detail.append(el('p','rq-note',e.reasons.map(r=>reasonText[r]??r).join(' · ')));
   };
   let first=null;

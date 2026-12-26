@@ -10,7 +10,7 @@ const universe=(count,reference=[])=>({version:1,dates:{KOSPI:'2026-12-24',KOSDA
   reference:{status:'ready',asOf:'2026-12-24',rows:reference}});
 const quote=(price,change=0,rate=0)=>({price,change,rate,prevClose:price-change,open:price,high:price,low:price,volume:1});
 const market=(codes,over={})=>({state:'ok',source:'한국투자증권',fetchedAt,session:'open',missing:[],
-  quotes:Object.fromEntries(codes.map(symbol=>[symbol,quote(Number(symbol),10,1.5)])),...over});
+  quotes:Object.fromEntries(codes.map(symbol=>[symbol,quote(Number(symbol),Math.round(Number(symbol)*.015/1.015),1.5)])),...over});
 const settle=async()=>{for(let i=0;i<5;i++)await new Promise(resolve=>setImmediate(resolve));};
 
 // 가짜 DOM과 시계. 시세 요청은 answer()로 답할 때까지 멈춰 둔다.
@@ -25,7 +25,7 @@ async function open({count=50,reference,local=new Map(),href='https://desk.test/
       focus(){this.focused++;},blur(){}};
   };
   const nodes=new Map(),timers=new Map(),asked=[],waiting=[],events={};
-  let clock=0,nextTimer=1,busy=0,peak=0;
+  let clock=Date.parse('2026-12-24T05:10:00Z'),nextTimer=1,busy=0,peak=0;
   const doc={createElement:makeNode,getElementById:id=>{if(!nodes.has(id))nodes.set(id,makeNode(id));return nodes.get(id);}};
   const area=map=>({getItem:key=>map.get(key)??null,setItem:(key,value)=>map.set(key,String(value))});
   const win={location:{href},navigator:{onLine:true},matchMedia:()=>({matches:false}),
@@ -42,7 +42,7 @@ async function open({count=50,reference,local=new Map(),href='https://desk.test/
   for(const id of ['s-source','s-quote-note'])$(id).hidden=true;
   await startStocks(doc,win,get,{now:()=>clock});
   const rows=()=>$('s-list').children,slotOf=row=>row.children.find(child=>child.className==='s-quote');
-  return {$,asked,rows,events,peak:()=>peak,
+  return {$,asked,rows,events,peak:()=>peak,setClock:at=>{clock=Date.parse(at);},
     async tick(ms){
       const end=clock+ms;
       for(;;){
@@ -189,4 +189,36 @@ test('화면 문구는 시세가 있을 때나 없을 때나 맞고, 가격 칸�
   const narrow=css.match(/@media \(max-width:480px\)\{[\s\S]*?\n\}/)[0];
   assert.match(narrow,/\.s-link\{grid-area:2\/2\/3\/3/);
   assert.match(narrow,/grid-template-columns:auto minmax\(min-content,1fr\) \d+px 48px/);
+});
+
+test('미래 시각 시세는 기존 값을 바꾸지 않고 시각 경고를 표시한다',async()=>{
+ const p=await open({count:50});await p.tick(600);
+ await p.answer(market(p.asked[0],{fetchedAt:'2026-12-28T02:00:00.000Z'}));
+ assert.deepEqual(p.quoted(code(0)),[]);assert.match(p.$('s-quote-note').textContent,/조회 시각이 현재보다 뒤/);
+});
+
+test('older or conflicting same-time stock quotes preserve the last accepted quote by symbol',async()=>{
+ const p=await open({count:1});await p.tick(600);
+ const symbol=code(0);
+ const answer=(price,at=fetchedAt)=>p.answer(market([symbol],{fetchedAt:at,quotes:{[symbol]:quote(price)}}));
+ await answer(71000);assert.deepEqual(p.quoted(symbol),['71,000','0.00%']);
+ for(const at of ['2026-12-23T05:05:00Z',fetchedAt]){
+   await p.tick(60000);p.type('종목0');await p.tick(1000);await answer(40000,at);
+   assert.deepEqual(p.quoted(symbol),['71,000','0.00%']);assert.match(p.$('s-quote-note').textContent,/이전 조회 시각/);
+ }
+ await p.tick(60000);p.type('종목0');await p.tick(1000);await answer(71000);
+ assert.doesNotMatch(p.$('s-quote-note').textContent,/이전 조회 시각/);
+ await p.tick(60000);p.type('종목0');await p.tick(1000);await answer(72000,'2026-12-24T05:06:00Z');
+ assert.deepEqual(p.quoted(symbol),['72,000','0.00%']);
+});
+
+test('clock correction clears a now-future cache and lets the current response replace the discarded anchor',async()=>{
+ const p=await open({count:1,href:'https://desk.test/stocks.html?q=종목0'});await p.tick(600);
+ const symbol=code(0);await p.answer(market([symbol],{quotes:{[symbol]:quote(12000,2000,20)}}));
+ assert.deepEqual(p.quoted(symbol),['12,000','+20.00%']);
+ p.setClock('2026-12-24T04:10:00Z');p.events.focus();
+ assert.deepEqual(p.quoted(symbol),[]);assert.equal(p.$('s-source').hidden,true);assert.match(p.$('s-quote-note').textContent,/조회 시각이 현재보다 뒤/);
+ await p.tick(600);assert.equal(p.asked.length,2);
+ await p.answer(market([symbol],{fetchedAt:'2026-12-24T04:10:00Z',quotes:{[symbol]:quote(10000)}}));
+ assert.deepEqual(p.quoted(symbol),['10,000','0.00%']);assert.match(p.$('s-source').textContent,/13:10 조회/);assert.doesNotMatch(p.$('s-quote-note').textContent,/현재보다 뒤|이전 조회 시각/);
 });

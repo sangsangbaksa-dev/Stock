@@ -103,6 +103,7 @@ export function createFlowRecordsPanel(doc,highlight,{clock=Date.now}={}) {
       };
       field('로컬 규칙에서 확인한 긴급 신호',grouped(sweep.verifiedUrgent,item=>triggerLabels[item.trigger],'파일에 기록 없음'));
       field('보유 미확인 종목',grouped(sweep.unverified,item=>item.reason,'파일에 기록 없음'));
+      if(sweep.unknownWeights?.length)field('전체 비중 미확인 종목',grouped(sweep.unknownWeights.map(symbol=>({symbol})),()=> '보유 여부 확인 전 검토 보류',''));
     }
     if(entry.ledgerAt) field('원장 저장 시각',recordedTime(entry.ledgerAt));
     if(entry.dispatch) {

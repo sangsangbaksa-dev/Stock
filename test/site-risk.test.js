@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {KRX_PAPER_LIMITS,bestTestedMonthly,dailyCloses,dayChange,drawdownNow,holdingDayChange,holdingRows,limitSummary,periodReturn,riskBoard} from '../public/site-risk.js';
+import {isKrxSession} from '../public/krx-sessions.js';
 import {demoInput,readSiteFile} from '../public/site-data.js';
 
 const at=(day,hh)=>`${day}T${String(hh-9).padStart(2,'0')}:30:00.000Z`;
@@ -25,7 +26,7 @@ test('rule limits flag a sector over 30% and cash under 20%, and never pass unkn
 });
 
 test('monthly pace waits for 20 sessions; worst day, volatility and cost share use day-end values',()=>{
-  const days=Array.from({length:22},(_,i)=>new Date(Date.UTC(2026,10,2+i)).toISOString().slice(0,10));
+  const days=Array.from({length:40},(_,i)=>new Date(Date.UTC(2026,10,2+i)).toISOString().slice(0,10)).filter(isKrxSession).slice(0,22);
   const history=days.flatMap((d,i)=>[{t:at(d,10),v:1},{t:at(d,15),v:1000*(1+.001*(i+1))-(i===5?40:0)}]);
   const closes=dailyCloses(history);
   assert.equal(closes.length,22);assert.ok(Math.abs(closes[0].v-1001)<1e-9);
@@ -124,7 +125,7 @@ test('holding order follows weight, profit or day change, with unknown values la
 });
 
 test('goal text shows round percentages',()=>{
-  const days=Array.from({length:22},(_,i)=>new Date(Date.UTC(2026,10,2+i)).toISOString().slice(0,10));
+  const days=Array.from({length:40},(_,i)=>new Date(Date.UTC(2026,10,2+i)).toISOString().slice(0,10)).filter(isKrxSession).slice(0,22);
   const r=riskBoard(base({history:days.map(d=>({t:at(d,15),v:1001})),equity:1001}));
   assert.equal(r.pace.note,'22거래일 기준 · 목표 월 7~10%보다 낮음');
 });
@@ -137,4 +138,86 @@ test('the one-line limit summary names every breach and never says all clear wit
   const unknown=sum({valued:false,holdings:[{symbol:'A',name:'가',sector:'',weight:null}]});
   assert.equal(unknown.state,'unknown');assert.match(unknown.text,/^확인 못 한 한도 3개: .*지키는 한도 1개$/);assert.doesNotMatch(unknown.text,/모두/);
   assert.equal(sum({cash:180,holdings:[{symbol:'A',name:'가',sector:'',weight:.1}]}).state,'over','a breach outranks an unknown');
+});
+
+test('daily dashboard excludes holidays, sorts timestamps, and never presents a gap as one-day loss',()=>{
+  const v=base({equity:99,capital:100,history:[
+    {t:at('2026-12-24',15),v:90},{t:at('2026-12-21',15),v:100},
+    {t:at('2026-12-24',10),v:95},{t:at('2026-12-25',15),v:50},
+    {t:at('2026-12-28',15),v:99}]});
+  assert.deepEqual(dailyCloses(v.history).map(x=>[x.day,x.v]),[['2026-12-21',100],['2026-12-24',90],['2026-12-28',99]]);
+  assert.equal(dayChange({...v,history:v.history.slice(0,3)}),null);
+  const r=riskBoard(v);
+  assert.equal(r.downDays,0);assert.equal(r.missingDays,1);
+  assert.notEqual(r.worstDay?.day,'2026-12-24');
+  assert.equal(periodReturn(v,0).gapped,true);
+});
+
+test('monthly annualization is not inferred from a selectively missing set of trading days',()=>{
+  const days=Array.from({length:45},(_,i)=>new Date(Date.UTC(2026,10,2+i)).toISOString().slice(0,10)).filter(isKrxSession).slice(0,22);
+  days.splice(8,1);
+  const history=days.map((d,i)=>({t:at(d,15),v:1000+i}));
+  const risk=riskBoard(base({history,equity:history.at(-1).v}));
+  assert.equal(risk.pace.sessions,21);assert.equal(risk.pace.monthly,null);assert.match(risk.pace.note,/누락된 거래일/);
+});
+
+test('holding day P&L uses the exact common account marks, not later individual closes or calendar-only fills',()=>{
+  const a='2026-12-23T06:30:00.000Z', b='2026-12-24T00:30:00.000Z', later='2026-12-23T07:00:00.000Z';
+  const view=base({capital:10000000,equity:10800000,history:[{t:a,v:10000000},{t:b,v:10800000}]});
+  const holding={units:80,mark:20000,series:[{t:a,v:10000},{t:later,v:20000},{t:b,v:20000}],fills:[{at:'2026-12-23T00:00:00.000Z',side:'buy',units:80,gross:800000}]};
+  const other={units:80,mark:10000,series:[{t:a,v:10000},{t:b,v:10000}],fills:[]};
+  const day=dayChange(view);assert.equal(day.prevAt,a);
+  assert.equal(holdingDayChange(view,holding,day).pnl,800000);
+  assert.equal(holdingDayChange(view,holding,day).pct,1);
+  assert.equal(holdingDayChange(view,other,day).pnl,0);
+  assert.equal(holdingDayChange(view,{...holding,series:holding.series.slice(1)},day),null);
+  const lateBuy={...holding,units:90,fills:[...holding.fills,{at:a,side:'buy',units:10,gross:200000,fee:100}]};
+  assert.equal(holdingDayChange(view,lateBuy,day).pnl,799900);
+  const closed={units:0,series:[{t:a,v:10000}],fills:[...holding.fills,{at:later,side:'sell',units:80,gross:1600000,fee:100,tax:200}]};
+  assert.deepEqual(holdingDayChange(view,closed,day),{day:'2026-12-24',pct:null,pnl:799700});
+  assert.equal(holdingDayChange(view,{...holding,series:[...holding.series,{t:b,v:19999}]},day),null,'conflicting endpoint');
+});
+
+test('imported replay with a missing second-symbol mark reconciles the holding P&L to the common account valuation',()=>{
+  const A='900001',B='900002',now=Date.parse('2026-12-24T01:00:00Z');
+  const q=close=>({open:10000,close,openVolume:100000,halted:false,corporateAction:false});
+  const checkedAt='2026-12-24T00:30:00.000Z';
+  const raw={version:1,market:'KRX',state:'complete',checkedAt,rows:[A,B].map(s=>({symbol:s,name:s,route:'skip',currentBps:800,quoteAt:checkedAt,reason:'합성',invalidate:'기록'})),
+    comparison:{symbols:[A,B],initialWeights:{[A]:800,[B]:800},initialKrw:10000000,feeBps:0,slippageBps:0,sellTaxBps:{[A]:0,[B]:0},participationBps:100,frames:[
+      {at:'2026-12-23T00:00:00.000Z',quotes:{[A]:q(10000),[B]:q(10000)}},
+      {at:'2026-12-23T00:30:00.000Z',quotes:{[A]:q(20000),[B]:q(null)}},
+      {at:'2026-12-23T06:00:00.000Z',quotes:{[A]:q(10000),[B]:q(10000)}},
+      {at:'2026-12-24T00:00:00.000Z',quotes:{[A]:q(20000),[B]:q(10000)}}]}};
+  const view=readSiteFile(raw,{now}),day=dayChange(view);
+  assert.equal(view.valuationGap,false);
+  assert.equal(day.pnl,800000);
+  const parts=[...view.holdings,...view.closed].map(h=>holdingDayChange(view,h,day));
+  assert.ok(parts.every(Boolean));assert.equal(parts.reduce((sum,p)=>sum+p.pnl,0),day.pnl);
+});
+
+test('paper exposure compliance uses exact won cross-products even at one-won boundaries',async()=>{
+ const {readSiteFile}=await import('../public/site-data.js'),{desktopState}=await import('../public/desktop.js'),{portfolioXray}=await import('../public/krx-xray.js');
+ const a='900001',b='900002',at='2026-12-24T00:00:00Z',checkedAt='2026-12-24T00:30:00Z',capital=1e12;
+ const raw={version:1,market:'KRX',state:'complete',checkedAt,rows:[a,b].map((symbol,i)=>({symbol,route:'skip',currentBps:i?1:3000,quoteAt:checkedAt,reason:'합성',invalidate:'기록',sector:'가상'+i})),
+ comparison:{symbols:[a,b],initialWeights:{[a]:3000,[b]:1},initialKrw:capital,feeBps:0,slippageBps:0,sellTaxBps:{[a]:0,[b]:0},participationBps:100,frames:[{at,quotes:{
+ [a]:{open:100000000,close:100000000,openVolume:1000000,halted:false,corporateAction:false},
+ [b]:{open:100000000,close:99999999,openVolume:100000,halted:false,corporateAction:false}}}]}};
+ const v=readSiteFile(raw,{now:Date.parse(checkedAt)+1000}),book=desktopState(raw).comparison.strategies.ai;
+ assert.equal(v.equity,capital-1);
+ const risk=riskBoard(v);assert.equal(risk.limits.find(r=>r.key==='symbol').state,'over');assert.match(risk.limits.find(r=>r.key==='symbol').text,/초과/);
+ assert.equal(risk.limits.find(r=>r.key==='sector').state,'over');assert.equal(portfolioXray(book,{capital}).flags.find(f=>f.key==='stock').status,'over');
+ const boundary={...v,equity:capital,cash:capital/5,holdings:[{symbol:a,name:a,sector:'가상',value:3e11,weight:.3}]};
+ const equal=riskBoard(boundary);assert.equal(equal.limits.find(r=>r.key==='symbol').state,'ok');assert.equal(equal.limits.find(r=>r.key==='cash').state,'ok');
+ const below=riskBoard({...boundary,cash:capital/5-1});assert.equal(below.limits.find(r=>r.key==='cash').state,'over');assert.match(below.limits.find(r=>r.key==='cash').text,/미만/);
+});
+
+test('first observation after a missing opening-day close is inception return, never a daily return or monthly pace',()=>{
+ const symbol='005930',now=Date.parse('2026-12-22T07:00:00Z'),checkedAt='2026-12-22T06:30:00.000Z';
+ const frame=(at,close,open=10000)=>({at,quotes:{[symbol]:{open,close,openVolume:100000,halted:false,corporateAction:false}}});
+ const raw={version:1,market:'KRX',state:'complete',checkedAt,rows:[{symbol,route:'skip',currentBps:3000,quoteAt:checkedAt}],comparison:{market:'KRX',symbols:[symbol],initialKrw:1000000,initialWeights:{[symbol]:3000},feeBps:0,slippageBps:0,sellTaxBps:{[symbol]:0},participationBps:100,frames:[frame('2026-12-21T00:00:00.000Z',null),frame('2026-12-22T06:00:00.000Z',15000,15000)]}};
+ const v=readSiteFile(raw,{now});assert.equal(v.startedAt,'2026-12-21T00:00:00.000Z');assert.equal(v.pnl,150000);assert.equal(v.holdings[0].units,30);
+ assert.equal(dayChange(v),null);assert.equal(holdingDayChange(v,v.holdings[0]),null);assert.equal(riskBoard(v).worstDay,null);assert.equal(riskBoard(v).missingDays,1);assert.equal(periodReturn(v).gapped,true);assert.equal(periodReturn(v).pnl,150000);
+ const same=readSiteFile({...raw,comparison:{...raw.comparison,frames:[frame('2026-12-22T06:00:00.000Z',15000,10000)]}},{now});assert.equal(dayChange(same).pnl,150000);assert.equal(riskBoard(same).missingDays,0);
+ const days=Array.from({length:40},(_,i)=>new Date(Date.UTC(2026,10,2+i)).toISOString().slice(0,10)).filter(isKrxSession).slice(0,22);
+ const many=base({startedAt:'2026-10-30T00:00:00Z',history:days.map((d,i)=>({t:at(d,15),v:1000+i})),equity:1021});assert.equal(riskBoard(many).pace.monthly,null);assert.equal(riskBoard(many).missingDays,1);assert.notEqual(riskBoard(many).worstDay.day,days[0]);assert.equal(periodReturn(many,5).gapped,false);
 });

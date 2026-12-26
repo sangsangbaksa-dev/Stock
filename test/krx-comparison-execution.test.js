@@ -107,7 +107,7 @@ test('auditable synchronized intrabar marks expose a sampled drop hidden from al
   const r=run({...simple,intrabar:{source:'synthetic supervised sample',intervalMinutes:15,samples}});
   assert.equal(r.strategies.ai.drawdown,0);
   assert.ok(Math.abs(r.strategies.ai.intrabarDrawdown-.04)<1e-10);
-  assert.deepEqual(r.intrabar,{status:'observed',intervalMinutes:15,observed:2,expected:2,openingObserved:1,openingUnverified:0});
+  assert.deepEqual(r.intrabar,{status:'observed',intervalMinutes:15,observed:2,expected:2,openingObserved:1,openingUnverified:0,postFillOpeningObserved:1,postFillOpeningUnverified:0});
   assert.equal(run(simple).strategies.ai.intrabarDrawdown,null);
   for(const invalid of [samples.slice(0,1),[samples[0],samples[0]], [samples[0],{...samples[1],close:{}}], [samples[0],{...samples[1],at:stamp('04','09:46')}]]){
     const fail=run({...simple,intrabar:{source:'synthetic',intervalMinutes:15,samples:invalid}});
@@ -117,6 +117,27 @@ test('auditable synchronized intrabar marks expose a sampled drop hidden from al
   }
 });
 
+test('sampled intrabar drawdown includes known transaction costs before a rebound',()=>{
+ const f=input([a],[frame('24','09:00',{[a]:{...quote(),close:11000}})],{
+   initialKrw:1000000,initialWeights:{[a]:2000},feeBps:2,slippageBps:10,sellTaxBps:{[a]:20},
+   intrabar:{source:'synthetic',intervalMinutes:15,samples:[{at:stamp('24','09:15'),close:{[a]:11000}}]}
+ });
+ const r=run(f),b=r.strategies.ai;
+ assert.equal(r.initialStatus,'filled');assert.equal(b.cost,241);assert.equal(b.drawdown,0);
+ assert.ok(Math.abs(b.intrabarDrawdown-241/1000000)<1e-10);
+ assert.equal(r.intrabar.postFillOpeningObserved,1);
+ assert.equal(r.intrabar.postFillOpeningUnverified,0);
+});
+test('post-fill open marks include an opening sale to cash before later marks',()=>{
+ const f=input([a],[frame('24','09:00',{[a]:quote()},{decidedAt:stamp('24','09:31'),ai:{[a]:0}}),
+ frame('24','09:30',{[a]:quote()}),frame('24','10:00',{[a]:{...quote(),close:11000}})],{
+   initialKrw:1000000,initialWeights:{[a]:2000},feeBps:2,slippageBps:0,sellTaxBps:{[a]:20},
+   intrabar:{source:'synthetic',intervalMinutes:15,samples:['09:15','09:45','10:15'].map(clock=>({at:stamp('24',clock),close:{[a]:10000}}))}
+ });
+ const r=run(f),b=r.strategies.ai;
+ assert.equal(b.fills.at(-1).side,'sell');assert.equal(r.intrabar.postFillOpeningObserved,2);
+ assert.ok(Math.abs(b.intrabarDrawdown-b.cost/1000000)<1e-10);
+});
 test('a corporate action in only the optional peer does not freeze the main or fixed paper accounts',()=>{
   const b='000660';
   const pair={decidedAt:stamp('04','09:31'),ai:{[a]:800,[b]:0},noDebate:{[a]:0,[b]:800},isolated:true};
@@ -203,4 +224,73 @@ test('sampled intrabar drawdown includes a verified opening print on pre-trade h
   assert.equal(missing.intrabar.openingObserved,2);
   assert.equal(missing.intrabar.openingUnverified,1);
   assert.equal(missing.strategies.ai.intrabarDrawdown,0,'no price is invented for the unverified open');
+});
+
+test('KRX large but valid gross uses exact won rounding and cash reconciliation',()=>{
+ const symbol='900001',capital=999999999997;
+ const f=input([symbol],[
+  frame('24','09:00',{[symbol]:quote(3000000000000,1)},{decidedAt:stamp('24','09:31'),ai:{[symbol]:0}}),
+  frame('24','09:30',{[symbol]:quote(3000000000000,1)}),
+  frame('24','10:00',{[symbol]:quote(3000000000000,10010)})
+ ],{initialKrw:capital,initialWeights:{[symbol]:3000},feeBps:999,slippageBps:0,sellTaxBps:{[symbol]:0},participationBps:1000});
+ const {ai}=run(f).strategies,[buy,sell]=ai.fills;
+ // The largest exact whole-share buy that also fits the post-fee 30% cap.
+ const count=BigInt(buy.units),cost=n=>(n*999n+9999n)/10000n;
+ assert.ok(count*10000n<=(BigInt(capital)-cost(count))*3000n);
+ assert.ok((count+1n)*10000n>(BigInt(capital)-cost(count+1n))*3000n);
+ assert.equal(BigInt(buy.fee),cost(count));assert.equal(BigInt(sell.gross),count*10010n);
+ const exactFee=(BigInt(sell.gross)*999n+9999n)/10000n;
+ assert.equal(BigInt(sell.fee),exactFee);
+ assert.equal(BigInt(ai.cash),BigInt(capital)-BigInt(buy.gross)-BigInt(buy.fee)+BigInt(sell.gross)-exactFee);
+ assert.equal(ai.reconciled,true);assert.equal(ai.equity,ai.cash);
+});
+
+test('KRX rebalance exceeding exact ledger range never mutates an earlier successful fill',async()=>{
+ const {rebalanceKrxPaper}=await import('../public/krx-paper-execution.js');
+ const book={cash:100000,positions:new Map([['A',1],['B',1]]),marks:new Map([['A',10000],['B',10000]]),
+  notional:Number.MAX_SAFE_INTEGER-15000,cost:0,fills:[]};
+ const before=structuredClone(book);
+ assert.throws(()=>rebalanceKrxPaper(book,new Map([['A',0],['B',0]]),{open:Date.parse(stamp('24','09:00')),quotes:{A:quote(),B:quote()}},
+ {participationBps:100,feeBps:10,slippageBps:0,sellTaxBps:{A:0,B:0}}),/정수 원화 계산 범위/);
+ assert.deepEqual(book,before);
+});
+
+test('KRX fixed 30 minute browser comparison rejects off-grid imported prints and chart points',async()=>{
+ const {readSiteFile,priceSeries}=await import('../public/site-data.js');
+ const symbol='000001',now=new Date('2026-12-24T02:00:00Z');
+ const q={open:10000,close:10000,openVolume:100000,halted:false,corporateAction:false};
+ const tape=(t1,t2)=>[{at:t1,quotes:{[symbol]:q}},{at:t2,quotes:{[symbol]:{...q,close:15000}}}];
+ const source=frames=>({market:'KRX',version:1,state:'complete',checkedAt:'2026-12-24T01:01:00Z',
+ rows:[{symbol,route:'skip',currentBps:800,quoteAt:'2026-12-24T01:01:00Z'}],
+ comparison:{symbols:[symbol],initialKrw:1_000_000,initialWeights:{[symbol]:800},feeBps:0,slippageBps:0,sellTaxBps:{[symbol]:0},participationBps:100,frames}});
+ for(const shifted of [tape('2026-12-24T00:01:00Z','2026-12-24T00:31:00Z'),tape('2026-12-24T00:00:01Z','2026-12-24T00:30:01Z')]){
+  const raw=source(shifted);
+  assert.throws(()=>run(raw.comparison),/30분봉/);assert.throws(()=>readSiteFile(raw,{now}),/30분봉/);
+  assert.deepEqual(priceSeries(shifted,symbol),[]);
+ }
+ const good=source(tape('2026-12-24T00:00:00Z','2026-12-24T00:30:00Z'));
+ assert.equal(run(good.comparison).strategies.ai.equity,1_040_000);
+ assert.equal(readSiteFile(good,{now}).valued,true);assert.equal(priceSeries(good.comparison.frames,symbol).length,2);
+ const malformed={...good.comparison,calendar:{'2026-12-24':{open:'09:01',close:'15:30'}}};
+ const invalid=run(malformed);assert.equal(invalid.strategies.ai.fills.length,0);assert.equal(invalid.strategies.ai.equity,null);
+ assert.deepEqual(priceSeries(malformed.frames,symbol,malformed.calendar),[]);
+ const delayed={...good.comparison,frames:tape('2026-12-24T01:00:00Z','2026-12-24T01:30:00Z'),calendar:{'2026-12-24':{open:'10:00',close:'15:30'}}};
+ assert.equal(run(delayed).strategies.ai.fills[0].at,'2026-12-24T01:00:00.000Z');
+});
+
+test('post-cost position and known sector caps hold even on flat opening prints and sequential buys',async()=>{
+ const {readSiteFile}=await import('../public/site-data.js');
+ const a='000001',b='000002',c='000003',stamp='2026-12-24T00:00:00Z',q=quote();
+ const build=(symbols,weights,feeBps=2,slippageBps=10)=>({symbols,initialKrw:1_000_000,initialWeights:weights,feeBps,slippageBps,sellTaxBps:Object.fromEntries(symbols.map(s=>[s,20])),participationBps:100,frames:[{at:stamp,quotes:Object.fromEntries(symbols.map(s=>[s,q]))}]});
+ const single=build([a],{[a]:3000});
+ const r=runComparison(single,[a],true);assert.equal(r.initialStatus,'partial');assert.equal(r.strategies.ai.positions[a].units,29);assert.ok(r.strategies.ai.positions[a].units*10000*10000<=r.strategies.ai.equity*3000);
+ const noCost=runComparison(build([a],{[a]:3000},0,0),[a],true);assert.equal(noCost.initialStatus,'filled');assert.equal(noCost.strategies.ai.positions[a].units,30);
+ const multiple=build([a,b,c],{[a]:1500,[b]:1500,[c]:3000});
+ const groups=new Map([[a,'code:261'],[b,'code:261'],[c,'code:650']]);
+ const m=runComparison(multiple,[a,b,c],true,groups).strategies.ai;
+ assert.ok(((m.positions[a]?.units||0)+(m.positions[b]?.units||0))*10000*10000<=m.equity*3000);
+ assert.ok((m.positions[c]?.units||0)*10000*10000<=m.equity*3000);assert.equal(m.reconciled,true);assert.ok(m.cash>=200000);
+ const raw={market:'KRX',version:1,state:'complete',checkedAt:'2026-12-24T00:30:00Z',rows:[a,b,c].map((symbol,i)=>({symbol,route:'skip',currentBps:[1500,1500,3000][i],quoteAt:stamp,sector:['반도체','반도체 제조업','보험'][i],sectorCode:['261','261','650'][i],sectorSource:'KRX KIND'})),comparison:multiple};
+ const view=readSiteFile(raw,{now:new Date('2026-12-24T01:00:00Z')});
+ assert.ok(view.holdings.filter(h=>[a,b].includes(h.symbol)).reduce((n,h)=>n+h.value,0)*10000<=view.equity*3000);
 });

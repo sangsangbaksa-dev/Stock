@@ -6,13 +6,14 @@ import {updateFlow} from './flow.js';
 import {sourceUrl} from './desktop.js';
 import {importedFreshness,keepFlowRecord,noFlowRecords,recordedTime} from './flow-observation.js';
 import {forgetSharedFile,readSharedFile,startDesktopFileImport} from './desktop-file-import.js';
-import {recordStore} from './site-data.js';
+import {recordStore,storageKey} from './site-data.js';
 import {paperPerformancePresentation,performanceAttribution} from './performance-attribution.js';
 import {hurdleLedger} from './krx-hurdle.js';
 import {exposureHeadroom,krxCaps} from './krx-headroom.js';
 import {underwater,underwaterSentence} from './krx-underwater.js';
 import {dayGrid,dayGridSentence,dayChangeText} from './krx-day-grid.js';
-import {krxCircuit} from './krx-circuit.js';
+import {krxCircuit,circuitAt} from './krx-circuit.js';
+import {lastCompletedKrxSession} from './krx-sessions.js';
 import {renderXray} from './xray-panel.js';
 const get=id=>document.getElementById(id);
 const node=(tag,text,cls)=>{const result=document.createElement(tag);result.textContent=text;if(cls)result.className=cls;return result};
@@ -38,17 +39,18 @@ const weight = bps => Number.isFinite(bps)?display(bps/100,1)+'%':'—';
 const viewKey=()=>{
   const state=imported||server;
   // 30분이 지나면 '최근 평가액'이 '이전 평가액'으로 바뀌어야 하므로 평가 상태도 함께 본다.
-  const paper=paperPerformancePresentation(state.comparison,state.snapshot?.performance||state.comparison?.strategies.ai);
+  const book=state.snapshot?.performance||state.comparison?.strategies.ai,paper=paperPerformancePresentation(state.comparison,book);
+  const now=Date.now(),markEvidence=Object.values(book?.positions||{}).map(p=>Number.isFinite(Date.parse(p.at))&&Date.parse(p.at)<=now);
   return JSON.stringify([imported?importSource:server,new Date(Date.now()+9*3600000).toISOString().slice(0,10),
-    Date.parse(state.nextAt)<Date.now(),paper.canShowValuation,paper.historical]);
+    Date.parse(state.nextAt)<now,paper.canShowValuation,paper.historical,markEvidence,book?lastCompletedKrxSession(now,state.comparison?.valuationCalendar):null,state.mode==='desktop'?importedFreshness(state.check?.checkedAt,now)?.status:null]);
 };
 const stockLabel=(names,symbol)=>names?.get(symbol)?names.get(symbol)+' ('+symbol+')':symbol;
 function render() {
   const state = imported || server;
   shownKey=viewKey();
-  const capital=state.comparison?.initialCapital ?? null;
+  const capital=state.comparison?.initialCapital ?? null,calendar=state.comparison?.valuationCalendar;
   get('capital-label').textContent=(capital?'가상 원금 '+money.format(capital):'가상 원금 미입력')+' · KRW';
-  get('cost-label').textContent='모의 비교 · 입력한 수수료·매도세·슬리피지 기준';
+  get('cost-label').textContent='모의 비교 · 입력한 수수료·매도세·슬리피지 기준'+(state.comparison?.calendarBasis==='weekday-approximation'?' · 거래일 일부 평일 가정':calendar?' · 파일 입력 거래시간 기준(거래소 별도 확인 없음)':'');
   const stored = state.snapshot;
   const current = Array.isArray(stored?.publication?.routing);
   const snapshot = current ? stored : null;
@@ -70,8 +72,8 @@ function render() {
   waterView=underwater(chartData);
   get('underwater').closest('.underwater').hidden=!chartData.length;
   get('underwater-note').textContent=underwaterSentence(waterView,t=>shortDate.format(new Date(t))+' '+shortTime.format(new Date(t)));
-  renderDayGrid(dayGrid(history,cutoff));
-  const circuit=krxCircuit(history);
+  renderDayGrid(dayGrid(history,cutoff,calendar));
+  const circuit=circuitAt(krxCircuit(history,undefined,{initialCapital:capital,calendar,startedAt:state.comparison?.startedAt}),Date.now(),calendar);
   renderCircuit(circuit);
   describeChart();
   const hasEquity=paper.canShowValuation&&Number.isFinite(capital)&&capital>0;
@@ -119,8 +121,8 @@ function render() {
   renderComparison(state.comparison,paper,attribution);
   renderUsage(state);
   const names=new Map((stored?.publication?.routing||[]).filter(row=>row.name).map(row=>[row.symbol,row.name]));
-  renderXray(paper.canShowValuation?account:null,{capital,circuit,historical:paper.historical,names});
-  renderPortfolio(snapshot?.publication,account,paper,names);
+  renderXray(paper.canShowValuation?account:null,{capital,circuit,historical:paper.historical,names,routing:snapshot?.publication?.routing,calendar});
+  renderPortfolio(snapshot?.publication,account,paper,names,state.comparison);
   updateFlow(state.mode, snapshot, state.market, {
     state:state.check?.state, observationOnly:state.observationOnly, ruleBased:state.ruleBased, records:flowRecords,
   });
@@ -217,7 +219,7 @@ function renderHeadroom(routing) {
   panel.hidden=!view;
   list.replaceChildren(); totals.replaceChildren();
   if(!view) return;
-  if(!view.complete){totals.append(node('span','비중 기록에 빈 칸이 있어 한도 여유를 계산하지 않았습니다.','headroom-warn'));return;}
+  if(!view.complete){totals.append(node('span',view.reason==='weight-total'?'보유 비중 합계가 100%를 초과해 한도 여유를 계산하지 않았습니다.':'비중 기록에 빈 칸이 있어 한도 여유를 계산하지 않았습니다.','headroom-warn'));return;}
   const cash=node('span','','headroom-chip'), held=node('span','','headroom-chip');
   cash.dataset.state=view.cash.status; held.dataset.state=view.holdings.status;
   cash.append(node('b','현금'),document.createTextNode(' '+pctOf(view.cash.currentBps)+(view.changed?' → '+pctOf(view.cash.targetBps):'')+' / 하한 '+pctOf(view.cash.floorBps)));
@@ -291,9 +293,13 @@ function renderComparison(comparison,paper,attribution) {
       node('p','최대 낙폭 (30분봉 종가) '+(Number.isFinite(metrics?.drawdown)?display(result.drawdown*100)+'%':'—')),
       ...(comparison?.market==='KRX'?[node('p','장중 낙폭 (공통 관측) '+(Number.isFinite(metrics?.intrabarDrawdown)?
         display(result.intrabarDrawdown*100)+'% · '+comparison.intrabar.intervalMinutes+'분 표본 · 확인 시가 '+comparison.intrabar.openingObserved+'회'+
-        (comparison.intrabar.openingUnverified?' · 시가 미확인 '+comparison.intrabar.openingUnverified+'회':''):'미확인'))]:[]),
+        (comparison.intrabar.openingUnverified?' · 시가 미확인 '+comparison.intrabar.openingUnverified+'회':'')+
+        (comparison.intrabar.postFillOpeningObserved?' · 체결 직후 시가 평가 '+comparison.intrabar.postFillOpeningObserved+'회':'')+
+        (comparison.intrabar.postFillOpeningUnverified?' · 체결 직후 시가 미확인 '+comparison.intrabar.postFillOpeningUnverified+'회':''):'미확인'))]:[]),
       node('p',(paper.valuationGap?'체결 원장 거래비용 (평가 이후 포함 가능) ':'누적 거래비용 ')+
         (result?money.format(result.cost):'—')));
+    if(key==='noDebate'&&comparison.peerPartialRounds)card.append(node('p','토론 생략 전략 일부 체결 '+comparison.peerPartialRounds+'회 · 실제 모의 체결 기준'));
+    if(key==='ai'&&comparison.partialRounds)card.append(node('p','AI 전략 일부 체결 '+comparison.partialRounds+'회 · 실제 모의 체결 기준'));
     container.append(card);
   }
   get('comparison-period').textContent=comparison
@@ -310,12 +316,15 @@ function renderComparison(comparison,paper,attribution) {
     comparison.supersededRounds?'체결 전 대체 '+comparison.supersededRounds+'회':null,
     comparison.expiredRounds?'기한 만료 '+comparison.expiredRounds+'회':null,
     comparison.partialRounds?'일부 체결 '+comparison.partialRounds+'회':null,
+    comparison.peerPartialRounds?'토론 생략 전략 일부 체결 '+comparison.peerPartialRounds+'회':null,
     comparison.unverifiedRounds?'체결 근거 미확인 '+comparison.unverifiedRounds+'구간':null,
     comparison.unmarkedFrames?'종가 평가 보류 '+comparison.unmarkedFrames+'구간':null,
     comparison.halted?'주 비교 보유 종목의 기업행사로 이후 성과 중지':null,
+    comparison.actionBasisGap?'주 비교 보유 종목 기업행사 여부 미확인 · 가격 기준 검증 전 이후 성과 보류':null,
+    comparison.peerUnavailable==='corporate-action-unverified'?'토론 생략 전략만 기업행사 여부 미확인으로 비교 제외':null,
     comparison.peerUnavailable==='corporate-action'&&!comparison.halted?'토론 생략 전략만 기업행사로 비교 제외':null,
   ].filter(Boolean):[];
-  const unfilled=limits.length?' · '+limits.join(' · '):'';
+  const unfilled=(limits.length?' · '+limits.join(' · '):'')+(comparison?.partialRounds||comparison?.peerPartialRounds||comparison?.initialStatus==='partial'?' · 실제 모의 체결 기준이며 목표 비중 모두 체결 비교가 아닙니다. 그렇기 때문에 전략 자체의 우위로 해석하지 마세요.':'');
   if (paper.valuationGap) {
     get('comparison-note').textContent='최신 공통 종가가 없어 이전 평가와 이후 모의 체결을 분리합니다'+unfilled+'.';
   } else if (attribution.appliedRounds>0 && Number.isFinite(attribution.aiDelta)) {
@@ -348,11 +357,11 @@ function renderUsage(state) {
     history.append(row);
   }
 }
-function renderPortfolio(post,account,paper,names){
+function renderPortfolio(post,account,paper,names,comparison){
   get('publication-time').textContent=post ? dateLabel(post.at) : '';
   get('portfolio').dataset.empty=String(!post&&!account);
-  get('xray-empty-title').textContent=post||account?'평가 기록이 없어 X-ray를 그리지 못했어요':'아직 불러온 투자 기록이 없어요';
-  get('xray-empty-text').textContent=post||account?'공통 평가가 들어 있는 결과 파일을 열면 종목별 손익과 비용을 보여 드려요.':
+  get('xray-empty-title').textContent=paper.valuationGap?'최신 원장과 평가 시각이 달라 X-ray를 보류했어요':post||account?'평가 기록이 없어 X-ray를 그리지 못했어요':'아직 불러온 투자 기록이 없어요';
+  get('xray-empty-text').textContent=paper.valuationGap?'이전 평가 이후 체결과 현금을 섞어 비중·손익·비용을 계산하지 않습니다. 같은 시각의 평가 자료로 다시 확인하세요.':post||account?'공통 평가가 들어 있는 결과 파일을 열면 종목별 손익과 비용을 보여 드려요.':
     '결과 파일을 열면 보유 종목, 체결, 종목별 손익과 비용이 이 자리에 나와요.';
   const allocations=get('allocations');
   allocations.replaceChildren();
@@ -427,14 +436,16 @@ function renderPortfolio(post,account,paper,names){
   holdings.replaceChildren();
   if(paper.valuationGap)holdings.append(node('p',(paper.at?'이전 공통 모의 평가 '+recordedTime(paper.at):'검증된 공통 모의 평가 없음')+
     ' · 아래 모의 보유·현금과 체결은 그 평가와 시점이 다를 수 있습니다.','portfolio-meta'));
-  if (account) holdings.append(node('p','가상 현금 '+money.format(account.cash),'portfolio-meta'));
+  if (account) holdings.append(node('p',(!paper.canShowValuation||paper.valuationGap?'파일 원장 현금 ':'가상 현금 ')+money.format(account.cash),'portfolio-meta'));
+  if(comparison?.initialStatus==='partial'||comparison?.partialRounds)holdings.append(node('p',[comparison.initialStatus==='partial'?'초기 일부 체결':null,comparison.partialRounds?'일부 체결 '+comparison.partialRounds+'회':null,'요청한 목표 비중을 모두 체결하지 못했습니다. 실제 모의 체결 수량만 표시합니다.'].filter(Boolean).join(' · '),'portfolio-meta'));
   const positions=Object.entries(account?.positions || {});
   for (const [symbol,position] of positions) {
-    const value=Number.isFinite(position.mark)?position.units*position.mark:null;
+    const markAt=Date.parse(position.at),markVerified=paper.canShowValuation&&Number.isFinite(position.mark)&&Number.isFinite(markAt)&&markAt<=Date.now();
+    const value=markVerified?position.units*position.mark:null;
     const row=node('div','','portfolio-row');
     row.append(node('strong',stockLabel(names,symbol)),node('span',display(position.units,Number.isInteger(position.units)?0:4)+'주 · '+(value===null?'평가 보류':
-      money.format(value)+(account.valuationCurrent!==false&&account.equity>0?' · '+display(100*value/account.equity,1)+'%':''))),
-      node('p','평가 기준 '+(position.at ? dateLabel(position.at) : '확인 중')));
+      money.format(value)+(!paper.valuationGap&&account.valuationCurrent!==false&&account.equity>0?' · '+display(100*value/account.equity,1)+'%':''))),
+      node('p',markVerified?'평가 기준 '+dateLabel(position.at):'파일 원장 수량 · 평가 기준 미확인'));
     holdings.append(row);
   }
   if (!positions.length) holdings.append(node('p',!account?'모의 보유 기록 미확인.':
@@ -449,7 +460,7 @@ function renderPortfolio(post,account,paper,names){
       const download=node('button','전체 모의 체결 기록 내보내기','account-link');
       download.type='button';
       download.onclick=()=>{
-        const file=new Blob([JSON.stringify({market:'KRX',fillPriceBasis:krxPaperFillPriceBasis,fills:account.fills,reconciled:account.reconciled},null,2)],{type:'application/json'});
+        const file=new Blob([JSON.stringify({market:'KRX',demo:false,fillPriceBasis:krxPaperFillPriceBasis,fills:account.fills,reconciled:account.reconciled},null,2)],{type:'application/json'});
         const url=URL.createObjectURL(file), link=document.createElement('a');
         link.href=url;link.download='market-desk-paper-fills.json';link.click();
         setTimeout(()=>URL.revokeObjectURL(url),1000);
@@ -550,7 +561,7 @@ function renderDayGrid(view){
     for(const cell of week.cells){
       const td=document.createElement('td');
       if(cell){
-        const change=dayChangeText(cell.changePct);
+        const change=cell.missingClose?'마감 평가 미확인':cell.missingPrevious?'직전 거래일 또는 마감 평가 기록 없음':dayChangeText(cell.changePct);
         td.dataset.tone=cell.tone;td.dataset.level=String(cell.level);
         td.append(node('span',dayLabel(cell.day),'daygrid-date'),node('b',cell.changePct==null?'·':change));
         td.title=dayLabel(cell.day)+' · '+money.format(cell.close)+' · '+change;
@@ -629,16 +640,30 @@ const sharedStore=()=>{
 };
 keptOnDevice=()=>sharedStore().place()==='device';
 forgetShared=()=>forgetSharedFile(sharedStore);
+let sharedText=null;
 adoptShared=()=>{
   if(importSource==='file')return;
-  const found=readSharedFile(sharedStore);
-  if(found?.parsed){applyImport(found.parsed,'shared');feedback('새 대시보드에서 연 파일을 이어서 보여 드려요.');}
-  else{
-    if(importSource==='shared')clearImport();
+  const store=sharedStore(),text=store.getItem(storageKey);
+  if(importSource==='shared'&&text===sharedText)return;
+  const found=readSharedFile(()=>store);
+  if(found?.parsed){
+    // The dashboard holds one shared file. Replacing that file must not
+    // keep the previous file's decisions or graph traces in this legacy view.
+    if(importSource==='shared'){flowRecords=noFlowRecords;desktopHistory=[];}
+    sharedText=text;applyImport(found.parsed,'shared');feedback('새 대시보드에서 연 파일을 이어서 보여 드려요.');
+  }else{
+    const wasShared=importSource==='shared';
+    sharedText=null;
+    if(wasShared)clearImport();
     if(found)feedback('새 대시보드에서 연 파일이 이 화면의 검사를 통과하지 못해 불러오지 않았어요.');
+    else if(wasShared)feedback('보관 파일이 지워져 이 화면의 기록도 닫았습니다.');
   }
 };
-window.addEventListener('pageshow',event=>{if(event.persisted)adoptShared();});
+window.addEventListener('pageshow',event=>{if(event.persisted){adoptShared();if(viewKey()!==shownKey)render();}});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&viewKey()!==shownKey)render();});
+window.addEventListener('storage',event=>{
+  if(event.key===null||event.key===storageKey||event.key===storageKey+':local-override')adoptShared();
+});
 let desktopHistory=[];
 let openedFromPrompt=false;
 function feedback(message) {
@@ -673,7 +698,7 @@ function applyImport(parsed,source) {
   }
 }
 function clearImport() {
-  imported=null;importSource='';
+  imported=null;importSource='';sharedText=null;
   flowRecords=noFlowRecords;
   desktopHistory=[];
   render();
@@ -683,9 +708,9 @@ startDesktopFileImport({
   apply:parsed=>applyImport(parsed,'file'),
   reset(){
     // 여기서 따로 고른 파일을 닫을 때는 새 대시보드의 기록을 지우지 않는다.
-    const shared=importSource==='shared'&&forgetShared();
+    const shared=importSource==='shared',removed=shared&&forgetShared();
     clearImport();
-    return shared?'새 대시보드도 예시 데이터로 돌아갑니다.':'';
+    return removed?'새 대시보드도 예시 데이터로 돌아갑니다.':shared?'새 대시보드의 보관 파일을 완전히 지우지 못했습니다. 브라우저 설정에서 사이트 데이터를 확인해 주세요.':'';
   },
 });
 renderKrxObservationPolicy(document);

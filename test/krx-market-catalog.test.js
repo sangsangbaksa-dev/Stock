@@ -207,3 +207,12 @@ test('every status the master reader can report has a search label or is a produ
     assert.equal(risk===undefined,productTypes.has(reason),reason);
   }
 });
+
+test('future exchange board is quarantined without erasing current other markets',()=>{
+ const future={...exchange,dates:{...exchange.dates,KOSPI:'2026-12-05'}};
+ const result=buildSearchUniverse(future,source(),clock());
+ assert.equal(result.exchangeStatus,'partial');assert.equal(result.counts.KOSPI,null);assert.equal(result.counts.KOSDAQ,1);
+ assert.ok(!result.listings.some(r=>r.market==='KOSPI'));
+ const compact=compactUniverse(result,exchange.listings);assert.equal(compact.rows.KOSPI,undefined);assert.equal(compact.rows.KOSDAQ.length,1);
+ const all=buildSearchUniverse({...exchange,dates:{KOSPI:'2026-12-05'}},undefined,clock());assert.equal(all.exchangeStatus,'unavailable');assert.equal(all.listings.length,0);
+});

@@ -4,7 +4,7 @@ import {readFile} from 'node:fs/promises';
 import {createKisMarket,krxSession,kisQuoteConfig,openToken,readDays,readIndex,readPrice,reuseSeconds,routes,sealToken} from '../lib/krx-kis-market.js';
 import {createMarketHandler} from '../api/market.js';
 import {nextQuoteAt} from '../public/krx-sessions.js';
-import {loadMarket,marketQuery,marketReason,marketTime,quoteOf} from '../public/market-live.js';
+import {loadMarket,marketQuery,marketReason,marketTime,quoteOf,validMarketMove} from '../public/market-live.js';
 
 const env={KIS_APP_KEY:'demo-key',KIS_APP_SECRET:'demo-secret',KIS_MODE:'real'};
 const at=s=>Date.parse(s+'+09:00');
@@ -194,4 +194,116 @@ test('the browser side sends sorted codes, shows the query time and never says r
   assert.match(line,/^12\/24 10:00 조회/);assert.match(line,/실시간은 아니에요/);
   assert.match(marketTime({fetchedAt:'2026-12-24T14:00:00.000Z',session:'after'}),/12\/24 23:00 조회 · 정규장이 끝난 뒤/);
   assert.equal(marketTime({fetchedAt:'x'}),'');
+});
+
+test('daily provider rows with impossible dates or conflicting duplicates are not plotted',()=>{
+  const row=(date,close)=>({stck_bsop_date:date,stck_oprc:'100',stck_hgpr:'150',stck_lwpr:'80',stck_clpr:String(close),acml_vol:'10'});
+  assert.deepEqual(readDays([row('20260230',100),row('20261221',110),row('20261222',120),row('20261222',130),row('20261221',110),row('20261223',125)]).map(x=>[x.day,x.close]),[['2026-12-21',110],['2026-12-23',125]]);
+});
+
+test('daily API never admits a provider row later than the requested KST date',async()=>{
+  const r=rig({answer:u=>{const b=usual(u);if(u.pathname===routes.daily.path)b.output2.push({...b.output2[0],stck_bsop_date:'20261225'});return b;}});
+  const result=await r.market({chart:'005930'});assert.deepEqual(result.days.map(d=>d.day),['2026-12-23','2026-12-24']);
+});
+
+test('a changed mock quote configuration cannot reuse previous credentials, token or cached quotes',async()=>{
+  const vars={...env};
+  const r=rig({vars,answer:(u,o)=>{
+    if(u.pathname==='/oauth2/tokenP')return auth('fixture-token-'+JSON.parse(o.body).appkey);
+    assert.equal(o.headers.authorization,'Bearer fixture-token-'+o.headers.appkey);
+    if(u.pathname===routes.many.path)return {rt_cd:'0',output:[o.headers.appkey==='demo-key'?many('005930'):many('005930','72000','2000','2.86')]};
+    return usual(u);
+  }});
+  assert.equal(quoteOf(await r.market({codes:['005930']}),'005930').price,71000);
+  vars.KIS_APP_KEY='changed-key';vars.KIS_APP_SECRET='changed-secret';
+  assert.equal(quoteOf(await r.market({codes:['005930']}),'005930').price,72000);
+  assert.equal(r.calls.filter(c=>c.url.pathname==='/oauth2/tokenP').length,2);
+  delete vars.KIS_APP_SECRET;assert.equal((await r.market({codes:['005930']})).state,'off');
+  vars.KIS_APP_SECRET='changed-secret';assert.equal(quoteOf(await r.market({codes:['005930']}),'005930').price,72000);
+  assert.equal(r.calls.filter(c=>c.url.pathname==='/oauth2/tokenP').length,3);
+});
+
+test('an old in-flight mock quote cannot populate the cache or use a new credential after rotation',async()=>{
+  const vars={...env};let clock=open,release,oldSent;const waitOld=new Promise(r=>oldSent=r);
+  const calls=[];
+  const market=createKisMarket({env:()=>vars,now:()=>clock,pause:async ms=>{clock+=ms;},fetcher:async(url,options)=>{
+    const u=new URL(url);calls.push({u,options});
+    if(u.pathname==='/oauth2/tokenP')return Response.json(auth('fixture-token-'+JSON.parse(options.body).appkey));
+    assert.equal(options.headers.authorization,'Bearer fixture-token-'+options.headers.appkey);
+    if(options.headers.appkey==='demo-key'){oldSent();await new Promise(r=>release=r);return Response.json({rt_cd:'0',output:[many('005930')]});}
+    return Response.json({rt_cd:'0',output:[many('005930','72000','2000','2.86')]});
+  }});
+  const first=market({codes:['005930']});await waitOld;
+  vars.KIS_APP_KEY='new-key';vars.KIS_APP_SECRET='new-secret';
+  const second=market({codes:['005930']});
+  // Old fetch can finish; only the new context may supply the new result.
+  release();assert.equal((await first).state,'error');
+  assert.equal(quoteOf(await second,'005930').price,72000);
+  assert.equal(quoteOf(await market({codes:['005930']}),'005930').price,72000);
+  assert.equal(calls.filter(c=>c.u.pathname==='/oauth2/tokenP').length,2);
+});
+
+
+test('market mode changes separate in-memory tokens and use only the newly selected read-only host',async()=>{
+  const vars={...env};
+  const r=rig({vars,answer:(u,o)=>{
+    if(u.pathname==='/oauth2/tokenP')return auth(u.hostname.includes('vts')?'paper-fixture':'real-fixture');
+    if(u.pathname===routes.many.path){assert.equal(o.headers.authorization,'Bearer real-fixture');return {rt_cd:'0',output:[many('005930')]};}
+    assert.equal(u.origin,'https://openapivts.koreainvestment.com:29443');assert.equal(o.headers.authorization,'Bearer paper-fixture');
+    return {rt_cd:'0',output:{stck_prpr:'72000',prdy_vrss:'2000',prdy_ctrt:'2.86',prdy_vrss_sign:'2'}};
+  }});
+  assert.equal(quoteOf(await r.market({codes:['005930']}),'005930').price,71000);
+  vars.KIS_MODE='paper';
+  assert.equal(quoteOf(await r.market({codes:['005930']}),'005930').price,72000);
+  assert.equal(r.calls.filter(c=>c.url.pathname==='/oauth2/tokenP').length,2);
+});
+
+test('a backward wall-clock adjustment does not reuse later quotes or stall the read-only request queue',async()=>{
+  const r=rig({answer:usual});
+  await r.market({codes:['005930']});const before=r.calls.length;
+  r.tick(-10_000);const rolledBack=r.now();
+  const result=await r.market({codes:['005930']});
+  assert.equal(result.state,'ok');assert.equal(r.calls.length,before+1);
+  assert.ok(r.now()-rolledBack<=1100,'clock adjustment must not delay queue for ten seconds');
+});
+
+test('the browser rejects impossible quote arithmetic and malformed market dates',()=>{
+  const code='005930',q={price:71000,change:1000,rate:1.43,prevClose:70000};
+  const data=extra=>({state:'ok',quotes:{[code]:{...q,...extra}}});
+  assert.deepEqual(quoteOf(data({}),code),q);
+  for(const extra of [{price:0},{price:-1},{change:71000},{rate:-1.43},{rate:90},{prevClose:1}])assert.equal(quoteOf(data(extra),code),null,JSON.stringify(extra));
+  assert.equal(marketTime({fetchedAt:'2026-02-30T03:00:00Z',session:'open'}),'');
+  assert.equal(marketTime({fetchedAt:'+275760-09-12T23:59:59Z',session:'open'}),'');
+  assert.doesNotThrow(()=>marketQuery({codes:{symbol:'005930'}}));
+  assert.equal(marketQuery({codes:{symbol:'005930'}}),null);
+});
+
+test('won change and rate must agree before accepting KRX prices',()=>{
+  const make=(price,change,rate,sign='2')=>readPrice({stck_prpr:String(price),prdy_vrss:String(change),prdy_ctrt:String(rate),prdy_vrss_sign:sign});
+  assert.equal(make(10000,0,.05),null);
+  assert.equal(make(5001000,1000,.07),null);
+  assert.ok(make(5001000,1000,.02));assert.ok(make(5001000,1,0));
+  assert.ok(make(4999999,1,0,'5'));
+  for(const q of [{price:10000,change:0,rate:.05},{price:5001000,change:1000,rate:-.02},{price:5001000,change:1000,rate:.07}]){
+    assert.equal(validMarketMove(q),false);assert.equal(quoteOf({quotes:{'900001':q}},'900001'),null);
+  }
+  assert.equal(validMarketMove({price:5001000,change:1000,rate:.02}),true);
+  assert.equal(validMarketMove({price:5001000,change:1,rate:0}),true);
+});
+
+test('provider daily rows exclude KRX closures and weekends',()=>{
+  const raw=['20261224','20261225','20261226','20261228'].map((date,i)=>({stck_bsop_date:date,stck_oprc:'10000',stck_hgpr:'20000',stck_lwpr:'9000',stck_clpr:String(10000+i*1000),acml_vol:'100'}));
+  assert.deepEqual(readDays(raw).map(x=>x.day),['2026-12-24','2026-12-28']);
+});
+test('contradictory optional quote OHLC is withheld, independent current price remains',()=>{
+  const raw={stck_prpr:'10000',prdy_vrss:'0',prdy_ctrt:'0.00',prdy_vrss_sign:'3',stck_oprc:'10000',stck_hgpr:'9000',stck_lwpr:'11000',acml_vol:'100'};
+  const got=readPrice(raw);assert.equal(got.price,10000);assert.equal(got.open,null);assert.equal(got.high,null);assert.equal(got.low,null);assert.equal(got.volume,100);
+  const valid=readPrice({...raw,stck_hgpr:'11000',stck_lwpr:'9000'});assert.equal(valid.open,10000);assert.equal(valid.high,11000);
+  const partial=readPrice({...raw,stck_oprc:'0',stck_lwpr:'0',stck_hgpr:'11000'});assert.equal(partial.open,null);assert.equal(partial.high,11000);assert.equal(partial.low,null);
+  const fromUi=quoteOf({state:'ok',quotes:{'900001':{...got,open:10000,high:9000,low:11000}}},'900001');
+  assert.deepEqual([fromUi.open,fromUi.high,fromUi.low,fromUi.price,fromUi.volume],[null,null,null,10000,100]);
+  const outside=quoteOf({quotes:{'900001':{...got,open:12000,high:11000,low:9000}}},'900001');
+  assert.deepEqual([outside.open,outside.high,outside.low],[null,null,null]);
+  const noExtendedAssumption=quoteOf({quotes:{'900001':{...got,open:8000,high:9000,low:7000}}},'900001');
+  assert.equal(noExtendedAssumption.high,9000);
 });

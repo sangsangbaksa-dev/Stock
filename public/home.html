@@ -52,7 +52,7 @@
       <div><dt>현금</dt><dd id="k-cash">—</dd><small id="k-cash-sub">비중 —</small></div>
       <div><dt>누적 비용</dt><dd id="k-cost">—</dd><small id="k-cost-sub">수수료 · 세금 · 슬리피지</small></div>
       <div><dt>보유 중인 종목 손익</dt><dd id="k-split">—</dd><small id="k-split-sub">팔아서 확정 —</small></div>
-      <div><dt>고점에서 가장 많이 빠진 폭</dt><dd id="k-dd">—</dd><small id="k-dd-sub">지금은 고점 대비 —</small></div>
+      <div><dt>최대 낙폭 · 30분봉 종가 기준</dt><dd id="k-dd">—</dd><small id="k-dd-sub">지금은 고점 대비 —</small><small id="k-dd-intrabar">장중 공통 관측 미확인</small></div>
     </dl>
   </section>
 
@@ -64,7 +64,7 @@
   <section class="h-card h-equity" aria-labelledby="h-equity-title">
     <header class="h-card-head">
       <div><h2 id="h-equity-title">자산 추이</h2><p id="h-equity-note">AI 판단을 반영한 계좌와 처음 비중을 그대로 둔 계좌를 같은 비용으로 비교해요.</p></div>
-      <div class="h-legend"><span><i class="is-ai"></i>내 계좌</span><span><i class="is-base"></i>단순 보유</span><span><i class="is-band"></i>다음 장 예측 80%</span></div>
+      <div class="h-legend"><span><i class="is-ai"></i>내 계좌</span><span><i class="is-base"></i>단순 보유</span><span id="h-key-band" hidden><i class="is-band"></i>향후 13개 구간 예측 80%</span></div>
       <div class="h-range" role="group" aria-label="기간">
         <button type="button" data-days="5" aria-pressed="false">5일</button>
         <button type="button" data-days="10" aria-pressed="false">10일</button>
@@ -86,7 +86,7 @@
     </header>
     <div class="h-table-wrap">
       <table class="h-table" role="table" aria-labelledby="h-holdings-title">
-        <thead role="rowgroup"><tr role="row"><th scope="col" role="columnheader">종목</th><th scope="col" role="columnheader" class="c-spark">5일 흐름</th><th scope="col" role="columnheader" class="c-units">수량</th><th scope="col" role="columnheader" class="c-avg">평단</th><th scope="col" role="columnheader" class="c-mark">현재가</th><th scope="col" role="columnheader" class="c-day" data-col="day">하루 변화</th><th scope="col" role="columnheader" class="c-value">평가액</th><th scope="col" role="columnheader" class="c-weight" data-col="weight">비중</th><th scope="col" role="columnheader" class="c-pl" data-col="pl">평가손익</th></tr></thead>
+        <thead role="rowgroup"><tr role="row"><th scope="col" role="columnheader">종목</th><th scope="col" role="columnheader" class="c-spark">5일 흐름</th><th scope="col" role="columnheader" class="c-units">수량</th><th scope="col" role="columnheader" class="c-avg">평단</th><th scope="col" role="columnheader" class="c-mark">평가 기준가</th><th scope="col" role="columnheader" class="c-day" data-col="day">하루 변화</th><th scope="col" role="columnheader" class="c-value">평가액</th><th scope="col" role="columnheader" class="c-weight" data-col="weight">비중</th><th scope="col" role="columnheader" class="c-pl" data-col="pl">평가손익</th></tr></thead>
         <tbody role="rowgroup" id="h-rows"></tbody>
         <tfoot role="rowgroup"><tr role="row"><th scope="row" role="rowheader">현금</th><td role="cell" class="c-spark"></td><td role="cell" class="c-units"></td><td role="cell" class="c-avg"></td><td role="cell" class="c-mark"></td><td role="cell" class="c-day"></td><td role="cell" class="c-value" id="h-cash-value">—</td><td role="cell" class="c-weight" id="h-cash-weight"></td><td role="cell" class="c-pl"></td></tr></tfoot>
       </table>

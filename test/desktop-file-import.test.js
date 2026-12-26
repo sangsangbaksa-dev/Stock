@@ -15,9 +15,9 @@ const result={
       halted:false,corporateAction:false}}}]},
 };
 const inputFile=value=>{const raw=JSON.stringify(value);return {size:Buffer.byteLength(raw),text:async()=>raw};};
-function fixture({getStorage}={}){
+function fixture({getStorage,selected}={}){
   const el=()=>({events:{},value:'',focus(){this.focused=true;},addEventListener(key,fn){this.events[key]=fn;}});
-  const input=el(),clear=el();
+  const input=el(),clear=el();if(selected)input.files=[selected];
   const old=[
     ['market-desk.desktop.v1','RAW-OLD-FIXTURE'],
     ['market-desk.desktop.debates.v1','OLD-COUNTS'],
@@ -98,4 +98,30 @@ test('a newer file or clear wins against unfinished file reads, even when browse
   assert.equal(t.applied.length,0);
   assert.equal(t.resets(),1);
   assert.doesNotMatch(t.messages.join(' '),/PRIVATE-/);
+});
+
+test('Windows BOM JSON imports identically to UTF-8 without writing the original to storage',async()=>{
+  const t=fixture(),json=JSON.stringify(result),le=Buffer.from(json,'utf16le');
+  const files=[new File([Buffer.from([0xff,0xfe]),le],'result.json'),
+    new File([Buffer.from([0xfe,0xff]),Buffer.from(le).swap16()],'result.json'),
+    new File([Buffer.from([0xef,0xbb,0xbf]),Buffer.from(json)],'result.json')];
+  for(const f of files)await t.choose(f);
+  assert.equal(t.applied.length,3);
+  assert.deepEqual(t.applied[0],t.applied[1]);assert.deepEqual(t.applied[1],t.applied[2]);
+  assert.ok(t.calls.every(([op])=>op==='delete'));
+});
+
+test('a file selected before lazy desk initialization is consumed once; clear and new selection still win',async()=>{
+ const t=fixture({selected:inputFile(result)});await new Promise(r=>setImmediate(r));assert.equal(t.applied.length,1);
+ const old=deferred(),u=fixture({selected:{size:500,text:()=>old.promise}});
+ await u.choose(inputFile(result));old.done(JSON.stringify(result));await new Promise(r=>setImmediate(r));assert.equal(u.applied.length,1);
+ const pending=deferred(),v=fixture({selected:{size:500,text:()=>pending.promise}});v.close();pending.done(JSON.stringify(result));await new Promise(r=>setImmediate(r));assert.equal(v.applied.length,0);
+});
+
+test('direct and wrapped example imports never replace tab-local paper records',async()=>{
+ const t=fixture();await t.choose(inputFile(result));assert.equal(t.applied.length,1);
+ for(const value of [{...result,demo:true},{recordedAt:at,result:{...result,demo:true}},{demo:true,kind:'krx-auto-health'}]){
+   await t.choose(inputFile(value));assert.equal(t.applied.length,1);assert.match(t.messages.at(-1),/예시 파일은 기존 투자 기록 화면에 불러오지 않습니다/);
+ }
+ assert.equal(t.applied[0].state.demo,undefined);assert.equal(t.input.value,'');
 });

@@ -164,7 +164,7 @@ test('plan does not open an increase debate the event guard would reject',()=>{
   packet.independentEvidence=Object.fromEntries(ids.map((symbol,i)=>[symbol,[disclosure(symbol,'2026120400000'+(i+1),quote)]]));
   packet.daily=ids.map(symbol=>quietDaily(symbol));
   // A +9% close three sessions ago on ids[0]: increase is blocked, a held name may only shrink.
-  const shocked=quietDailyBars();
+  const shocked=quietDaily(ids[0]).bars;
   shocked[shocked.length-3]={...shocked[shocked.length-3],c:Math.round(shocked[shocked.length-4].c*1.09)};
   packet.daily[0]={...packet.daily[0],bars:shocked};
   const plan=prepareKrxAgentReview(packet,command,now);
@@ -185,7 +185,7 @@ test('three cost-adjusted losses in a row stop increase debates but keep reducti
   packet.priceEvidenceIds=Object.fromEntries(ids.map(symbol=>[symbol,priceOrigin(symbol)]));
   packet.independentEvidence=Object.fromEntries(ids.map((symbol,i)=>[symbol,[disclosure(symbol,'2026120400000'+(i+1),quote)]]));
   packet.daily=ids.map(symbol=>quietDaily(symbol));
-  const scored=(day,netBps)=>({checkedAt:day+'T01:00:00.000Z',rows:[{symbol:ids[0],decision:'change',
+  const scored=(day,netBps)=>({checkedAt:({'2026-11-30':'2026-11-27','2026-12-01':'2026-11-30','2026-12-02':'2026-12-01','2026-12-03':'2026-12-02'}[day])+'T01:00:00.000Z',rows:[{symbol:ids[0],decision:'change',
     nextSessionOpen:{state:'scored',netBps,entryDay:day,exitDay:day}}]});
   const losing={rounds:[scored('2026-11-30',-12),scored('2026-12-01',-30),scored('2026-12-02',-5)]};
   const safe=prepareKrxAgentReview(packet,command,now,{audit:losing});
@@ -196,8 +196,21 @@ test('three cost-adjusted losses in a row stop increase debates but keep reducti
   const normal=prepareKrxAgentReview(packet,command,now,{audit:recovered});
   assert.equal(normal.threeStrike.state,'normal');
   assert.ok(normal.candidates.every(c=>c.scope==='paper-increase-review'));
+  const duplicate={rounds:Array.from({length:3},()=>scored('2026-12-02',-5))};
+  assert.equal(prepareKrxAgentReview(packet,command,now,{audit:duplicate}).threeStrike.scored,1);
+  const conflict={rounds:[scored('2026-12-02',-5),scored('2026-12-02',5)]};
+  const blockedAudit=prepareKrxAgentReview(packet,command,now,{audit:conflict});
+  assert.equal(blockedAudit.threeStrike.state,'unreadable');
+  assert.ok(blockedAudit.candidates.every(c=>c.scope==='reduce-only'));
   // A supplied but unreadable record is not a clean record.
   assert.ok(prepareKrxAgentReview(packet,command,now,{audit:{}}).candidates.every(c=>c.scope==='reduce-only'));
+  // An archived missing outcome must survive plan serialization and block increase review.
+  const unresolved={checkedAt:'2026-12-01T02:00:00Z',rows:[{symbol:ids[1],decision:'change',currentBps:0,comparisonBps:500,horizonSessions:1,roundTripCostBps:10,nextSessionOpen:{state:'unscored',code:'missing-price'}}]};
+  const incomplete=prepareKrxAgentReview(packet,command,now,{audit:{rounds:[...recovered.rounds,unresolved]}});
+  assert.equal(incomplete.threeStrike.state,'normal');assert.equal(incomplete.threeStrike.unresolvedOutcomes,1);
+  assert.ok(incomplete.candidates.length&&incomplete.candidates.every(c=>c.scope==='reduce-only'));
+  const pending=prepareKrxAgentReview(packet,command,now,{audit:{rounds:[...recovered.rounds,{...unresolved,rows:[{...unresolved.rows[0],nextSessionOpen:{state:'pending'}}]}]}});
+  assert.equal(pending.threeStrike.unresolvedOutcomes,0);assert.ok(pending.candidates.every(c=>c.scope==='paper-increase-review'));
   // Not supplying the audit keeps the earlier plan and says so.
   const plain=prepareKrxAgentReview(packet,command,now);
   assert.equal(plain.threeStrike.state,'not-provided');
@@ -213,4 +226,22 @@ test('plan carries each candidate dilution state and the disclosure watch covera
   const plan=prepareKrxAgentReview(packet,{mode:'urgent-only'},now);
   assert.deepEqual(plan.candidates[0].dilution,{status:'dilution',source:'filing',date:'2026-11-20'});
   assert.equal(plan.dilutionWatch.missingWeekdays,12);
+});
+
+test('recent event evidence is anchored to the packet day and never clears stale or future daily bars',async()=>{
+ const {validateKrxEntryEligibility}=await import('../lib/krx-universe.js'),{packetPostEventStatus}=await import('../lib/krx-history-window.js');
+ const packet=base(),symbol=ids[0],day='2026-12-24';packet.mode='urgent';packet.draft.checkedAt=day+'T00:32:00Z';packet.draft.rows=packet.draft.rows.map((r,i)=>({...r,quoteAt:day+'T00:30:00Z',...(i===0?{route:'urgent',trigger:'price'}:{})}));packet.facts[0].move=-.05;
+ packet.universe.dates.KOSPI=day;for(const e of Object.values(packet.entryEligibility))e.day=day;
+ const now=new Date(day+'T00:34:00Z'),row=packet.draft.rows[0],change=targetBps=>validateKrxEntryEligibility(packet,{rows:[{...row,targetBps}]});
+ for(const [sampleDay,status] of [[day,'clear'],['2026-12-11','unknown'],['2026-12-29','unknown']]){
+  packet.daily=ids.map(s=>quietDaily(s,26,s===symbol?sampleDay:day));
+  const candidate=prepareKrxAgentReview(packet,command,now).candidates[0];assert.equal(candidate.postEvent,status);assert.equal(candidate.scope,status==='clear'?'paper-increase-review':'reduce-only');
+  if(status==='clear')assert.doesNotThrow(()=>change(900));else assert.throws(()=>change(900),/급등락/);
+  assert.doesNotThrow(()=>change(700));
+ }
+ packet.daily=ids.map(s=>quietDaily(s,26,day));packet.historyQuality={previousTradingDay:'2026-12-10'};assert.equal(packetPostEventStatus(packet,symbol).status,'unknown');assert.throws(()=>change(900),/급등락/);
+ packet.historyQuality.previousTradingDay='2026-12-23';assert.doesNotThrow(()=>change(900));
+ packet.daily.push(quietDaily(symbol,26,day));assert.equal(packetPostEventStatus(packet,symbol).status,'unknown');
+ const holiday={draft:{checkedAt:'2026-09-28T00:32:00Z'},daily:[quietDaily(symbol,26,'2026-09-28')],historyQuality:{previousTradingDay:'2026-09-23'}};
+ assert.equal(packetPostEventStatus(holiday,symbol).status,'clear');
 });

@@ -5,7 +5,7 @@ import {krxSymbol,validateKrxTargets} from './krx-result.js';
 import {normaliseKrxCoverage} from './krx-coverage.js';
 import {krxBarMs} from './trade-case.js';
 import {tradeHurdle} from './krx-hurdle.js';
-import {canonicalIndustryCode,cleanIndustryLabel} from './krx-industry.js';
+import {canonicalIndustryCode,cleanIndustryLabel,groupKrxSectors} from './krx-industry.js';
 
 const iso = value => Number.isFinite(time(value)) ? new Date(time(value)).toISOString() : null;
 const str = (value,length=200) => typeof value==='string' ? value.trim().slice(0,length) : '';
@@ -66,11 +66,13 @@ export function desktopState(input) {
   if (routing.filter(row=>row.route==='debate').length>5) throw Error('일반 토론은 최대 5종목입니다.');
   if (korean && input.observationOnly===true && input.rows.some(row=>Object.hasOwn(row,'targetBps') ||
       row.route==='debate' || row.votes?.length)) throw Error('자동 관찰에는 비중 변경이나 배심 기록을 넣을 수 없습니다.');
-  if (korean) validateKrxTargets(input.rows,input.checkedAt,input.state,input.reviewPolicy);
+  if (korean) validateKrxTargets(input.rows,input.checkedAt,input.state,input.reviewPolicy,{allowUnverifiedObservation:input.observationOnly===true});
   if (input.comparison?.frames?.some?.(frame=>Number.isFinite(time(frame?.decidedAt)) && time(frame.decidedAt)>time(checkedAt))) {
     throw Error('점검 이후 판정은 비교 기록에 사용할 수 없습니다.');
   }
-  const comparison=input.comparison ? runComparison(input.comparison,[...seen],korean) : null;
+  const groups=korean?groupKrxSectors(routing):[];
+  const sectors=korean?new Map(routing.map((r,i)=>[r.symbol,groups[i]]).filter(([,group])=>group)):undefined;
+  const comparison=input.comparison ? runComparison(input.comparison,[...seen],korean,sectors) : null;
   if (comparison) {
     // A KRX frame may create fills without producing a closing valuation. Compare
     // the end of the last validated, chronologically ordered bar, not the last mark.
@@ -89,7 +91,7 @@ export function desktopState(input) {
   const desktopUsage=iso(usage?.checkedAt) && time(usage.checkedAt)<=time(checkedAt)
     ? {checkedAt:iso(usage.checkedAt),sessionPct:percent(usage.sessionPct),weeklyPct:percent(usage.weeklyPct),fableWeeklyPct:percent(usage.fableWeeklyPct)} : null;
   return {
-    market:korean?'KRX':'US',observationOnly:korean&&input.observationOnly===true,
+    market:korean?'KRX':'US',...(input.demo===true?{demo:true}:{}),observationOnly:korean&&input.observationOnly===true,
     ruleBased:korean&&input.observationOnly===true&&input.engine==='local-rules',usage:desktopUsage,mode:'desktop',check:{state:input.state,checkedAt},nextAt:iso(input.nextAt),comparison,
     snapshot:{lastSuccessAt:success,lastChange,decision,publication:{at:checkedAt,routing,coverage,news:[]}}
   };

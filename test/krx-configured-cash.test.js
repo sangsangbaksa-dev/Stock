@@ -181,7 +181,7 @@ test('paper liquidation is not an account update; fresh confirmed cash can re-en
     p.paperBasket={holdings:[{symbol:fictional,paperBps:800}]};
     p.review=[fictional];p.universe.dates.KOSPI=date;
     p.entryEligibility={[fictional]:{policy:krxEntryPolicy,market:'KOSPI',group:'ST',day:date,block:null}};
-    p.facts=[{symbol:fictional,fresh:true,move:currentBps?-.025:.025}];p.daily=[quietDaily(fictional)];
+    p.facts=[{symbol:fictional,fresh:true,move:currentBps?-.025:.025}];p.daily=[quietDaily(fictional,26,date)];
     p.roundTripCostBps={[fictional]:20};p.priceEvidenceIds={[fictional]:origin};
     const filing={filingId,symbol:fictional,corpCode:'99999999',publishedDate:date,title:'합성 회귀 공시',
       url:'https://dart.fss.or.kr/dsaf001/main.do?rcpNo='+filingId};

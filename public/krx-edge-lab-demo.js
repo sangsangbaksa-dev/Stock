@@ -39,7 +39,7 @@ export function edgeLabDemoInput({names=150,days=520,seed=20261209}={}) {
         else if (type==='foreign'&&strength>0.7) {boost=0.0004;left=25;}
       }
       sessions[i].symbols[symbol]={open:Math.round(open),close:Math.round(price),
-        volume:Math.round(event?base*(5.5+r()*4):base),marketCapKrw:cap,netBuyKrw};
+        volume:Math.round(event?base*(5.5+r()*4):base),marketCapKrw:cap,netBuyKrw,halted:false,corporateAction:false};
     }
   }
   return {inputKind:'synthetic',source:'Market Desk 엣지 랩 가상 예시',holdoutStart:dates[Math.floor(days*0.55)],

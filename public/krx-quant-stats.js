@@ -6,24 +6,34 @@
 // Missing closes are never filled with 0%: a gap ends the return series
 // segment and is counted, so a strategy cannot look calmer than it was.
 
+import {normaliseAuditDecisions} from './krx-three-strike.js';
+
 export const QUANT_PERIODS=252;
 const EULER=0.5772156649015329;
 
 const finite=x=>typeof x==='number'&&Number.isFinite(x);
 const mean=a=>a.length?a.reduce((s,x)=>s+x,0)/a.length:null;
-function sd(a){
-  if(a.length<2)return null;
-  const m=mean(a),s=Math.sqrt(a.reduce((s,x)=>s+(x-m)**2,0)/(a.length-1));
-  // Identical values leave only rounding dust; dividing by it would print a huge ratio.
-  return s<=1e-12*Math.abs(m)?0:s;
+// Center around the first observation before computing the average deviation.
+// This avoids creating a nonzero shape/covariance from a rounded raw sum.
+export function centered(a){
+  const anchor=a[0],offset=mean(a.map(x=>x-anchor));
+  return {average:anchor+offset,deviations:a.map(x=>(x-anchor)-offset)};
 }
+export function centeredSd(c){
+  if(c.deviations.length<2)return null;
+  const s=Math.sqrt(c.deviations.reduce((sum,d)=>sum+d*d,0)/(c.deviations.length-1));
+  // Apply the same effective zero variance rule to ratios, moments and regression.
+  return s<=1e-12*Math.abs(c.average)?0:s;
+}
+function sd(a){return a.length<2?null:centeredSd(centered(a));}
 function moments(a){
   const n=a.length;if(n<3)return {skew:null,kurtosis:null};
-  const m=mean(a);let m2=0,m3=0,m4=0;
-  for(const x of a){const d=x-m;m2+=d*d;m3+=d**3;m4+=d**4;}
+  const c=centered(a),s=centeredSd(c);
+  if(!(s>0))return {skew:null,kurtosis:null};
+  let m2=0,m3=0,m4=0;
+  // Normalize to avoid underflow when genuine changes are very small.
+  for(const d of c.deviations){const x=d/s;m2+=x*x;m3+=x**3;m4+=x**4;}
   m2/=n;m3/=n;m4/=n;
-  if(!(m2>0))return {skew:null,kurtosis:null};
-  // Population moments; kurtosis is the raw (non-excess) value used by PSR.
   return {skew:m3/m2**1.5,kurtosis:m4/m2**2};
 }
 function quantile(sorted,q){
@@ -99,14 +109,14 @@ export function studentTInv(p,df){
 // Daily simple returns between consecutive common closes. The first close is
 // compared with the initial capital. A null mark breaks the chain.
 export function returnsFromMarks(marks,key,initial){
-  const out=[];let previous=finite(initial)&&initial>0?initial:null,gaps=0;
+  const out=[];let previous=finite(initial)&&initial>0?initial:null,gaps=0,missingMarks=0;
   for(const day of Array.isArray(marks)?marks:[]){
     const value=day?.equities?.[key];
-    if(!finite(value)||value<=0){if(previous!==null)gaps++;previous=null;continue;}
+    if(!finite(value)||value<=0){missingMarks++;if(previous!==null)gaps++;previous=null;continue;}
     if(previous!==null)out.push({date:day.date,r:value/previous-1});
     previous=value;
   }
-  return {returns:out,gaps,sessions:Array.isArray(marks)?marks.length:0};
+  return {returns:out,gaps,missingMarks,sessions:Array.isArray(marks)?marks.length:0};
 }
 
 function drawdowns(rs){
@@ -122,25 +132,34 @@ function drawdowns(rs){
 // QuantStats-style tear sheet. Values are fractions (0.05 = 5%) except ratios.
 export function tearSheet(series,benchmark=null){
   const rs=series.returns.map(x=>x.r),n=rs.length;
-  const base={observations:n,gaps:series.gaps,complete:series.gaps===0&&n>0&&n===series.sessions};
+  const base={observations:n,gaps:series.gaps,missingMarks:series.missingMarks??null,unavailableReturns:Math.max(0,series.sessions-n),complete:series.gaps===0&&n>0&&n===series.sessions};
   if(n<2)return {...base,insufficient:true};
   const m=mean(rs),s=sd(rs),{skew,kurtosis}=moments(rs);
-  const dd=drawdowns(rs);
-  const growth=1+dd.total;
-  const cagr=growth>0?growth**(QUANT_PERIODS/n)-1:-1;
+  // Compound returns and drawdowns need an unbroken path. Adjacent observations
+  // still support per-day diagnostics, not a stitched equity curve.
+  const dd=base.complete?drawdowns(rs):null;
+  const growth=dd?1+dd.total:null;
+  const cagr=dd?(growth>0?growth**(QUANT_PERIODS/n)-1:-1):null;
   const downside=Math.sqrt(rs.reduce((t,r)=>t+Math.min(r,0)**2,0)/n);
   const sorted=[...rs].sort((a,b)=>a-b),var95=quantile(sorted,0.05);
-  const tail=sorted.filter(r=>r<=var95);
+  // Empirical expected shortfall integrates exactly the worst 5% of
+  // probability mass. Including every observation tied at VaR would make
+  // 96 flat days dilute four severe losses into a falsely calm tail.
+  const mass=n/20,whole=Math.floor(mass),rest=mass-whole;
+  const cvar95=(sorted.slice(0,whole).reduce((sum,r)=>sum+r,0)+(rest?rest*sorted[whole]:0))/mass;
   const wins=rs.filter(r=>r>0),losses=rs.filter(r=>r<0);
   const gainSum=wins.reduce((t,r)=>t+r,0),lossSum=-losses.reduce((t,r)=>t+r,0);
   const sheet={...base,insufficient:false,
-    totalReturn:dd.total,cagr,volatility:s*Math.sqrt(QUANT_PERIODS),
+    totalReturn:dd?.total??null,cagr,volatility:s*Math.sqrt(QUANT_PERIODS),
     sharpe:s>0?m/s*Math.sqrt(QUANT_PERIODS):null,
     sortino:downside>0?m/downside*Math.sqrt(QUANT_PERIODS):null,
-    maxDrawdown:dd.maxDrawdown,longestDrawdownSessions:dd.longestDrawdownSessions,
-    calmar:dd.maxDrawdown>0?cagr/dd.maxDrawdown:null,
-    var95,cvar95:mean(tail),skew,excessKurtosis:kurtosis===null?null:kurtosis-3,
+    maxDrawdown:dd?.maxDrawdown??null,longestDrawdownSessions:dd?.longestDrawdownSessions??null,
+    calmar:dd&&dd.maxDrawdown>0?cagr/dd.maxDrawdown:null,
+    var95,cvar95,skew,excessKurtosis:kurtosis===null?null:kurtosis-3,
+    // Preserve the QuantStats non-flat conditional win rate as a separate
+    // metric. Rising observed days include confirmed flat days, not missing returns.
     winRate:wins.length+losses.length?wins.length/(wins.length+losses.length):null,
+    risingDayRate:wins.length/n,risingDays:wins.length,flatDays:n-wins.length-losses.length,
     profitFactor:lossSum>0?gainSum/lossSum:null,
     bestDay:sorted.at(-1),worstDay:sorted[0]};
   if(benchmark)sheet.versus=relative(series,benchmark);
@@ -158,13 +177,13 @@ function relative(series,benchmark){
   const pairs=paired(series,benchmark);
   if(pairs.length<2)return {observations:pairs.length,insufficient:true};
   const s=pairs.map(p=>p[0]),b=pairs.map(p=>p[1]),ex=pairs.map(([x,y])=>x-y);
-  const ms=mean(s),mb=mean(b);
-  let cov=0,vb=0;for(const [x,y] of pairs){cov+=(x-ms)*(y-mb);vb+=(y-mb)**2;}
-  const beta=vb>0?cov/vb:null,te=sd(ex);
+  const cs=centered(s),cb=centered(b),ms=cs.average,mb=cb.average;
+  let cov=0,vb=0;for(let i=0;i<pairs.length;i++){cov+=cs.deviations[i]*cb.deviations[i];vb+=cb.deviations[i]**2;}
+  const beta=centeredSd(cb)>0&&vb>0?cov/vb:null,te=sd(ex);
   const up=pairs.filter(p=>p[1]>0),down=pairs.filter(p=>p[1]<0);
   const capture=rows=>{const bm=mean(rows.map(p=>p[1]));return rows.length&&bm?mean(rows.map(p=>p[0]))/bm:null;};
   return {observations:pairs.length,insufficient:false,
-    excessTotal:drawdowns(s).total-drawdowns(b).total,
+    excessTotal:series.gaps===0&&benchmark.gaps===0&&pairs.length===series.sessions&&pairs.length===benchmark.sessions?drawdowns(s).total-drawdowns(b).total:null,
     beta,alphaAnnual:beta===null?null:(ms-beta*mb)*QUANT_PERIODS,
     trackingError:te===null?null:te*Math.sqrt(QUANT_PERIODS),
     informationRatio:te>0?mean(ex)/te*Math.sqrt(QUANT_PERIODS):null,
@@ -232,6 +251,23 @@ export function walkForward(excess,windows=4){
   }
   return {windows:rows.length,positive:rows.filter(x=>x>0).length,means:rows};
 }
+// Outperformance over a realized window means compounded account growth,
+// not a positive arithmetic daily difference (volatility drag reverses it).
+// Use paired log growth to compare books without overflow and without
+// compounding their daily difference as if it were a portfolio return.
+export function walkForwardPaired(strategy,benchmark,windows=4){
+  if(!Array.isArray(strategy)||!Array.isArray(benchmark)||strategy.length!==benchmark.length
+    ||!Number.isInteger(windows)||windows<1||strategy.some(r=>!finite(r)||r<=-1)||benchmark.some(r=>!finite(r)||r<=-1))return null;
+  const size=Math.floor(strategy.length/windows);
+  if(size<5)return null;
+  const relativeLogGrowth=[];
+  for(let w=0;w<windows;w++){
+    const start=w*size,end=w===windows-1?strategy.length:(w+1)*size;
+    let d=0;for(let i=start;i<end;i++)d+=Math.log1p(strategy[i])-Math.log1p(benchmark[i]);
+    relativeLogGrowth.push(d);
+  }
+  return {windows,positive:relativeLogGrowth.filter(x=>x>1e-12).length,relativeLogGrowth};
+}
 // Benjamini-Hochberg adjusted q-values, same order as input. Nulls stay null.
 export function benjaminiHochberg(pvalues){
   const idx=pvalues.map((p,i)=>[p,i]).filter(([p])=>finite(p)).sort((a,b)=>a[0]-b[0]);
@@ -252,13 +288,16 @@ const ruleText={
   'sign-flip':'블록 부호 순열검정 p < 0.05',
   'fdr':'여러 전략을 함께 본 BH 보정 q < 0.10',
   'deflated-sharpe':'초과수익의 시도 수 보정 샤프(DSR) ≥ 95%',
-  'walk-forward':'4개 연속 구간 중 3개 이상 초과수익',
+  'walk-forward':'4개 연속 구간 중 3개 이상 누적수익 우위',
 };
 export const robustnessRuleText=ruleText;
 
 // Gate each active strategy against the fixed first-basket book. A strategy
 // that survives every rule is a candidate for further paper observation only.
-export function robustnessGate(dailyMarks,initialKrw,{strategies=['momentum','matched','filtered'],benchmark='fixed',extraTrials=0}={}){
+export function robustnessGate(dailyMarks,initialKrw,{strategies=['momentum','matched','filtered'],benchmark='fixed',extraTrials=0,execution=null}={}){
+  const dates=Array.isArray(dailyMarks)?dailyMarks.map(d=>d?.date):[];
+  const dateGrid=dates.length>0&&dates.every((d,i)=>typeof d==='string'&&!!d&&(i===0||d>dates[i-1]));
+  const complete=(a,b,pairs)=>dateGrid&&a.gaps===0&&b.gaps===0&&a.missingMarks===0&&b.missingMarks===0&&pairs.length===dates.length&&a.returns.length===dates.length&&b.returns.length===dates.length;
   const get=key=>returnsFromMarks(dailyMarks,key,initialKrw);
   const base1=get(benchmark+'-1'),base2=get(benchmark+'-2');
   const rows=strategies.map(id=>{
@@ -266,31 +305,44 @@ export function robustnessGate(dailyMarks,initialKrw,{strategies=['momentum','ma
     const p1=paired(s1,base1),p2=paired(s2,base2);
     const excess=p1.map(([a,b])=>a-b);
     const growth=a=>a.reduce((g,r)=>g*(1+r),1)-1;
-    const net1=p1.length?growth(p1.map(p=>p[0]))-growth(p1.map(p=>p[1])):null;
-    const net2=p2.length?growth(p2.map(p=>p[0]))-growth(p2.map(p=>p[1])):null;
+    const normalComplete=complete(s1,base1,p1),stressComplete=complete(s2,base2,p2);
+    const net1=normalComplete?growth(p1.map(p=>p[0]))-growth(p1.map(p=>p[1])):null;
+    const net2=stressComplete?growth(p2.map(p=>p[0]))-growth(p2.map(p=>p[1])):null;
+    const executionReasons=[];
+    if(execution){
+      if(!execution.evaluated||execution.skipped)executionReasons.push('incomplete-selection');
+      const relevant=[execution.variants?.[id+'-1'],execution.variants?.[id+'-2'],execution.variants?.[benchmark+'-1'],execution.variants?.[benchmark+'-2']];
+      if(relevant.some(v=>!v||v.paused||v.blockedRounds||v.partialRounds||v.unmarked||!v.latestCommon||!v.reconciled))executionReasons.push('execution-unverified');
+      if(relevant.some(v=>!v?.fills))executionReasons.push('no-observed-fills');
+    }
     // DSR is judged on the excess series: beating buy-and-hold is the claim under test.
     const rs=excess;
-    return {id,observations:excess.length,gaps:s1.gaps+base1.gaps,net1,net2,excess,rs,
-      pValue:signFlipPValue(excess),walk:walkForward(excess)};
+    return {id,observations:excess.length,stressObservations:p2.length,gaps:s1.gaps+base1.gaps+s2.gaps+base2.gaps,missingMarks:s1.missingMarks+base1.missingMarks+s2.missingMarks+base2.missingMarks,normalComplete,stressComplete,dateGrid,executionReasons,net1,net2,excess,rs,
+      pValue:signFlipPValue(excess),walk:walkForwardPaired(p1.map(p=>p[0]),p1.map(p=>p[1]))};
   });
-  const trialSharpes=rows.map(r=>{const s=sd(r.rs);return s>0?mean(r.rs)/s:null;});
-  const q=benjaminiHochberg(rows.map(r=>r.pValue));
+  const inferable=r=>r.normalComplete&&r.stressComplete&&!r.executionReasons.length&&r.observations>=ROBUSTNESS_RULES.minObservations&&r.stressObservations>=ROBUSTNESS_RULES.minObservations;
+  // Incomplete strategies must not make another strategy's multiple-test
+  // correction easier. Count each attempted strategy, but give its unverified
+  // hypothesis a conservative p=1 rather than an artificially small p.
+  const trialSharpes=rows.map(r=>{const s=sd(r.rs);return inferable(r)&&s>0?mean(r.rs)/s:null;});
+  const q=benjaminiHochberg(rows.map(r=>inferable(r)&&finite(r.pValue)?r.pValue:1));
   return rows.map((row,i)=>{
-    const dsr=deflatedSharpe(row.rs,{trials:rows.length+extraTrials,trialSharpes});
+    const dsr=inferable(row)?deflatedSharpe(row.rs,{trials:rows.length+extraTrials,trialSharpes}):null;
     const checks=[
       ['net-excess',finite(row.net1)?row.net1>0:null,row.net1],
       ['cost-stress',finite(row.net2)?row.net2>0:null,row.net2],
       ['sign-flip',finite(row.pValue)?row.pValue<ROBUSTNESS_RULES.maxPValue:null,row.pValue],
-      ['fdr',finite(q[i])?q[i]<ROBUSTNESS_RULES.maxQValue:null,q[i]],
+      ['fdr',inferable(row)&&finite(q[i])?q[i]<ROBUSTNESS_RULES.maxQValue:null,inferable(row)?q[i]:null],
       ['deflated-sharpe',finite(dsr?.probability)?dsr.probability>=ROBUSTNESS_RULES.minDeflated:null,dsr?.probability??null],
       ['walk-forward',row.walk?row.walk.positive/row.walk.windows>=ROBUSTNESS_RULES.minWalkForward:null,row.walk?row.walk.positive/row.walk.windows:null],
-    ].map(([rule,pass,value])=>({rule,label:ruleText[rule],pass,value}));
-    const reasons=[];
-    if(row.observations<ROBUSTNESS_RULES.minObservations)reasons.push('short-sample');
-    if(row.gaps)reasons.push('missing-closes');
+    ].map(([rule,pass,value])=>({rule,label:ruleText[rule],pass:!inferable(row)?null:pass,value}));
+    const reasons=[...row.executionReasons];
+    if(row.observations<ROBUSTNESS_RULES.minObservations||row.stressObservations<ROBUSTNESS_RULES.minObservations)reasons.push('short-sample');
+    if(!row.dateGrid)reasons.push('invalid-date-grid');
+    if(!row.normalComplete||!row.stressComplete)reasons.push('missing-closes');
     if(checks.some(c=>c.pass===null))reasons.push('unmeasured-check');
     const verdict=reasons.length?'insufficient':checks.every(c=>c.pass)?'survived':'rejected';
-    return {strategy:row.id,benchmark,verdict,reasons,observations:row.observations,gaps:row.gaps,
+    return {strategy:row.id,benchmark,verdict,reasons,observations:row.observations,stressObservations:row.stressObservations,gaps:row.gaps,missingMarks:row.missingMarks,
       deflated:dsr,walkForward:row.walk&&{windows:row.walk.windows,positive:row.walk.positive},checks};
   });
 }
@@ -331,19 +383,13 @@ function windowSignTest(means){
   visit(0,0);return hits/2**means.length;
 }
 
-const validEdgeDay=d=>typeof d==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(d)&&
-  Number.isFinite(Date.parse(d))&&new Date(d).toISOString().slice(0,10)===d;
-
 // Descriptive fields are per paper decision. Inference first removes
 // repeated overlapping scores on a symbol, then gives nonoverlapping market
 // windows equal weight. Distinct windows may still share regime exposure.
-export function decisionEdge(rounds,{basis='nextSessionOpen',minSample=20}={}){
-  const rows=[];
-  for(const round of Array.isArray(rounds)?rounds:[])for(const row of round?.rows??[]){
-    const s=row?.[basis];
-    if(s?.state==='scored'&&finite(s.netBps)&&validEdgeDay(s.entryDay)&&validEdgeDay(s.exitDay)&&s.exitDay>=s.entryDay)
-      rows.push({symbol:row.symbol,decision:row.decision,entry:s.entryDay,exit:s.exitDay,netBps:s.netBps});
-  }
+export function decisionEdge(rounds,{basis='nextSessionOpen',minSample=20,evidenceAsOf=null,now=Date.now()}={}){
+  const {list,invalid,conflicts,duplicates,unverifiedEconomics,unresolved}=normaliseAuditDecisions(Array.isArray(rounds)?rounds:[],{basis,evidenceAsOf,now});
+  const unreadable=invalid>0||conflicts>0||!Array.isArray(rounds),incomplete=unresolved.length>0,withhold=unreadable||incomplete;
+  const rows=list.map(d=>({symbol:d.symbol,decision:d.decision,entry:d.entryDay,exit:d.exitDay,netBps:d.netBps}));
   rows.sort((a,b)=>a.entry<b.entry?-1:a.entry>b.entry?1:a.exit<b.exit?-1:a.exit>b.exit?1:String(a.symbol).localeCompare(String(b.symbol)));
   const lastExit=new Map(),kept=[];let overlapping=0;
   for(const r of rows){
@@ -356,12 +402,12 @@ export function decisionEdge(rounds,{basis='nextSessionOpen',minSample=20}={}){
     const sorted=[...x].sort((a,b)=>a-b);
     const blocks=decisionWindowMeans(list),blockCount=blocks.length,blockMeanBps=mean(blocks),s=sd(blocks);
     return {n,meanBps:mean(x),medianBps:quantile(sorted,0.5),hitRate:x.filter(v=>v>0).length/n,
-      blockCount,blockMeanBps,tStat:s>0&&blockCount>=3?blockMeanBps/s*Math.sqrt(blockCount):null,pValue:windowSignTest(blocks)};
+      blockCount,blockMeanBps,tStat:!withhold&&s>0&&blockCount>=3?blockMeanBps/s*Math.sqrt(blockCount):null,pValue:withhold?null:windowSignTest(blocks)};
   };
   const all=summarize(kept),change=summarize(kept.filter(r=>r.decision==='change')),hold=summarize(kept.filter(r=>r.decision!=='change'));
-  const verdict=all.blockCount<minSample?'insufficient-sample':all.blockMeanBps>0&&finite(all.pValue)&&all.pValue<0.05?'edge-observed':'edge-not-shown';
-  return {basis,verdict,minSample,overlappingSkipped:overlapping,all,change,hold,
-    note:'평균 bp와 적중률은 비용 차감 후 건별 결과입니다. 검정은 기간이 겹치는 종목을 한 묶음으로 보며 각 기간에 같은 비중을 줍니다. 연속해서 겹치면 전체가 한 기간입니다. 서로 다른 기간도 같은 시장 흐름을 탈 수 있어, 관찰 결과는 수익성의 증명이 아닙니다.'};
+  const verdict=unreadable?'unreadable':incomplete?'incomplete-evidence':all.blockCount<minSample?'insufficient-sample':all.blockMeanBps>0&&finite(all.pValue)&&all.pValue<0.05?'edge-observed':'edge-not-shown';
+  return {basis,verdict,minSample,invalid,conflicts,duplicates,unverifiedEconomics,unresolvedOutcomes:unresolved.length,unresolvedReasons:Object.fromEntries([...new Set(unresolved.map(r=>r.reason))].sort().map(reason=>[reason,unresolved.filter(r=>r.reason===reason).length])),overlappingSkipped:overlapping,all,change,hold,
+    note:(incomplete?'저장된 판단 '+unresolved.length+'건의 결과 근거 누락으로 관측 평균만 표시하고 추론을 보류합니다. ':'')+(unverifiedEconomics?'과거 형식 '+unverifiedEconomics+'건은 시세·비용을 다시 계산할 수 없는 참고값입니다. ':'')+'평균 bp와 적중률은 비용 차감 후 건별 결과입니다. 검정은 기간이 겹치는 종목을 한 묶음으로 보며 각 기간에 같은 비중을 줍니다. 연속해서 겹치면 전체가 한 기간입니다. 서로 다른 기간도 같은 시장 흐름을 탈 수 있어, 관찰 결과는 수익성의 증명이 아닙니다.'};
 }
 
 // Probability of Backtest Overfitting by combinatorially symmetric cross-validation
@@ -372,20 +418,31 @@ export function decisionEdge(rounds,{basis='nextSessionOpen',minSample=20}={}){
 // the median. Above 0.5 means picking the backtest winner did worse than chance.
 // Independent JavaScript implementation; QuantDinger (Apache-2.0) was read for comparison.
 export function backtestOverfitting(series,{blocks=16,maxSplits=5000,seed=20261209}={}){
-  const n=series.length;
-  if(n<2||blocks<4||blocks%2)return {available:false,reason:'전략 2개 이상과 4 이상의 짝수 구간이 필요합니다.'};
-  const T=Math.min(...series.map(s=>s.length));
-  if(!(T>=blocks*5)||series.some(s=>s.slice(0,T).some(x=>!finite(x))))
-    return {available:false,reason:'구간마다 5개 이상의 유한한 수익률이 필요합니다.'};
+  const n=Array.isArray(series)?series.length:0;
+  if(n<2||!Number.isInteger(blocks)||blocks<4||blocks>20||blocks%2||!Number.isInteger(maxSplits)||maxSplits<1||maxSplits>200000)
+    return {available:false,reason:'전략 2개 이상, 4~20의 짝수 구간, 유효한 분할 수가 필요합니다.'};
+  const T=series[0]?.length;
+  if(!(T>=blocks*5)||series.some(s=>!Array.isArray(s)||s.length!==T||s.some(x=>!finite(x))))
+    return {available:false,reason:'같은 기간 길이와 구간마다 5개 이상의 유한한 수익률이 필요합니다.'};
   const size=Math.floor(T/blocks);
   const stats=series.map(s=>Array.from({length:blocks},(_,b)=>{
     const part=s.slice(b*size,b===blocks-1?T:(b+1)*size);
-    let sum=0,sq=0;for(const x of part){sum+=x;sq+=x*x;}
-    return {n:part.length,sum,sq};
+    // A centered second moment avoids the cancellation of sum(x^2) -
+    // n*mean^2 when the strategy varies only slightly around its mean.
+    const m=mean(part),m2=part.reduce((sum,x)=>sum+(x-m)**2,0);
+    return {n:part.length,m,m2};
   }));
   const sharpe=(i,set)=>{
-    let k=0,sum=0,sq=0;for(const b of set){const p=stats[i][b];k+=p.n;sum+=p.sum;sq+=p.sq;}
-    const m=sum/k,v=(sq-k*m*m)/(k-1);return v>0?m/Math.sqrt(v):0;
+    let count=0,m=0,m2=0;
+    for(const b of set){
+      const p=stats[i][b],combined=count+p.n,delta=p.m-m;
+      if(!count){count=p.n;m=p.m;m2=p.m2;continue;}
+      m2+=p.m2+delta*delta*(count*p.n/combined);
+      m+=delta*(p.n/combined);count=combined;
+    }
+    const stdev=Math.sqrt(m2/(count-1));
+    if(!finite(m)||!finite(stdev)||stdev<=1e-12*Math.abs(m))return null;
+    const ratio=m/stdev;return finite(ratio)?ratio:null;
   };
   const splits=[];
   (function pick(start,chosen){
@@ -397,16 +454,33 @@ export function backtestOverfitting(series,{blocks=16,maxSplits=5000,seed=202612
     const next=rng(seed);used=[];const taken=new Set();
     while(used.length<maxSplits){const i=Math.floor(next()*splits.length);if(!taken.has(i)){taken.add(i);used.push(splits[i]);}}
   }
-  const logits=[];let below=0;
+  const logits=[];let below=0,tiedSplits=0,invalidSplits=0;
   for(const train of used){
     const inTrain=new Set(train),test=[...Array(blocks).keys()].filter(b=>!inTrain.has(b));
-    let best=0,bestIs=-Infinity;
-    for(let i=0;i<n;i++){const s=sharpe(i,train);if(s>bestIs){bestIs=s;best=i;}}
-    const oos=Array.from({length:n},(_,i)=>sharpe(i,test));
-    const rank=oos.filter(x=>x<oos[best]).length+1+(oos.filter(x=>x===oos[best]).length-1)/2;
-    const w=rank/(n+1),logit=Math.log(w/(1-w));
-    logits.push(logit);if(logit<=0)below++;
+    const ins=Array.from({length:n},(_,i)=>sharpe(i,train)),oos=Array.from({length:n},(_,i)=>sharpe(i,test));
+    // A strategy without a defined Sharpe cannot be ranked as zero; doing
+    // so can arbitrarily choose an in-sample winner or change its OOS rank.
+    if(ins.some(x=>x===null)||oos.some(x=>x===null)){invalidSplits++;continue;}
+    const bestIs=Math.max(...ins),winners=ins.flatMap((x,i)=>x===bestIs?[i]:[]);
+    if(winners.length>1)tiedSplits++;
+    const weight=1/winners.length;
+    const splitLogits=[];
+    for(const best of winners){
+      const rank=oos.filter(x=>x<oos[best]).length+1+(oos.filter(x=>x===oos[best]).length-1)/2;
+      const w=rank/(n+1),logit=Math.log(w/(1-w));
+      splitLogits.push(logit);
+    }
+    splitLogits.sort((a,b)=>a-b);
+    logits.push(...splitLogits.map(logit=>({logit,weight})));
+    below+=splitLogits.filter(logit=>logit<=0).length*weight;
   }
-  logits.sort((a,b)=>a-b);
-  return {available:true,strategies:n,blocks,splits:used.length,probability:below/used.length,medianLogit:quantile(logits,.5)};
+  if(invalidSplits)return {available:false,strategies:n,blocks,splits:used.length,invalidSplits,reason:`분할 ${invalidSplits}개에서 수익률 변동성이 0이거나 샤프 비율이 정의되지 않아 PBO 판정을 보류합니다.`};
+  logits.sort((a,b)=>a.logit-b.logit||a.weight-b.weight);
+  const middle=used.length/2;let acc=0, medianLogit=logits.at(-1).logit;
+  for(let i=0;i<logits.length;i++){
+    acc+=logits[i].weight;
+    if(acc>middle+1e-9){medianLogit=logits[i].logit;break;}
+    if(Math.abs(acc-middle)<=1e-9){medianLogit=(logits[i].logit+(logits[i+1]?.logit??logits[i].logit))/2;break;}
+  }
+  return {available:true,strategies:n,blocks,splits:used.length,tiedSplits,probability:below/used.length,medianLogit};
 }

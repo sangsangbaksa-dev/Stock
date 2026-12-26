@@ -1,4 +1,8 @@
 import {krxCaps} from './krx-headroom.js';
+import {cleanIndustryLabel,groupKrxSectors} from './krx-industry.js';
+import {missingCompletedKrxClose,isKrxValuationMark} from './krx-sessions.js';
+import {circuitAt} from './krx-circuit.js';
+import {ratioCompare,riskPct} from './krx-risk-ratio.js';
 
 // 투자 기록 맨 위 '포트폴리오 X-ray'.
 // X에서 많이 돌던 "Claude로 계좌 X-ray" 프롬프트(보유별 손익, 집중 위험 신호등, 오늘 할 일 카드)를
@@ -43,28 +47,30 @@ function ledger(fills) {
 
 function flag(key,label,status,detail) {return {key,label,status,detail};}
 
-function bandStatus(bps,cap) {
-  if (bps>cap) return 'over';
-  if (bps>=cap-krxCaps.nearBps) return 'near';
+function bandStatus(value,equity,cap) {
+  if (ratioCompare(value,equity,cap)>0) return 'over';
+  if (ratioCompare(value,equity,cap-krxCaps.nearBps)>=0) return 'near';
   return 'ok';
 }
 
-export function portfolioXray(account,{capital=null,now=Date.now(),staleMs=36*3600000,circuit=null}={}) {
-  if (!account||typeof account!=='object') return null;
+
+export function portfolioXray(account,{capital=null,now=Date.now(),staleMs=null,circuit=null,routing=null,calendar}={}) {
+  if (!account||typeof account!=='object'||account.valuationCurrent===false) return null;
   const equity=account.equity, cash=account.cash;
   if (!positive(equity)||!finite(cash)) return null;
   const fills=Array.isArray(account.fills)?account.fills:[];
   const {books,totals,skipped}=ledger(fills);
   const raw=account.positions&&typeof account.positions==='object'?Object.entries(account.positions):[];
   const positions=[];
-  let unpriced=0, stale=0;
+  let unpriced=0, stale=0,unconfirmedMarkTime=0;
   for (const [symbol,position] of raw) {
     if (!position||!positive(position.units)) continue;
     const book=books.get(symbol);
     const value=positive(position.mark)?position.units*position.mark:null;
     if (value===null) unpriced++;
     const markAt=Date.parse(position.at);
-    if (value!==null&&(!finite(markAt)||now-markAt>staleMs)) stale++;
+    if(value!==null&&(!isKrxValuationMark(markAt,calendar)||markAt>now))unconfirmedMarkTime++;
+    else if(value!==null&&(missingCompletedKrxClose(markAt,now,calendar)||positive(staleMs)&&now-markAt>staleMs))stale++;
     // 체결 기록과 보유 수량이 어긋나면 평균 단가를 믿을 수 없으니 손익을 비워 둔다.
     const matched=book&&Math.abs(book.units-position.units)<1e-6&&book.units>0;
     const avgCost=matched?book.basis/book.units:null;
@@ -101,17 +107,46 @@ export function portfolioXray(account,{capital=null,now=Date.now(),staleMs=36*36
   const priced=positions.filter(p=>p.weightBps!==null);
   const top=priced[0]??null;
   const flags=[];
-  flags.push(top?flag('stock','단일 종목',bandStatus(top.weightBps,krxCaps.stockBps),
-    `${top.symbol} ${(top.weightBps/100).toFixed(1)}% · 한도 ${krxCaps.stockBps/100}%`):
-    flag('stock','단일 종목','ok','보유 없음'));
-  flags.push(flag('cash','현금 하한',cashBps<krxCaps.cashBps?'over':cashBps<krxCaps.cashBps+krxCaps.nearBps?'near':'ok',
-    `현금 ${(cashBps/100).toFixed(1)}% · 하한 ${krxCaps.cashBps/100}%`));
+  const measuredStock=top?bandStatus(top.value,equity,krxCaps.stockBps):null;
+  const stockStatus=measuredStock==='over'?'over':unpriced?'unknown':measuredStock??(positions.length?'unknown':'ok');
+  const cashStatus=ratioCompare(cash,equity,krxCaps.cashBps)<0?'over':ratioCompare(cash,equity,krxCaps.cashBps+krxCaps.nearBps)<0?'near':'ok';
+  const stockText=top?riskPct(top.value,equity,krxCaps.stockBps,stockStatus,'max'):'';
+  const cashText=riskPct(cash,equity,krxCaps.cashBps,cashStatus,'min');
+  flags.push(top?flag('stock','단일 종목',stockStatus,`${top.symbol} ${stockText} · 한도 ${krxCaps.stockBps/100}%${unpriced?' · 다른 보유 시세 미확인':''}`):
+    flag('stock','단일 종목',stockStatus,positions.length?'보유 시세 미확인':'보유 없음'));
+  // Use actual mark-to-market holdings, not the requested allocation or
+  // rounded display bps. A verified breach takes precedence over unknown names.
+  const metadata=new Map();
+  for(const row of Array.isArray(routing)?routing:[]){
+    if(row&&typeof row.symbol==='string')metadata.set(row.symbol,metadata.has(row.symbol)?null:row);
+  }
+  const roster=[...metadata.values()].filter(Boolean),groups=groupKrxSectors(roster),
+    groupBySymbol=new Map(roster.map((r,i)=>[r.symbol,groups[i]])),sectorTotals=new Map();
+  let sectorUnknown=0;
+  positions.forEach(p=>{
+    const key=groupBySymbol.get(p.symbol),row=metadata.get(p.symbol);
+    if(!key||!finite(p.value)||p.value===null){sectorUnknown++;return;}
+    const name=cleanIndustryLabel(row.sector),g=sectorTotals.get(key)??{label:name||'업종 코드 '+row.sectorCode,value:0};
+    if(name&&g.label.startsWith('업종 코드 '))g.label=name;
+    if(!finite(g.value+p.value)){sectorUnknown++;return;}
+    g.value+=p.value;sectorTotals.set(key,g);
+  });
+  const largestSector=[...sectorTotals.values()].sort((a,b)=>b.value-a.value||a.label.localeCompare(b.label,'ko'))[0]??null;
+  const measuredSector=largestSector?bandStatus(largestSector.value,equity,krxCaps.groupBps):null;
+  const sectorStatus=measuredSector==='over'?'over':sectorUnknown?'unknown':measuredSector??(positions.length?'unknown':'ok');
+  const sectorText=largestSector?riskPct(largestSector.value,equity,krxCaps.groupBps,sectorStatus,'max'):'';
+  flags.push(flag('sector','업종 집중',sectorStatus,largestSector?
+    `${largestSector.label} ${sectorText} · 한도 ${krxCaps.groupBps/100}%${sectorUnknown?' · '+sectorUnknown+'종목 업종 또는 시세 미확인':''}`:
+    positions.length?'보유 종목 업종 또는 평가 시세 미확인':'보유 없음'));
+  flags.push(flag('cash','현금 하한',cashStatus,`현금 ${cashText} · 하한 ${krxCaps.cashBps/100}%`));
   const count=positions.length;
   flags.push(flag('count','보유 종목 수',count>krxCaps.holdings?'over':count===krxCaps.holdings?'near':'ok',
     `${count}종목 · 상한 ${krxCaps.holdings}종목`));
-  flags.push(flag('marks','평가 시세',unpriced?'over':stale?'near':'ok',
-    unpriced?`${unpriced}종목 시세 없음`:stale?`${stale}종목 시세가 36시간보다 오래됨`:'모든 보유 시세 확인'));
-  if (circuit) flags.push(flag('circuit','낙폭 차단기',circuit.state==='halt'?'over':circuit.state==='cooldown'?'near':'ok',circuit.headline));
+  flags.push(flag('marks','평가 시세',unpriced?'over':unconfirmedMarkTime?'unknown':stale?'near':'ok',
+    unpriced?`${unpriced}종목 시세 없음`:unconfirmedMarkTime?`${unconfirmedMarkTime}종목 평가 시각 미확인 또는 미래`:stale?`${stale}종목 최근 마감 평가 또는 시세 갱신 미확인`:'모든 보유 시세 확인'));
+  circuit=circuitAt(circuit,now,calendar);
+  const circuitStatus=circuit?.state==='halt'?'over':circuit?.state==='cooldown'?'near':circuit?.state==='normal'?'ok':'unknown';
+  flags.push(flag('circuit','낙폭 차단기',circuitStatus,circuit?.headline||'거래일 평가 기록 부족'));
   flags.push(flag('cost','비용 누수',cost.ateAllGains?'over':cost.shareOfGrossPnl!==null&&cost.shareOfGrossPnl>=0.3?'near':'ok',
     cost.shareOfGrossPnl===null?(costTotal>0?`누적 비용 ${Math.round(costTotal).toLocaleString('ko-KR')}원`:'아직 낸 비용 없음'):
       `비용 전 이익의 ${(cost.shareOfGrossPnl*100).toFixed(0)}%를 비용이 가져감`));
@@ -121,10 +156,12 @@ export function portfolioXray(account,{capital=null,now=Date.now(),staleMs=36*36
   if (circuit?.state==='halt') actions.push({severity:'over',title:'신규 편입·확대는 쉬기',
     why:circuit.detail});
   else if (circuit?.state==='cooldown') actions.push({severity:'near',title:'확대는 다음 거래일 이후로',why:circuit.detail});
-  if (top&&top.weightBps>=krxCaps.stockBps-krxCaps.nearBps) actions.push({severity:top.weightBps>krxCaps.stockBps?'over':'near',
-    title:`${top.symbol} 비중 확인`,why:`한 종목이 ${(top.weightBps/100).toFixed(1)}%예요. 30% 한도 근처라 더 늘릴 자리가 거의 없어요.`});
-  if (cashBps<krxCaps.cashBps+krxCaps.nearBps) actions.push({severity:cashBps<krxCaps.cashBps?'over':'near',
-    title:'현금 여유 확인',why:`현금이 ${(cashBps/100).toFixed(1)}%라 20% 하한에 가까워요. 새 편입보다 기존 축소 검토가 먼저예요.`});
+  else if (circuitStatus==='unknown') actions.push({severity:'near',title:'거래일 평가 기록 확인',why:circuit?.detail||'낙폭을 확인할 수 있는 평가 기록이 부족합니다.'});
+  if(top&&['near','over'].includes(stockStatus))actions.push({severity:stockStatus,title:`${top.symbol} 비중 확인`,why:`한 종목이 ${stockText}예요. ${stockStatus==='over'?'30% 한도를 넘었습니다.':'30% 한도 근처라 더 늘릴 자리가 거의 없어요.'}`});
+  if(largestSector&&['near','over'].includes(sectorStatus))actions.push({severity:sectorStatus,title:`${largestSector.label} 업종 비중 확인`,
+    why:`같은 업종의 평가 비중이 ${sectorText}예요. ${sectorStatus==='over'?'30% 한도를 넘었습니다.':'30% 한도에 가까워요.'}${sectorUnknown?' 다른 보유 업종 또는 시세는 아직 확인하지 못했습니다.':''}`});
+  if(sectorStatus==='unknown')actions.push({severity:'near',title:'보유 업종 분류 확인',why:'업종 또는 평가 시세가 빠져 집중 한도를 확인할 수 없습니다. 확인 전에는 모든 한도가 여유 있다고 볼 수 없어요.'});
+  if(cashStatus!=='ok')actions.push({severity:cashStatus,title:'현금 여유 확인',why:`현금이 ${cashText}라 ${cashStatus==='over'?'20% 하한 아래입니다.':'20% 하한에 가까워요.'} 새 편입보다 기존 축소 검토가 먼저예요.`});
   for (const p of losers.slice(0,2)) actions.push({severity:p.unrealizedPct<=-0.15?'over':'near',
     title:`${p.symbol} 손실 −${(-p.unrealizedPct*100).toFixed(1)}%`,
     why:'평균 단가보다 많이 내려왔어요. 처음 편입 이유가 아직 유효한지, 무효 조건(invalidate)에 닿았는지 다시 보세요.'});
@@ -132,8 +169,8 @@ export function portfolioXray(account,{capital=null,now=Date.now(),staleMs=36*36
     why:'비용을 빼기 전엔 이익이었는데 비용 때문에 손익이 0 이하가 됐어요. 변경안 문턱을 높이는 게 수익에 직접 도움 돼요.'});
   else if (cost.shareOfGrossPnl!==null&&cost.shareOfGrossPnl>=0.3) actions.push({severity:'near',title:'회전율 점검',
     why:`비용이 비용 전 이익의 ${(cost.shareOfGrossPnl*100).toFixed(0)}%예요. 근거가 약한 변경은 유지로 두는 편이 남아요.`});
-  if (unpriced||stale) actions.push({severity:unpriced?'over':'near',title:'시세부터 새로 받기',
-    why:'오래되거나 빠진 시세로 계산한 비중이에요. 새 점검 전에는 판단에 쓰지 마세요.'});
+  if(unpriced||stale||unconfirmedMarkTime) actions.push({severity:unpriced?'over':'near',title:'시세부터 새로 받기',
+    why:'오래되거나 빠진 시세, 확인할 수 없는 평가 시각이 있습니다. 새 점검 전에는 판단에 쓰지 마세요.'});
   if (!actions.length) actions.push({severity:'ok',title:'지금은 유지로 충분해요',
     why:'한도·낙폭·비용 모두 여유가 있어요. 새 근거가 없으면 거래하지 않는 것도 수익 관리예요.'});
   const rank={over:0,near:1,ok:2};
@@ -143,6 +180,6 @@ export function portfolioXray(account,{capital=null,now=Date.now(),staleMs=36*36
     equity,cash,cashBps,positions,closed,
     totals:{unrealized:unrealizedSum,realized:realizedSum,pnl},
     cost,flags,actions:actions.slice(0,5),skippedFills:skipped,
-    worst:flags.some(f=>f.status==='over')?'over':flags.some(f=>f.status==='near')?'near':'ok',
+    worst:flags.some(f=>f.status==='over')?'over':flags.some(f=>f.status==='unknown')?'unknown':flags.some(f=>f.status==='near')?'near':'ok',
   };
 }

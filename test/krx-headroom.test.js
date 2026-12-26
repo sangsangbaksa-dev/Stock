@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {exposureHeadroom,krxCaps} from '../public/krx-headroom.js';
 import {validateKrxAllocation} from '../public/krx-result.js';
+import {desktopState} from '../public/desktop.js';
 
 const row=(symbol,sector,currentBps,targetBps=currentBps,extra={})=>({symbol,name:symbol,sector,currentBps,targetBps,...extra});
 
@@ -62,4 +63,24 @@ test('종목 하나가 30%를 넘으면 그 종목을 초과로 표시한다', (
   const result=exposureHeadroom([row('005930','반도체',3100,2800)]);
   assert.equal(result.groups[0].members[0].status,'over');
   assert.equal(result.groups[0].status,'over');
+});
+
+test('현물 보유 합계가 100%를 넘는 변경 없는 기록도 거부하고 음수 현금은 만들지 않는다',()=>{
+  const make=weights=>weights.map((w,i)=>row(String(900001+i),'합성-'+i,w));
+  const at100=make([3000,3000,3000,1000]);
+  assert.doesNotThrow(()=>validateKrxAllocation(at100));
+  assert.equal(exposureHeadroom(at100).cash.currentBps,0);
+  for(const weights of [[3000,3000,3000,1001],[3000,3000,3000,3000]]){
+    const rows=make(weights);
+    assert.throws(()=>validateKrxAllocation(rows),/100%/);
+    assert.deepEqual(exposureHeadroom(rows),{complete:false,reason:'weight-total'});
+    const input={version:1,market:'KRX',state:'complete',checkedAt:'2026-12-24T00:32:00.000Z',rows:rows.map(({targetBps,...r})=>({...r,route:'skip'}))};
+    assert.throws(()=>desktopState(input),/100%/);
+    const unverified=desktopState({...input,observationOnly:true,engine:'local-rules'});
+    assert.deepEqual(exposureHeadroom(unverified.snapshot.publication.routing),{complete:false,reason:'weight-total'});
+  }
+  const unknown=make([3000,null]);
+  assert.doesNotThrow(()=>validateKrxAllocation(unknown));
+  assert.deepEqual(exposureHeadroom(unknown),{complete:false});
+  assert.throws(()=>validateKrxAllocation(make([3000,3000,3000,3000,null])),/100%/);
 });

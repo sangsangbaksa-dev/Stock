@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {forecastBand,futureTimes,krxOpenDay,normalQuantile,tickRange,volatilityModel} from '../public/site-forecast.js';
-import {krxTick} from '../public/site-data.js';
+import {krxTick,demoInput,readSiteFile} from '../public/site-data.js';
 import {readKrxOperatingCalendar} from '../lib/krx-market-calendar.js';
 
 // 결정적 의사난수(정규)로 만든 가격 경로
@@ -80,4 +80,59 @@ test('forecast ends snap outward to a real KRX price step and never narrow the r
     assert.ok(r.lo<=p&&r.hi>=p*1.02);assert.equal(r.lo%krxTick(r.lo),0,String(p));assert.equal(r.hi%krxTick(r.hi),0,String(p));
   }
   assert.equal(tickRange(NaN,1,krxTick),null);
+});
+
+test('delayed 2027 opening uses only completed bars and rolls the remaining 13-step horizon to the next day',()=>{
+  const afterClose=futureTimes(['2026-12-30T06:00:00Z','2026-12-30T06:30:00Z'],13);
+  assert.equal(afterClose.length,13);
+  assert.equal(afterClose[0],'2027-01-04T01:30:00.000Z');
+  assert.equal(afterClose[10],'2027-01-04T06:30:00.000Z');
+  assert.deepEqual(afterClose.slice(11),['2027-01-05T00:30:00.000Z','2027-01-05T01:00:00.000Z']);
+  assert.deepEqual(futureTimes(['2027-01-04T01:30:00Z','2027-01-04T02:00:00Z'],1),['2027-01-04T02:30:00.000Z']);
+  assert.deepEqual(futureTimes(['2027-01-04T02:00:00Z','2027-01-04T02:00:00Z'],1),[]);
+});
+
+test('30 minute forecast requires adjacent intraday observations rather than daily sparse frames',()=>{
+  const now=Date.parse('2026-12-24T07:00:00Z'),input=demoInput(now,18);
+  const sparse=structuredClone(input);sparse.comparison.frames=sparse.comparison.frames.filter(f=>f.at.slice(11,16)==='06:00');
+  const h=readSiteFile(sparse,{now}).holdings[0];
+  assert.equal(h.series.length,18);assert.equal(forecastBand(h.series,{horizon:13,cadence:'30min'}),null);
+  const dense=readSiteFile(input,{now}).holdings[0].series,fc=forecastBand(dense,{horizon:13,cadence:'30min'});
+  assert.ok(fc&&fc.samples>=10);assert.equal(fc.center.length,14);
+  assert.equal(fc.center[1].t,'2026-12-24T00:30:00.000Z');assert.equal(fc.center.at(-1).t,'2026-12-24T06:30:00.000Z');
+  const recent=[...dense.slice(-30),{t:'2027-01-04T01:30:00Z',v:dense.at(-1).v}];
+  assert.equal(forecastBand(recent,{cadence:'30min'}),null,'old intraday volatility is not relabelled as a fresh forecast');
+  const bars=Array.from({length:13},(_,i)=>({t:new Date(Date.parse('2026-12-30T00:30:00Z')+i*1800000).toISOString(),v:10000+(i%2)*100+i}));
+  const late=forecastBand(bars,{cadence:'30min',horizon:13});
+  assert.equal(late.samples,12);assert.equal(late.center[1].t,'2027-01-04T01:30:00.000Z');
+  assert.equal(late.center.at(-1).t,'2027-01-05T01:00:00.000Z');
+  const broken=bars.filter((_,i)=>i!==6);assert.equal(forecastBand(broken,{cadence:'30min'}).samples,10);
+  const hole=[...dense.slice(-30,-4),dense.at(-1)];assert.equal(forecastBand(hole,{cadence:'30min'}),null,'a long missing tail cannot be forecast as current');
+});
+
+test('imported exceptional session calendars guide both account and holding forecasts',()=>{
+ const at=(day,t)=>day+'T'+t+':00+09:00',sym='900001';
+ function build(close,lastMark,closedTomorrow=false){
+   const firstDay='2025-12-01',secondDay='2025-12-02';
+   const calendar={[firstDay]:{open:'09:00',close:'15:30'},[secondDay]:{open:'10:00',close},...(closedTomorrow?{'2025-12-03':null}:{})};
+   const frames=Object.entries(calendar).filter(([,s])=>s).flatMap(([day,hours],d)=>{
+     const first=Date.parse(at(day,hours.open)),end=Date.parse(at(day,d?lastMark:hours.close));
+     return Array.from({length:(end-first)/1800000},(_,i)=>({at:new Date(first+i*1800000).toISOString(),quotes:{[sym]:{open:10000,close:10000+d*100+i*10+(i%2?80:-60),openVolume:100000,halted:false,corporateAction:false}}}));
+   });
+   const checkedAt=at(secondDay,lastMark);
+   return readSiteFile({version:1,market:'KRX',state:'complete',checkedAt,rows:[{symbol:sym,route:'skip',currentBps:800,sector:'가상',quoteAt:checkedAt}],
+     comparison:{symbols:[sym],initialKrw:1000000,initialWeights:{[sym]:800},feeBps:0,slippageBps:0,sellTaxBps:{[sym]:0},participationBps:100,calendar,frames}},{now:Date.parse(checkedAt)});
+ }
+ for(const [close,lastMark,closedTomorrow,expected] of [
+   ['13:00','13:00',false,['2025-12-03T00:30:00.000Z','2025-12-03T01:00:00.000Z']],
+   ['13:00','13:00',true,['2025-12-04T00:30:00.000Z','2025-12-04T01:00:00.000Z']],
+   ['16:30','15:30',false,['2025-12-02T07:00:00.000Z','2025-12-02T07:30:00.000Z']]
+ ]){
+   const v=build(close,lastMark,closedTomorrow);assert.equal(v.valued,true);
+   for(const points of [v.history,v.holdings[0].series]){
+     const forecast=forecastBand(points,{horizon:13,cadence:'30min',calendar:v.valuationCalendar});assert.ok(forecast);
+     assert.deepEqual(forecast.center.slice(1,3).map(p=>p.t),expected);
+     assert.equal(forecast.center.length,14);assert.ok(forecast.samples>=10);
+   }
+ }
 });

@@ -1,5 +1,5 @@
 // 에이전트 작업대의 계산 부분. DOM을 만지지 않아 Node 테스트에서도 그대로 불러온다.
-import {validateKrxTargets} from './krx-result.js';
+import {assertFreshDecision,validateKrxTargets} from './krx-result.js';
 import {edgeBufferBps,krxBarMs,krxReviewPolicy,priceOrigin,validKrxCost,validateTradeCase} from './trade-case.js';
 import {tradeHurdle} from './krx-hurdle.js';
 import {normalInv} from './krx-quant-stats.js';
@@ -40,6 +40,14 @@ const elapsed=ms=>{
   const m=Math.max(0,Math.floor(ms/60000)),h=Math.floor(m/60);
   return m<60?m+'분':h<48?`${h}시간 ${m%60}분`:Math.floor(h/24)+'일';
 };
+// Keep the display's green state from surviving the earliest record-time
+// evidence boundary even if there is no saved plan or comparison history.
+export function preflightNextBoundary(result,now=Date.now()){
+  if(!result||result.market!=='KRX'||!Array.isArray(result.rows)||!Number.isFinite(now))return null;
+  const stamps=[result.checkedAt,...result.rows.filter(row=>row&&typeof row==='object'&&Object.hasOwn(row,'targetBps')&&row.targetBps!==row.currentBps).map(row=>row.quoteAt)];
+  const future=stamps.flatMap(value=>{const t=Date.parse(value);return Number.isFinite(t)?[t,t+krxBarMs]:[];}).filter(t=>t>now);
+  return future.length?Math.min(...future):null;
+}
 export function preflight(result,now=Date.now()) {
   const checks=[],add=(name,ok,detail)=>checks.push({name,ok,detail});
   const shape=result&&typeof result==='object'&&result.market==='KRX'&&Array.isArray(result.rows)&&result.rows.length>0;
@@ -50,14 +58,15 @@ export function preflight(result,now=Date.now()) {
   add('검토 정책',result.reviewPolicy===krxReviewPolicy,result.reviewPolicy===krxReviewPolicy?`검토 규칙 버전 ${krxReviewPolicy}`:`검토 규칙 버전 ${result.reviewPolicy??'없음'} (reviewPolicy ${krxReviewPolicy} 필요)`);
   const checked=Date.parse(result.checkedAt);
   const age=Number.isFinite(checked)?now-checked:NaN;
-  add('점검 신선도',age>=0&&age<krxBarMs,Number.isFinite(age)?`점검 후 ${elapsed(age)} (새 판정 기록은 30분 미만)`:'checkedAt 시각이 없습니다.');
+  add('점검 신선도',age>=0&&age<krxBarMs,Number.isFinite(age)?age<0?'점검 시각이 현재보다 뒤입니다.':`점검 후 ${elapsed(age)} (새 판정 기록은 30분 미만)`:'checkedAt 시각이 없습니다.');
   try {
     validateKrxTargets(result.rows,result.checkedAt,result.state,result.reviewPolicy);
-    add('운용 규칙 검산',true,'비중 한도·배심·근거·시세 시각 규칙 통과 (kr:validate와 같은 함수)');
+    assertFreshDecision(result,new Date(now));
+    add('운용 규칙 검산',true,'비중 한도·배심·근거·기록 시점 시세 규칙 통과 (터미널과 같은 함수, 검토권 확인은 별도)');
   } catch (error) {add('운용 규칙 검산',false,error.message);}
   const hurdles=[];
   for (const row of result.rows) {
-    if (!Object.hasOwn(row,'targetBps')||row.targetBps===row.currentBps) continue;
+    if (!row||typeof row!=='object'||!Object.hasOwn(row,'targetBps')||row.targetBps===row.currentBps) continue;
     let reason='';
     try {validateTradeCase(row);} catch (error) {reason=error.message;}
     hurdles.push({symbol:row.symbol,name:row.name||'',from:row.currentBps,to:row.targetBps,route:row.route,
@@ -92,6 +101,6 @@ export function demoAudit() {
     ['A00003','change',-22],['A00005','change',35],['A00002','change',-15],['A00003','hold',-4],['A00006','change',-27]];
   const rows=plan.map(([symbol,decision,netBps],i)=>({symbol,decision,route:decision==='change'?'debate':'skip',
     nextSessionOpen:{state:'scored',entryDay:day(i*3),exitDay:day(i*3+5),netBps}}));
-  return {version:2,market:'KRX',rounds:rows.map((row,i)=>({checkedAt:day(i*3)+'T00:30:00Z',rows:[row]}))};
+  return {version:2,market:'KRX',rounds:rows.map((row,i)=>({checkedAt:day(i*3-1)+'T00:30:00Z',rows:[row]}))};
 }
 

@@ -34,6 +34,10 @@ test('the actual investment page labels input and cost-equivalent prices and exp
         await page.locator('#desktop-file').setInputFiles({name:'synthetic.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(input))});
         const exportButton=page.getByRole('button',{name:'전체 모의 체결 기록 내보내기'});
         await exportButton.waitFor({state:'visible'});
+        // Direct example cannot masquerade as a user's paper ledger, including if one was already loaded.
+        await page.locator('#desktop-file').setInputFiles({name:'demo.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify({...input,demo:true}))});
+        await page.locator('#import-feedback').filter({hasText:'예시 파일은 기존 투자 기록 화면에 불러오지 않습니다'}).waitFor({state:'attached'});
+        assert.equal(await exportButton.isVisible(),true);
         assert.equal(await page.locator('#valuation-label').textContent(),'최근 모의 평가액');
         assert.match(await page.locator('#valuation-asof').textContent(),/09:30:00.*KST/);
         const fills=await page.locator('#fills').innerText();
@@ -42,7 +46,7 @@ test('the actual investment page labels input and cost-equivalent prices and exp
         const [download]=await Promise.all([page.waitForEvent('download'),exportButton.click()]);
         const exported=JSON.parse(await readFile(await download.path(),'utf8'));
         assert.deepEqual(exported.fillPriceBasis,{price:'slippage-adjusted-cost-equivalent',referencePrice:'input-opening-print',actualExecution:false});
-        assert.equal(exported.fills[0].price,13020);
+        assert.equal(exported.fills[0].price,13020);assert.equal(exported.demo,false);
       }finally{await page.close();}
     }
   });
