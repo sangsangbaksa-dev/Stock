@@ -140,15 +140,19 @@ test('review flow marks only the roles this round uses, and urgent skips debate 
   assert.equal(replaySummary({kind:'market-desk-office-replay',events:[]}),null);
 });
 
-test('a loaded kr:audit fills the three-strike gate only when the plan did not',()=>{
+test('a separate audit cannot be hidden by a conflicting plan',()=>{
   const audit=demoAudit();
   assert.ok(isAudit(audit));assert.equal(isAudit({rows:[],rounds:[]}),false);
   assert.equal(auditStrike(audit).state,'safety');
   const flat=history([100,101,102,103]);
   const g=currentGate({history:flat,plan:readEnginePlan(plan({threeStrike:{state:'not-provided'}}),{now}),audit});
   assert.equal(g.list[1].state,'stop');assert.equal(g.verdict.state,'stop');
-  // 계획에 이미 상태가 있으면 계획을 따른다
-  assert.equal(currentGate({history:flat,plan:readEnginePlan(plan(),{now}),audit}).list[1].state,'ok');
+  // A permissive older plan must not hide a stricter imported audit.
+  const clash=currentGate({history:flat,plan:readEnginePlan(plan(),{now}),audit});assert.equal(clash.list[1].state,'stop');assert.equal(clash.verdict.accountOpen,false);assert.match(clash.list[1].detail,/불일치/);
+  const safe=readEnginePlan(plan({threeStrike:{state:'safety',streak:3,scored:7,limit:3}}),{now});
+  const reverse=currentGate({history:flat,plan:safe,audit:{rounds:[]}});assert.equal(reverse.list[1].state,'stop');
+  const neutral=currentGate({history:flat,plan:readEnginePlan(plan(),{now}),audit:{rounds:[]}});assert.equal(neutral.list[1].state,'unknown');assert.equal(neutral.verdict.accountOpen,false);
+  const malformed=readEnginePlan(plan({threeStrike:{state:'normal',streak:3,scored:3,limit:3}}),{now});assert.equal(currentGate({history:flat,plan:malformed}).list[1].state,'stop');
   assert.equal(currentGate({history:flat,plan:null,audit}).list[1].state,'stop');
 });
 
@@ -311,7 +315,7 @@ test('example numbers appear only when no file of mine is loaded',async()=>{
   assert.doesNotMatch(await pair(same),/서로 다른 회차/);
   assert.match(await pair(new Date(Date.parse(same)-3600000).toISOString()),/서로 다른 회차/);
   const clash=await fakePage({[planKey]:plan({checkedAt:at,preparedAt:at}),[auditKey]:demoAudit()});
-  assert.match(clash.text('up-warn'),/감사 파일은 3건 연속 손실인데 계획은 0건/);
+  assert.match(clash.text('up-warn'),/감사 파일은 3건 연속 손실인데 계획은 0건/);assert.equal(clash.nodes.get('up-verdict').dataset.state,'stop');
 
   // 감사만: 예시 계획의 '2/3'이 아니라 내 감사 파일의 연속 손실이 보인다
   const audited=await fakePage({[auditKey]:demoAudit()});
@@ -469,4 +473,18 @@ test('a recorded session end cannot finish another active run or sibling reviewe
  const r=replaySummary(input);assert.ok(r);assert.equal(r.count,5);assert.equal(r.status.get('risk-juror').status,'working');
  const node=flowColumns(null,r.status).flatMap(c=>c.nodes).find(n=>n.id==='risk-juror');
  assert.equal(node.live,'working');
+});
+
+test('actual mobile conflicting audit closes the expansion verdict and candidate; a consistent fresh plan remains open',{skip:!process.env.MARKET_DESK_PLAYWRIGHT_MODULE,timeout:45000},async t=>{
+ const {chromium}=await import(process.env.MARKET_DESK_PLAYWRIGHT_MODULE),b=await chromium.launch({executablePath:process.env.MARKET_DESK_CHROMIUM});t.after(()=>b.close());
+ const p=await b.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true}),errors=[];p.on('pageerror',e=>errors.push(e.message));
+ const symbol='005930',checkedAt='2026-12-10T02:00:00Z',result={version:1,market:'KRX',state:'complete',checkedAt,rows:[{symbol,name:'가상 종목',route:'skip',currentBps:800,quoteAt:checkedAt}],comparison:{market:'KRX',symbols:[symbol],initialKrw:1000000,initialWeights:{[symbol]:800},feeBps:0,slippageBps:0,sellTaxBps:{[symbol]:0},participationBps:100,frames:['2026-12-08','2026-12-09'].map(d=>({at:d+'T06:00:00.000Z',quotes:{[symbol]:{open:10000,close:10000,openVolume:100000,halted:false,corporateAction:false}}}))}};
+ const audit={rounds:['2026-12-04','2026-12-07','2026-12-08'].map((d,i)=>{const entryDay=['2026-12-07','2026-12-08','2026-12-09'][i],entryPrice=10000,exitPrice=9800-i*100,netBps=(exitPrice/entryPrice-1)*10000-10;return {checkedAt:d+'T00:00:00Z',recordedAt:d+'T00:01:00Z',rows:[{symbol,decision:'change',currentBps:0,comparisonBps:1000,horizonSessions:1,roundTripCostBps:10,nextSessionOpen:{state:'scored',entryDay,exitDay:entryDay,entryAt:entryDay+'T00:00:00Z',exitAt:entryDay+'T06:30:00Z',entryPrice,exitPrice,netBps,portfolioBps:netBps*.1}}]};})};
+ const rawPlan=plan({checkedAt,threeStrike:{state:'normal',streak:0,scored:3,limit:3},candidates:[{symbol,scope:'paper-increase-review',postEvent:'clear',paperChangeProof:'pinned-pair',dilution:{status:'clear'}}]});
+ await p.clock.setFixedTime(new Date('2026-12-10T02:10:00Z'));
+ await p.addInitScript(({result,rawPlan})=>{sessionStorage.setItem('market-desk:site-file',JSON.stringify(result));sessionStorage.setItem('market-desk:engine-plan',JSON.stringify(rawPlan));},{result,rawPlan});
+ await p.route('**/*',async route=>{const u=new URL(route.request().url());if(u.origin!=='https://desk.test')return route.abort();const pathname=u.pathname;if(!/^\/(?:assets\/)?[\w.-]+\.(html|css|js|svg|webp)$/.test(pathname))return route.fulfill({status:404,body:''});const body=await readFile(new URL('../public'+pathname,import.meta.url)).catch(()=>null);return body?route.fulfill({body,contentType:({html:'text/html',css:'text/css',js:'text/javascript',svg:'image/svg+xml',webp:'image/webp'})[pathname.split('.').at(-1)]}):route.fulfill({status:404,body:''});});
+ await p.goto('https://desk.test/upgrade.html');await p.locator('#up-verdict-head').filter({hasText:'검토 가능'}).waitFor();assert.match(await p.locator('#up-board').innerText(),/확대 검토 가능/);
+ await p.evaluate(({audit,key})=>{sessionStorage.setItem(key,JSON.stringify(audit));dispatchEvent(new StorageEvent('storage',{key:null}));},{audit,key:auditKey});
+ await p.locator('#up-verdict-head').filter({hasText:'축소·유지만'}).waitFor();assert.match(await p.locator('#up-gates').innerText(),/안전 모드/);assert.match(await p.locator('#up-board').innerText(),/확대 보류/);assert.doesNotMatch(await p.locator('#up-board').innerText(),/확대 검토 가능/);assert.match(await p.locator('#up-warn').innerText(),/감사 파일은 3건 연속 손실/);assert.deepEqual(errors,[]);
 });

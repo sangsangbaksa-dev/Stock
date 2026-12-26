@@ -71,7 +71,12 @@ export function readEnginePlan(raw,{now=Date.now()}={}){
     krxSymbol(c?.symbol)&&scopes.has(c.scope)?[{symbol:c.symbol,name:text(c.name,60)||null,scope:c.scope,postEvent:postEvent(c.postEvent),
       proof:proofs.has(c.paperChangeProof)?c.paperChangeProof:null,dilution:c.dilution?dilutionOf(c.dilution):null}]:[]);
   const s=raw.threeStrike;
-  const strike=s&&strikes.has(s.state)?{state:s.state,streak:int(s.streak,0,999),scored:int(s.scored,0,1e6),limit:int(s.limit,1,99)}:null;
+  let strike=s&&strikes.has(s.state)?{state:s.state,streak:int(s.streak,0,999),scored:int(s.scored,0,1e6),limit:int(s.limit,1,99),unresolvedOutcomes:int(s.unresolvedOutcomes,0,1e6)??0}:null;
+  if(strike&&['normal','watch','safety','no-data'].includes(strike.state)){
+    const {state,streak,scored,limit}=strike;
+    const valid=streak!==null&&scored!==null&&limit!==null&&streak<=scored&&state===(scored===0?'no-data':streak>=limit?'safety':streak===limit-1?'watch':'normal');
+    if(!valid)strike={...strike,state:'unreadable'};
+  }
   const stages=(Array.isArray(raw.stages)?raw.stages:[]).slice(0,12).flatMap(r=>text(r?.label,60)?
     [{name:text(r.name,60),label:text(r.label,60),model:text(r.model,20),effort:text(r.effort,20)}]:[]);
   const alerts=raw.holdingAlerts;
@@ -121,7 +126,20 @@ const kstDay=ms=>new Date(ms+9*3600000).toISOString().slice(0,10);
 const kstYear=t=>{const n=typeof t==='number'?t:Date.parse(t);return Number.isFinite(n)?new Date(n+9*3600000).getUTCFullYear():null;};
 
 // history가 null이면 결과 파일 자체가 없는 것, 빈 배열이면 파일은 있는데 평가 기록이 없는 것이다.
-export function engineGates({history,plan,audit=null,names=new Map(),now=Date.now(),initialCapital=null,calendar}){
+// Both sources are review evidence, not interchangeable permissions. A
+// contradicted permissive plan may never hide a stricter independent audit.
+function resolveStrike(plan,audit,now){
+  const saved=plan?.strike,other=auditStrike(audit,{now});
+  const hasPlan=saved&&saved.state!=='not-provided';
+  if(!hasPlan){const choice=other||saved;return {choice:choice?.unresolvedOutcomes&& !['safety','unreadable'].includes(choice.state)?{...choice,state:'incomplete-evidence'}:choice,conflict:false,other};}
+  if(!other)return {choice:saved.unresolvedOutcomes&&!['safety','unreadable'].includes(saved.state)?{...saved,state:'incomplete-evidence'}:saved,conflict:false,other};
+  const conflict=['state','streak','scored','limit','unresolvedOutcomes'].some(k=>(saved[k]??0)!==(other[k]??0));
+  if(!conflict)return {choice:other.unresolvedOutcomes&&!['safety','unreadable'].includes(other.state)?{...other,state:'incomplete-evidence'}:saved,conflict:false,other};
+  const strict=[saved,other].find(x=>x.state==='unreadable')||[saved,other].find(x=>x.state==='safety');
+  return {choice:strict||{...saved,state:'conflicting'},conflict:true,other};
+}
+
+export function engineGates({history,plan,audit=null,names=new Map(),now=Date.now(),initialCapital=null,calendar,resultCheckedAt=null}){
   const year=kstYear(plan?.checkedAt??plan?.preparedAt);
   const nameOf=symbol=>names.get(symbol)||(plan?.candidates||[]).find(c=>c.symbol===symbol)?.name||symbol;
   const points=(history||[]).map(p=>({t:p.t,value:p.v}));
@@ -143,9 +161,9 @@ export function engineGates({history,plan,audit=null,names=new Map(),now=Date.no
       :{state:'unknown',headline:history?'평가 기록 부족':'결과 파일 없음',figure:'—',figureNote:'고점 대비',release:null,blocks:[],
         detail:history?'공통 평가 시점이 두 번 이상 있어야 계산돼요.':'평가 기록이 든 결과 파일을 불러오면 계산해요.'})};
 
-  // 계획에 연속 손실 상태가 없으면 직접 불러온 kr:audit 파일로 계산한다.
-  const fromAudit=(!plan?.strike||plan.strike.state==='not-provided')?auditStrike(audit):null;
-  const s=fromAudit||plan?.strike;
+  const differentRound=plan?.checkedAt&&resultCheckedAt&&Date.parse(plan.checkedAt)!==Date.parse(resultCheckedAt);
+  if(differentRound&&circuit.state==='ok')Object.assign(circuit,{state:'unknown',headline:'결과·계획 회차 불일치',detail:'결과와 검토 계획의 점검 시각이 달라 확대 검토를 보류합니다.',release:null});
+  const resolved=resolveStrike(plan,audit,now),s=resolved.choice;
   const limit=s?.limit??3;
   const streakFig=s&&Number.isInteger(s.streak)?`${s.streak}/${limit}`:'—';
   const strikeState=s?.state??(plan?'plan-without':'none');
@@ -153,6 +171,8 @@ export function engineGates({history,plan,audit=null,names=new Map(),now=Date.no
     none:['unknown','계획·감사 파일 없음','검토 계획이나 감사 파일을 불러오면 비용 뺀 성적으로 계산한 상태가 보여요.',null,'미확인'],
     'plan-without':['unknown','계획에 연속 손실 없음','이 계획은 검토를 열지 않아 연속 손실을 담지 않았어요. 감사 파일을 불러오면 계산해요.',null,'미확인'],
     'not-provided':['unknown','감사 결과 미제공','감사 파일 없이 만든 계획이라 연속 손실을 확인하지 않았어요. 감사 파일을 불러오면 계산해요.',null,'미확인'],
+    conflicting:['unknown','계획·감사 불일치','두 자료의 연속 손실 근거가 달라 확대 검토를 보류합니다.','일치하는 감사 파일로 검토 계획을 다시 만들면 확인할 수 있어요.','미확인'],
+    'incomplete-evidence':['unknown','감사 결과 근거 부족','저장된 판단의 미채점 근거가 남아 있어 확대 검토를 보류합니다.','누락 근거를 확인한 감사 파일과 검토 계획을 다시 만들어요.','미확인'],
     unreadable:['stop','감사 파일 읽기 실패','읽지 못한 기록은 깨끗한 기록으로 치지 않아 확대 토론을 열지 않아요.','감사 파일을 다시 만들고 그 파일로 계획을 새로 만들면 풀려요.','차단'],
     'no-data':['ok','채점된 판단 없음','평가 기간이 끝난 판단이 아직 없어요. 성적이 없다는 뜻이지 잘했다는 뜻은 아니에요.',null,'해당 없음'],
     normal:['ok','정상',`채점 ${s?.scored??'—'}건, 마지막 연속 손실 ${s?.streak??'—'}건이에요.`,null,'통과'],
@@ -160,9 +180,9 @@ export function engineGates({history,plan,audit=null,names=new Map(),now=Date.no
     safety:['stop','안전 모드',`비용 빼고 ${s?.streak??'—'}건 연속 손실이에요. 확대 토론을 열지 않고 축소만 봐요.`,'더 늦게 확정된 묶음의 손익이 모두 0bp 이상이면 풀려요.','차단'],
   }[strikeState];
   const strike={key:'strike',title:'3연속 손실 안전 모드',scope:'account',rule:'채점한 판단이 비용 빼고 3건 연속 손실이면 확대 중지',
-    state:strikeText[0],headline:strikeText[1],figure:streakFig,figureNote:'연속 손실 / 기준',detail:strikeText[2],release:strikeText[3],pill:strikeText[4],
-    blocks:strikeText[3]?[{who:'계좌 전체',what:strikeState==='unreadable'?strikeText[1]:`${s.streak??'—'}건 연속 손실, ${strikeState==='watch'?'한 건 더 지면 확대 중지':'안전 모드'}`,release:strikeText[3],...(strikeState==='watch'?{warn:true}:{})}]:[],
-    commands:['none','plan-without','not-provided','unreadable'].includes(strikeState)?[commands.audit]:[]};
+    state:strikeText[0],headline:strikeText[1],figure:streakFig,figureNote:'연속 손실 / 기준',detail:strikeText[2]+(resolved.conflict?' 계획과 감사가 불일치하여 더 보수적인 상태를 표시합니다.':''),release:resolved.conflict?'일치하는 감사 파일로 검토 계획을 다시 만들면 확인할 수 있어요.':strikeText[3],pill:strikeText[4],
+    blocks:strikeText[3]?[{who:'계좌 전체',what:['unreadable','conflicting','incomplete-evidence'].includes(strikeState)?strikeText[1]:`${s.streak??'—'}건 연속 손실, ${strikeState==='watch'?'한 건 더 지면 확대 중지':'안전 모드'}`,release:resolved.conflict?'일치하는 감사 파일로 검토 계획을 다시 만들면 확인할 수 있어요.':strikeText[3],...(strikeState==='watch'?{warn:true}:{})}]:[],
+    commands:['none','plan-without','not-provided','unreadable','conflicting','incomplete-evidence'].includes(strikeState)?[commands.audit]:[]};
 
   const cands=plan?.candidates||[];
   const blocked=cands.flatMap(x=>eventBlock(x,nameOf(x.symbol),year));
@@ -368,8 +388,8 @@ export function startEngine(doc=document,win=window){
       if(planSource==='file'&&source==='file'&&plan.checkedAt&&view.checkedAt&&Date.parse(plan.checkedAt)!==Date.parse(view.checkedAt))
         warns.push(`결과 파일(${kst(view.checkedAt)})과 계획(${kst(plan.checkedAt)})은 서로 다른 회차예요. 아래 표에서 경로는 결과, 결론은 계획 기준이에요.`);
       // 계획에 담긴 연속 손실과 따로 불러온 감사 파일이 다르면 어느 쪽도 조용히 고르지 않는다.
-      const other=plan.strike&&plan.strike.state!=='not-provided'?auditStrike(audit):null;
-      if(other&&other.state!==plan.strike.state)warns.push(other.state==='unreadable'?'감사 파일의 판단 근거가 서로 충돌하거나 확인할 수 없습니다. 파일과 계획을 다시 검증하세요.':`감사 파일은 ${other.streak}건 연속 손실인데 계획은 ${plan.strike.streak??'—'}건으로 만들어졌어요. 이 감사 파일로 계획을 새로 만들어 확인하세요.`);
+      const strikeResolution=resolveStrike(plan,audit,Date.now()),other=strikeResolution.other;
+      if(strikeResolution.conflict)warns.push(other.state==='unreadable'?'감사 파일의 판단 근거가 서로 충돌하거나 확인할 수 없습니다. 파일과 계획을 다시 검증하세요.':`감사 파일은 ${other.streak}건 연속 손실인데 계획은 ${plan.strike.streak??'—'}건으로 만들어졌어요. 채점 건수·상태도 확인한 뒤 이 감사 파일로 계획을 새로 만들어 확인하세요.`);
     }else{
       set('up-route','검토 계획 없음');
       set('up-reason','이번 회차 경로와 후보는 검토 계획 파일에 들어 있어요. 터미널에서 만들어 불러오세요. 파일 이름은 내 것으로 바꿔요.');
@@ -378,7 +398,7 @@ export function startEngine(doc=document,win=window){
     }
     const warn=$('up-warn');warn.textContent=warns.join(' ');warn.hidden=!warns.length;
 
-    const {list,verdict}=engineGates({history:partial?null:view.history,plan,audit,names,initialCapital:view.capital,calendar:view.valuationCalendar});
+    const {list,verdict}=engineGates({history:partial?null:view.history,plan,audit,names,initialCapital:view.capital,calendar:view.valuationCalendar,resultCheckedAt:source==='file'?view.checkedAt:null});
     $('up-verdict').dataset.state=verdict.state;
     set('up-verdict-head',verdict.headline);set('up-verdict-detail',verdict.detail);
     const parts=[['계좌 차단',verdict.blocks.filter(b=>b.scope==='account'&&!b.warn).length,'건'],

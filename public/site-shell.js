@@ -36,15 +36,21 @@ export function startShell(doc,win,render,{claim=null,clock=Date.now}={}){
   const tab=(()=>{try{return win.sessionStorage;}catch{return null;}})();
   const device=(()=>{try{return win.localStorage;}catch{return null;}})();
   const storage=recordStore(tab,device);
-  let turn=0,shownDay='',shownClose='',shownCalendar,closeTimer=null;
+  let turn=0,shownDay='',shownClose='',shownCalendar,shownNow=-Infinity,refreshAt=null,closeTimer=null;
   function say(text,tone='info'){note.textContent=text;note.dataset.tone=tone;note.hidden=!text;}
   // flash: 방금 한 일의 결과(보관 실패 등). 기록 상태 안내 앞에 한 번만 붙는다.
   function show(flash=''){
     const now=clock(),{view,source,dropped}=currentView(storage,{now});
     const place=source==='file'?storage.place():null,age=source==='file'?recordAge(view,now):null;
-    shownDay=kst(new Date(now).toISOString(),{time:false,now});shownCalendar=view.valuationCalendar;shownClose=lastKrxSession(now,shownCalendar);
+    shownNow=now;shownDay=kst(new Date(now).toISOString(),{time:false,now});shownCalendar=view.valuationCalendar;shownClose=lastKrxSession(now,shownCalendar);
     if(closeTimer!==null)win.clearTimeout?.(closeTimer);closeTimer=null;
-    const next=nextKrxSessionClose(now,shownCalendar);if(source==='file'&&next!==null&&typeof win.setTimeout==='function')closeTimer=win.setTimeout(()=>{closeTimer=null;show();},next-now+100);
+    // Refresh not only at exchange close but at the exact age/future evidence
+    // boundary. A valid imported mark remains visible, dated rather than "now".
+    const midnight=(Math.floor((now+9*3600000)/86400000)+1)*86400000-9*3600000;
+    const ageAt=view.valued&&!view.historical?Date.parse(view.valuationAt)+30*60*1000:null;
+    const candidates=[nextKrxSessionClose(now,shownCalendar),midnight,ageAt,view.nextEvidenceAt].filter(at=>Number.isFinite(at)&&at>now);
+    refreshAt=source==='file'&&candidates.length?Math.min(...candidates):null;
+    if(refreshAt!==null&&typeof win.setTimeout==='function')closeTimer=win.setTimeout(()=>{closeTimer=null;show();},refreshAt-now+100);
     if(dropped&&!flash)flash=storage.warning()?'읽을 수 없는 저장본을 화면에서 숨겼어요.': '저장해 둔 기록을 읽을 수 없어 지웠어요. '+resultFile+'을 다시 불러와 주세요.';
     chip.dataset.source=source;
     chip.textContent=source==='demo'?'예시 데이터':(view.demo?'예시 파일 · ':'내 기록 · ')+kst(view.checkedAt,{now});
@@ -112,7 +118,7 @@ export function startShell(doc,win,render,{claim=null,clock=Date.now}={}){
   win.addEventListener('storage',e=>{if(!e||e.key==null||e.key===storageKey)show();});
   // 뒤로 가기로 되살아난 화면은 옛 숫자를 들고 있고, 밤새 열어 둔 화면은 '며칠 전'이 틀려진다.
   win.addEventListener('pageshow',e=>{if(e?.persisted)show();});
-  doc.addEventListener('visibilitychange',()=>{if(!doc.hidden&&(kst(new Date(clock()).toISOString(),{time:false,now:clock()})!==shownDay||lastKrxSession(clock(),shownCalendar)!==shownClose))show();});
+  doc.addEventListener('visibilitychange',()=>{const now=clock();if(!doc.hidden&&(now<shownNow||refreshAt!==null&&now>=refreshAt||kst(new Date(now).toISOString(),{time:false,now})!==shownDay||lastKrxSession(now,shownCalendar)!==shownClose))show();});
   // 좁은 화면에서는 메뉴 줄만 위에 붙어 있게, 그 위 줄들의 높이만큼 끌어올린다(site.css).
   const head=doc.querySelector?.('.site-head'),nav=head?.querySelector('.site-nav');
   const fit=()=>head.style.setProperty('--s-head-hide',-nav.offsetTop+'px');

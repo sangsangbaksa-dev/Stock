@@ -54,10 +54,10 @@ export function replaySummary(raw){
 
 // ── 판단 기억 ───────────────────────────────────────────────
 export function isAudit(raw){return !!raw&&typeof raw==='object'&&Array.isArray(raw.rounds)&&!Array.isArray(raw.rows);}
-export function auditStrike(raw){
+export function auditStrike(raw,{now=Date.now()}={}){
   if(!isAudit(raw))return null;
-  const s=threeStrike(raw.rounds,{evidenceAsOf:raw.evidenceAsOf});
-  return {state:s.state,streak:s.streak,scored:s.scored,limit:s.limit};
+  const s=threeStrike(raw.rounds,{evidenceAsOf:raw.evidenceAsOf,now});
+  return {state:s.state,streak:s.streak,scored:s.scored,limit:s.limit,unresolvedOutcomes:s.unresolvedOutcomes??0};
 }
 
 // ── 화면 조각 ───────────────────────────────────────────────

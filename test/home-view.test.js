@@ -291,3 +291,17 @@ test('home shows accumulated profit but not a daily return when the first tradin
  const raw={version:1,market:'KRX',state:'complete',checkedAt,rows:[{symbol,route:'skip',currentBps:3000,quoteAt:checkedAt}],comparison:{market:'KRX',symbols:[symbol],initialKrw:1000000,initialWeights:{[symbol]:3000},feeBps:0,slippageBps:0,sellTaxBps:{[symbol]:0},participationBps:100,frames:[frame('2026-12-21T00:00:00.000Z',null),frame('2026-12-22T06:00:00.000Z',15000,15000)]}};
  const p=open({raw,at:Date.parse('2026-12-22T07:00:00Z')});t.after(p.close);assert.equal(p.text('h-total'),'+150,000원');assert.equal(p.text('h-day'),'—');assert.match(p.text('h-day-note'),/직전 거래일 마감 평가 기록 없음/);assert.match(p.text('h-period'),/거래일 또는 마감 평가 누락/);assert.match(p.text('h-risk'),/직전 마감 평가 누락/);assert.doesNotMatch(p.$('h-rows').children[0].find('c-day').textContent,/150,000/);
 });
+
+test('open mobile result refreshes at evidence arrival and the 30 minute historical boundary without reload',{skip:!driver,timeout:45000},async t=>{
+ const {chromium}=await import(driver),b=await chromium.launch({executablePath:process.env.MARKET_DESK_CHROMIUM});t.after(()=>b.close());
+ const p=await b.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true}),errors=[];p.on('pageerror',e=>errors.push(e.message));
+ await p.route('**/*',async r=>{const u=new URL(r.request().url());if(u.origin!=='https://stock.test')return r.abort();const name=u.pathname==='/'?'home.html':u.pathname.slice(1);if(!/^[a-z0-9-]+\.(html|css|js)$/.test(name))return r.fulfill({status:404,body:''});const body=await readFile(new URL('../public/'+name,import.meta.url)).catch(()=>null);return body?r.fulfill({contentType:({html:'text/html',css:'text/css',js:'text/javascript'})[name.split('.').at(-1)],body}):r.fulfill({status:404,body:''});});
+ const symbol='900001',checkedAt='2026-12-24T00:30:00.000Z';
+ const raw={version:1,market:'KRX',state:'complete',checkedAt,rows:[{symbol,name:'가상 A',route:'skip',currentBps:800,quoteAt:checkedAt}],comparison:{market:'KRX',symbols:[symbol],initialWeights:{[symbol]:800},initialKrw:1000000,feeBps:0,slippageBps:0,sellTaxBps:{[symbol]:0},participationBps:100,frames:[{at:'2026-12-24T00:00:00.000Z',quotes:{[symbol]:{open:10000,close:11000,openVolume:100000,halted:false,corporateAction:false}}}]}};
+ await p.clock.install({time:new Date('2026-12-24T00:29:00Z')});await p.goto('https://stock.test/home.html');
+ await p.locator('#site-file').setInputFiles({name:'synthetic.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(raw))});
+ await p.locator('#site-note').filter({hasText:'미래 시각'}).waitFor();assert.equal(await p.locator('#h-total').innerText(),'—');
+ await p.clock.fastForward(120000);await p.locator('#h-total').filter({hasText:'+8,000원'}).waitFor();assert.doesNotMatch(await p.locator('#site-note').innerText(),/미래 시각|마지막 평가/);assert.match(await p.locator('#k-dd-sub').innerText(),/지금이 가장 높은 평가액/);
+ await p.clock.fastForward(30*60000);await p.locator('#site-note').filter({hasText:'마지막 평가'}).waitFor();assert.match(await p.locator('#site-note').innerText(),/09:30 KST/);assert.match(await p.locator('#k-dd-sub').innerText(),/마지막 평가가 가장 높은 평가액/);assert.equal(await p.locator('#h-total').innerText(),'+8,000원');
+ await p.clock.setSystemTime(new Date('2026-12-24T00:29:00Z'));await p.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')));await p.locator('#site-note').filter({hasText:'미래 시각'}).waitFor();assert.equal(await p.locator('#h-total').innerText(),'—');assert.deepEqual(errors,[]);
+});

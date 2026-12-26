@@ -146,7 +146,8 @@ export function portfolioView(state,body,{now=Date.now(),demo=false}={}){
   const attribution=performanceAttribution(paper.canShowValuation?comparison:null,ai,{throughLastMark:paper.valuationGap});
   const capital=comparison?.initialCapital??null;
   const valued=paper.canShowValuation&&Number.isFinite(capital)&&capital>0;
-  const fileFuture=[state.check?.checkedAt,comparison?.asOf,comparison?.replayThrough].some(at=>Date.parse(at)>now);
+  const evidenceTimes=[state.check?.checkedAt,comparison?.asOf,comparison?.replayThrough].map(Date.parse).filter(Number.isFinite);
+  const laterEvidence=evidenceTimes.filter(at=>at>now),fileFuture=laterEvidence.length>0;
   const identity=r=>({name:typeof r.name==='string'?r.name.trim().slice(0,60):'',
     sector:cleanIndustryLabel(r.sector)||'',sectorCode:canonicalIndustryCode(r.sectorCode),
     sectorSource:r.sectorSource==='KRX KIND'?'KRX KIND':null});
@@ -189,7 +190,7 @@ export function portfolioView(state,body,{now=Date.now(),demo=false}={}){
   const costAfter=after.reduce((n,f)=>n+(f.fee||0)+(f.tax||0)+(f.slippage||0),0);
   return {
     demo,startedAt:comparison?.startedAt??null,valuationCalendar:state.comparison?.valuationCalendar,calendarBasis:state.comparison?.calendarBasis,checkedAt:state.check?.checkedAt||null,valuationAt:paper.at,historical:paper.historical,
-    openingUnverified:paper.openingUnverified,valuationGap:paper.valuationGap,valued,fileFuture,capital,equity,valuationCash,cash:ai?.cash??null,
+    openingUnverified:paper.openingUnverified,valuationGap:paper.valuationGap,valued,fileFuture,nextEvidenceAt:laterEvidence.length?Math.min(...laterEvidence):null,capital,equity,valuationCash,cash:ai?.cash??null,
     pnl,returnPct:pnl===null?null:pnl/capital,preCostPnl:pnl===null?null:pnl+costs.total-costAfter,fillsAfterMark:after.length,
     drawdown:valued&&Number.isFinite(ai.drawdown)?ai.drawdown:null,
     intrabarDrawdown:valued&&comparison?.market==='KRX'&&comparison.intrabar?.status==='observed'&&Number.isFinite(ai.intrabarDrawdown)?ai.intrabarDrawdown:null,
