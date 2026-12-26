@@ -89,9 +89,9 @@ export function rebalanceKrxPaper(targetBook,weights,frame,config,{reason='decis
   safeWon(exactEquity);
   const cashFloor=ceilDiv(exactEquity,5n);
   const targets=new Map(relevant.map(s=>[s,safeWon(exactEquity*BigInt(weights.get(s)||0)/(bp*BigInt(quotes[s].open)))]));
-  // Initial equity earmarked for stock is not a confirmed cash allocation.
-  // If every positive weight rounds below one share, keep the intent pending.
-  if(reason==='initial'&&!book.positions.size&&relevant.every(s=>targets.get(s)===0)) return 'unfilled';
+  // A positive stock target from cash is not an explicit cash allocation.
+  // Initial and later discretionary entries both wait if every target rounds below one share.
+  if(!book.positions.size&&relevant.every(s=>targets.get(s)===0)) return 'unfilled';
   // Stage the whole rebalance. An overflow in a later fill may not
   // leave an earlier sale half committed or change the published ledger.
   const next={...book,positions:new Map(book.positions),marks:new Map(book.marks),fills:book.fills.slice()};
