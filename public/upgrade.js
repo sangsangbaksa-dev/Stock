@@ -3,12 +3,12 @@
 //  - 결과 파일(market-desk-result.json): 대시보드·상세항목과 같은 검증기를 거친다.
 //  - 검토 계획(npm run kr:agent-review 출력): 경로·후보 범위·급변 차단·3연속 손실 상태·단계.
 // 파일이 없으면 '예시'라고 밝힌 데이터만 쓰고, 확인하지 못한 항목은 통과로 표시하지 않는다.
-import {currentView,demoInput,kst,loadSaved,pct,plain,signedWon,tone,won,lastKrxSession} from './site-data.js';
+import {currentView,demoInput,kst,loadSaved,pct,plain,signedWon,tone,won} from './site-data.js';
 import {parseFlowImport} from './flow-observation.js';
 import {startShell,el} from './site-shell.js';
 import {circuitRules,krxCircuit} from './krx-circuit.js';
 import {koDay,krxPostEventLabel,krxPostEventRelease} from './krx-event-guard.js';
-import {isKrxSession} from './krx-sessions.js';
+import {isKrxSession,missingCompletedKrxClose} from './krx-sessions.js';
 import {krxReviewRoles} from './krx-review-roles.js';
 import {krxSymbol} from './krx-result.js';
 import {auditKey,auditStrike,commandRow,drop,isAudit,load,renderFlow,renderMemory,renderPreflight,replayKey,replayKind,replaySummary,startSpec,store} from './engine-tools.js';
@@ -126,14 +126,14 @@ export function engineGates({history,plan,audit=null,names=new Map(),now=Date.no
   const nameOf=symbol=>names.get(symbol)||(plan?.candidates||[]).find(c=>c.symbol===symbol)?.name||symbol;
   const points=(history||[]).map(p=>({t:p.t,value:p.v}));
   const c=krxCircuit(points,undefined,{initialCapital});
-  const evalAt=c?Date.parse(c.at):null,evalDay=c?kstDay(evalAt):null,last=lastKrxSession(now);
+  const evalAt=c?Date.parse(c.at):null,evalDay=c?kstDay(evalAt):null;
   // Prior observations remain visible, but cannot pass today's account gate
   // once a completed exchange session (including its closing mark) is missing.
-  const missingCurrent=!!c&&(evalAt>now||evalDay<last||(evalDay===last&&evalAt<Date.parse(last+'T15:30:00+09:00')));
+  const missingCurrent=!!c&&missingCompletedKrxClose(evalAt,now);
   const staleNormal=missingCurrent&&c.state==='normal';
   const asOf=c?koDay(evalDay,year)+' 평가 기준이에요. '+(missingCurrent?'그 뒤 거래일 평가 또는 마지막 마감 평가가 없어 지금과 다를 수 있어요. ':''):'';
 
-  const back=!c?.release?null:c.release.atLeast?`다음 거래일 평가액이 ${won(Math.ceil(c.release.atLeast))} 이상이면 풀려요.`
+  const back=missingCurrent||!c?.release?null:c.release.atLeast?`다음 거래일 평가액이 ${won(Math.ceil(c.release.atLeast))} 이상이면 풀려요.`
     :`다음 거래일 평가액이 ${won(Math.ceil(c.release.above))}보다 높으면 풀려요.`;
   const circuit={key:'circuit',title:'낙폭 차단기',scope:'account',
     rule:'하루 −3% · 3거래일 연속 하락이면 쉬어 가기 · 고점 대비 낙폭은 표시만(검산상 멈추면 손해)',

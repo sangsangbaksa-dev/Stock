@@ -12,7 +12,7 @@ import {hurdleLedger} from './krx-hurdle.js';
 import {exposureHeadroom,krxCaps} from './krx-headroom.js';
 import {underwater,underwaterSentence} from './krx-underwater.js';
 import {dayGrid,dayGridSentence,dayChangeText} from './krx-day-grid.js';
-import {krxCircuit} from './krx-circuit.js';
+import {krxCircuit,circuitAt} from './krx-circuit.js';
 import {renderXray} from './xray-panel.js';
 const get=id=>document.getElementById(id);
 const node=(tag,text,cls)=>{const result=document.createElement(tag);result.textContent=text;if(cls)result.className=cls;return result};
@@ -71,7 +71,7 @@ function render() {
   get('underwater').closest('.underwater').hidden=!chartData.length;
   get('underwater-note').textContent=underwaterSentence(waterView,t=>shortDate.format(new Date(t))+' '+shortTime.format(new Date(t)));
   renderDayGrid(dayGrid(history,cutoff));
-  const circuit=krxCircuit(history,undefined,{initialCapital:capital});
+  const circuit=circuitAt(krxCircuit(history,undefined,{initialCapital:capital}));
   renderCircuit(circuit);
   describeChart();
   const hasEquity=paper.canShowValuation&&Number.isFinite(capital)&&capital>0;

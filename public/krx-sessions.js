@@ -24,7 +24,27 @@ export function isKrxSession(day){
 // A morning mark is not an exchange closing valuation. Do not let a
 // missing closing candle masquerade as a completed session.
 export function isKrxClosingMark(day,at){
-  return isKrxSession(day)&&Date.parse(at)===Date.parse(day+'T15:30:00+09:00');
+  return isKrxSession(day)&&(typeof at==='number'?at:Date.parse(at))===Date.parse(day+'T15:30:00+09:00');
+}
+const dateInKst=at=>new Date(at+9*3600000).toISOString().slice(0,10);
+const shiftDay=(day,n)=>new Date(Date.parse(day+'T00:00:00Z')+n*86400000).toISOString().slice(0,10);
+const closeAt=day=>Date.parse(day+'T15:30:00+09:00');
+export function lastCompletedKrxSession(now=Date.now()){
+  if(!Number.isFinite(now))return null;
+  let day=dateInKst(now);if(now<closeAt(day))day=shiftDay(day,-1);
+  while(!isKrxSession(day))day=shiftDay(day,-1);
+  return day;
+}
+export function missingCompletedKrxClose(at,now=Date.now()){
+  const mark=typeof at==='number'?at:Date.parse(at),last=lastCompletedKrxSession(now);
+  if(!Number.isFinite(mark)||!last||mark>now)return true;
+  const day=dateInKst(mark);
+  return day<last||day===last&&!isKrxClosingMark(day,mark);
+}
+export function nextKrxSessionClose(now=Date.now()){
+  if(!Number.isFinite(now))return null;
+  for(let day=dateInKst(now),i=0;i<14;i++,day=shiftDay(day,1))if(isKrxSession(day)&&closeAt(day)>now)return closeAt(day);
+  return null;
 }
 // 두 기록 사이에 거래일 누락이 없는지 확인. 알려진 휴장일과 주말은 건너뜁니다.
 export function adjacentKrxSessions(previous,current){

@@ -1,6 +1,8 @@
 import {readJsonText} from './file-json-text.js';
 // 대시보드·상세항목·엔진 공통: 기록 출처 표시, 결과 파일 불러오기, 이 기기에 보관, 예시로 되돌리기, 파일 끌어다 놓기.
-import {currentView,forget,kst,readSiteFile,recordAge,recordStore,save,storageKey} from './site-data.js';
+import {currentView,forget,kst,lastKrxSession,readSiteFile,recordAge,recordStore,save,storageKey} from './site-data.js';
+
+import {nextKrxSessionClose} from './krx-sessions.js';
 
 const maxBytes=4*1024*1024;
 const resultFile='결과 파일(market-desk-result.json)';
@@ -34,13 +36,15 @@ export function startShell(doc,win,render,{claim=null,clock=Date.now}={}){
   const tab=(()=>{try{return win.sessionStorage;}catch{return null;}})();
   const device=(()=>{try{return win.localStorage;}catch{return null;}})();
   const storage=recordStore(tab,device);
-  let turn=0,shownDay='';
+  let turn=0,shownDay='',shownClose='',closeTimer=null;
   function say(text,tone='info'){note.textContent=text;note.dataset.tone=tone;note.hidden=!text;}
   // flash: 방금 한 일의 결과(보관 실패 등). 기록 상태 안내 앞에 한 번만 붙는다.
   function show(flash=''){
     const now=clock(),{view,source,dropped}=currentView(storage,{now});
     const place=source==='file'?storage.place():null,age=source==='file'?recordAge(view,now):null;
-    shownDay=kst(new Date(now).toISOString(),{time:false,now});
+    shownDay=kst(new Date(now).toISOString(),{time:false,now});shownClose=lastKrxSession(now);
+    if(closeTimer!==null)win.clearTimeout?.(closeTimer);closeTimer=null;
+    const next=nextKrxSessionClose(now);if(source==='file'&&next!==null&&typeof win.setTimeout==='function')closeTimer=win.setTimeout(()=>{closeTimer=null;show();},next-now+100);
     if(dropped&&!flash)flash=storage.warning()?'읽을 수 없는 저장본을 화면에서 숨겼어요.': '저장해 둔 기록을 읽을 수 없어 지웠어요. '+resultFile+'을 다시 불러와 주세요.';
     chip.dataset.source=source;
     chip.textContent=source==='demo'?'예시 데이터':(view.demo?'예시 파일 · ':'내 기록 · ')+kst(view.checkedAt,{now});
@@ -59,7 +63,7 @@ export function startShell(doc,win,render,{claim=null,clock=Date.now}={}){
       else if(view.historical)lines.push('마지막 평가 '+kst(view.valuationAt,{now})+' KST 기준이에요.');
       if(view.fillsAfterMark)lines.push('그 뒤 체결 '+view.fillsAfterMark+'건은 아직 평가액에 들어 있지 않아요.');
       if(age?.stale){
-        lines.push(age.days+'일 전 기록이고 그 뒤로 거래일이 '+age.sessions+'일 지났어요. 새 결과 파일을 불러와 주세요.');
+        lines.push(age.future?'평가 시각이 현재보다 뒤입니다. 날짜와 시각을 확인해 주세요.':age.missingClose?'마지막 완료 거래일의 마감 평가 미확인 상태입니다. 새 결과 파일을 불러와 주세요.':age.days+'일 전 기록이고 그 뒤로 거래일이 '+age.sessions+'일 지났어요. 새 결과 파일을 불러와 주세요.');
         if(tone==='info')tone='stale';
       }
       lines.push(placeText[place]);text=lines.join(' ');
@@ -106,7 +110,7 @@ export function startShell(doc,win,render,{claim=null,clock=Date.now}={}){
   win.addEventListener('storage',e=>{if(!e||e.key==null||e.key===storageKey)show();});
   // 뒤로 가기로 되살아난 화면은 옛 숫자를 들고 있고, 밤새 열어 둔 화면은 '며칠 전'이 틀려진다.
   win.addEventListener('pageshow',e=>{if(e?.persisted)show();});
-  doc.addEventListener('visibilitychange',()=>{if(!doc.hidden&&kst(new Date(clock()).toISOString(),{time:false,now:clock()})!==shownDay)show();});
+  doc.addEventListener('visibilitychange',()=>{if(!doc.hidden&&(kst(new Date(clock()).toISOString(),{time:false,now:clock()})!==shownDay||lastKrxSession(clock())!==shownClose))show();});
   // 좁은 화면에서는 메뉴 줄만 위에 붙어 있게, 그 위 줄들의 높이만큼 끌어올린다(site.css).
   const head=doc.querySelector?.('.site-head'),nav=head?.querySelector('.site-nav');
   const fit=()=>head.style.setProperty('--s-head-hide',-nav.offsetTop+'px');

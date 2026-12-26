@@ -1,4 +1,4 @@
-import {isKrxSession,adjacentKrxSessions,isKrxClosingMark} from './krx-sessions.js';
+import {isKrxSession,adjacentKrxSessions,isKrxClosingMark,missingCompletedKrxClose} from './krx-sessions.js';
 
 // 계좌 단위 '낙폭 차단기'.
 // X에서 공유되던 Claude 트레이딩 스킬 묶음의 Drawdown Circuit Breaker 발상을 모의 장부에 맞췄다.
@@ -74,4 +74,12 @@ export function krxCircuit(history,rules=circuitRules,{initialCapital=null}={}) 
     streak+1>=rules.losingStreak?{atLeast:base}:{above:base*(1-rules.dayLossPct/100)};
   return {state,headline,detail,drawdownPct,lastDayPct,streak,peakAt,peakBasis,at:last.t,release,
     toHalt:!on(rules.haltDrawdownPct)?null:drawdownPct>-rules.haltDrawdownPct?drawdownPct+rules.haltDrawdownPct:0};
+}
+
+// A historical cooldown remains evidence of a past warning. Current all-clear
+// and computed release levels require the most recent completed closing mark.
+export function circuitAt(circuit,now=Date.now()){
+  if(!circuit||circuit.freshnessMissing||!missingCompletedKrxClose(circuit.at,now))return circuit;
+  if(circuit.state==='normal')return {...circuit,freshnessMissing:true,state:'unknown',headline:'최근 평가 미확인',detail:'마지막 완료 거래일 또는 마감 평가가 누락되어 현재 계좌 위험을 확인할 수 없습니다.',release:null};
+  return {...circuit,freshnessMissing:true,detail:(circuit.detail||'')+' · 최근 마감 평가가 미확인된 이전 기록입니다.',release:null};
 }

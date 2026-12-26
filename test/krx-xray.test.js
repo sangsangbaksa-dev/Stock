@@ -59,7 +59,7 @@ test('X-ray flags concentration, the cash floor, stale marks and costs that ate 
 test('X-ray stays empty without a valued account and calm when everything has room',()=>{
   assert.equal(portfolioXray(null),null);
   assert.equal(portfolioXray({equity:0,cash:0}),null);
-  const view=portfolioXray({equity:10000000,cash:8000000,fills:[],positions:{}},{capital:10000000,circuit:{state:'normal',headline:'검증 완료'}});
+  const view=portfolioXray({equity:10000000,cash:8000000,fills:[],positions:{}},{capital:10000000,now:Date.parse('2026-12-24T07:00:00Z'),circuit:{state:'normal',headline:'검증 완료',at:'2026-12-24T06:30:00Z'}});
   assert.equal(view.worst,'ok');
   assert.equal(view.actions.length,1);
   assert.equal(view.actions[0].severity,'ok');

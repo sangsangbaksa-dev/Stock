@@ -5,15 +5,15 @@
 
 import {normaliseAuditDecisions,hasAuditEconomics} from './krx-three-strike.js';
 import {krxSymbol} from './krx-result.js';
+import {centered,centeredSd} from './krx-quant-stats.js';
 const finite=value=>typeof value==='number'&&Number.isFinite(value);
 const isDate=value=>typeof value==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(value)&&Number.isFinite(Date.parse(value+'T00:00:00Z'))&&new Date(value+'T00:00:00Z').toISOString().slice(0,10)===value;
 
 function stats(values) {
   const n=values.length;
   if (!n) return {n:0,meanBps:null,se:null};
-  const mean=values.reduce((a,b)=>a+b,0)/n;
-  const variance=n>1?values.reduce((a,b)=>a+(b-mean)**2,0)/(n-1):null;
-  return {n,meanBps:mean,se:variance===null?null:Math.sqrt(variance/n)};
+  const sample=centered(values),s=centeredSd(sample);
+  return {n,meanBps:sample.average,se:s===null?null:s/Math.sqrt(n)};
 }
 const round=x=>x===null?null:Math.round(x*100)/100;
 
@@ -52,10 +52,10 @@ function blockMeans(rows){
   const blocks=[];
   for(const s of rows.slice().sort((a,b)=>a.entryDay.localeCompare(b.entryDay)||a.exitDay.localeCompare(b.exitDay))){
     const last=blocks.at(-1);
-    if(last&&s.entryDay<=last.end){last.end=s.exitDay>last.end?s.exitDay:last.end;last.sum+=s.netBps;last.n++;}
-    else blocks.push({end:s.exitDay,sum:s.netBps,n:1});
+    if(last&&s.entryDay<=last.end){last.end=s.exitDay>last.end?s.exitDay:last.end;last.offset+=s.netBps-last.anchor;last.n++;}
+    else blocks.push({end:s.exitDay,anchor:s.netBps,offset:0,n:1});
   }
-  return blocks.map(b=>b.sum/b.n);
+  return blocks.map(b=>b.anchor+b.offset/b.n);
 }
 export function alphaDecay(samples,{cutoff,minEach=20}={}) {
   if (!isDate(cutoff)) throw Error('모델 학습 기준일(YYYY-MM-DD)을 입력하세요.');
@@ -82,7 +82,7 @@ export function alphaDecay(samples,{cutoff,minEach=20}={}) {
     return {...result,verdict:'insufficient',reason:unverified?'평가 종료일이나 날짜 근거를 확인하지 못한 표본이 있어 추론을 보류합니다.':unverifiedEconomics?'시세·비용을 다시 계산할 수 없는 과거 표본이 있어 평균은 참고값으로만 표시하고 추론을 보류합니다.':`기준일 전후 각각 겹치지 않는 평가 기간 ${minEach}개 이상이 필요합니다.`,note};
   const decay=after.meanBps-before.meanBps;
   const se=Math.sqrt(before.se**2+after.se**2);
-  const z=se>0?decay/se:null;
+  const estimate=se>0?decay/se:null,z=finite(estimate)?estimate:null;
   if(z===null)return {...result,decayBps:round(decay),z:null,verdict:'insufficient',reason:'기간별 분산을 추정할 수 없어 비교 추론을 보류합니다.',note};
   const suspect=before.meanBps>0&&decay<0&&z<=-2;
   return {...result,decayBps:round(decay),z:round(z),

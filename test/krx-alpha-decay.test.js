@@ -75,3 +75,20 @@ test('date-complete net-bp-only audit claims are descriptive and cannot trigger 
  const mixed=alphaDecay(auditSamples({rounds:[...canonical.slice(0,39),rounds[39]]}),{cutoff});
  assert.equal(mixed.unverifiedEconomics,1);assert.equal(mixed.verdict,'insufficient');
 });
+
+test('two constant economically verified cohorts have descriptive decay but no artificial z-score',async()=>{
+ const {isKrxSession}=await import('../public/krx-sessions.js');
+ const dates=[];for(let at=Date.UTC(2026,0,5);dates.length<40;at+=86400000){const d=new Date(at).toISOString().slice(0,10);if(isKrxSession(d))dates.push(d);}
+ const fixture=(vary=false)=>({rounds:dates.map((entryDay,i)=>{
+  const checkedAt=new Date(Date.parse(entryDay+'T00:00:00Z')-18*3600000).toISOString();
+  const entryPrice=10000,exitPrice=(i<20?11001:10101)+(vary?i%3*10:0),netBps=(exitPrice/entryPrice-1)*10000-20;
+  return {checkedAt,recordedAt:checkedAt,rows:[{symbol:'900001',decision:'change',currentBps:0,comparisonBps:1000,horizonSessions:1,roundTripCostBps:20,
+    nextSessionOpen:{state:'scored',entryDay,exitDay:entryDay,entryAt:entryDay+'T00:00:00Z',exitAt:entryDay+'T06:30:00Z',entryPrice,exitPrice,netBps,portfolioBps:netBps*.1}}]};
+ })});
+ const cutoff=dates[19],out=alphaDecay(auditSamples(fixture()),{cutoff});
+ assert.equal(out.unverifiedEconomics,0);assert.equal(out.unverifiedWindows,0);
+ assert.equal(out.before.windows,20);assert.equal(out.after.windows,20);
+ assert.equal(out.before.meanBps,981);assert.equal(out.after.meanBps,81);assert.equal(out.decayBps,-900);
+ assert.equal(out.z,null);assert.equal(out.verdict,'insufficient');
+ const varied=alphaDecay(auditSamples(fixture(true)),{cutoff});assert.equal(varied.verdict,'memorization-suspect');assert.ok(Number.isFinite(varied.z)&&varied.z<-2);
+});
