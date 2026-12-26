@@ -42,7 +42,7 @@ test('unknown held corporate-action basis cannot resume later valuation or conne
  for(const flag of [undefined,null,true]){
    const raw=actionInput(flag),view=readSiteFile(raw,{now:actionNow});
    assert.equal(view.equity,1_000_000);assert.equal(view.valuationGap,true);
-   assert.equal(view.actionBasisGap,flag!==true);
+   assert.equal(view.actionBasisGap,flag!==true);assert.equal(view.actionBasisHalted,flag===true);
    assert.equal(view.unrealized,null);assert.equal(view.holdings[0].weight,null);
    assert.deepEqual(view.holdings[0].series.map(p=>p.v),[10000]);
    assert.deepEqual(riskBoard(view).limits.filter(x=>['cash','symbol','sector'].includes(x.key)).map(x=>x.state),['unknown','unknown','unknown']);
@@ -55,10 +55,10 @@ const driver=process.env.MARKET_DESK_PLAYWRIGHT_MODULE;
 test('dashboard keeps old common mark and later cash separate on actual mobile page',{skip:!driver,timeout:60_000},async t=>{
  const {chromium}=await import(driver);const browser=await chromium.launch({...process.env.MARKET_DESK_CHROMIUM&&{executablePath:process.env.MARKET_DESK_CHROMIUM}});t.after(()=>browser.close());
  const context=await browser.newContext({viewport:{width:390,height:844},reducedMotion:'reduce'});
- const page=await context.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));
+ const page=await context.newPage();const errors=[];let market=false;page.on('pageerror',e=>errors.push(e.message));
  await context.route('**/*',route=>route.abort());await context.route('https://desk.test/**',async route=>{
   let f=new URL(route.request().url()).pathname;if(f==='/')f='/home.html';
-  if(f==='/api/market')return route.fulfill({status:200,json:{state:'off',reason:'keys'}});
+  if(f==='/api/market'){const code=new URL(route.request().url()).searchParams.get('codes');return route.fulfill({status:200,json:market&&code?{state:'ok',session:'open',fetchedAt:'2026-12-10T01:00:00Z',quotes:{[code]:{price:5000,change:0,rate:0,prevClose:5000}}}:{state:'off',reason:'keys'}});}
   if(!/^\/(?:assets\/)?[\w.-]+\.(html|css|js|svg|webp)$/.test(f))return route.abort();
   const type={html:'text/html',js:'text/javascript',css:'text/css',svg:'image/svg+xml',webp:'image/webp'}[f.split('.').at(-1)],body=await readFile(new URL('../public'+f,import.meta.url)).catch(()=>null);
   return body?route.fulfill({body,contentType:type}):route.fulfill({status:404,body:'missing'});
@@ -80,5 +80,20 @@ test('dashboard keeps old common mark and later cash separate on actual mobile p
  await page.getByText(/기업행사 여부가 누락되어 가격 기준의 연속성을 확인하지 못했습니다/).waitFor();
  assert.equal(await page.locator('#k-equity').textContent(),'1,000,000원');assert.doesNotMatch(await page.locator('#h-day').textContent(),/150,000원/);
  assert.doesNotMatch(await page.locator('body').innerText(),/한도 4개를 모두 지키고 있어요/);
+ market=true;
+ for(const [flag,message] of [[true,/기업행사가 확인되어/],[null,/기업행사 여부가 누락되어/]]){
+   await page.goto('https://desk.test/home.html');await page.waitForSelector('#h-rows');
+   await page.locator('#site-file').setInputFiles({name:'action-basis.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(actionInput(flag)))});
+   await page.locator('#site-note').filter({hasText:message}).waitFor();
+   await page.goto('https://desk.test/detail.html?code=005930');await page.locator('#d-market-price').filter({hasText:'5,000원'}).waitFor();
+   assert.match(await page.locator('#d-quote').innerText(),/기록 속 가격과 차이.*비교 보류/s);
+   assert.doesNotMatch(await page.locator('#d-quote').innerText(),/기록보다 −50/);
+ }
+ const control=actionInput(false);control.comparison.frames[1].quotes[symbol].close=10000;control.comparison.frames[2].quotes[symbol].close=10000;
+ await page.goto('https://desk.test/home.html');await page.waitForSelector('#h-rows');
+ await page.locator('#site-file').setInputFiles({name:'normal-basis.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(control))});
+ await page.waitForFunction(()=>!document.querySelector('#site-note').textContent.includes('기업행사'));
+ await page.goto('https://desk.test/detail.html?code=005930');await page.locator('#d-market-price').filter({hasText:'5,000원'}).waitFor();
+ assert.match(await page.locator('#d-quote').innerText(),/기록보다 −50/);
  assert.deepEqual(errors,[]);await context.close();
 });

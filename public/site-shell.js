@@ -3,6 +3,7 @@ import {readJsonText} from './file-json-text.js';
 import {currentView,forget,kst,lastKrxSession,readSiteFile,recordAge,recordStore,save,storageKey} from './site-data.js';
 
 import {nextKrxSessionClose} from './krx-sessions.js';
+import {firstForecastMark} from './site-forecast.js';
 
 const maxBytes=4*1024*1024;
 const resultFile='결과 파일(market-desk-result.json)';
@@ -29,7 +30,7 @@ export function wrongFileHint(raw){
 const korean=message=>typeof message==='string'&&message.length<120&&/[가-힣]/.test(message)?message:'';
 
 // claim(raw): 이 화면만 따로 읽는 파일(엔진 화면의 검토 계획 등)이면 true를 돌려 결과 파일 검사를 건너뛴다.
-export function startShell(doc,win,render,{claim=null,clock=Date.now}={}){
+export function startShell(doc,win,render,{claim=null,clock=Date.now,forecastRefresh=false}={}){
   const $=id=>doc.getElementById(id);
   const input=$('site-file'),reset=$('site-reset'),chip=$('site-chip'),note=$('site-note');
   const keep=$('site-keep'),keepInput=$('site-keep-input'),foot=$('site-keep-note'),footDefault=foot?.textContent;
@@ -48,8 +49,9 @@ export function startShell(doc,win,render,{claim=null,clock=Date.now}={}){
     // boundary. A valid imported mark remains visible, dated rather than "now".
     const midnight=(Math.floor((now+9*3600000)/86400000)+1)*86400000-9*3600000;
     const ageAt=view.valued&&!view.historical?Date.parse(view.valuationAt)+30*60*1000:null;
-    const candidates=[nextKrxSessionClose(now,shownCalendar),midnight,ageAt,view.nextEvidenceAt].filter(at=>Number.isFinite(at)&&at>now);
-    refreshAt=source==='file'&&candidates.length?Math.min(...candidates):null;
+    const forecastAt=forecastRefresh&&view.valued&&!view.valuationGap?firstForecastMark(view.history,shownCalendar):null;
+    const candidates=[nextKrxSessionClose(now,shownCalendar),midnight,ageAt,view.nextEvidenceAt,forecastAt].filter(at=>Number.isFinite(at)&&at>now);
+    refreshAt=source==='file'&&candidates.length?Math.min(...candidates):Number.isFinite(forecastAt)&&forecastAt>now?forecastAt:null;
     if(refreshAt!==null&&typeof win.setTimeout==='function')closeTimer=win.setTimeout(()=>{closeTimer=null;show();},refreshAt-now+100);
     if(dropped&&!flash)flash=storage.warning()?'읽을 수 없는 저장본을 화면에서 숨겼어요.': '저장해 둔 기록을 읽을 수 없어 지웠어요. '+resultFile+'을 다시 불러와 주세요.';
     chip.dataset.source=source;
@@ -67,6 +69,7 @@ export function startShell(doc,win,render,{claim=null,clock=Date.now}={}){
       else if(view.openingUnverified){lines.push('초기 편입 체결이 확인되지 않아 평가액과 수익을 계산하지 않았어요.');tone='error';}
       else if(!view.valued){lines.push('공통 평가 시점이 맞지 않아 평가액과 수익은 비워 뒀어요. 보유 수량과 체결 기록은 그대로 보여 드립니다.');tone='error';}
       else if(view.historical)lines.push('마지막 평가 '+kst(view.valuationAt,{now})+' KST 기준이에요.');
+      if(view.actionBasisHalted){lines.push('보유 종목의 기업행사가 확인되어 기존 수량의 가격 기준과 이후 가격을 비교하지 않습니다. 이후 평가와 한도 판정을 보류합니다.');tone='error';}
       if(view.actionBasisGap){lines.push('보유 종목의 기업행사 여부가 누락되어 가격 기준의 연속성을 확인하지 못했습니다. 이후 평가와 한도 판정을 보류합니다.');tone='error';}
       if(view.fileFuture)lines.push('미래 시각이 포함된 파일입니다. 모의 체결 원장은 그대로 표시하되 아직 관측할 수 없는 평가와 예측은 표시하지 않습니다.');
       if(view.valuationCalendar)lines.push('파일에 입력된 거래일과 거래시간을 기준으로 계산합니다. 거래소 별도 확인은 하지 않았습니다.');

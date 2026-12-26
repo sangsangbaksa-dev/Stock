@@ -110,7 +110,7 @@ test('previous/next and arrow keys move between symbols, keep focus, center the 
 });
 
 test('the forecast is shown as a real price step with its date and stays direction-free',t=>{
-  const page=openDetail(t,null,'?code=005930');
+  const page=openDetail(t,null,'?code=005930',undefined,Date.parse('2026-12-23T23:50:00Z'));
   const row=page.byId('d-stats').children.find(d=>/예측 범위/.test(d.textContent));
   assert.match(row.textContent,/^향후 13봉\(12\.24\) 예측 범위 80%/);
   const [lo,hi]=row.children[1]._text.split(' ~ ').map(s=>Number(s.replaceAll(',','')));
@@ -122,7 +122,7 @@ test('the forecast is shown as a real price step with its date and stays directi
 });
 
 test('chart values can be read by touch and keyboard, with a first/last/high/low summary',t=>{
-  const page=openDetail(t,null,'?code=005930'),c=page.byId('d-chart'),tip=page.byId('d-tip');
+  const page=openDetail(t,null,'?code=005930',undefined,Date.parse('2026-12-23T23:50:00Z')),c=page.byId('d-chart'),tip=page.byId('d-tip');
   assert.equal(c.width,2700,'화면 배율 3배까지 그대로 그린다');
   assert.match(c.attrs['aria-label'],/종가 흐름\. 처음 [\d,]+.*마지막 [\d,]+.*최고 [\d,]+.*최저 [\d,]+/);
   assert.equal(c.attrs.role,'slider');assert.equal(c.attrs.tabindex,'0');
@@ -319,7 +319,7 @@ function futureValuationFixture(){
 }
 test('future file cannot expose holding contribution or forecast on detail before observed time',t=>{
  const p=openDetail(t,futureValuationFixture(),'?code=900001'),stat=label=>p.byId('d-stats').children.find(d=>d.children[0].textContent.includes(label)).children[1].textContent;
- assert.equal(p.text('d-mark'),'—');assert.equal(stat('평가액'),'—');assert.doesNotMatch(stat('평가손익'),/9,600/);assert.equal(stat('계좌 수익 기여'),'—');assert.equal(stat('예측 범위'),'—');assert.ok(p.byId('d-key-band').hidden);assert.match(p.text('d-stats'),/파일 원장 수량/);
+ assert.equal(p.text('d-mark'),'—');assert.equal(stat('평가액'),'—');assert.doesNotMatch(stat('평가손익'),/9,600/);assert.equal(stat('계좌 수익 기여'),'—');assert.match(stat('예측 범위'),/^—현재 이후의 확인 가능한 예측 구간 없음/);assert.ok(p.byId('d-key-band').hidden);assert.match(p.text('d-stats'),/파일 원장 수량/);
 });
 test('same imported record legitimately exposes valuation and forecast after observed close',t=>{
  const p=openDetail(t,futureValuationFixture(),'?code=900001',undefined,Date.parse('2026-12-28T06:31:00.000Z')),stat=label=>p.byId('d-stats').children.find(d=>d.children[0].textContent.includes(label)).children[1].textContent;

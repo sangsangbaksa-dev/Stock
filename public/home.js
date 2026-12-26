@@ -2,10 +2,10 @@
 import {legacyLandingTarget} from './landing.js';
 import {kst,pct,plain,signedWon,tone,won} from './site-data.js';
 import {chartColors,mountLineChart} from './site-chart.js';
-import {forecastBand} from './site-forecast.js';
+import {liveForecastBand} from './site-forecast.js';
 import {el,startShell} from './site-shell.js';
 import {krxCircuit,circuitAt} from './krx-circuit.js';
-import {loadMarket,marketReason,marketTime,futureMarketTime,validMarketMove,marketOrderConflict,marketOrderNote} from './market-live.js';
+import {loadMarket,marketReason,marketTime,futureMarketTime,validMarketMove,marketOrderConflict,marketOrderNote,marketPollingSession} from './market-live.js';
 import {nextQuoteAt,isKrxEvidenceDay} from './krx-sessions.js';
 import {KRX_PAPER_LIMITS,holdingWeightStatus,bestTestedMonthly,dayChange,dayChangeMissing,drawdownNow,holdingRows,holdingSorts,kstDay,limitSummary,periodReturn,riskBoard} from './site-risk.js';
 
@@ -108,7 +108,7 @@ export function startMarketStrip(doc,win,{load=loadMarket,clock=Date.now}={}){
       const conflict=older(data);
       futureRetry=futureMarketTime(data,clock());
       if(data?.state==='off')session='';
-      else if(data&&!futureRetry&&!conflict&&(!['ok','partial'].includes(data.state)||marketTime(data,clock())))session=data.session;
+      else if(data&&!futureRetry&&!conflict&&(!['ok','partial'].includes(data.state)||marketTime(data,clock())))session=marketPollingSession(data);
       draw(data,conflict);
     }finally{busy=false;plan();}
   }
@@ -142,7 +142,7 @@ export function startHome(doc=document,win=window){
     const ai=lastSessions(view.history,prefs.days,view.valuationCalendar),base=lastSessions(view.baselineHistory,prefs.days,view.valuationCalendar);
     const up=(ai.at(-1)?.v??0)>=(view.capital??0);
     // 변동성은 전체 기록으로 잡고, 향후 관측 구간 13개만 그린다. 중앙선은 '변화 없음'.
-    const fc=view.valued&&ai.length>1&&!view.valuationGap?forecastBand(view.history,{horizon:13,cadence:'30min',calendar:view.valuationCalendar}):null;
+    const fc=view.valued&&ai.length>1&&!view.valuationGap?liveForecastBand(view.history,{horizon:13,cadence:'30min',calendar:view.valuationCalendar}):null;
     const bandKey=$('h-key-band');if(bandKey)bandKey.hidden=!fc;
     chart.set({band:fc?{points:fc.band,name:'예측 80%',color:'rgba(228,87,42,.12)'}:null,series:[
       {name:'단순 보유',points:base,color:chartColors.GREY,width:1.3,dash:[4,3]},
@@ -261,7 +261,7 @@ export function startHome(doc=document,win=window){
       d.append(dt,dd,el('small',null,note));box.append(d);
     };
     // 한도 상태는 맨 위에서 먼저 알리고, 항목별 숫자는 아래 카드에 둔다.
-    const sum=limitSummary(r.limits);set('h-limit',sum.text);$('h-status').dataset.state=sum.state;
+    const sum=limitSummary(r.limits);set('h-limit',v.historical?'마지막 평가 기준 · '+sum.text.replace('지키고 있어요','지켰어요'):sum.text);$('h-status').dataset.state=sum.state;
     for(const l of r.limits)cell(l.label,l.text,l.note,l.state);
     const p=r.pace,w=r.worstDay;
     cell('한 달로 바꾼 수익',p.monthly===null?'—':pct(p.monthly),p.note,p.monthly===null?'unknown':'info',p.monthly===null?undefined:tone(p.monthly));
@@ -275,7 +275,7 @@ export function startHome(doc=document,win=window){
     $('h-risk-foot').textContent='참고: 레버리지 없이 13년(2013~2026) KRX 전 종목으로 검증한 규칙 중 가장 좋은 것이 연 11%, 월로 약 '
       +plain(bestTestedMonthly*100,1)+'%였어요. 월 7~10%는 시장이 아주 좋은 몇 달에나 나오는 숫자라, 이 칸은 목표에 못 미쳐도 위험을 늘리라는 뜻이 아니에요.';
   }
-  startShell(doc,win,render);
+  startShell(doc,win,render,{forecastRefresh:true});
   startMarketStrip(doc,win);
   spinEngine($('h-engine'),doc,win);
 }

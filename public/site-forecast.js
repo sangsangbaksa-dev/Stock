@@ -143,3 +143,13 @@ export function forecastBand(points,{horizon=13,level=.8,lookback=120,lambda=.94
   });
   return {center,band,sigma:model.sigma,method:model.method,level,horizon:times.length,samples:model.samples};
 }
+
+// Display a complete future horizon only while its first unobserved mark
+// is still ahead. A historical model is not a current forecast.
+export function liveForecastBand(points,{now=Date.now(),...options}={}){
+  const fc=forecastBand(points,options);
+  return fc&&Number.isFinite(now)&&Date.parse(fc.band[1]?.t)>now?fc:null;
+}
+export function firstForecastMark(points,calendar){
+  return Date.parse(futureTimes((points||[]).map(p=>p.t),1,{stepMs:halfHour,calendar})[0]);
+}

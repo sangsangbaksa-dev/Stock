@@ -127,7 +127,7 @@ async function scan() {
       series.push(...await Promise.all(coverage.slice(i,i+2).map(async row=>verifyStockHistory(await loadStock(row,timing),timing.previousTradingDay,calendar))));
     }
     const weights=Object.fromEntries(coverage.map(({symbol})=>[symbol,positions===null?null:positions[symbol]??0]));
-    const packet=buildDesktopCheck({now,timing,series,feed:{items:series.flatMap(r=>r.news)},positions:weights,seen,korean:true});
+    const packet=buildDesktopCheck({now,timing,series,feed:{items:series.flatMap(r=>r.news)},positions:weights,seen,korean:true,calendar});
     const usage=await optional(usageFile,null);
     if (usage) packet.draft.usage=usage;
     packet.budgetPolicy=krxBudgetId;

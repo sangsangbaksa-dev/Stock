@@ -52,7 +52,7 @@ test('hero numbers match their titles: open profit is labeled as open profit and
   assert.ok(Math.abs(view.unrealized+view.realized-view.pnl)<1);
   assert.equal(p.text('k-equity-sub'),`주식 ${won(view.equity-view.cash)} + 현금 ${won(view.cash)}`);
   assert.equal(p.text('k-cost'),signedWon(-view.costs.total));assert.match(p.text('k-cost'),/^−/);
-  assert.equal(p.text('h-limit'),'한도 4개를 모두 지키고 있어요');assert.equal(p.$('h-status').dataset.state,'ok');
+  assert.equal(p.text('h-limit'),'마지막 평가 기준 · 한도 4개를 모두 지켰어요');assert.equal(p.$('h-status').dataset.state,'ok');
   assert.equal(p.text('k-dd'),pct(-view.drawdown));assert.match(p.text('k-dd-sub'),/고점 대비 −\d|가장 높은 평가액/);
 });
 
@@ -304,4 +304,19 @@ test('open mobile result refreshes at evidence arrival and the 30 minute histori
  await p.clock.fastForward(120000);await p.locator('#h-total').filter({hasText:'+8,000원'}).waitFor();assert.doesNotMatch(await p.locator('#site-note').innerText(),/미래 시각|마지막 평가/);assert.match(await p.locator('#k-dd-sub').innerText(),/지금이 가장 높은 평가액/);
  await p.clock.fastForward(30*60000);await p.locator('#site-note').filter({hasText:'마지막 평가'}).waitFor();assert.match(await p.locator('#site-note').innerText(),/09:30 KST/);assert.match(await p.locator('#k-dd-sub').innerText(),/마지막 평가가 가장 높은 평가액/);assert.equal(await p.locator('#h-total').innerText(),'+8,000원');
  await p.clock.setSystemTime(new Date('2026-12-24T00:29:00Z'));await p.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')));await p.locator('#site-note').filter({hasText:'미래 시각'}).waitFor();assert.equal(await p.locator('#h-total').innerText(),'—');assert.deepEqual(errors,[]);
+});
+
+test('actual phone removes forecasts at the first elapsed projected mark, without reimporting the record',{skip:!driver,timeout:45000},async t=>{
+ const {chromium}=await import(driver),b=await chromium.launch({executablePath:process.env.MARKET_DESK_CHROMIUM});t.after(()=>b.close());
+ const p=await b.newPage({viewport:{width:390,height:844}}),errors=[];p.on('pageerror',e=>errors.push(e.message));
+ await p.route('**/*',async r=>{const u=new URL(r.request().url());if(u.origin!=='https://stock.test')return r.abort();const name=u.pathname==='/'?'home.html':u.pathname.slice(1);if(!/^[a-z0-9-]+\.(html|css|js)$/.test(name))return r.fulfill({status:404,body:''});const body=await readFile(new URL('../public/'+name,import.meta.url)).catch(()=>null);return body?r.fulfill({contentType:({html:'text/html',css:'text/css',js:'text/javascript'})[name.split('.').at(-1)],body}):r.fulfill({status:404,body:''});});
+ const raw=futureValuationFixture(),fresh=Date.parse('2026-12-28T06:31:00Z'),first=Date.parse('2026-12-29T00:30:00Z');
+ await p.clock.install({time:new Date(fresh)});await p.goto('https://stock.test/home.html');
+ await p.locator('#site-file').setInputFiles({name:'forecast.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(raw))});
+ await p.locator('#h-key-band').waitFor({state:'visible'});
+ await p.locator('[data-symbol="900001"] a.h-name').click();await p.locator('#d-key-band').waitFor({state:'visible'});
+ await p.clock.fastForward(first-fresh+1000);
+ await p.locator('#d-key-band').waitFor({state:'hidden'});assert.doesNotMatch(await p.locator('#d-stats').innerText(),/향후 13봉/);assert.match(await p.locator('#d-stats').innerText(),/현재 이후의 확인 가능한 예측 구간 없음/);
+ await p.goto('https://stock.test/home.html');await p.locator('#h-rows').waitFor();assert.equal(await p.locator('#h-key-band').isVisible(),false);assert.match(await p.locator('#h-limit').innerText(),/마지막 평가 기준/);
+ await p.clock.setSystemTime(new Date('2026-12-30T07:00:00Z'));await p.reload();await p.locator('#h-rows').waitFor();assert.equal(await p.locator('#h-key-band').isVisible(),false);assert.deepEqual(errors,[]);
 });

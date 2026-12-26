@@ -190,7 +190,7 @@ export function portfolioView(state,body,{now=Date.now(),demo=false}={}){
   const costAfter=after.reduce((n,f)=>n+(f.fee||0)+(f.tax||0)+(f.slippage||0),0);
   return {
     demo,startedAt:comparison?.startedAt??null,valuationCalendar:state.comparison?.valuationCalendar,calendarBasis:state.comparison?.calendarBasis,checkedAt:state.check?.checkedAt||null,valuationAt:paper.at,historical:paper.historical,
-    openingUnverified:paper.openingUnverified,valuationGap:paper.valuationGap,actionBasisGap:comparison?.actionBasisGap===true,valued,fileFuture,nextEvidenceAt:laterEvidence.length?Math.min(...laterEvidence):null,capital,equity,valuationCash,cash:ai?.cash??null,
+    openingUnverified:paper.openingUnverified,valuationGap:paper.valuationGap,actionBasisGap:comparison?.actionBasisGap===true,actionBasisHalted:comparison?.halted===true,valued,fileFuture,nextEvidenceAt:laterEvidence.length?Math.min(...laterEvidence):null,capital,equity,valuationCash,cash:ai?.cash??null,
     pnl,returnPct:pnl===null?null:pnl/capital,preCostPnl:pnl===null?null:pnl+costs.total-costAfter,fillsAfterMark:after.length,
     drawdown:valued&&Number.isFinite(ai.drawdown)?ai.drawdown:null,
     intrabarDrawdown:valued&&comparison?.market==='KRX'&&comparison.intrabar?.status==='observed'&&Number.isFinite(ai.intrabarDrawdown)?ai.intrabarDrawdown:null,

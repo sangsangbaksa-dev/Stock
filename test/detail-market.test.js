@@ -91,13 +91,27 @@ test('the daily chart is close-based, sums itself up in words and says an intrad
   const p=await open(t);
   assert.equal(p.byId('d-daily-box').hidden,false);
   assert.equal(p.text('d-daily-count'),'최근 100거래일');
-  assert.match(p.text('d-daily-sum'),/^종가 기준 · 처음 60,000\(.+마지막 69,900\(12\. 24\.\), 최고 69,900.+최저 60,000/);
+  assert.match(p.text('d-daily-sum'),/^종가와 마지막 잠정값 · 처음 60,000\(.+마지막 69,900\(12\. 24\.\), 최고 69,900.+최저 60,000/);
   assert.equal(p.text('d-daily-open'),'마지막 점(12.24)은 11:00에 받은 값이라 확정 종가가 아니에요.');
   assert.match(p.byId('d-daily').attrs['aria-label'],/^종가 일봉 흐름\. 처음 60,000/);
   const points=dailyCloses(chartBody('005930')),data=x=>({fetchedAt:'2026-12-24T07:00:00Z',session:x});
   assert.equal(unsettledNote(data('after'),points),'');
   assert.equal(unsettledNote({...data('open'),fetchedAt:'2026-12-28T01:00:00Z'},points),'','마지막 점이 오늘이 아니면 확정된 값이다');
   assert.notEqual(unsettledNote(data('unknown'),points),'');
+});
+
+test('a contradictory same-day after label cannot finalize a preliminary close or stop polling',async t=>{
+ const p=await open(t,{answer:url=>({...normal(url),session:'after'})});
+ assert.match(p.text('d-market-source'),/장 상태 미확인/);
+ assert.doesNotMatch(p.text('d-market-source'),/정규장이 끝난 뒤/);
+ assert.match(p.text('d-daily-sum'),/마지막 잠정값/);assert.match(p.text('d-daily-open'),/확정 종가가 아니에요/);
+ const x={...chartBody('005930'),session:'after'};
+ assert.equal(dailyCloses(x,'005930').at(-1).t,new Date(Date.parse(x.fetchedAt)).toISOString());
+ const before=p.calls.length;await p.tick(60000);assert.equal(p.calls.length,before+1);
+ const valid={...x,fetchedAt:'2026-12-24T07:00:00Z'};
+ assert.equal(dailyCloses(valid,'005930',Date.parse(valid.fetchedAt)).at(-1).t,'2026-12-24T06:30:00.000Z');
+ const early={...x,fetchedAt:'2026-12-23T23:30:00Z',session:'before'};
+ assert.equal(dailyCloses(early,'005930',Date.parse(early.fetchedAt)).at(-1).t,'2026-12-23T06:30:00.000Z');
 });
 
 test('the example record says it is unrelated to the real quote and skips the comparison',async t=>{
@@ -178,6 +192,7 @@ test('the same symbol is asked again only after 60 seconds, only in market hours
   p.fireWin('pagehide');await p.tick(120000);assert.equal(p.calls.length,2);
   // 장이 끝나면 일봉을 한 번 더 받아 확정 표시로 바꾸고 멈춘다.
   p.answer=url=>({...normal(url),session:'after'});
+  t.mock.timers.setTime(Date.parse('2026-12-24T06:31:00Z'));
   p.fireWin('pageshow');await p.tick(1);
   assert.deepEqual(p.calls.slice(2),['/api/market?codes=005930','/api/market?chart=005930']);
   assert.equal(p.byId('d-daily-open').hidden,true);
@@ -279,4 +294,31 @@ test('future quote and daily response stay unverified without replacing prior va
    const q=await open(t,{answer:url=>url.includes('chart=')?chartBody(codeOf(url),{fetchedAt:future,days:[{day:'2026-12-24',close:10000},{day:'2026-12-28',close:20000}]}):normal(url)});
    assert.equal(q.text('d-market-price'),'70,000원');assert.ok(q.byId('d-daily-box').hidden);assert.match(q.text('d-market-source'),/일봉 조회 시각이 현재보다 뒤/);
  });
+});
+
+test('actual mobile detail marks a contradictory 11:00 daily value provisional and keeps polling',{skip:!process.env.MARKET_DESK_PLAYWRIGHT_MODULE,timeout:30000},async t=>{
+ const {chromium}=await import(process.env.MARKET_DESK_PLAYWRIGHT_MODULE),browser=await chromium.launch({headless:true,...(process.env.MARKET_DESK_CHROMIUM?{executablePath:process.env.MARKET_DESK_CHROMIUM}:{})});t.after(()=>browser.close());
+ const context=await browser.newContext({viewport:{width:390,height:844},reducedMotion:'reduce'});t.after(()=>context.close());
+ const page=await context.newPage(),issues=[],calls=[];page.on('pageerror',e=>issues.push(e.message));
+ let fetched='2026-12-24T02:00:00Z';
+ await context.route('**/*',async route=>{
+   const u=new URL(route.request().url());if(u.origin!=='https://desk.test')return route.abort();
+   if(u.pathname==='/api/market'){calls.push(u.search);
+     const code=u.searchParams.get('codes')??u.searchParams.get('chart');
+     const body=u.searchParams.has('chart')?{state:'ok',code,session:'after',fetchedAt:fetched,days:[{day:'2026-12-23',close:10000},{day:'2026-12-24',close:10600}]}:
+       {state:'ok',session:'after',fetchedAt:fetched,quotes:{[code]:{price:10600,change:600,rate:6,prevClose:10000}},missing:[]};
+     return route.fulfill({json:body});
+   }
+   const f=u.pathname;if(!/^\/(?:assets\/)?[\w.-]+\.(html|css|js|svg|webp)$/.test(f))return route.abort();
+   const data=await readFile(new URL('../public'+f,import.meta.url)).catch(()=>null);
+   return data?route.fulfill({body:data,contentType:{html:'text/html',css:'text/css',js:'text/javascript',svg:'image/svg+xml',webp:'image/webp'}[f.split('.').at(-1)]}):route.fulfill({status:404});
+ });
+ await page.clock.install({time:new Date('2026-12-24T02:00:01Z')});await page.goto('https://desk.test/detail.html?code=005930');
+ await page.getByText(/조회 시각과 장 상태가 달라 장 상태 미확인/).waitFor();assert.equal(await page.locator('#d-market-price').textContent(),'10,600원');
+ await page.locator('#d-daily-open').waitFor({state:'visible'});assert.match(await page.locator('#d-daily-open').innerText(),/11:00.*확정 종가가 아니/);
+ assert.match(await page.locator('#d-daily-sum').innerText(),/종가와 마지막 잠정값/);
+ const count=calls.length;await page.clock.runFor(60000);await page.waitForFunction(()=>document.querySelector('#d-market-source').textContent.includes('미확인'));assert.ok(calls.length>count);
+ fetched='2026-12-24T07:00:00Z';await page.clock.setSystemTime(new Date('2026-12-24T07:00:01Z'));await page.clock.runFor(60000);
+ await page.getByText(/정규장이 끝난 뒤 값이에요/).waitFor();await page.locator('#d-daily-open').waitFor({state:'hidden'});assert.match(await page.locator('#d-daily-sum').innerText(),/종가 기준/);
+ assert.deepEqual(issues,[]);
 });

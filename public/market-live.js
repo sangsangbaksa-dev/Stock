@@ -1,3 +1,4 @@
+import {isKrxSession,krxKnown,krxOpenAt} from './krx-sessions.js';
 // 한국투자증권 시세를 우리 서버(/api/market)로 받아 화면에 쓸 모양으로 바꾼다. 키는 서버에만 있다.
 // 연결 전이거나 받지 못하면 null이나 state로 알리고, 화면은 원래 내용을 그대로 둔다.
 export const marketPath='/api/market';
@@ -59,9 +60,32 @@ const monthDay=iso=>{const [,m,d]=new Date(Date.parse(iso)+9*3600000).toISOStrin
 // Do not let an otherwise valid response claim observations after the
 // device/request clock. A mismatched clock is unverified, not current data.
 export const futureMarketTime=(data,now=Date.now())=>Number.isFinite(stamp(data?.fetchedAt))&&stamp(data.fetchedAt)>now;
+// The provider's phase cannot make a future same-day close real. The
+// bounded exchange calendar and the KST fetch timestamp are independent checks.
+export function expectedMarketSession(data){
+  const at=stamp(data?.fetchedAt);if(!Number.isFinite(at))return null;
+  const day=new Date(at+9*3600000).toISOString().slice(0,10);
+  const weekend=[0,6].includes(new Date(day+'T00:00:00Z').getUTCDay());
+  if(weekend)return 'closed';
+  if(day<krxKnown.from||day>krxKnown.to)return null;
+  if(!isKrxSession(day))return 'closed';
+  const open=Date.parse(day+'T'+krxOpenAt(day)+':00+09:00'),close=Date.parse(day+'T15:30:00+09:00');
+  return at<open?'before':at<close?'open':'after';
+}
+export const marketSessionMismatch=data=>{
+  const expected=expectedMarketSession(data);
+  return expected!==null&&['before','open','after','closed'].includes(data?.session)&&data.session!==expected;
+};
+export const marketPollingSession=data=>marketSessionMismatch(data)?expectedMarketSession(data):data?.session;
+export function sameDayMarketCloseVerified(data){
+  if(data?.session!=='after'||marketSessionMismatch(data))return false;
+  const at=stamp(data.fetchedAt),day=Number.isFinite(at)?new Date(at+9*3600000).toISOString().slice(0,10):null;
+  return !!day&&at>=Date.parse(day+'T15:30:00+09:00');
+}
 export function marketTime(data,now=Date.now()){
   if(!data||!Number.isFinite(now)||!Number.isFinite(stamp(data.fetchedAt))||futureMarketTime(data,now))return '';
   const at=monthDay(data.fetchedAt)+' '+hhmm(data.fetchedAt)+' 조회';
+  if(marketSessionMismatch(data))return at+' · 조회 시각과 장 상태가 달라 장 상태 미확인';
   return {open:at+' · 장중, 실시간은 아니에요',before:at+' · 장 시작 전이라 직전 거래일 값이에요',
     after:at+' · 정규장이 끝난 뒤 값이에요',closed:at+' · 휴장일이라 직전 거래일 값이에요'}[data.session]??at;
 }

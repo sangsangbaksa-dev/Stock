@@ -86,3 +86,28 @@ test('stale daily history leaves a valid 30-minute quote visible but blocks port
   assert.deepEqual(budgetPlan(p,{checkedAt:now.toISOString(),sessionPct:10,weeklyPct:10,fableWeeklyPct:10,observedBps:0},
     now,'full',{automatic:true}).symbols,[]);
 });
+
+test('KRX current-slot volume cannot use holiday, weekend or invalid delayed-open historical samples',()=>{
+ const symbol='900001',bar=(d,v,hour='09:00')=>({t:new Date(d+'T'+hour+':00+09:00').toISOString(),o:10000,h:10000,l:10000,c:10000,v});
+ const dates=['2026-12-22','2026-12-23','2026-12-24'],today='2026-12-28',start=Date.parse(today+'T09:00:00+09:00'),slot=start+half;
+ const build=(bars,calendar)=>buildDesktopCheck({now:new Date(slot+120000),timing:{slot,session:{start,end:start+13*half},full:false},series:[{symbol,bars}],feed:{items:[]},positions:{[symbol]:800},korean:true,calendar});
+ const clean=[...dates.map(d=>bar(d,100)),bar(today,100)];
+ const extra=[...dates.map(d=>bar(d,100)),...['2026-12-25','2026-12-26','2026-12-27'].map(d=>bar(d,10)),bar(today,100)];
+ const good=build(clean),rejected=build(extra);assert.deepEqual(rejected.facts[0].volume,good.facts[0].volume);
+ assert.deepEqual(rejected.draft.rows[0].volume,{scope:'네이버증권 국내 30분봉',slot:'09:00',samples:3,percent:0});
+ assert.equal(build(extra,{'2026-12-24':null}).draft.rows[0].volume,null);
+ assert.equal(build(extra,{'2026-12-24':{open:'10:00',close:'15:30'}}).draft.rows[0].volume,null);
+ const {volume}=build(extra,{'2026-12-25':{open:'09:00',close:'15:30'}}).draft.rows[0];assert.equal(volume.samples,3);
+});
+
+test('actual portfolio displays only genuine KRX volume samples from the producer',{skip:!process.env.MARKET_DESK_PLAYWRIGHT_MODULE,timeout:30000},async t=>{
+ const {chromium}=await import(process.env.MARKET_DESK_PLAYWRIGHT_MODULE),browser=await chromium.launch({headless:true,...(process.env.MARKET_DESK_CHROMIUM?{executablePath:process.env.MARKET_DESK_CHROMIUM}:{})});t.after(()=>browser.close());
+ const {readFile}=await import('node:fs/promises'),page=await browser.newPage({viewport:{width:390,height:844}}),errors=[];page.on('pageerror',e=>errors.push(e.message));
+ await page.route('**/*',async r=>{const u=new URL(r.request().url());if(u.origin!=='https://stock.test')return r.abort();const name=u.pathname==='/'?'index.html':u.pathname.slice(1);if(!/^[a-z0-9-]+\.(html|css|js)$/.test(name))return r.fulfill({status:404,body:''});const body=await readFile(new URL('../public/'+name,import.meta.url)).catch(()=>null);return body?r.fulfill({contentType:({html:'text/html',css:'text/css',js:'text/javascript'})[name.split('.').at(-1)],body}):r.fulfill({status:404,body:''});});
+ const dates=['2026-12-22','2026-12-23','2026-12-24','2026-12-25','2026-12-26','2026-12-27','2026-12-28'],symbol='900001',start=Date.parse(dates.at(-1)+'T09:00:00+09:00'),slot=start+half;
+ const bars=dates.map((d,i)=>({t:new Date(d+'T09:00:00+09:00').toISOString(),o:10000,h:10000,l:10000,c:10000,v:i<3||i===6?100:10}));
+ const packet=buildDesktopCheck({now:new Date(slot+120000),timing:{slot,session:{start,end:start+13*half},full:false},series:[{symbol,bars}],feed:{items:[]},positions:{[symbol]:800},korean:true});
+ const raw={...packet.draft,market:'KRX'};await page.clock.setFixedTime(new Date(slot+180000));await page.goto('https://stock.test/?view=portfolio');
+ await page.locator('#desktop-file').setInputFiles({name:'volume-calendar.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(raw))});
+ const row=page.locator('.portfolio-row').filter({hasText:'네이버증권 국내 30분봉'});await row.waitFor();assert.match(await row.innerText(),/거래량 \+0\.00%.*3일 중앙값/);assert.doesNotMatch(await row.innerText(),/900\.00%/);assert.deepEqual(errors,[]);
+});

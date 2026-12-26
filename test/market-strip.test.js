@@ -77,25 +77,26 @@ test('partial shows only what arrived and says so; broken rows are dropped, not 
 });
 
 test('polls every 60 seconds only while the session is open and the tab is visible',async t=>{
-  const p=await open(t,[ok(),ok(),ok(),ok({session:'after',fetchedAt:'2026-12-24T01:12:00Z'})]).start();
+  const p=await open(t,[ok(),ok(),ok(),ok({session:'after',fetchedAt:'2026-12-24T06:30:00Z'})]).start();
   assert.equal(marketEveryMs,60_000);assert.equal(p.calls,1);
   await p.tick(59_000);assert.equal(p.calls,1);await p.tick(1_000);assert.equal(p.calls,2);assert.equal(p.timers.size,1);
   await p.see('hidden');assert.equal(p.timers.size,0);await p.tick(30_000);assert.equal(p.calls,2);
   await p.see('visible');assert.equal(p.calls,2,'fetched 30 seconds ago');
   await p.tick(29_000);assert.equal(p.calls,2);await p.tick(1_000);assert.equal(p.calls,3,'keeps the original 60 second beat');
-  await p.see('hidden');await p.tick(600_000);await p.see('visible');assert.equal(p.calls,4,'catches up at once');
+  await p.see('hidden');await p.tick(at('2026-12-24T06:31:00Z')-p.now);await p.see('visible');assert.equal(p.calls,4,'catches up at once');
   assert.equal(p.timers.size,0,'the session ended');await p.tick(600_000);assert.equal(p.calls,4);
   await p.see('hidden');await p.see('visible');assert.equal(p.calls,5,'coming back later still checks once');
 });
 
 test('a tab opened before the market fetches once right after 09:00 and then keeps the one-minute beat',async t=>{
   const early=ok({session:'before',fetchedAt:'2026-12-23T23:20:00Z'});
-  const opened=ok({fetchedAt:'2026-12-24T00:00:00Z'});const p=open(t,[early,opened,opened,{...opened,session:'after',fetchedAt:'2026-12-24T00:02:00Z'}]);p.now=at('2026-12-23T23:20:00Z');await p.start(); // 08:20 KST
+  const opened=ok({fetchedAt:'2026-12-24T00:00:00Z'});const p=open(t,[early,opened,opened,{...opened,session:'after',fetchedAt:'2026-12-24T00:02:00Z'},{...opened,session:'after',fetchedAt:'2026-12-24T06:30:00Z'}]);p.now=at('2026-12-23T23:20:00Z');await p.start(); // 08:20 KST
   assert.equal(p.calls,1);assert.equal(p.timers.size,1);
   await p.tick(39*60_000+59_000);assert.equal(p.calls,1,'08:59:59까지는 다시 받지 않는다');
   await p.tick(11_000);assert.equal(p.calls,2,'09:00 직후 한 번');assert.match(p.text('h-market-note'),/장중/);
   await p.tick(60_000);assert.equal(p.calls,3);await p.tick(60_000);assert.equal(p.calls,4);
-  assert.equal(p.timers.size,0,'the session ended');
+  assert.equal(p.timers.size,1,'an after label at 09:02 cannot stop polling');assert.match(p.text('h-market-note'),/장 상태 미확인/);
+  await p.tick(at('2026-12-24T06:31:00Z')-p.now);assert.equal(p.calls,5);assert.equal(p.timers.size,0,'the actual session ended');
 });
 
 test('before the market: a hidden tab holds no timer, a failed or early opening answer is retried each minute, and no key stays quiet',async t=>{
