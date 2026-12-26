@@ -436,3 +436,38 @@ test('CSCV centered block merges agree with direct sample variance across hetero
  const result=backtestOverfitting(series,{blocks:4});assert.equal(result.available,true);assert.equal(result.probability,logits.filter(x=>x<=0).length/6);
  assert.ok(Math.abs(result.medianLogit-(logits[2]+logits[3])/2)<1e-12);
 });
+test('constant nonzero benchmark cannot acquire beta, annual alpha or shape from floating-point residue',async()=>{
+ const mk=a=>({returns:a.map((r,i)=>({date:String(i),r})),gaps:0,sessions:a.length});
+ const {sheetRows}=await import('../public/research-quant.js'),cell=(name,sheet)=>sheetRows.find(([label])=>label.startsWith(name))[1](sheet);
+ for(const n of [10,300])for(const constant of [.001,-.001,0]){
+  const b=Array(n).fill(constant),s=Array.from({length:n},(_,i)=>.002+(i%5-2)*.003);
+  const flat=tearSheet(mk(b)),t=tearSheet(mk(s),mk(b));
+  assert.equal(flat.volatility,0);assert.equal(flat.sharpe,null);
+  assert.equal(flat.skew,null);assert.equal(flat.excessKurtosis,null);
+  assert.equal(t.versus.beta,null);assert.equal(t.versus.alphaAnnual,null);
+  assert.ok(Number.isFinite(t.versus.excessTotal));assert.ok(t.versus.trackingError>0);
+  if(n===300){assert.equal(cell('연환산 알파',t),'—');assert.equal(cell('왜도 / 초과첨도',flat),'— / —');}
+ }
+});
+test('a genuinely varying tiny centered benchmark still supplies finite relative statistics',()=>{
+ const mk=a=>({returns:a.map((r,i)=>({date:String(i),r})),gaps:0,sessions:a.length});
+ const b=Array.from({length:300},(_,i)=>.001+(i%5-2)*1e-12),s=b.map(x=>.002+2*(x-.001));
+ const flat=tearSheet(mk(b)),t=tearSheet(mk(s),mk(b));
+ assert.ok(flat.volatility>0);near(flat.skew,0,1e-6);near(flat.excessKurtosis,-1.3,1e-6);
+ near(t.versus.beta,2,1e-6);near(t.versus.alphaAnnual,0,1e-8);assert.ok(t.versus.trackingError>0);
+});
+const browserModule=process.env.MARKET_DESK_PLAYWRIGHT_MODULE;
+test('mobile actual tear-sheet table does not display undefined regression statistics',{skip:!browserModule,timeout:45000},async t=>{
+ const {readFile}=await import('node:fs/promises'),{chromium}=await import(browserModule),b=await chromium.launch({executablePath:process.env.MARKET_DESK_CHROMIUM});t.after(()=>b.close());
+ const page=await b.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
+ await page.route('**/*',async r=>{const u=new URL(r.request().url());if(u.origin!=='https://quant.test')return r.abort();if(u.pathname==='/')return r.fulfill({contentType:'text/html',body:'<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><main id="host"></main>'});const n=u.pathname.slice(1);if(!/^[a-z0-9-]+\.(js|css)$/.test(n))return r.abort();const body=await readFile(new URL('../public/'+n,import.meta.url)).catch(()=>null);return body?r.fulfill({contentType:n.endsWith('.js')?'text/javascript':'text/css',body}):r.fulfill({status:404,body:''});});
+ await page.goto('https://quant.test/');
+ const actual=await page.evaluate(async()=>{
+  const {tearSheet}=await import('/krx-quant-stats.js'),{compareKrxResearch}=await import('/krx-research.js'),{makeKrxResearchDemo}=await import('/krx-research-demo.js'),{renderResearchQuant}=await import('/research-quant.js');
+  const r=compareKrxResearch(makeKrxResearchDemo()),mk=a=>({returns:a.map((r,i)=>({date:String(i),r})),gaps:0,sessions:a.length}),fixed=Array(300).fill(.001),active=Array.from({length:300},(_,i)=>.002+(i%5-2)*.003);
+  r.tearSheets['fixed-1']=tearSheet(mk(fixed));r.tearSheets['momentum-1']=tearSheet(mk(active),mk(fixed));renderResearchQuant(r,document.querySelector('#host'));
+  const table=document.querySelector('[aria-labelledby="rq-sheet-h1"] table'),row=label=>[...table.querySelectorAll('tbody tr')].find(x=>x.querySelector('th').textContent.startsWith(label));
+  return {shape:row('왜도').children[1].textContent,beta:row('베타').children[2].textContent,alpha:row('연환산 알파').children[2].textContent,excess:row('첫 바스켓 대비 초과').children[2].textContent};
+ });
+ assert.deepEqual({...actual,excess:undefined},{shape:'— / —',beta:'—',alpha:'—',excess:undefined});assert.match(actual.excess,/%/);
+});

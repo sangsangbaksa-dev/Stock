@@ -13,19 +13,27 @@ const EULER=0.5772156649015329;
 
 const finite=x=>typeof x==='number'&&Number.isFinite(x);
 const mean=a=>a.length?a.reduce((s,x)=>s+x,0)/a.length:null;
-function sd(a){
-  if(a.length<2)return null;
-  const m=mean(a),s=Math.sqrt(a.reduce((s,x)=>s+(x-m)**2,0)/(a.length-1));
-  // Identical values leave only rounding dust; dividing by it would print a huge ratio.
-  return s<=1e-12*Math.abs(m)?0:s;
+// Center around the first observation before computing the average deviation.
+// This avoids creating a nonzero shape/covariance from a rounded raw sum.
+function centered(a){
+  const anchor=a[0],offset=mean(a.map(x=>x-anchor));
+  return {average:anchor+offset,deviations:a.map(x=>(x-anchor)-offset)};
 }
+function centeredSd(c){
+  if(c.deviations.length<2)return null;
+  const s=Math.sqrt(c.deviations.reduce((sum,d)=>sum+d*d,0)/(c.deviations.length-1));
+  // Apply the same effective zero variance rule to ratios, moments and regression.
+  return s<=1e-12*Math.abs(c.average)?0:s;
+}
+function sd(a){return a.length<2?null:centeredSd(centered(a));}
 function moments(a){
   const n=a.length;if(n<3)return {skew:null,kurtosis:null};
-  const m=mean(a);let m2=0,m3=0,m4=0;
-  for(const x of a){const d=x-m;m2+=d*d;m3+=d**3;m4+=d**4;}
+  const c=centered(a),s=centeredSd(c);
+  if(!(s>0))return {skew:null,kurtosis:null};
+  let m2=0,m3=0,m4=0;
+  // Normalize to avoid underflow when genuine changes are very small.
+  for(const d of c.deviations){const x=d/s;m2+=x*x;m3+=x**3;m4+=x**4;}
   m2/=n;m3/=n;m4/=n;
-  if(!(m2>0))return {skew:null,kurtosis:null};
-  // Population moments; kurtosis is the raw (non-excess) value used by PSR.
   return {skew:m3/m2**1.5,kurtosis:m4/m2**2};
 }
 function quantile(sorted,q){
@@ -162,9 +170,9 @@ function relative(series,benchmark){
   const pairs=paired(series,benchmark);
   if(pairs.length<2)return {observations:pairs.length,insufficient:true};
   const s=pairs.map(p=>p[0]),b=pairs.map(p=>p[1]),ex=pairs.map(([x,y])=>x-y);
-  const ms=mean(s),mb=mean(b);
-  let cov=0,vb=0;for(const [x,y] of pairs){cov+=(x-ms)*(y-mb);vb+=(y-mb)**2;}
-  const beta=vb>0?cov/vb:null,te=sd(ex);
+  const cs=centered(s),cb=centered(b),ms=cs.average,mb=cb.average;
+  let cov=0,vb=0;for(let i=0;i<pairs.length;i++){cov+=cs.deviations[i]*cb.deviations[i];vb+=cb.deviations[i]**2;}
+  const beta=centeredSd(cb)>0&&vb>0?cov/vb:null,te=sd(ex);
   const up=pairs.filter(p=>p[1]>0),down=pairs.filter(p=>p[1]<0);
   const capture=rows=>{const bm=mean(rows.map(p=>p[1]));return rows.length&&bm?mean(rows.map(p=>p[0]))/bm:null;};
   return {observations:pairs.length,insufficient:false,
