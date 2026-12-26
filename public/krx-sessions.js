@@ -21,36 +21,56 @@ export function isKrxSession(day){
   if(!Number.isFinite(t)||new Date(t).toISOString().slice(0,10)!==day)return false;
   return ![0,6].includes(new Date(t).getUTCDay())&&!krxClosed.has(day);
 }
-// A morning mark is not an exchange closing valuation. Do not let a
-// missing closing candle masquerade as a completed session.
-export function isKrxClosingMark(day,at){
-  return isKrxSession(day)&&(typeof at==='number'?at:Date.parse(at))===Date.parse(day+'T15:30:00+09:00');
+// Validated file calendars can declare exceptional weekday hours, but never
+// create a session on a confirmed closure/weekend or override a known delay.
+// Missing dates use the same bounded table/weekday approximation as before.
+const hour=/^(?:[01]\d|2[0-3]):[0-5]\d$/;
+export function krxEvidenceSession(day,calendar){
+  if(!isKrxSession(day))return null;
+  const supplied=calendar&&typeof calendar==='object'&&Object.hasOwn(calendar,day);
+  const entry=supplied?calendar[day]:{open:krxOpenAt(day),close:'15:30'};
+  if(entry===null)return null;
+  if(!entry||typeof entry.open!=='string'||typeof entry.close!=='string'||!hour.test(entry.open)||!hour.test(entry.close)||
+    Object.hasOwn(krxLateOpen,day)&&entry.open!==krxLateOpen[day])return null;
+  const open=Date.parse(day+'T'+entry.open+':00+09:00'),close=Date.parse(day+'T'+entry.close+':00+09:00');
+  return close>open?{open,close}:null;
+}
+export const isKrxEvidenceDay=(day,calendar)=>!!krxEvidenceSession(day,calendar);
+// A morning mark is not an exchange closing valuation.
+export function isKrxClosingMark(day,at,calendar){
+  const session=krxEvidenceSession(day,calendar);return !!session&&(typeof at==='number'?at:Date.parse(at))===session.close;
 }
 const dateInKst=at=>new Date(at+9*3600000).toISOString().slice(0,10);
 const shiftDay=(day,n)=>new Date(Date.parse(day+'T00:00:00Z')+n*86400000).toISOString().slice(0,10);
-const closeAt=day=>Date.parse(day+'T15:30:00+09:00');
-export function lastCompletedKrxSession(now=Date.now()){
-  if(!Number.isFinite(now))return null;
-  let day=dateInKst(now);if(now<closeAt(day))day=shiftDay(day,-1);
-  while(!isKrxSession(day))day=shiftDay(day,-1);
-  return day;
+export function lastCompletedKrxSession(now=Date.now(),calendar){
+  if(!Number.isFinite(now)||Math.abs(now)>8640000000000000-9*3600000)return null;
+  let day=dateInKst(now);
+  while(true){const session=krxEvidenceSession(day,calendar);if(session&&now>=session.close)return day;day=shiftDay(day,-1);}
 }
-export function missingCompletedKrxClose(at,now=Date.now()){
-  const mark=typeof at==='number'?at:Date.parse(at),last=lastCompletedKrxSession(now);
-  if(!Number.isFinite(mark)||!last||mark>now)return true;
+// Portfolio marks are completed half-hour candles, never check timestamps.
+export function isKrxValuationMark(at,calendar){
+  const mark=typeof at==='number'?at:Date.parse(at);
+  if(!Number.isFinite(mark)||Math.abs(mark)>8640000000000000-9*3600000)return false;
+  const session=krxEvidenceSession(dateInKst(mark),calendar);
+  return !!session&&session.open%1800000===0&&session.close%1800000===0&&mark>=session.open+1800000&&mark<=session.close&&(mark-session.open)%1800000===0;
+}
+export function missingCompletedKrxClose(at,now=Date.now(),calendar){
+  const mark=typeof at==='number'?at:Date.parse(at),last=lastCompletedKrxSession(now,calendar);
+  if(!isKrxValuationMark(mark,calendar)||!last||mark>now)return true;
   const day=dateInKst(mark);
-  return day<last||day===last&&!isKrxClosingMark(day,mark);
+  return day<last||day===last&&!isKrxClosingMark(day,mark,calendar);
 }
-export function nextKrxSessionClose(now=Date.now()){
-  if(!Number.isFinite(now))return null;
-  for(let day=dateInKst(now),i=0;i<14;i++,day=shiftDay(day,1))if(isKrxSession(day)&&closeAt(day)>now)return closeAt(day);
+export function nextKrxSessionClose(now=Date.now(),calendar){
+  if(!Number.isFinite(now)||Math.abs(now)>8640000000000000-9*3600000)return null;
+  for(let day=dateInKst(now),i=0;i<14;i++,day=shiftDay(day,1)){
+    const session=krxEvidenceSession(day,calendar);if(session&&session.close>now)return session.close;
+  }
   return null;
 }
-// 두 기록 사이에 거래일 누락이 없는지 확인. 알려진 휴장일과 주말은 건너뜁니다.
-export function adjacentKrxSessions(previous,current){
-  if(!isKrxSession(previous)||!isKrxSession(current)||previous>=current)return false;
-  let at=Date.parse(current+'T00:00:00Z');
-  let day;do {at-=86400000;day=new Date(at).toISOString().slice(0,10);}while(!isKrxSession(day));
+// True only for consecutive sessions under the same evidence calendar.
+export function adjacentKrxSessions(previous,current,calendar){
+  if(!isKrxEvidenceDay(previous,calendar)||!isKrxEvidenceDay(current,calendar)||previous>=current)return false;
+  let day=current;do {day=shiftDay(day,-1);}while(!isKrxEvidenceDay(day,calendar));
   return day===previous;
 }
 // 화면이 시세를 스스로 다시 받을 시각(ms). at에 물어 session이라는 답을 받았을 때:

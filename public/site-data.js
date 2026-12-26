@@ -2,7 +2,7 @@
 // 터미널 결과 파일은 기존 대시보드와 같은 검증기(parseFlowImport)를 그대로 통과해야 하고,
 // 여기서는 그 결과로 보유 종목·평단·비용·가격 흐름만 다시 계산한다. 화면 코드는 DOM만 만진다.
 import {parseFlowImport} from './flow-observation.js';
-import {isKrxSession,krxOpenAt,lastCompletedKrxSession,missingCompletedKrxClose} from './krx-sessions.js';
+import {isKrxSession,krxOpenAt,lastCompletedKrxSession,missingCompletedKrxClose,isKrxValuationMark,isKrxEvidenceDay} from './krx-sessions.js';
 import {krxPaperTime,krxPaperPrice,krxHalfHourSession} from './krx-paper-execution.js';
 import {cleanIndustryLabel,canonicalIndustryCode} from './krx-industry.js';
 import {paperPerformancePresentation,performanceAttribution} from './performance-attribution.js';
@@ -31,15 +31,15 @@ export {isKrxSession};
 // 장이 끝난(15:30 이후) 가장 최근 거래일.
 export const lastKrxSession=lastCompletedKrxSession;
 // from 다음 날부터 to까지의 거래일 수.
-export function krxSessionsAfter(from,to){
-  let n=0;for(let day=shiftDay(from,1);day<=to;day=shiftDay(day,1))if(isKrxSession(day))n++;
+export function krxSessionsAfter(from,to,calendar){
+  let n=0;for(let day=shiftDay(from,1);day<=to;day=shiftDay(day,1))if(isKrxEvidenceDay(day,calendar))n++;
   return n;
 }
 // 기록이 며칠 전 것인지. stale: 마지막 평가 뒤로 끝난 거래일이 있다.
 export function recordAge(view,now=Date.now()){
-  const at=Date.parse(view?.valuationAt||view?.checkedAt);if(!Number.isFinite(at))return null;
-  const day=kstDay(at),last=lastKrxSession(now),stale=missingCompletedKrxClose(at,now);
-  return {day,days:Math.max(0,(Date.parse(kstDay(now))-Date.parse(day))/dayMs),sessions:stale?krxSessionsAfter(day,last):0,stale,...(stale&&day===last&&at<=now?{missingClose:true}:{}),...(at>now?{future:true}:{})};
+  const at=Date.parse(view?.valuationAt);if(!Number.isFinite(at))return null;
+  const calendar=view?.valuationCalendar,day=kstDay(at),last=lastKrxSession(now,calendar),stale=missingCompletedKrxClose(at,now,calendar);
+  return {day,days:Math.max(0,(Date.parse(kstDay(now))-Date.parse(day))/dayMs),sessions:stale?krxSessionsAfter(day,last,calendar):0,stale,...(!isKrxValuationMark(at,calendar)?{invalidMark:true}:{}),...(stale&&day===last&&at<=now&&isKrxValuationMark(at,calendar)?{missingClose:true}:{}),...(at>now?{future:true}:{})};
 }
 
 // 오늘(한국 시간) 이전 거래일 days일 치 30분봉. 개장 09:00~15:00 시작 봉 13개.
@@ -185,7 +185,7 @@ export function portfolioView(state,body,{now=Date.now(),demo=false}={}){
   const after=valued?fills.filter(f=>Date.parse(f.at)>=Date.parse(paper.at)):[];
   const costAfter=after.reduce((n,f)=>n+(f.fee||0)+(f.tax||0)+(f.slippage||0),0);
   return {
-    demo,checkedAt:state.check?.checkedAt||null,valuationAt:paper.at,historical:paper.historical,
+    demo,valuationCalendar:state.comparison?.valuationCalendar,calendarBasis:state.comparison?.calendarBasis,checkedAt:state.check?.checkedAt||null,valuationAt:paper.at,historical:paper.historical,
     openingUnverified:paper.openingUnverified,valuationGap:paper.valuationGap,valued,capital,equity,valuationCash,cash:ai?.cash??null,
     pnl,returnPct:pnl===null?null:pnl/capital,preCostPnl:pnl===null?null:pnl+costs.total-costAfter,fillsAfterMark:after.length,
     drawdown:valued&&Number.isFinite(ai.drawdown)?ai.drawdown:null,

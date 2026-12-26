@@ -9,10 +9,10 @@ const plain=n=>Math.round(n).toLocaleString('ko-KR')+'원';
 const pct=(n,d=1)=>minus((n>0?'+':'')+(n*100).toFixed(d)+'%');
 const statusWord={ok:'여유',near:'주의',over:'점검 필요',unknown:'확인 불가'};
 
-export function renderXray(account,{capital=null,circuit=null,historical=false,names=null,now=Date.now(),routing=null}={}) {
+export function renderXray(account,{capital=null,circuit=null,historical=false,names=null,now=Date.now(),routing=null,calendar}={}) {
   const panel=get('xray'), empty=get('xray-empty');
   if (!panel) return null;
-  const view=portfolioXray(account,{capital,circuit,now,routing});
+  const view=portfolioXray(account,{capital,circuit,now,routing,calendar});
   panel.hidden=!view;
   if (empty) empty.hidden=!!view;
   if (!view) return null;

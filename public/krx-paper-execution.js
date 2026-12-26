@@ -1,5 +1,5 @@
 // Shared browser/CLI paper execution. No price or liquidity is inferred from other candles.
-import {isKrxSession,krxOpenAt,krxKnown} from './krx-sessions.js';
+import {isKrxSession,krxOpenAt,krxKnown,krxLateOpen} from './krx-sessions.js';
 const minute=60000, offset=9*60*minute, clock=/^(?:[01]\d|2[0-3]):[0-5]\d$/;
 const evidenceTime=/^(\d{4}-\d{2}-\d{2})T(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d{1,3})?)?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)$/;
 export function krxPaperTime(value) {
@@ -18,6 +18,20 @@ export const krxPaperPrice=n=>Number.isSafeInteger(n)&&n>0&&n<=100000000;
 export const krxPaperRate=n=>Number.isSafeInteger(n)&&n>=0&&n<=1000;
 export const krxPaperObject=x=>x!==null&&typeof x==='object'&&!Array.isArray(x);
 
+// Used by concrete paper replay/import, not generic synthetic research
+// sequences. A supplied calendar cannot override a known exchange closure
+// or explicitly confirmed special opening. Other declared hours remain data.
+export function assertKrxPaperCalendar(calendar){
+  if(calendar===undefined)return;
+  for(const [day,value] of Object.entries(calendar)){
+    const stamp=Date.parse(day+'T00:00:00Z');
+    if(!/^\d{4}-\d{2}-\d{2}$/.test(day)||!Number.isFinite(stamp)||new Date(stamp).toISOString().slice(0,10)!==day)throw Error('거래일 날짜를 확인하세요.');
+    const known=day>=krxKnown.from&&day<=krxKnown.to;
+    if((known||[0,6].includes(new Date(stamp).getUTCDay()))&&(value!==null)!==isKrxSession(day))throw Error(day+' 거래일 표가 확인된 개장·휴장일과 다릅니다.');
+    if(value!==null&&Object.hasOwn(krxLateOpen,day)&&value?.open!==krxLateOpen[day])throw Error(day+' 확인된 개장 시각과 다릅니다.');
+    if(value!==null&&(!krxPaperObject(value)||typeof value.open!=='string'||typeof value.close!=='string'||!clock.test(value.open)||!clock.test(value.close)||value.open>=value.close))throw Error(day+' 거래 시간표를 확인하세요.');
+  }
+}
 export function krxReplaySession(at,sessions) {
   if(!Number.isFinite(at)) return null;
   const date=krxPaperDay(at), midnight=Date.parse(date+'T00:00:00+09:00');
@@ -41,6 +55,8 @@ export function krxReplaySession(at,sessions) {
 // Variable-duration CLI replay uses krxReplaySession without this restriction.
 export const krxHalfHourAligned=stamp=>Number.isFinite(stamp)&&stamp%(30*minute)===0;
 export function krxHalfHourSession(at,sessions){
+  if(!Number.isFinite(at)||!isKrxSession(krxPaperDay(at)))return null;
+  const day=krxPaperDay(at);if(sessions!==undefined&&Object.hasOwn(krxLateOpen,day)&&sessions?.[day]?.open!==krxLateOpen[day])return null;
   const session=krxReplaySession(at,sessions);
   return session&&krxHalfHourAligned(at)&&krxHalfHourAligned(session.open)&&krxHalfHourAligned(session.close)&&
     at>=session.open&&at+30*minute<=session.close&&(at-session.open)%(30*minute)===0?session:null;

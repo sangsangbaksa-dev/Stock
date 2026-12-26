@@ -1,6 +1,6 @@
 import {krxCaps} from './krx-headroom.js';
 import {cleanIndustryLabel,groupKrxSectors} from './krx-industry.js';
-import {missingCompletedKrxClose} from './krx-sessions.js';
+import {missingCompletedKrxClose,isKrxValuationMark} from './krx-sessions.js';
 import {circuitAt} from './krx-circuit.js';
 import {ratioCompare,riskPct} from './krx-risk-ratio.js';
 
@@ -54,7 +54,7 @@ function bandStatus(value,equity,cap) {
 }
 
 
-export function portfolioXray(account,{capital=null,now=Date.now(),staleMs=null,circuit=null,routing=null}={}) {
+export function portfolioXray(account,{capital=null,now=Date.now(),staleMs=null,circuit=null,routing=null,calendar}={}) {
   if (!account||typeof account!=='object'||account.valuationCurrent===false) return null;
   const equity=account.equity, cash=account.cash;
   if (!positive(equity)||!finite(cash)) return null;
@@ -69,8 +69,8 @@ export function portfolioXray(account,{capital=null,now=Date.now(),staleMs=null,
     const value=positive(position.mark)?position.units*position.mark:null;
     if (value===null) unpriced++;
     const markAt=Date.parse(position.at);
-    if(value!==null&&(!finite(markAt)||markAt>now))unconfirmedMarkTime++;
-    else if(value!==null&&(missingCompletedKrxClose(markAt,now)||positive(staleMs)&&now-markAt>staleMs))stale++;
+    if(value!==null&&(!isKrxValuationMark(markAt,calendar)||markAt>now))unconfirmedMarkTime++;
+    else if(value!==null&&(missingCompletedKrxClose(markAt,now,calendar)||positive(staleMs)&&now-markAt>staleMs))stale++;
     // 체결 기록과 보유 수량이 어긋나면 평균 단가를 믿을 수 없으니 손익을 비워 둔다.
     const matched=book&&Math.abs(book.units-position.units)<1e-6&&book.units>0;
     const avgCost=matched?book.basis/book.units:null;
@@ -144,7 +144,7 @@ export function portfolioXray(account,{capital=null,now=Date.now(),staleMs=null,
     `${count}종목 · 상한 ${krxCaps.holdings}종목`));
   flags.push(flag('marks','평가 시세',unpriced?'over':unconfirmedMarkTime?'unknown':stale?'near':'ok',
     unpriced?`${unpriced}종목 시세 없음`:unconfirmedMarkTime?`${unconfirmedMarkTime}종목 평가 시각 미확인 또는 미래`:stale?`${stale}종목 최근 마감 평가 또는 시세 갱신 미확인`:'모든 보유 시세 확인'));
-  circuit=circuitAt(circuit,now);
+  circuit=circuitAt(circuit,now,calendar);
   const circuitStatus=circuit?.state==='halt'?'over':circuit?.state==='cooldown'?'near':circuit?.state==='normal'?'ok':'unknown';
   flags.push(flag('circuit','낙폭 차단기',circuitStatus,circuit?.headline||'거래일 평가 기록 부족'));
   flags.push(flag('cost','비용 누수',cost.ateAllGains?'over':cost.shareOfGrossPnl!==null&&cost.shareOfGrossPnl>=0.3?'near':'ok',

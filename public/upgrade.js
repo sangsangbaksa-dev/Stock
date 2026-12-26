@@ -121,15 +121,15 @@ const kstDay=ms=>new Date(ms+9*3600000).toISOString().slice(0,10);
 const kstYear=t=>{const n=typeof t==='number'?t:Date.parse(t);return Number.isFinite(n)?new Date(n+9*3600000).getUTCFullYear():null;};
 
 // history가 null이면 결과 파일 자체가 없는 것, 빈 배열이면 파일은 있는데 평가 기록이 없는 것이다.
-export function engineGates({history,plan,audit=null,names=new Map(),now=Date.now(),initialCapital=null}){
+export function engineGates({history,plan,audit=null,names=new Map(),now=Date.now(),initialCapital=null,calendar}){
   const year=kstYear(plan?.checkedAt??plan?.preparedAt);
   const nameOf=symbol=>names.get(symbol)||(plan?.candidates||[]).find(c=>c.symbol===symbol)?.name||symbol;
   const points=(history||[]).map(p=>({t:p.t,value:p.v}));
-  const c=krxCircuit(points,undefined,{initialCapital});
+  const c=krxCircuit(points,undefined,{initialCapital,calendar});
   const evalAt=c?Date.parse(c.at):null,evalDay=c?kstDay(evalAt):null;
   // Prior observations remain visible, but cannot pass today's account gate
   // once a completed exchange session (including its closing mark) is missing.
-  const missingCurrent=!!c&&missingCompletedKrxClose(evalAt,now);
+  const missingCurrent=!!c&&(c.freshnessMissing||missingCompletedKrxClose(evalAt,now,calendar));
   const staleNormal=missingCurrent&&c.state==='normal';
   const asOf=c?koDay(evalDay,year)+' 평가 기준이에요. '+(missingCurrent?'그 뒤 거래일 평가 또는 마지막 마감 평가가 없어 지금과 다를 수 있어요. ':''):'';
 
@@ -378,7 +378,7 @@ export function startEngine(doc=document,win=window){
     }
     const warn=$('up-warn');warn.textContent=warns.join(' ');warn.hidden=!warns.length;
 
-    const {list,verdict}=engineGates({history:partial?null:view.history,plan,audit,names,initialCapital:view.capital});
+    const {list,verdict}=engineGates({history:partial?null:view.history,plan,audit,names,initialCapital:view.capital,calendar:view.valuationCalendar});
     $('up-verdict').dataset.state=verdict.state;
     set('up-verdict-head',verdict.headline);set('up-verdict-detail',verdict.detail);
     const parts=[['계좌 차단',verdict.blocks.filter(b=>b.scope==='account'&&!b.warn).length,'건'],

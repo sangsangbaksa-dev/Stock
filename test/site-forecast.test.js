@@ -109,3 +109,30 @@ test('30 minute forecast requires adjacent intraday observations rather than dai
   const broken=bars.filter((_,i)=>i!==6);assert.equal(forecastBand(broken,{cadence:'30min'}).samples,10);
   const hole=[...dense.slice(-30,-4),dense.at(-1)];assert.equal(forecastBand(hole,{cadence:'30min'}),null,'a long missing tail cannot be forecast as current');
 });
+
+test('imported exceptional session calendars guide both account and holding forecasts',()=>{
+ const at=(day,t)=>day+'T'+t+':00+09:00',sym='900001';
+ function build(close,lastMark,closedTomorrow=false){
+   const firstDay='2025-12-01',secondDay='2025-12-02';
+   const calendar={[firstDay]:{open:'09:00',close:'15:30'},[secondDay]:{open:'10:00',close},...(closedTomorrow?{'2025-12-03':null}:{})};
+   const frames=Object.entries(calendar).filter(([,s])=>s).flatMap(([day,hours],d)=>{
+     const first=Date.parse(at(day,hours.open)),end=Date.parse(at(day,d?lastMark:hours.close));
+     return Array.from({length:(end-first)/1800000},(_,i)=>({at:new Date(first+i*1800000).toISOString(),quotes:{[sym]:{open:10000,close:10000+d*100+i*10+(i%2?80:-60),openVolume:100000,halted:false,corporateAction:false}}}));
+   });
+   const checkedAt=at(secondDay,lastMark);
+   return readSiteFile({version:1,market:'KRX',state:'complete',checkedAt,rows:[{symbol:sym,route:'skip',currentBps:800,sector:'가상',quoteAt:checkedAt}],
+     comparison:{symbols:[sym],initialKrw:1000000,initialWeights:{[sym]:800},feeBps:0,slippageBps:0,sellTaxBps:{[sym]:0},participationBps:100,calendar,frames}},{now:Date.parse(checkedAt)});
+ }
+ for(const [close,lastMark,closedTomorrow,expected] of [
+   ['13:00','13:00',false,['2025-12-03T00:30:00.000Z','2025-12-03T01:00:00.000Z']],
+   ['13:00','13:00',true,['2025-12-04T00:30:00.000Z','2025-12-04T01:00:00.000Z']],
+   ['16:30','15:30',false,['2025-12-02T07:00:00.000Z','2025-12-02T07:30:00.000Z']]
+ ]){
+   const v=build(close,lastMark,closedTomorrow);assert.equal(v.valued,true);
+   for(const points of [v.history,v.holdings[0].series]){
+     const forecast=forecastBand(points,{horizon:13,cadence:'30min',calendar:v.valuationCalendar});assert.ok(forecast);
+     assert.deepEqual(forecast.center.slice(1,3).map(p=>p.t),expected);
+     assert.equal(forecast.center.length,14);assert.ok(forecast.samples>=10);
+   }
+ }
+});

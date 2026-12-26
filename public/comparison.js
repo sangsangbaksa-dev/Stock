@@ -1,6 +1,6 @@
 import {isUsEquity} from './us-equities.js';
 import {krxPaperTime,krxPaperPrice,krxPaperRate,krxPaperObject,krxOrderWindow,krxHalfHourSession,krxHalfHourAligned,krxCanTry,
-  krxPaperCanMark,rebalanceKrxPaper,reconcileKrxPaper,krxCalendarBasis} from './krx-paper-execution.js';
+  krxPaperCanMark,rebalanceKrxPaper,reconcileKrxPaper,krxCalendarBasis,assertKrxPaperCalendar} from './krx-paper-execution.js';
 import {krxSubintervalTracker} from './krx-subinterval-drawdown.js';
 
 export const comparisonCapital = 10000;
@@ -42,6 +42,7 @@ function runKoreanComparison(input,expectedSymbols,sectors) {
       !krxPaperObject(sellTaxBps)||!symbols.every(s=>krxPaperRate(sellTaxBps[s]))||
       participationBps!=null&&(!krxPaperRate(participationBps)||participationBps<1)||
       calendar!==undefined&&!krxPaperObject(calendar)) throw Error('원화 원금, 비용·종목별 매도세율(bp)과 시가 참여율을 확인하세요.');
+  assertKrxPaperCalendar(calendar);
   if(!frames.length) return null;
   const normaliseWeights=(values,{sparse=false}={})=>{
     if(!krxPaperObject(values)||Object.keys(values).some(symbol=>!symbols.includes(symbol))) throw Error('비교 목표 종목과 비중을 확인하세요.');
@@ -87,7 +88,7 @@ function runKoreanComparison(input,expectedSymbols,sectors) {
   const initialWindow=krxOrderWindow(records[0].open,calendar);
   let initialStatus=[...initial.values()].some(n=>n>0)?'pending':'cash';
   let next=0,pending=null,pairedRounds=0,appliedRounds=0,supersededRounds=0,expiredRounds=0,unverifiedRounds=0,
-    partialRounds=0,unmarkedFrames=0,completeComparison=true,peerUnavailable=null,halted=false;
+    partialRounds=0,peerPartialRounds=0,fullyPairedRounds=0,unmarkedFrames=0,completeComparison=true,peerUnavailable=null,halted=false;
   const expire=stamp=>{
     if(pending&&(!pending.window||stamp>=pending.window.expires)){expiredRounds++;pending=null;}
   };
@@ -129,9 +130,13 @@ function runKoreanComparison(input,expectedSymbols,sectors) {
         appliedRounds++;
         appliedDecisions.push({decidedAt:new Date(pending.at).toISOString(),appliedAt:new Date(frame.open).toISOString(),fills:books.ai.fills.length-before});
         if(played==='partial') partialRounds++;
-        const peer=completeComparison&&pending.paired&&(pending.noDebate===null||
-          ['filled','partial'].includes(rebalanceKrxPaper(books.noDebate,pending.noDebate,frame,config,{decisionAt:pending.at})));
-        if(peer) pairedRounds++; else omitPeer(pending.paired?'execution-unavailable':'missing-independent-round');
+        const peerStatus=completeComparison&&pending.paired
+          ?(pending.noDebate===null?'filled':rebalanceKrxPaper(books.noDebate,pending.noDebate,frame,config,{decisionAt:pending.at})):null;
+        if(['filled','partial'].includes(peerStatus)){
+          pairedRounds++;
+          if(peerStatus==='partial')peerPartialRounds++;
+          if(played==='filled'&&peerStatus==='filled')fullyPairedRounds++;
+        }else omitPeer(pending.paired?'execution-unavailable':'missing-independent-round');
         pending=null;
       }
     }
@@ -172,8 +177,9 @@ function runKoreanComparison(input,expectedSymbols,sectors) {
       drawdown:equity===null?null:b.drawdown,intrabarDrawdown:equity===null?null:drawdowns?.[name]??null,cost:b.cost,history:b.history,fills:b.fills,notional:b.notional,
       valuationCurrent:asOf===new Date(cutoff).toISOString(),reconciled:reconcileKrxPaper(b,capital)}];
   }));
-  return {market:'KRX',calendarBasis:krxCalendarBasis(records.map(r=>r.open),calendar),initialCapital:capital,startedAt:new Date(records[0].open).toISOString(),asOf,
-    replayThrough:new Date(cutoff).toISOString(),symbolCount:symbols.length,initialStatus,observations:books.ai.history.length,pairedRounds,appliedRounds,appliedDecisions,supersededRounds,
+  return {market:'KRX',calendarBasis:krxCalendarBasis(records.map(r=>r.open),calendar),
+    ...(calendar!==undefined?{valuationCalendar:Object.fromEntries(Object.entries(calendar).map(([day,v])=>[day,v===null?null:{open:v.open,close:v.close}]))}:{}),initialCapital:capital,startedAt:new Date(records[0].open).toISOString(),asOf,
+    replayThrough:new Date(cutoff).toISOString(),symbolCount:symbols.length,initialStatus,observations:books.ai.history.length,pairedRounds,fullyPairedRounds,peerPartialRounds,appliedRounds,appliedDecisions,supersededRounds,
     pendingRounds:plans.length-next+(pending?1:0),expiredRounds,unverifiedRounds,partialRounds,unmarkedFrames,
     liquidityConfigured:participationBps>0,halted,peerUnavailable,intrabar,strategies};
 }

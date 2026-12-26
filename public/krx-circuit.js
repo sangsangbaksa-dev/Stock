@@ -1,4 +1,4 @@
-import {isKrxSession,adjacentKrxSessions,isKrxClosingMark,missingCompletedKrxClose} from './krx-sessions.js';
+import {adjacentKrxSessions,isKrxClosingMark,missingCompletedKrxClose,isKrxValuationMark} from './krx-sessions.js';
 
 // 계좌 단위 '낙폭 차단기'.
 // X에서 공유되던 Claude 트레이딩 스킬 묶음의 Drawdown Circuit Breaker 발상을 모의 장부에 맞췄다.
@@ -23,8 +23,9 @@ const pct1=n=>{const t=Math.abs(n).toFixed(1);return (n<0&&t!=='0.0'?'−':'')+t
 const kstDay=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Seoul',year:'numeric',month:'2-digit',day:'2-digit'});
 const valid=point=>point&&Number.isFinite(Date.parse(point.t))&&Number.isFinite(point.value)&&point.value>0;
 
-export function krxCircuit(history,rules=circuitRules,{initialCapital=null}={}) {
-  const kept=(Array.isArray(history)?history:[]).filter(p=>valid(p)&&isKrxSession(kstDay.format(new Date(p.t)))).sort((a,b)=>Date.parse(a.t)-Date.parse(b.t));
+export function krxCircuit(history,rules=circuitRules,{initialCapital=null,calendar}={}) {
+  const raw=(Array.isArray(history)?history:[]).filter(valid).sort((a,b)=>Date.parse(a.t)-Date.parse(b.t));
+  const kept=raw.filter(p=>isKrxValuationMark(p.t,calendar)),invalidLatest=raw.length>0&&!isKrxValuationMark(raw.at(-1).t,calendar);
   if (kept.length<2) return null;
   // Starting capital establishes the initial peak without inventing a daily return.
   const capitalKnown=on(initialCapital),peakBasis=capitalKnown?'initial-capital-and-marks':'recorded-marks';
@@ -40,9 +41,9 @@ export function krxCircuit(history,rules=circuitRules,{initialCapital=null}={}) 
     closes.set(day,point);
   }
   const entries=[...closes.entries()],days=entries.map(([,point])=>point.value),
-    lastComplete=isKrxClosingMark(entries.at(-1)[0],last.t);
-  const changes=entries.slice(1).map(([day,point],i)=>adjacentKrxSessions(entries[i][0],day)&&
-    isKrxClosingMark(entries[i][0],entries[i][1].t)&&(i===entries.length-2||isKrxClosingMark(day,point.t))?(point.value/days[i]-1)*100:null);
+    lastComplete=isKrxClosingMark(entries.at(-1)[0],last.t,calendar);
+  const changes=entries.slice(1).map(([day,point],i)=>adjacentKrxSessions(entries[i][0],day,calendar)&&
+    isKrxClosingMark(entries[i][0],entries[i][1].t,calendar)&&(i===entries.length-2||isKrxClosingMark(day,point.t,calendar))?(point.value/days[i]-1)*100:null);
   const lastDayPct=changes.length?changes.at(-1):null;
   let streak=0;
   for (let i=changes.length-1;i>=0&&changes[i]!==null&&changes[i]<0;i--) streak++;
@@ -72,14 +73,17 @@ export function krxCircuit(history,rules=circuitRules,{initialCapital=null}={}) 
   const base=days.at(-1);
   const release=state!=='cooldown'||!lastComplete||on(rules.cooldownDrawdownPct)||gap&&streak<rules.losingStreak?null:
     streak+1>=rules.losingStreak?{atLeast:base}:{above:base*(1-rules.dayLossPct/100)};
-  return {state,headline,detail,drawdownPct,lastDayPct,streak,peakAt,peakBasis,at:last.t,release,
+  const result={state,headline,detail,drawdownPct,lastDayPct,streak,peakAt,peakBasis,at:last.t,release,
     toHalt:!on(rules.haltDrawdownPct)?null:drawdownPct>-rules.haltDrawdownPct?drawdownPct+rules.haltDrawdownPct:0};
+  if(!invalidLatest)return result;
+  return {...result,freshnessMissing:true,release:null,detail:'최신 평가 시각이 확인된 한국 정규장 범위와 맞지 않습니다. 이전 유효 평가만 참고하세요.',
+    ...(state==='halt'||state==='cooldown'?{}:{state:'unknown',headline:'최근 평가 미확인'})};
 }
 
 // A historical cooldown remains evidence of a past warning. Current all-clear
 // and computed release levels require the most recent completed closing mark.
-export function circuitAt(circuit,now=Date.now()){
-  if(!circuit||circuit.freshnessMissing||!missingCompletedKrxClose(circuit.at,now))return circuit;
+export function circuitAt(circuit,now=Date.now(),calendar){
+  if(!circuit||circuit.freshnessMissing||!missingCompletedKrxClose(circuit.at,now,calendar))return circuit;
   if(circuit.state==='normal')return {...circuit,freshnessMissing:true,state:'unknown',headline:'최근 평가 미확인',detail:'마지막 완료 거래일 또는 마감 평가가 누락되어 현재 계좌 위험을 확인할 수 없습니다.',release:null};
   return {...circuit,freshnessMissing:true,detail:(circuit.detail||'')+' · 최근 마감 평가가 미확인된 이전 기록입니다.',release:null};
 }

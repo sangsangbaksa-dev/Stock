@@ -16,7 +16,7 @@ function trial(){
   const m={version:1,kind:'krx-paper-week-metrics',mode:'paper-only',weekId:plan.weekId,sample:'synthetic',
     latestAligned:{at:'2026-12-11T06:30:00.000Z',strategyKrw:10000,baselineKrw:9900,differenceKrw:100,
       strategyCostKrw:5,baselineCostKrw:3},
-    strategy:{markedEquityKrw:10000,maxDrawdownPct:0.45,costKrw:5,fills:1,paused:false},
+    strategy:{markedEquityKrw:10000,maxDrawdownPct:0.45,costKrw:5,fills:2,paused:false},
     baseline:{markedEquityKrw:9900,maxDrawdownPct:0.65,costKrw:3,fills:1,paused:false},noLiveOrders:true};
   const f={digest,status};
   function derive(){const parts={finalBytes:bytes(f),metricsBytes:bytes(m)};
@@ -92,6 +92,14 @@ test('an untouched baseline anchors minimum strategy drawdown to common starting
  x.m.strategy.maxDrawdownPct=49.999;assert.throws(()=>verify(x.derive()),/commit/);
  x.m.strategy.maxDrawdownPct=50-1e-12;assert.deepEqual(verify(x.derive()),x.m);
  x.m.strategy.maxDrawdownPct=75;assert.deepEqual(verify(x.derive()),x.m);
- const fewer=trial();fewer.m.baseline.fills=2;assert.throws(()=>verify(fewer.derive()),/commit/);
+ const fewer=trial();fewer.m.baseline.fills=3;assert.throws(()=>verify(fewer.derive()),/commit/);
  const lessCost=trial();lessCost.m.baseline.costKrw=6;lessCost.m.latestAligned.baselineCostKrw=6;assert.throws(()=>verify(lessCost.derive()),/commit/);
+});
+
+test('same nonzero fills preserve common equity, cost and aligned risk',()=>{
+ const fixture=()=>{const x=trial();Object.assign(x.m.strategy,x.m.baseline);Object.assign(x.m.latestAligned,{strategyKrw:x.m.baseline.markedEquityKrw,differenceKrw:0,strategyCostKrw:x.m.baseline.costKrw});return x;};
+ const good=fixture();assert.deepEqual(verify(good.derive()),good.m);
+ const equity=fixture();equity.m.strategy.markedEquityKrw=19900;equity.m.latestAligned.strategyKrw=19900;equity.m.latestAligned.differenceKrw=10000;assert.throws(()=>verify(equity.derive()),/commit/);
+ const cost=fixture();cost.m.strategy.costKrw=4;cost.m.latestAligned.strategyCostKrw=4;assert.throws(()=>verify(cost.derive()),/commit/);
+ const risk=fixture();risk.m.strategy.maxDrawdownPct=0.45;assert.throws(()=>verify(risk.derive()),/commit/);
 });

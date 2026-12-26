@@ -46,9 +46,9 @@ const stockLabel=(names,symbol)=>names?.get(symbol)?names.get(symbol)+' ('+symbo
 function render() {
   const state = imported || server;
   shownKey=viewKey();
-  const capital=state.comparison?.initialCapital ?? null;
+  const capital=state.comparison?.initialCapital ?? null,calendar=state.comparison?.valuationCalendar;
   get('capital-label').textContent=(capital?'가상 원금 '+money.format(capital):'가상 원금 미입력')+' · KRW';
-  get('cost-label').textContent='모의 비교 · 입력한 수수료·매도세·슬리피지 기준'+(state.comparison?.calendarBasis==='weekday-approximation'?' · 거래일 일부 평일 가정':'');
+  get('cost-label').textContent='모의 비교 · 입력한 수수료·매도세·슬리피지 기준'+(state.comparison?.calendarBasis==='weekday-approximation'?' · 거래일 일부 평일 가정':calendar?' · 파일 입력 거래시간 기준(거래소 별도 확인 없음)':'');
   const stored = state.snapshot;
   const current = Array.isArray(stored?.publication?.routing);
   const snapshot = current ? stored : null;
@@ -70,8 +70,8 @@ function render() {
   waterView=underwater(chartData);
   get('underwater').closest('.underwater').hidden=!chartData.length;
   get('underwater-note').textContent=underwaterSentence(waterView,t=>shortDate.format(new Date(t))+' '+shortTime.format(new Date(t)));
-  renderDayGrid(dayGrid(history,cutoff));
-  const circuit=circuitAt(krxCircuit(history,undefined,{initialCapital:capital}));
+  renderDayGrid(dayGrid(history,cutoff,calendar));
+  const circuit=circuitAt(krxCircuit(history,undefined,{initialCapital:capital,calendar}),Date.now(),calendar);
   renderCircuit(circuit);
   describeChart();
   const hasEquity=paper.canShowValuation&&Number.isFinite(capital)&&capital>0;
@@ -119,7 +119,7 @@ function render() {
   renderComparison(state.comparison,paper,attribution);
   renderUsage(state);
   const names=new Map((stored?.publication?.routing||[]).filter(row=>row.name).map(row=>[row.symbol,row.name]));
-  renderXray(paper.canShowValuation?account:null,{capital,circuit,historical:paper.historical,names,routing:snapshot?.publication?.routing});
+  renderXray(paper.canShowValuation?account:null,{capital,circuit,historical:paper.historical,names,routing:snapshot?.publication?.routing,calendar});
   renderPortfolio(snapshot?.publication,account,paper,names,state.comparison);
   updateFlow(state.mode, snapshot, state.market, {
     state:state.check?.state, observationOnly:state.observationOnly, ruleBased:state.ruleBased, records:flowRecords,
@@ -296,6 +296,8 @@ function renderComparison(comparison,paper,attribution) {
         (comparison.intrabar.postFillOpeningUnverified?' · 체결 직후 시가 미확인 '+comparison.intrabar.postFillOpeningUnverified+'회':''):'미확인'))]:[]),
       node('p',(paper.valuationGap?'체결 원장 거래비용 (평가 이후 포함 가능) ':'누적 거래비용 ')+
         (result?money.format(result.cost):'—')));
+    if(key==='noDebate'&&comparison.peerPartialRounds)card.append(node('p','토론 생략 전략 일부 체결 '+comparison.peerPartialRounds+'회 · 실제 모의 체결 기준'));
+    if(key==='ai'&&comparison.partialRounds)card.append(node('p','AI 전략 일부 체결 '+comparison.partialRounds+'회 · 실제 모의 체결 기준'));
     container.append(card);
   }
   get('comparison-period').textContent=comparison
@@ -312,12 +314,13 @@ function renderComparison(comparison,paper,attribution) {
     comparison.supersededRounds?'체결 전 대체 '+comparison.supersededRounds+'회':null,
     comparison.expiredRounds?'기한 만료 '+comparison.expiredRounds+'회':null,
     comparison.partialRounds?'일부 체결 '+comparison.partialRounds+'회':null,
+    comparison.peerPartialRounds?'토론 생략 전략 일부 체결 '+comparison.peerPartialRounds+'회':null,
     comparison.unverifiedRounds?'체결 근거 미확인 '+comparison.unverifiedRounds+'구간':null,
     comparison.unmarkedFrames?'종가 평가 보류 '+comparison.unmarkedFrames+'구간':null,
     comparison.halted?'주 비교 보유 종목의 기업행사로 이후 성과 중지':null,
     comparison.peerUnavailable==='corporate-action'&&!comparison.halted?'토론 생략 전략만 기업행사로 비교 제외':null,
   ].filter(Boolean):[];
-  const unfilled=limits.length?' · '+limits.join(' · '):'';
+  const unfilled=(limits.length?' · '+limits.join(' · '):'')+(comparison?.partialRounds||comparison?.peerPartialRounds||comparison?.initialStatus==='partial'?' · 실제 모의 체결 기준이며 목표 비중 모두 체결 비교가 아닙니다. 그렇기 때문에 전략 자체의 우위로 해석하지 마세요.':'');
   if (paper.valuationGap) {
     get('comparison-note').textContent='최신 공통 종가가 없어 이전 평가와 이후 모의 체결을 분리합니다'+unfilled+'.';
   } else if (attribution.appliedRounds>0 && Number.isFinite(attribution.aiDelta)) {

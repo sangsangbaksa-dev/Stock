@@ -6,7 +6,7 @@ import {forecastBand} from './site-forecast.js';
 import {el,startShell} from './site-shell.js';
 import {krxCircuit,circuitAt} from './krx-circuit.js';
 import {loadMarket,marketReason,marketTime,validMarketMove} from './market-live.js';
-import {nextQuoteAt,isKrxSession} from './krx-sessions.js';
+import {nextQuoteAt,isKrxEvidenceDay} from './krx-sessions.js';
 import {KRX_PAPER_LIMITS,bestTestedMonthly,dayChange,dayChangeMissing,drawdownNow,holdingRows,holdingSorts,kstDay,limitSummary,periodReturn,riskBoard} from './site-risk.js';
 
 // 원금이 작거나 클 때도 이웃한 눈금이 같은 글자로 보이지 않게 자릿수를 맞춘다(101.5만, 3.025억).
@@ -14,10 +14,10 @@ const short=(n,min,max)=>n.toLocaleString('ko-KR',{minimumFractionDigits:min,max
 export const manwon=n=>!Number.isFinite(n)?'—':Math.abs(n)>=1e8?short(n/1e8,2,3)+'억':short(n/1e4,0,Math.abs(n)<1e7?2:0)+'만';
 
 // 일봉 단위가 아니라 거래일 기준으로 자른다(마지막 기록일에서 n거래일).
-export function lastSessions(points,days){
+export function lastSessions(points,days,calendar){
   if(!days)return points;
   const day=p=>kstDay(p.t);
-  const keep=new Set([...new Set(points.map(day).filter(isKrxSession))].slice(-days));
+  const keep=new Set([...new Set(points.map(day).filter(day=>isKrxEvidenceDay(day,calendar)))].slice(-days));
   return points.filter(p=>keep.has(day(p)));
 }
 
@@ -133,10 +133,10 @@ export function startHome(doc=document,win=window){
   let view=null;
   function drawChart(){
     if(!view)return;
-    const ai=lastSessions(view.history,prefs.days),base=lastSessions(view.baselineHistory,prefs.days);
+    const ai=lastSessions(view.history,prefs.days,view.valuationCalendar),base=lastSessions(view.baselineHistory,prefs.days,view.valuationCalendar);
     const up=(ai.at(-1)?.v??0)>=(view.capital??0);
     // 변동성은 전체 기록으로 잡고, 향후 관측 구간 13개만 그린다. 중앙선은 '변화 없음'.
-    const fc=ai.length>1&&!view.valuationGap?forecastBand(view.history,{horizon:13,cadence:'30min'}):null;
+    const fc=ai.length>1&&!view.valuationGap?forecastBand(view.history,{horizon:13,cadence:'30min',calendar:view.valuationCalendar}):null;
     const bandKey=$('h-key-band');if(bandKey)bandKey.hidden=!fc;
     chart.set({band:fc?{points:fc.band,name:'예측 80%',color:'rgba(228,87,42,.12)'}:null,series:[
       {name:'단순 보유',points:base,color:chartColors.GREY,width:1.3,dash:[4,3]},
@@ -198,7 +198,7 @@ export function startHome(doc=document,win=window){
       const name=el('th');name.scope='row';name.setAttribute('role','rowheader');
       const a=el('a','h-name');a.href=href;a.append(el('b',null,h.name),el('small',null,h.symbol+(h.sector?' · '+h.sector:'')));name.append(a);
       // 흐름 선의 색은 그 5일의 방향이다(평가손익 색과 섞지 않는다).
-      const pts=lastSessions(h.series,5),move=pts.length>1?pts.at(-1).v-pts[0].v:0;
+      const pts=lastSessions(h.series,5,view.valuationCalendar),move=pts.length>1?pts.at(-1).v-pts[0].v:0;
       const spark=cell('c-spark');spark.append(sparkline(pts,move>0?chartColors.UP:move<0?chartColors.DOWN:chartColors.INK));
       const change=cell('c-day',null,'하루');const won1=el('small',null,signedWon(day?.pnl)),rate=el('b',null,pct(day?.pct));
       rate.dataset.tone=tone(day?.pct);won1.dataset.tone=tone(day?.pnl);change.append(rate,won1);
@@ -257,7 +257,7 @@ export function startHome(doc=document,win=window){
     cell('비용 부담',r.cost.bps===null?'—':plain(r.cost.bps/100,2)+'%','원금 대비'+(r.cost.bps===null?'':' · '+plain(r.cost.bps,0)+'bp')+(r.cost.shareOfGain!==null?' · 비용 전 수익의 '+plain(r.cost.shareOfGain*100,0)+'%'
       :v.valuationGap?' · 마지막 평가와 비용 비율 비교 보류':Number.isFinite(r.cost.preCostPnl)?' · 비용 전에도 수익 없음':''),'info');
     // 하루 −3%나 3거래일 연속 하락이면 확대를 쉬는 규칙(krx-circuit.js)을 여기서도 알린다.
-    const c=v.valued?circuitAt(krxCircuit(v.history.map(q=>({t:q.t,value:q.v})),undefined,{initialCapital:v.capital})):null,alert=$('h-risk-alert');
+    const c=v.valued?circuitAt(krxCircuit(v.history.map(q=>({t:q.t,value:q.v})),undefined,{initialCapital:v.capital,calendar:v.valuationCalendar}),Date.now(),v.valuationCalendar):null,alert=$('h-risk-alert');
     alert.hidden=!c||c.state==='normal';alert.textContent=alert.hidden?'':(c.headline+' · '+c.detail).replace(/-(?=\d)/g,'−');
     $('h-risk-foot').textContent='참고: 레버리지 없이 13년(2013~2026) KRX 전 종목으로 검증한 규칙 중 가장 좋은 것이 연 11%, 월로 약 '
       +plain(bestTestedMonthly*100,1)+'%였어요. 월 7~10%는 시장이 아주 좋은 몇 달에나 나오는 숫자라, 이 칸은 목표에 못 미쳐도 위험을 늘리라는 뜻이 아니에요.';

@@ -1,4 +1,4 @@
-import {isKrxSession,adjacentKrxSessions,isKrxClosingMark} from './krx-sessions.js';
+import {isKrxEvidenceDay,adjacentKrxSessions,isKrxClosingMark} from './krx-sessions.js';
 import {cleanIndustryLabel,groupKrxSectors} from './krx-industry.js';
 import {ratioCompare,riskPct} from './krx-risk-ratio.js';
 
@@ -16,12 +16,12 @@ export const kstDay=t=>new Date((typeof t==='number'?t:Date.parse(t))+9*3600000)
 // 0.07*100이 7.000000000000001로 찍히지 않게 정리한 % 숫자.
 const pctNum=x=>+(x*100).toFixed(2);
 // 30분 평가 기록에서 거래일마다 마지막 평가액만 남긴다.
-export function dailyCloses(history){
+export function dailyCloses(history,calendar){
   const by=new Map();
   for(const p of Array.isArray(history)?history:[]){
     if(!Number.isFinite(p?.v)||p.v<=0||!Number.isFinite(Date.parse(p?.t)))continue;
     const day=kstDay(p.t),prior=by.get(day);
-    if(isKrxSession(day)&&(!prior||Date.parse(p.t)>Date.parse(prior.at)))by.set(day,{day,v:p.v,at:p.t});
+    if(isKrxEvidenceDay(day,calendar)&&(!prior||Date.parse(p.t)>Date.parse(prior.at)))by.set(day,{day,v:p.v,at:p.t});
   }
   return [...by.values()].sort((a,b)=>a.day.localeCompare(b.day));
 }
@@ -84,8 +84,8 @@ export function limitSummary(limits){
 }
 
 export function riskBoard(view,{limits=KRX_PAPER_LIMITS,goal=KRX_GOAL}={}){
-  const closes=view?.valued?dailyCloses(view.history):[];
-  const complete=c=>isKrxClosingMark(c.day,c.at),gapAt=(c,i)=>i>0&&!adjacentKrxSessions(closes[i-1].day,c.day);
+  const closes=view?.valued?dailyCloses(view.history,view.valuationCalendar):[];
+  const complete=c=>isKrxClosingMark(c.day,c.at,view.valuationCalendar),gapAt=(c,i)=>i>0&&!adjacentKrxSessions(closes[i-1].day,c.day,view.valuationCalendar);
   const gaps=closes.filter(gapAt).length,missingCloses=closes.slice(0,-1).filter(c=>!complete(c)).length,
     pendingClose=closes.length>0&&!complete(closes.at(-1)),missingDays=gaps+missingCloses;
   const changes=closes.flatMap((c,i)=>{
@@ -118,14 +118,14 @@ export const bestTestedMonthly=Math.pow(1+KRX_GOAL.bestTestedYear,1/12)-1;
 // ── 하루 변화 · 기간 수익 · 낙폭 ─────────────────────────────
 // 마지막 거래일의 마지막 평가액에서 직전 거래일 평가액을 뺀 값. 첫날은 원금이 기준이다.
 export function dayChangeMissing(view){
-  const closes=view?.valued?dailyCloses(view.history):[];
-  return closes.length>1&&(!adjacentKrxSessions(closes.at(-2).day,closes.at(-1).day)||!isKrxClosingMark(closes.at(-2).day,closes.at(-2).at));
+  const closes=view?.valued?dailyCloses(view.history,view.valuationCalendar):[];
+  return closes.length>1&&(!adjacentKrxSessions(closes.at(-2).day,closes.at(-1).day,view.valuationCalendar)||!isKrxClosingMark(closes.at(-2).day,closes.at(-2).at,view.valuationCalendar));
 }
 export function dayChange(view){
-  const closes=view?.valued&&view.capital>0?dailyCloses(view.history):[];
+  const closes=view?.valued&&view.capital>0?dailyCloses(view.history,view.valuationCalendar):[];
   if(!closes.length)return null;
   const last=closes.at(-1),prev=closes.at(-2)??null,from=prev?prev.v:view.capital;
-  if(!(from>0)||prev&&(!adjacentKrxSessions(prev.day,last.day)||!isKrxClosingMark(prev.day,prev.at)))return null;
+  if(!(from>0)||prev&&(!adjacentKrxSessions(prev.day,last.day,view.valuationCalendar)||!isKrxClosingMark(prev.day,prev.at,view.valuationCalendar)))return null;
   return {day:last.day,prevDay:prev?.day??null,prevAt:prev?.at??null,at:last.at,from,to:last.v,pnl:last.v-from,pct:last.v/from-1};
 }
 
@@ -157,15 +157,15 @@ export function holdingDayChange(view,h,day=dayChange(view)){
 
 // 최근 n거래일 수익. 기준은 그 기간 바로 앞 기록일의 마지막 평가액(없으면 원금).
 export function periodReturn(view,days=0){
-  const closes=view?.valued&&view.capital>0?dailyCloses(view.history):[];
+  const closes=view?.valued&&view.capital>0?dailyCloses(view.history,view.valuationCalendar):[];
   if(!closes.length)return null;
   const sessions=days>0?Math.min(days,closes.length):closes.length,start=closes[closes.length-sessions-1]??null;
   const from=start?start.v:view.capital,last=closes.at(-1);
   if(!(from>0))return null;
-  const base=dailyCloses(view.baselineHistory),baseLast=base.at(-1);
+  const base=dailyCloses(view.baselineHistory,view.valuationCalendar),baseLast=base.at(-1);
   const baseFrom=start?base.find(c=>c.day===start.day)?.v:view.capital;
   const window=closes.slice(Math.max(0,closes.length-sessions-1));
-  const gapped=window.some((c,i)=>i>0&&(!adjacentKrxSessions(window[i-1].day,c.day)||!isKrxClosingMark(window[i-1].day,window[i-1].at)));
+  const gapped=window.some((c,i)=>i>0&&(!adjacentKrxSessions(window[i-1].day,c.day,view.valuationCalendar)||!isKrxClosingMark(window[i-1].day,window[i-1].at,view.valuationCalendar)));
   return {sessions,whole:!start,short:days>closes.length,gapped,fromDay:start?.day??null,pnl:last.v-from,pct:last.v/from-1,
     baselinePct:baseLast?.day===last.day&&baseFrom>0?baseLast.v/baseFrom-1:null};
 }

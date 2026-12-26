@@ -3,7 +3,7 @@
 // 주말·알려진 휴장일 기록은 칸을 만들지 않고, 거래일 누락은 일별 손익으로 표시하지 않는다.
 // 화면용 집계라 비중·매매 판단에는 쓰지 않는다.
 
-import {isKrxSession,adjacentKrxSessions,isKrxClosingMark} from './krx-sessions.js';
+import {isKrxEvidenceDay,adjacentKrxSessions,isKrxClosingMark} from './krx-sessions.js';
 
 const kstDay=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Seoul',year:'numeric',month:'2-digit',day:'2-digit'});
 const valid=point=>point&&Number.isFinite(Date.parse(point.t))&&Number.isFinite(point.value)&&point.value>0;
@@ -18,7 +18,7 @@ const level=(pct,max)=>{
   return Math.min(4,Math.max(1,Math.ceil(size/max*4)));
 };
 
-export function dayGrid(points,fromMs=0) {
+export function dayGrid(points,fromMs=0,calendar) {
   const list=Array.isArray(points)?points:[];
   const kept=list.filter(valid).sort((a,b)=>Date.parse(a.t)-Date.parse(b.t));
   const closes=new Map();
@@ -28,8 +28,8 @@ export function dayGrid(points,fromMs=0) {
   const fromDay=fromMs?kstDay.format(new Date(fromMs)):'';
   for (const [day,point] of closes) {
     if (weekday(day)>4) { weekend+=1; continue; }
-    if (!isKrxSession(day)) { holidays+=1; continue; }
-    const close=point.value,missingClose=!isKrxClosingMark(day,point.t),missingPrevious=previous!=null&&(!adjacentKrxSessions(previous.day,day)||previous.missingClose);
+    if (!isKrxEvidenceDay(day,calendar)) { holidays+=1; continue; }
+    const close=point.value,missingClose=!isKrxClosingMark(day,point.t,calendar),missingPrevious=previous!=null&&(!adjacentKrxSessions(previous.day,day,calendar)||previous.missingClose);
     const changePct=previous==null||missingPrevious||missingClose?null:(close/previous.close-1)*100;
     previous={day,close,missingClose};
     if(day>=fromDay)days.push({day,close,changePct,missingPrevious,missingClose,week:mondayOf(day),col:weekday(day)});

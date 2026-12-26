@@ -49,7 +49,10 @@ export function startDesktopFileImport({input,clear,getStorage,feedback,apply,re
       catch { return report('유효한 JSON 파일인지 확인하세요.'); }
       let parsed;
       try { parsed=parseFlowImport(value); }
-      catch { return report('한국장 결과·점검 기록의 형식과 점검 시각을 확인하세요.'); }
+      catch(error) {
+        const contradiction=/^(\d{4}-\d{2}-\d{2}) (거래일 표가 확인된 개장·휴장일과 다릅니다\.|확인된 개장 시각과 다릅니다\.)$/.exec(error?.message||'');
+        return report(contradiction?contradiction[0]:'한국장 결과·점검 기록의 형식과 점검 시각을 확인하세요.');
+      }
       apply(parsed);
       report(parsed.state
         ? '파일 기록을 이 탭에만 불러왔습니다. 새로고침하거나 닫으면 사라집니다.'
