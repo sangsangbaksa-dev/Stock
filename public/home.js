@@ -7,7 +7,7 @@ import {el,startShell} from './site-shell.js';
 import {krxCircuit,circuitAt} from './krx-circuit.js';
 import {loadMarket,marketReason,marketTime,validMarketMove} from './market-live.js';
 import {nextQuoteAt,isKrxEvidenceDay} from './krx-sessions.js';
-import {KRX_PAPER_LIMITS,bestTestedMonthly,dayChange,dayChangeMissing,drawdownNow,holdingRows,holdingSorts,kstDay,limitSummary,periodReturn,riskBoard} from './site-risk.js';
+import {KRX_PAPER_LIMITS,holdingWeightStatus,bestTestedMonthly,dayChange,dayChangeMissing,drawdownNow,holdingRows,holdingSorts,kstDay,limitSummary,periodReturn,riskBoard} from './site-risk.js';
 
 // 원금이 작거나 클 때도 이웃한 눈금이 같은 글자로 보이지 않게 자릿수를 맞춘다(101.5만, 3.025억).
 const short=(n,min,max)=>n.toLocaleString('ko-KR',{minimumFractionDigits:min,maximumFractionDigits:max});
@@ -182,6 +182,12 @@ export function startHome(doc=document,win=window){
     set('k-dd',view.drawdown===null?'—':pct(-view.drawdown),view.drawdown>0?'down':'flat');
     const off=drawdownNow(view);
     set('k-dd-sub',off===null?'평가 기록 없음':off>0?(view.historical?'마지막 평가는':'지금은')+' 고점 대비 '+pct(-off):view.historical?'마지막 평가가 가장 높은 평가액이에요':'지금이 가장 높은 평가액이에요');
+    const ib=view.intrabarEvidence,ibValue=view.intrabarDrawdown;
+    set('k-dd-intrabar',Number.isFinite(ibValue)&&ib?.status==='observed'?
+      (view.historical?'과거 평가 · ':'')+'장중 공통 관측 낙폭 '+pct(-ibValue)+' · '+ib.intervalMinutes+'분 표본'+
+      (ib.openingUnverified?' · 시가 미확인 '+ib.openingUnverified+'회':'')+
+      (ib.postFillOpeningUnverified?' · 체결 직후 시가 미확인 '+ib.postFillOpeningUnverified+'회':''):
+      '장중 공통 관측 미확인');
     drawRisk(view);
     drawChart();
     drawHoldings();
@@ -204,8 +210,9 @@ export function startHome(doc=document,win=window){
       rate.dataset.tone=tone(day?.pct);won1.dataset.tone=tone(day?.pnl);change.append(rate,won1);
       const mark=cell('c-mark',won(h.mark),'평가 기준가');if(h.markAt)mark.title='평가 시각 '+kst(h.markAt)+' KST';
       const weight=cell('c-weight',null,'비중'),bar=el('span','h-bar'),fill=el('i'),limit=KRX_PAPER_LIMITS.maxSymbolWeight;
-      fill.style.width=Math.min(100,(h.weight??0)/limit*100)+'%';if(h.weight>limit+1e-9)bar.dataset.over='true';bar.append(fill);
-      weight.append(bar,el('span',null,h.weight===null?'—':plain(h.weight*100,1)+'%'));
+      const measure=holdingWeightStatus(view,h,limit);
+      fill.style.width=Math.min(100,(h.weight??0)/limit*100)+'%';if(measure.state==='over')bar.dataset.over='true';bar.append(fill);
+      weight.append(bar,el('span',null,measure.text+(measure.state==='over'?' · 한도 밖':'')));
       const pl=cell('c-pl');pl.dataset.tone=tone(h.unrealized);pl.append(el('b',null,signedWon(h.unrealized)),el('small',null,pct(h.unrealizedPct)));
       tr.append(name,spark,cell('c-units',plain(h.units)+'주'),cell('c-avg',won(h.avgCost)),mark,change,cell('c-value',won(h.value),'평가액'),weight,pl);
       // 글자를 끌어 고르거나 새 탭으로 여는 중이면 화면을 옮기지 않는다.

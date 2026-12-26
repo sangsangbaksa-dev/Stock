@@ -189,6 +189,8 @@ export function portfolioView(state,body,{now=Date.now(),demo=false}={}){
     openingUnverified:paper.openingUnverified,valuationGap:paper.valuationGap,valued,capital,equity,valuationCash,cash:ai?.cash??null,
     pnl,returnPct:pnl===null?null:pnl/capital,preCostPnl:pnl===null?null:pnl+costs.total-costAfter,fillsAfterMark:after.length,
     drawdown:valued&&Number.isFinite(ai.drawdown)?ai.drawdown:null,
+    intrabarDrawdown:valued&&comparison?.market==='KRX'&&comparison.intrabar?.status==='observed'&&Number.isFinite(ai.intrabarDrawdown)?ai.intrabarDrawdown:null,
+    intrabarEvidence:comparison?.market==='KRX'&&comparison.intrabar?{...comparison.intrabar}:null,
     // Retain the validated identity roster even for unheld rows: a zero
     // weight supplier code can connect aliases used by held names.
     sectorRoster:[...names].map(([symbol,r])=>({symbol,sector:r.sector,sectorCode:r.sectorCode,sectorSource:r.sectorSource})),

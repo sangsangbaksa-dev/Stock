@@ -8,6 +8,15 @@ import {ratioCompare,riskPct} from './krx-risk-ratio.js';
 
 // CLAUDE.md 6단계: 원화 모의 비중은 보유 최대 10개, 종목·업종별 30%, 현금 20% 이상.
 export const KRX_PAPER_LIMITS=Object.freeze({maxHoldings:10,maxSymbolWeight:.30,maxSectorWeight:.30,minCash:.20});
+// Row and detail must use the same exact won comparison as the summary.
+export function holdingWeightStatus(view,h,limit=KRX_PAPER_LIMITS.maxSymbolWeight){
+  const eq=view?.equity,w=h?.weight,v=h?.value,bps=Math.round(limit*10000);
+  if(!view?.valued||view.valuationGap||!Number.isFinite(w)||!Number.isFinite(eq)||eq<=0)return {state:'unknown',text:'—'};
+  const exact=Number.isSafeInteger(v)&&Number.isSafeInteger(eq);
+  const diff=w-limit,cmp=exact?ratioCompare(v,eq,bps):Math.abs(diff)<=Number.EPSILON*4*Math.max(1,Math.abs(w),Math.abs(limit))?0:Math.sign(diff);
+  const state=cmp>0?'over':'ok',text=Number.isFinite(v)?riskPct(v,eq,bps,state,'max'):riskPct(w,1,bps,state,'max');
+  return {state,text};
+}
 // 사용자 목표(월 7~10%)와 docs/krx-claude-edge.md 13년 검증의 최고치(연 11%).
 export const KRX_GOAL=Object.freeze({monthLow:.07,monthHigh:.10,bestTestedYear:.11});
 const monthSessions=21,minPaceSessions=20;

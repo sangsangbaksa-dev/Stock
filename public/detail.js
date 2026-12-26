@@ -5,7 +5,7 @@ import {loadMarket,marketTime,quoteOf} from './market-live.js';
 import {chartColors,mountLineChart,seriesStats,summaryText} from './site-chart.js';
 import {forecastBand,tickRange} from './site-forecast.js';
 import {el,startShell} from './site-shell.js';
-import {KRX_PAPER_LIMITS} from './site-risk.js';
+import {KRX_PAPER_LIMITS,holdingWeightStatus} from './site-risk.js';
 import {nextQuoteAt,isKrxSession} from './krx-sessions.js';
 
 const reasonLabel={initial:'초기 배분',decision:'AI 판단'};
@@ -243,8 +243,8 @@ export function startDetail(doc=document,win=window){
     const row=(k,v,t,sub)=>{const d=el('div'),dd=el('dd',null,v);if(t)dd.dataset.tone=t;if(sub)dd.append(el('small',null,sub));d.append(el('dt',null,k),dd);stats.append(d);};
     if(open){
       row('보유 수량',plain(h.units)+'주');row('평단 · 비용 포함',won(h.avgCost));row('평가액',won(h.value));
-      const over=h.weight!==null&&h.weight>KRX_PAPER_LIMITS.maxSymbolWeight+1e-9;
-      row('계좌 비중 · 한도 '+KRX_PAPER_LIMITS.maxSymbolWeight*100+'%',h.weight===null?'—':plain(h.weight*100,1)+'%'+(over?' 한도 밖':''),over?'up':undefined);
+      const measure=holdingWeightStatus(view,h),over=measure.state==='over';
+      row('계좌 비중 · 한도 '+KRX_PAPER_LIMITS.maxSymbolWeight*100+'%',measure.text+(over?' · 한도 밖':''),over?'up':undefined);
       row('평가손익',signedWon(h.unrealized),tone(h.unrealized),pct(h.unrealizedPct));
     }
     row('실현손익',signedWon(h.realized),tone(h.realized));

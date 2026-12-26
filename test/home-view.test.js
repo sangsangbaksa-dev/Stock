@@ -211,3 +211,53 @@ test('자산 추이 눈금은 원금이 작거나 커도 서로 다른 글자로
   }
   assert.equal(manwon(5e7),'5,000만');assert.equal(manwon(1015000),'101.5만');assert.equal(manwon(3.025e8),'3.025억');assert.equal(manwon(NaN),'—');
 });
+
+function intrabarFixture(){
+ const symbol='900001',checkedAt='2026-12-04T01:00:00.000Z',quote={open:10000,close:10000,openVolume:100000,halted:false,corporateAction:false};
+ return {version:1,market:'KRX',state:'complete',checkedAt,rows:[{symbol,name:'가상 A',route:'skip',currentBps:3000,quoteAt:checkedAt,reason:'유지',invalidate:'근거 변경'}],
+  comparison:{symbols:[symbol],initialWeights:{[symbol]:3000},initialKrw:1000000,feeBps:0,slippageBps:0,sellTaxBps:{[symbol]:0},participationBps:100,
+   frames:['00:00','00:30'].map(t=>({at:'2026-12-04T'+t+':00.000Z',quotes:{[symbol]:quote}})),
+   intrabar:{source:'synthetic',intervalMinutes:15,samples:[{at:'2026-12-04T00:15:00.000Z',close:{[symbol]:5000}},{at:'2026-12-04T00:45:00.000Z',close:{[symbol]:10000}}]}}};
+}
+test('modern home labels closing-bar drawdown and shows separate observed intrabar evidence',t=>{
+ const raw=intrabarFixture(),view=readSiteFile(raw,{now}),p=open({raw});t.after(p.close);
+ assert.equal(view.drawdown,0);assert.ok(Math.abs(view.intrabarDrawdown-.15)<1e-10);assert.equal(view.intrabarEvidence.status,'observed');
+ assert.match(html,/최대 낙폭 · 30분봉 종가 기준/);assert.equal(p.text('k-dd'),pct(0));assert.match(p.text('k-dd-intrabar'),/장중 공통 관측 낙폭 −15\.00% · 15분 표본/);
+ const incomplete=structuredClone(raw);incomplete.comparison.intrabar.samples.pop();const other=readSiteFile(incomplete,{now});assert.equal(other.intrabarDrawdown,null);assert.equal(other.intrabarEvidence.status,'incomplete');
+ save(p.win.sessionStorage,incomplete);p.win.fire('storage');assert.equal(p.text('k-dd-intrabar'),'장중 공통 관측 미확인');assert.equal(p.text('k-dd'),pct(0));
+});
+const driver=process.env.MARKET_DESK_PLAYWRIGHT_MODULE;
+test('actual home mobile and desktop show intrabar drop without presenting it as continuous worst',{skip:!driver,timeout:45000},async t=>{
+ const {chromium}=await import(driver),b=await chromium.launch({executablePath:process.env.MARKET_DESK_CHROMIUM});t.after(()=>b.close());
+ for(const width of [320,1280]){
+  const p=await b.newPage({viewport:{width,height:800},isMobile:width===320,hasTouch:width===320});const errors=[];p.on('pageerror',e=>errors.push(e.message));
+  try{
+   await p.route('**/*',async r=>{const u=new URL(r.request().url());if(u.origin!=='https://stock.test')return r.abort();const name=u.pathname==='/'?'home.html':u.pathname.slice(1);if(!/^[a-z0-9-]+\.(html|css|js)$/.test(name))return r.fulfill({status:404,body:''});const body=await readFile(new URL('../public/'+name,import.meta.url)).catch(()=>null);return body?r.fulfill({contentType:({html:'text/html',css:'text/css',js:'text/javascript'})[name.split('.').at(-1)],body}):r.fulfill({status:404,body:''});});
+   await p.clock.setFixedTime(new Date(now));await p.goto('https://stock.test/home.html');
+   const raw=intrabarFixture();await p.locator('#site-file').setInputFiles({name:'synthetic.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(raw))});await p.locator('#k-dd-intrabar').filter({hasText:'15.00%'}).waitFor();
+   assert.match(await p.locator('#k-dd-intrabar').innerText(),/장중 공통 관측 낙폭 −15\.00% · 15분 표본/);assert.equal(await p.locator('#k-dd').innerText(),pct(0));assert.match(await p.locator('#k-dd').locator('..').locator('dt').innerText(),/30분봉 종가 기준/);
+   assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+   raw.comparison.intrabar.samples.pop();await p.locator('#site-file').setInputFiles({name:'synthetic-gap.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(raw))});await p.locator('#k-dd-intrabar').filter({hasText:'미확인'}).waitFor();
+   await p.locator('#site-file').setInputFiles({name:'synthetic-limit.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(exactWeightFixture()))});
+   const position=p.locator('[data-symbol="900001"] .c-weight');await position.filter({hasText:'한도 밖'}).waitFor();assert.match(await position.innerText(),/30% 초과\(반올림 표시\)/);
+   assert.equal(await position.locator('.h-bar').getAttribute('data-over'),'true');assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+   await p.locator('[data-symbol="900001"] a.h-name').click();await p.locator('#d-stats').filter({hasText:'한도 밖'}).waitFor();assert.match(await p.locator('#d-stats').innerText(),/30% 초과\(반올림 표시\) · 한도 밖/);
+   assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));assert.deepEqual(errors,[]);
+  }finally{await p.close();}
+ }
+});
+
+function exactWeightFixture(close=99997000){
+ const a='900001',b='900002',checkedAt='2026-12-24T00:30:00.000Z',q=c=>({open:100000000,close:c,openVolume:1000000,halted:false,corporateAction:false});
+ return {version:1,market:'KRX',state:'complete',checkedAt,rows:[{symbol:a,name:'가상 A',sector:'업종 A',route:'skip',currentBps:3000,quoteAt:checkedAt,reason:'유지',invalidate:'근거 변경'},{symbol:b,name:'가상 B',sector:'업종 B',route:'skip',currentBps:1,quoteAt:checkedAt,reason:'유지',invalidate:'근거 변경'}],
+  comparison:{symbols:[a,b],initialWeights:{[a]:3000,[b]:1},initialKrw:1e12,feeBps:0,slippageBps:0,sellTaxBps:{[a]:0,[b]:0},participationBps:100,frames:[{at:'2026-12-24T00:00:00.000Z',quotes:{[a]:q(100000000),[b]:q(close)}}]}};
+}
+test('holding row uses exact won limit just like risk summary, including rounding-hidden excess',async t=>{
+ const {holdingWeightStatus}=await import('../public/site-risk.js'),view=readSiteFile(exactWeightFixture(),{now});
+ const h=view.holdings.find(h=>h.symbol==='900001');assert.equal(h.value,300000000000);assert.equal(view.equity,999999997000);
+ assert.equal(holdingWeightStatus(view,h).state,'over');assert.equal(holdingWeightStatus({valued:true,equity:1e12}, {weight:.300000000001,value:300000000001}).state,'over');assert.equal(holdingWeightStatus({valued:true,equity:1e12},{weight:.3,value:300000000000}).state,'ok');assert.equal(holdingWeightStatus({valued:true,equity:1e12,valuationGap:true},{weight:null,value:300000000001}).state,'unknown');
+ const p=open({raw:exactWeightFixture()});t.after(p.close);
+ const row=p.$('h-rows').children.find(r=>r.dataset.symbol==='900001'),weight=row.find('c-weight');assert.match(p.text('h-limit'),/가장 큰 종목 30% 초과/);
+ assert.match(weight.textContent,/30% 초과\(반올림 표시\) · 한도 밖/);assert.equal(weight.find('h-bar').dataset.over,'true');
+ const equal=open({raw:exactWeightFixture(100000000)});t.after(equal.close);const e=equal.$('h-rows').children.find(r=>r.dataset.symbol==='900001').find('c-weight');assert.equal(e.textContent,'30.0%');assert.equal(e.find('h-bar').dataset.over,undefined);
+});

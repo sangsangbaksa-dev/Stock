@@ -304,3 +304,10 @@ test('a corporate action before acquisition keeps later verified chart prices wi
   assert.ok(b.fills.some(f=>f.side==='buy'));assert.deepEqual(b.series,[{t:at(2),v:5000},{t:at(3),v:5000}]);
   const p=openDetail(t,raw,'?code='+B);assert.match(p.text('d-name'),new RegExp(B));
 });
+
+test('detail flags exact won excess even if normal percent rounds to the threshold',t=>{
+ const a='900001',b='900002',checkedAt='2026-12-24T00:30:00.000Z',q=c=>({open:100000000,close:c,openVolume:1000000,halted:false,corporateAction:false});
+ const raw={version:1,market:'KRX',state:'complete',checkedAt,rows:[{symbol:a,name:'가상 A',sector:'업종 A',route:'skip',currentBps:3000,quoteAt:checkedAt,reason:'유지',invalidate:'근거 변경'},{symbol:b,name:'가상 B',sector:'업종 B',route:'skip',currentBps:1,quoteAt:checkedAt,reason:'유지',invalidate:'근거 변경'}],
+ comparison:{symbols:[a,b],initialWeights:{[a]:3000,[b]:1},initialKrw:1e12,feeBps:0,slippageBps:0,sellTaxBps:{[a]:0,[b]:0},participationBps:100,frames:[{at:'2026-12-24T00:00:00.000Z',quotes:{[a]:q(100000000),[b]:q(99997000)}}]}};
+ const p=openDetail(t,raw,'?code='+a),row=p.byId('d-stats').children.find(d=>/계좌 비중/.test(d.textContent));assert.match(row.textContent,/30% 초과\(반올림 표시\) · 한도 밖/);assert.equal(row.children[1].dataset.tone,'up');
+});
