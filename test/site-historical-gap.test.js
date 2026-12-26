@@ -47,6 +47,10 @@ test('unknown held corporate-action basis cannot resume later valuation or conne
    assert.deepEqual(view.holdings[0].series.map(p=>p.v),[10000]);
    assert.deepEqual(riskBoard(view).limits.filter(x=>['cash','symbol','sector'].includes(x.key)).map(x=>x.state),['unknown','unknown','unknown']);
  }
+ for(const mode of ['omit','null']){
+   const raw=actionInput(false);if(mode==='omit')delete raw.comparison.frames[1].quotes[symbol];else raw.comparison.frames[1].quotes[symbol]=null;
+   const view=readSiteFile(raw,{now:actionNow});assert.equal(view.equity,1000000);assert.equal(view.actionBasisGap,true);assert.equal(view.valuationGap,true);assert.equal(view.unrealized,null);assert.deepEqual(view.holdings[0].series.map(p=>p.v),[10000]);assert.deepEqual(riskBoard(view).limits.filter(x=>['cash','symbol','sector'].includes(x.key)).map(x=>x.state),['unknown','unknown','unknown']);
+ }
  const normal=actionInput(false);normal.comparison.frames[1].quotes[symbol].close=null;
  const reopened=readSiteFile(normal,{now:actionNow});assert.equal(reopened.equity,850000);assert.equal(reopened.valuationGap,false);assert.equal(reopened.actionBasisGap,false);
  assert.deepEqual(reopened.holdings[0].series.map(p=>p.v),[10000,5000]);
@@ -81,9 +85,10 @@ test('dashboard keeps old common mark and later cash separate on actual mobile p
  assert.equal(await page.locator('#k-equity').textContent(),'1,000,000원');assert.doesNotMatch(await page.locator('#h-day').textContent(),/150,000원/);
  assert.doesNotMatch(await page.locator('body').innerText(),/한도 4개를 모두 지키고 있어요/);
  market=true;
- for(const [flag,message] of [[true,/기업행사가 확인되어/],[null,/기업행사 여부가 누락되어/]]){
+ for(const [flag,message] of [[true,/기업행사가 확인되어/],[null,/기업행사 여부가 누락되어/],['omit',/기업행사 여부가 누락되어/],['null-row',/기업행사 여부가 누락되어/]]){
    await page.goto('https://desk.test/home.html');await page.waitForSelector('#h-rows');
-   await page.locator('#site-file').setInputFiles({name:'action-basis.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(actionInput(flag)))});
+   const raw=actionInput(flag);if(flag==='omit')delete raw.comparison.frames[1].quotes[symbol];if(flag==='null-row')raw.comparison.frames[1].quotes[symbol]=null;
+   await page.locator('#site-file').setInputFiles({name:'action-basis.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(raw))});
    await page.locator('#site-note').filter({hasText:message}).waitFor();
    await page.goto('https://desk.test/detail.html?code=005930');await page.locator('#d-market-price').filter({hasText:'5,000원'}).waitFor();
    assert.match(await page.locator('#d-quote').innerText(),/기록 속 가격과 차이.*비교 보류/s);

@@ -33,6 +33,17 @@ const priceFile=()=>{
 };
 const study=(alerts,prices=priceFile())=>studyKrxDisclosures(diary(alerts),prices,{asOf});
 
+test('completed historical disclosure horizons with a missing calendar tail are unavailable, not pending',async()=>{
+ const {knownKrxObservationHorizonClose}=await import('../public/krx-sessions.js');
+ const regular={open:'09:00',close:'15:30'},short={inputKind:'historical-unverified',source:'synthetic known calendar',calendar:{[day]:regular,'2026-11-07':null,'2026-11-08':null,'2026-11-09':regular},sessions:[{date:day,quotes:{'005930':quote()}},{date:'2026-11-09',quotes:{'005930':quote()}}]};
+ const early=studyKrxDisclosures(diary([makeAlert(1)]),short,{asOf:Date.parse('2026-11-09T07:00:00Z')});
+ assert.equal(early.events[0].outcomes[1].status,'scored');assert.equal(early.events[0].outcomes[5].status,'pending');assert.equal(early.events[0].outcomes[20].status,'pending');assert.ok(disclosureStudySummary(early,{now:asOf}));
+ const late=studyKrxDisclosures(diary([makeAlert(1)]),short,{asOf});
+ for(const h of [5,20]){assert.deepEqual(late.events[0].outcomes[h],{status:'unavailable',entryDay:'2026-11-09',exitDay:null,grossBps:null,reason:'calendar-ends'});assert.equal(late.coverage[h].pending,0);assert.equal(late.coverage[h].unavailable,1);}
+ assert.ok(disclosureStudySummary(late,{now:asOf}));const forged={...early,evaluatedAt:late.evaluatedAt};assert.equal(disclosureStudySummary(forged,{now:asOf}),null);
+ assert.equal(new Date(knownKrxObservationHorizonClose('2026-11-07',5)).toISOString(),'2026-11-13T06:30:00.000Z');
+ assert.equal(knownKrxObservationHorizonClose('2027-12-31',20),null);
+});
 test('only persisted alerts count, never the baseline nor release-day returns',()=>{
   const report=study([makeAlert(1)]);
   const [e]=report.events;

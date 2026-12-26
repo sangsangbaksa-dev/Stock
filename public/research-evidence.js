@@ -1,5 +1,5 @@
 import {krxSymbol} from './krx-result.js';
-import {isKrxSession,krxKnown,krxEvidenceSession} from './krx-sessions.js';
+import {isKrxSession,krxKnown,krxEvidenceSession,knownKrxObservationHorizonClose} from './krx-sessions.js';
 import {classifyDisclosure} from './krx-disclosure-classify.js';
 import {readJsonText} from './file-json-text.js';
 import {krxPaperDay,krxPaperTime} from './krx-paper-execution.js';
@@ -137,6 +137,12 @@ export function disclosureStudySummary(report,{now=Date.now()}={}){
       if(v.status==='scored'&&(!entry||!exit||!finite(v.grossBps)||v.grossBps< -10000)||
          v.status!=='scored'&&v.grossBps!=null)return null;
       if(historical&&v.status==='scored'&&!scoredBy(v,exit))return null;
+      // Compare against the report's actual capture, not the import time:
+      // a genuine older pending snapshot may still be pending at capture.
+      if(canonical&&historical&&declared!==null&&v.status==='pending'){
+        const knownClose=knownKrxObservationHorizonClose(report.observationDay,h);
+        if(knownClose!==null&&knownClose<=declared)return null;
+      }
       // These are nested windows starting on the same first trading day.
       // A one-day horizon cannot be skipped in a scored five- or twenty-day
       // prefix, and even an unknown calendar has at most one session per day.
@@ -173,7 +179,7 @@ export function disclosureStudySummary(report,{now=Date.now()}={}){
     for(const [name,counts] of groups)if(!Object.hasOwn(report.byCategory,name)||horizons.some(h=>!agrees(report.byCategory[name]?.[h],counts[h])))return null;
   }
   const categories=[...groups].sort(([a],[b])=>a.localeCompare(b)).slice(0,20).map(([name,c])=>({name:name.slice(0,60),events:c[1].events,scored:c[1].scored}));
-  return {observationDay:report.observationDay,counts:report.counts,coverage,categories,events,identityBound:canonical,rosterBasis:report.rosterBasis??'price-only-unverified',synthetic:report.inputKind==='synthetic'};
+  return {observationDay:report.observationDay,evaluatedAt:Number.isFinite(declared)?new Date(declared).toISOString():null,counts:report.counts,coverage,categories,events,identityBound:canonical,rosterBasis:report.rosterBasis??'price-only-unverified',synthetic:report.inputKind==='synthetic'};
 }
 
 export function mountDisclosureStudyReport(input,status,host){
@@ -189,7 +195,7 @@ export function mountDisclosureStudyReport(input,status,host){
       const view=disclosureStudySummary(JSON.parse(await readJsonText(file)));
       if(serial!==version)return;
       if(!view)throw Error('shape');
-      status.textContent=(view.synthetic?'가상 가격 자료 · 실적 아님':'로컬 보고서 · 원본 독립 미검증')+' · 관측일 '+view.observationDay;
+      status.textContent=(view.synthetic?'가상 가격 자료 · 실적 아님':'로컬 보고서 · 원본 독립 미검증')+' · 관측일 '+view.observationDay+(view.evaluatedAt?' · 평가 기준 '+new Date(Date.parse(view.evaluatedAt)+9*3600000).toISOString().slice(0,16).replace('T',' ')+' KST':' · 평가 기준 시각 미기재');
       host.append(el(d,'p',(view.identityBound?'접수번호가 구분된 사건 ':'접수번호 확인 불가 · 참고 사건 ')+view.counts.events+'건 · 중복 '+view.counts.exactDuplicates+'건 · 검증 제외 입력 '+view.counts.quarantined+'건.'));
       host.append(el(d,'p',view.rosterBasis==='session-roster'?'일별 종목 명단이 있는 날짜만 평가하는 자료입니다. 원본은 독립 검증하지 않았습니다.':'시세 전용 또는 이전 형식 · 일별 종목 명단은 확인하지 못했습니다.'));
       if(!view.identityBound)host.append(el(d,'p','이전 형식은 접수번호·발행 주체의 중복을 확인할 수 없어 독립 사건 근거로 사용할 수 없습니다.'));

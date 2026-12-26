@@ -54,6 +54,16 @@ export function knownKrxHorizonClose(decisionAt,horizon,{next=false}={}){
   }
   return null;
 }
+// A filing can be observed on a weekend or holiday. Its next-session
+// research starts strictly after that calendar day, not after a fictitious
+// same-day trade. The horizon remains unknown outside the bounded calendar.
+export function knownKrxObservationHorizonClose(observationDay,horizon){
+ if(typeof observationDay!=='string'||observationDay<krxKnown.from||observationDay>krxKnown.to||!/^\d{4}-\d{2}-\d{2}$/.test(observationDay)||!Number.isFinite(Date.parse(observationDay+'T00:00:00Z'))||new Date(observationDay+'T00:00:00Z').toISOString().slice(0,10)!==observationDay||!Number.isSafeInteger(horizon)||horizon<1||horizon>20)return null;
+ for(let d=shiftDay(observationDay,1),count=0;d<=krxKnown.to;d=shiftDay(d,1)){
+  if(isKrxSession(d)&&++count===horizon)return Date.parse(d+'T15:30:00+09:00');
+ }
+ return null;
+}
 export function lastCompletedKrxSession(now=Date.now(),calendar){
   if(!Number.isFinite(now)||Math.abs(now)>8640000000000000-9*3600000)return null;
   let day=dateInKst(now);

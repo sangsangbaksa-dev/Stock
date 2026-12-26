@@ -93,7 +93,7 @@ test('portfolio X-ray and the drawdown circuit read the imported paper ledger on
         const trailing={version:1,market:'KRX',state:'complete',checkedAt,rows:[{symbol:sym,route:'skip',currentBps:0,quoteAt:checkedAt,reason:'합성',invalidate:'기록'}],
           comparison:{symbols:[sym],initialWeights:{[sym]:2000},initialKrw:50000000,feeBps:8,slippageBps:15,sellTaxBps:{[sym]:15},participationBps:100,frames:[
             {at,decidedAt:day+'T00:31:00Z',ai:{[sym]:0},quotes:{[sym]:{open:50000,close:50000,openVolume:100000,halted:false,corporateAction:false}}},
-            {at:day+'T00:30:00Z',quotes:{}},
+            {at:day+'T00:30:00Z',quotes:{[sym]:{halted:false,corporateAction:false}}},
             {at:day+'T01:00:00Z',quotes:{[sym]:{open:60000,close:null,openVolume:100000,halted:false,corporateAction:false}}}
           ]}};
         await page.clock.setFixedTime(new Date(Date.parse(checkedAt)+60000));

@@ -96,7 +96,7 @@ function runKoreanComparison(input,expectedSymbols,sectors) {
     if(completeComparison){completeComparison=false;peerUnavailable=reason;}
   };
   const holdingCorporateAction=(book,frame)=>[...book.positions.keys()].some(s=>frame.quotes[s]?.corporateAction===true);
-  const holdingActionUnknown=(book,frame)=>[...book.positions.keys()].some(s=>Object.hasOwn(frame.quotes,s)&&frame.quotes[s]?.corporateAction==null);
+  const holdingActionUnknown=(book,frame)=>[...book.positions.keys()].some(s=>frame.quotes[s]?.corporateAction==null);
   for(const frame of records){
     const session=krxHalfHourSession(frame.open,calendar);
     if(!session) {expire(frame.close);intrabarTracker.skip();unmarkedFrames++;continue;}

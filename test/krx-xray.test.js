@@ -176,7 +176,7 @@ test('legacy X-ray refuses a historical valuation mixed with later ledger cash a
   comparison:{symbols:[s],initialWeights:{[s]:2000},initialKrw:capital,feeBps:8,slippageBps:15,sellTaxBps:{[s]:15},participationBps:100,
   frames:[
    {at,decidedAt:day+'T00:31:00Z',ai:{[s]:0},quotes:{[s]:{open:50000,close:50000,openVolume:100000,halted:false,corporateAction:false}}},
-   {at:day+'T00:30:00Z',quotes:{}},
+   {at:day+'T00:30:00Z',quotes:{[s]:{halted:false,corporateAction:false}}},
    {at:day+'T01:00:00Z',quotes:{[s]:{open:60000,close:null,openVolume:100000,halted:false,corporateAction:false}}}
   ]}};
  const book=desktopState(raw).comparison.strategies.ai;

@@ -104,7 +104,7 @@ export function priceSeries(frames,symbol,calendar,{markAt=null,fillAt=null,obse
     const q=f.quotes?.[symbol]??(f.quotes===undefined?{close:f.close?.[symbol],halted:f.halted?.[symbol],corporateAction:f.corporateAction?.[symbol]}:null);
     // No independently adjusted prices: the replay halts on a held corporate action.
     // Do not join the pre-action and post-action price bases.
-    if(q?.corporateAction===true||(q&&q.corporateAction==null&&(f.quotes!==undefined||q.close!=null||q.halted!=null))){
+    if(q?.corporateAction!==false){
       segment.to=t;segment={from:t+barMs,to:Infinity,points:[]};segments.push(segment);continue;
     }
     if(q?.halted!==false||q?.corporateAction!==false||!krxPaperPrice(q?.close))continue;

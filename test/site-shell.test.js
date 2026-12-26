@@ -98,7 +98,7 @@ test('fills after the last shared close stay out of the pre-cost profit of that 
   const raw={version:1,market:'KRX',state:'complete',checkedAt,
     rows:[{symbol:s,name:'삼성전자',route:'skip',currentBps:800,quoteAt:checkedAt,reason:'유지',invalidate:'근거 변경'}],
     comparison:{symbols:[s],initialWeights:{[s]:2000},initialKrw:50000000,feeBps:10,slippageBps:10,sellTaxBps:{[s]:15},participationBps:100,
-      frames:[{at:bar(0),quotes:q(50000,50500),ai:{[s]:1000},decidedAt:bar(1)},{at:bar(1),quotes:{}},{at:bar(2),quotes:q(50400,null)}]}};
+      frames:[{at:bar(0),quotes:q(50000,50500),ai:{[s]:1000},decidedAt:bar(1)},{at:bar(1),quotes:{[s]:{halted:false,corporateAction:false}}},{at:bar(2),quotes:q(50400,null)}]}};
   raw.comparison.frames[0].decidedAt=new Date(Date.parse(bar(1))+60000).toISOString();
   const view=readSiteFile(raw,{now});
   assert.equal(view.valued,true);

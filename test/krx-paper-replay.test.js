@@ -67,6 +67,11 @@ test('corporate action halts unadjusted performance; no unknown market orders or
   f.sellTaxBps={};
   assert.throws(()=>replayKrxBasket(f),/매도비용/);
 });
+test('omitted held quote is an unknown action basis; known price-only gap can recover',()=>{
+ const f=fixture();f.snapshots=f.snapshots.slice(0,1);f.frames=[q('01',{[a]:quote()}),q('02',{}),q('02',{[a]:quote(5000,5000)},'09:30','10:00')];
+ const missing=replayKrxBasket(f);assert.match(missing.strategy.paused,/기업행사 근거 미확인/);assert.match(missing.baseline.paused,/기업행사 근거 미확인/);assert.equal(missing.strategy.lastMarkedAt,'2026-12-01T00:30:00.000Z');assert.equal(missing.latestAligned.at,'2026-12-01T00:30:00.000Z');
+ f.frames[1].quotes[a]={halted:false,corporateAction:false};const resumed=replayKrxBasket(f);assert.equal(resumed.strategy.paused,null);assert.equal(resumed.strategy.lastMarkedAt,'2026-12-02T01:00:00.000Z');assert.ok(resumed.strategy.markedEquityKrw<missing.strategy.markedEquityKrw);
+});
 test('basket drift with one partially sold ticker does not open a fourth name in its sector',()=>{
   const f=fixture(), c='005380', d='000270';
   f.sellTaxBps[c]=20;f.sellTaxBps[d]=20;
