@@ -30,6 +30,9 @@ function auditEconomics(row,s,required){
   return {legacy:false,signature:[currentBps,comparisonBps,horizonSessions,roundTripCostBps,entryPrice,exitPrice,portfolioBps,keeping?alternativeNetBps:null]};
 }
 
+const archivedPlan=row=>weight(row.currentBps)&&weight(row.comparisonBps)&&row.currentBps!==row.comparisonBps&&Number.isSafeInteger(row.horizonSessions)&&row.horizonSessions>=1&&row.horizonSessions<=20&&validKrxCost(row.roundTripCostBps);
+const reasonCode=s=>typeof s.code==='string'&&/^[a-z0-9-]{1,80}$/.test(s.code)?s.code:'unverified-outcome';
+
 // One imported audit sample is one checked instant plus one KRX symbol.
 // Deduplicate equal records and quarantine conflicting evidence, rather than
 // choosing whichever copy happens to arrive last.
@@ -44,12 +47,13 @@ export function normaliseAuditDecisions(rounds,{basis='nextSessionOpen',evidence
     const at=krxPaperTime(round.checkedAt),hasRecorded=Object.hasOwn(round,'recordedAt');
     const recordedAt=hasRecorded?krxPaperTime(round.recordedAt):null;
     for(const row of round.rows){
-      const s=row?.[basis];
-      if(!s)continue; // old exports may not contain this evaluation basis
+      const planFields=!!row&&economicsRowKeys.some(k=>Object.hasOwn(row,k));
+      const s=row?.[basis]??(planFields?{state:'unscored',code:'basis-not-present'}:null);
+      if(!s)continue; // old exports without an archived plan may not contain this basis
       if(!finite(nowMs)||!finite(at)||at>nowMs||!krxSymbol(row.symbol)||!['change','hold','skip'].includes(row.decision)||
         !['scored','pending','unscored'].includes(s.state)||s.code==='conflicting-decision-records'||s.reason==='conflicting-decision-records'){invalid++;continue;}
       const checkedAt=new Date(at).toISOString(),key=checkedAt+':'+row.symbol;
-      let record=null,timing=null,economics=null;
+      let record=null,timing=null,economics=null,unresolved=null;
       if(s.state==='scored'){
         // The initial scanner time is not the final archived decision time.
         // Canonical evidence must price strictly after the decision was recorded.
@@ -76,20 +80,25 @@ export function normaliseAuditDecisions(rounds,{basis='nextSessionOpen',evidence
         economics=checkedEconomics.signature??null;
         record={symbol:row.symbol,decision:row.decision,checkedAt,entryDay:s.entryDay,exitDay:s.exitDay,netBps:s.netBps,...(checkedEconomics.legacy?{unverifiedEconomics:true}:{}),...(finite(exitAt)?{exitAt:new Date(exitAt).toISOString()}: {})};
         timing=[hasRecorded?recordedAt:null,entryAt,exitAt];
+      } else if(planFields){
+        if(!archivedPlan(row)||hasRecorded&&(!finite(recordedAt)||recordedAt<at||recordedAt-at>=30*60*1000||recordedAt>nowMs||(asOf!==null&&(!finite(asOf)||recordedAt>asOf)))){invalid++;continue;}
+        timing=[hasRecorded?recordedAt:null];economics=economicsRowKeys.map(k=>row[k]);
+        if(s.state==='unscored')unresolved={symbol:row.symbol,decision:row.decision,checkedAt,reason:reasonCode(s)};
       }
-      const signature=JSON.stringify([row.decision,s.state,record,timing,economics]);
+      const signature=JSON.stringify([row.decision,s.state,record,timing,economics,unresolved]);
       const prior=selected.get(key);
       if(prior){
         if(prior.signature!==signature){conflicts.add(key);}
         else duplicates++;
-      } else selected.set(key,{signature,record,economics});
+      } else selected.set(key,{signature,record,economics,unresolved});
     }
   }
-  const accepted=[...selected.entries()].filter(([key,v])=>!conflicts.has(key)&&v.record).map(([,v])=>v);
+  const unique=[...selected.entries()].filter(([key])=>!conflicts.has(key)).map(([,v])=>v);
+  const accepted=unique.filter(v=>v.record),unresolved=unique.filter(v=>v.unresolved).map(v=>v.unresolved).sort((a,b)=>a.checkedAt.localeCompare(b.checkedAt)||a.symbol.localeCompare(b.symbol));
   const unverifiedEconomics=accepted.filter(v=>!v.economics).length;
   const list=accepted.map(v=>v.record);
   list.sort((a,b)=>a.exitDay.localeCompare(b.exitDay)||(a.exitAt??'').localeCompare(b.exitAt??'')||a.entryDay.localeCompare(b.entryDay)||a.symbol.localeCompare(b.symbol)||a.checkedAt.localeCompare(b.checkedAt));
-  return {list,invalid,conflicts:conflicts.size,duplicates,unverifiedEconomics};
+  return {list,invalid,conflicts:conflicts.size,duplicates,unverifiedEconomics,unresolved};
 }
 export function scoredDecisions(rounds,options){return normaliseAuditDecisions(rounds,options).list;}
 
@@ -115,7 +124,7 @@ function lossCohorts(list) {
 function trailingLosses(list){return lossCohorts(list).streak;}
 
 export function threeStrike(rounds,{basis='nextSessionOpen',limit=STRIKE_LIMIT,...options}={}) {
-  const {list,invalid,conflicts,unverifiedEconomics}=normaliseAuditDecisions(rounds,{basis,...options});
+  const {list,invalid,conflicts,unverifiedEconomics,unresolved}=normaliseAuditDecisions(rounds,{basis,...options});
   const cohorts=lossCohorts(list);
   const streak=invalid||conflicts?null:cohorts.streak;
   const state=invalid||conflicts?'unreadable':!list.length?'no-data':streak>=limit?'safety':streak===limit-1?'watch':'normal';
@@ -126,7 +135,7 @@ export function threeStrike(rounds,{basis='nextSessionOpen',limit=STRIKE_LIMIT,.
     watch:`비용 차감 후 ${streak}건 연속 손실입니다. 한 건 더 손실이면 안전 모드로 들어갑니다.`,
     normal:'연속 손실이 기준 아래입니다.',
   }[state];
-  return {basis,limit,state,streak,scored:list.length,unverifiedEconomics,mixedCohorts:cohorts.mixedCohorts,
+  return {basis,limit,state,streak,scored:list.length,unverifiedEconomics,unresolvedOutcomes:unresolved.length,mixedCohorts:cohorts.mixedCohorts,
     recent:list.slice(-limit-2).reverse(),advice,
     note:'NOFX 글의 "연속 3번 틀리면 안전 모드"를 비용 차감 후 판단 성적에 옮긴 권고입니다. 같은 시각(과거 날짜만 있는 자료는 같은 날)의 수익이 손실을 지우지는 않으며, 나중의 손실 없는 묶음이 연속을 끊습니다. 원장·검토권·kr:validate는 바꾸지 않습니다.'};
 }

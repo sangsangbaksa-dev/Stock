@@ -285,3 +285,9 @@ test('actual future file import hides holding value and forecast, then becomes v
  await row.locator('a.h-name').click();await p.locator('#d-stats').filter({hasText:'파일 원장 수량'}).waitFor();assert.equal(await p.locator('#d-mark').innerText(),'—');assert.ok(!(await p.locator('#d-key-band').isVisible()));assert.doesNotMatch(await p.locator('#d-stats').innerText(),/9,600원|11,200원|89,600원/);
  await p.clock.setFixedTime(new Date('2026-12-28T06:31:00.000Z'));await p.reload();await p.locator('#d-mark').filter({hasText:'11,200원'}).waitFor();await p.locator('#d-key-band').waitFor({state:'visible'});assert.ok(await p.locator('#d-key-band').isVisible());assert.match(await p.locator('#d-stats').innerText(),/89,600원/);assert.deepEqual(errors,[]);
 });
+
+test('home shows accumulated profit but not a daily return when the first trading close is missing',t=>{
+ const symbol='005930',checkedAt='2026-12-22T06:30:00.000Z',frame=(at,close,open=10000)=>({at,quotes:{[symbol]:{open,close,openVolume:100000,halted:false,corporateAction:false}}});
+ const raw={version:1,market:'KRX',state:'complete',checkedAt,rows:[{symbol,route:'skip',currentBps:3000,quoteAt:checkedAt}],comparison:{market:'KRX',symbols:[symbol],initialKrw:1000000,initialWeights:{[symbol]:3000},feeBps:0,slippageBps:0,sellTaxBps:{[symbol]:0},participationBps:100,frames:[frame('2026-12-21T00:00:00.000Z',null),frame('2026-12-22T06:00:00.000Z',15000,15000)]}};
+ const p=open({raw,at:Date.parse('2026-12-22T07:00:00Z')});t.after(p.close);assert.equal(p.text('h-total'),'+150,000원');assert.equal(p.text('h-day'),'—');assert.match(p.text('h-day-note'),/직전 거래일 마감 평가 기록 없음/);assert.match(p.text('h-period'),/거래일 또는 마감 평가 누락/);assert.match(p.text('h-risk'),/직전 마감 평가 누락/);assert.doesNotMatch(p.$('h-rows').children[0].find('c-day').textContent,/150,000/);
+});

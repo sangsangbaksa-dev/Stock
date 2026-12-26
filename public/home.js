@@ -32,7 +32,7 @@ export function periodText(p){
   if(!p)return null;
   return {head:p.whole?`${p.short?'기록이 아직 ':'전체 '}${p.sessions}거래일`:`최근 ${p.sessions}거래일`,
     value:`${signedWon(p.pnl)} (${pct(p.pct)})`,
-    note:(p.baselinePct===null?'단순 보유 비교 기록 없음':'단순 보유 '+pct(p.baselinePct))+' · '+(p.whole?'원금':dayLabel(p.fromDay)+' 마지막 평가')+' 대비'+(p.gapped?' · 중간 거래일 또는 마감 평가 누락':'')};
+    note:(p.baselinePct===null?'단순 보유 비교 기록 없음':'단순 보유 '+pct(p.baselinePct))+' · '+(p.whole?'원금':dayLabel(p.fromDay)+' 마지막 평가')+' 대비'+(p.gapped?' · 거래일 또는 마감 평가 누락':'')};
 }
 
 // 화면 취향(기간·정렬·종목 띠)만 이 브라우저에 남긴다. 운용 기록은 여기에 넣지 않는다.
@@ -265,7 +265,7 @@ export function startHome(doc=document,win=window){
     for(const l of r.limits)cell(l.label,l.text,l.note,l.state);
     const p=r.pace,w=r.worstDay;
     cell('한 달로 바꾼 수익',p.monthly===null?'—':pct(p.monthly),p.note,p.monthly===null?'unknown':'info',p.monthly===null?undefined:tone(p.monthly));
-    cell('가장 나빴던 하루',w?pct(w.r):'—',w?dayLabel(w.day)+' · 내린 날 '+r.downDays+'일'+(r.missingDays?' · 누락 비교 제외':''):'평가 기록 부족','info',w?tone(w.r):undefined);
+    cell('가장 나빴던 하루',w?pct(w.r):'—',w?dayLabel(w.day)+' · 내린 날 '+r.downDays+'일'+(r.missingDays?' · 누락 비교 제외':''):r.missingDays?'직전 마감 평가 누락으로 일별 수익 확인 불가':'평가 기록 부족','info',w?tone(w.r):undefined);
     cell('하루 흔들림',r.dailyVol===null?'—':'±'+plain(r.dailyVol*100,2)+'%',r.dailyVol===null?'확인된 일별 수익 5개부터 계산해요':'보통 하루에 이만큼 오르내려요(표준편차)'+(r.missingDays?' · 누락 비교 제외':''),'info');
     cell('비용 부담',r.cost.bps===null?'—':plain(r.cost.bps/100,2)+'%','원금 대비'+(r.cost.bps===null?'':' · '+plain(r.cost.bps,0)+'bp')+(r.cost.shareOfGain!==null?' · 비용 전 수익의 '+plain(r.cost.shareOfGain*100,0)+'%'
       :v.valuationGap?' · 마지막 평가와 비용 비율 비교 보류':Number.isFinite(r.cost.preCostPnl)?' · 비용 전에도 수익 없음':''),'info');

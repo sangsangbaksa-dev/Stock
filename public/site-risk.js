@@ -35,6 +35,14 @@ export function dailyCloses(history,calendar){
   return [...by.values()].sort((a,b)=>a.day.localeCompare(b.day));
 }
 
+// The first observed account mark is not necessarily the replay's first
+// trading day. Capital is a daily baseline only on the actual start date.
+function leadingCloseGap(view,closes){
+  if(!closes.length||!Object.hasOwn(view,'startedAt'))return false;
+  const start=Date.parse(view.startedAt);
+  return !Number.isFinite(start)||kstDay(start)!==closes[0].day;
+}
+
 function limitRows(view,L){
   // 모의 계좌가 없는 파일은 '보유 없음'이 아니라 확인할 수 없는 것이다.
   if(view.capital===null)return [['count','보유 종목 수',L.maxHoldings,`최대 ${L.maxHoldings}종목`],['symbol','가장 큰 종목',L.maxSymbolWeight,`한도 ${pctNum(L.maxSymbolWeight)}%`],
@@ -95,10 +103,10 @@ export function limitSummary(limits){
 export function riskBoard(view,{limits=KRX_PAPER_LIMITS,goal=KRX_GOAL}={}){
   const closes=view?.valued?dailyCloses(view.history,view.valuationCalendar):[];
   const complete=c=>isKrxClosingMark(c.day,c.at,view.valuationCalendar),gapAt=(c,i)=>i>0&&!adjacentKrxSessions(closes[i-1].day,c.day,view.valuationCalendar);
-  const gaps=closes.filter(gapAt).length,missingCloses=closes.slice(0,-1).filter(c=>!complete(c)).length,
+  const leadingGap=leadingCloseGap(view,closes),gaps=closes.filter(gapAt).length+(leadingGap?1:0),missingCloses=closes.slice(0,-1).filter(c=>!complete(c)).length,
     pendingClose=closes.length>0&&!complete(closes.at(-1)),missingDays=gaps+missingCloses;
   const changes=closes.flatMap((c,i)=>{
-    if(!complete(c)||gapAt(c,i)||i>0&&!complete(closes[i-1]))return [];
+    if(!complete(c)||gapAt(c,i)||i===0&&leadingGap||i>0&&!complete(closes[i-1]))return [];
     const r=c.v/(i?closes[i-1].v:view.capital)-1;
     return Number.isFinite(r)?[{day:c.day,r}]:[];
   });
@@ -128,13 +136,13 @@ export const bestTestedMonthly=Math.pow(1+KRX_GOAL.bestTestedYear,1/12)-1;
 // 마지막 거래일의 마지막 평가액에서 직전 거래일 평가액을 뺀 값. 첫날은 원금이 기준이다.
 export function dayChangeMissing(view){
   const closes=view?.valued?dailyCloses(view.history,view.valuationCalendar):[];
-  return closes.length>1&&(!adjacentKrxSessions(closes.at(-2).day,closes.at(-1).day,view.valuationCalendar)||!isKrxClosingMark(closes.at(-2).day,closes.at(-2).at,view.valuationCalendar));
+  return closes.length===1?leadingCloseGap(view,closes):closes.length>1&&(!adjacentKrxSessions(closes.at(-2).day,closes.at(-1).day,view.valuationCalendar)||!isKrxClosingMark(closes.at(-2).day,closes.at(-2).at,view.valuationCalendar));
 }
 export function dayChange(view){
   const closes=view?.valued&&view.capital>0?dailyCloses(view.history,view.valuationCalendar):[];
   if(!closes.length)return null;
   const last=closes.at(-1),prev=closes.at(-2)??null,from=prev?prev.v:view.capital;
-  if(!(from>0)||prev&&(!adjacentKrxSessions(prev.day,last.day,view.valuationCalendar)||!isKrxClosingMark(prev.day,prev.at,view.valuationCalendar)))return null;
+  if(!(from>0)||!prev&&leadingCloseGap(view,closes)||prev&&(!adjacentKrxSessions(prev.day,last.day,view.valuationCalendar)||!isKrxClosingMark(prev.day,prev.at,view.valuationCalendar)))return null;
   return {day:last.day,prevDay:prev?.day??null,prevAt:prev?.at??null,at:last.at,from,to:last.v,pnl:last.v-from,pct:last.v/from-1};
 }
 
@@ -174,7 +182,7 @@ export function periodReturn(view,days=0){
   const base=dailyCloses(view.baselineHistory,view.valuationCalendar),baseLast=base.at(-1);
   const baseFrom=start?base.find(c=>c.day===start.day)?.v:view.capital;
   const window=closes.slice(Math.max(0,closes.length-sessions-1));
-  const gapped=window.some((c,i)=>i>0&&(!adjacentKrxSessions(window[i-1].day,c.day,view.valuationCalendar)||!isKrxClosingMark(window[i-1].day,window[i-1].at,view.valuationCalendar)));
+  const gapped=!start&&leadingCloseGap(view,closes)||window.some((c,i)=>i>0&&(!adjacentKrxSessions(window[i-1].day,c.day,view.valuationCalendar)||!isKrxClosingMark(window[i-1].day,window[i-1].at,view.valuationCalendar)));
   return {sessions,whole:!start,short:days>closes.length,gapped,fromDay:start?.day??null,pnl:last.v-from,pct:last.v/from-1,
     baselinePct:baseLast?.day===last.day&&baseFrom>0?baseLast.v/baseFrom-1:null};
 }

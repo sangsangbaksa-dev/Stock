@@ -90,19 +90,19 @@ function validate(input) {
 // Neither a tied maximum nor non-positive flows identify a unique buyer.
 function flowClassification(row) {
   const cap=row?.marketCapKrw;
-  if(!finite(cap)||cap<=0||!row.netBuyKrw)return {flow:null,tied:false};
+  if(!finite(cap)||cap<=0||!row.netBuyKrw)return {flow:null,tied:false,missing:true};
   const values=TYPES.map(type=>row.netBuyKrw[type]);
-  if(values.some(v=>!finite(v)))return {flow:null,tied:false};
+  if(values.some(v=>!finite(v)))return {flow:null,tied:false,missing:true};
   const maximum=Math.max(...values);
   if(maximum<=0)return {flow:null,tied:false};
   const winners=TYPES.filter((_,i)=>values[i]===maximum);
   if(winners.length!==1)return {flow:null,tied:true};
   const intensity=maximum/cap;
-  return {flow:positive(intensity)?{type:winners[0],intensity}:null,tied:false};
+  return {flow:positive(intensity)?{type:winners[0],intensity}:null,tied:false,missing:!positive(intensity)};
 }
 export function dominantFlow(row) { return flowClassification(row).flow; }
 
-function detectEvents(sessions,ratio,coverage={tiedFlow:0}) {
+function detectEvents(sessions,ratio,coverage={tiedFlow:0,missingFlow:[]}) {
   const events=[];
   const symbols=new Set(sessions.flatMap(s=>Object.keys(s.symbols)));
   for (const symbol of symbols) {
@@ -118,14 +118,24 @@ function detectEvents(sessions,ratio,coverage={tiedFlow:0}) {
       if (prior.length<LOOKBACK) continue;
       const average=prior.reduce((a,b)=>a+b,0)/LOOKBACK;
       if (average<=0||row.volume<average*ratio) continue;
-      const {flow,tied}=flowClassification(row);
+      const {flow,tied,missing}=flowClassification(row);
       if(tied)coverage.tiedFlow++;
+      if(missing)coverage.missingFlow.push({symbol,index:t,date:sessions[t].date});
       if (!flow) continue;
       events.push({symbol,index:t,date:sessions[t].date,...flow,volumeRatio:row.volume/average});
     }
   }
   return events.sort((a,b)=>a.index-b.index||a.symbol.localeCompare(b.symbol));
 }
+
+// Volume spikes with missing flow are known candidate events. Their investor
+// type/quartile and possible overlap selection cannot be inferred from the
+// surviving subset. Keep separate discovery/holdout counts and block verdicts.
+const missingSignals=(coverage,holdoutStart)=>{
+  const discovery=coverage.missingFlow.filter(e=>e.date<holdoutStart).length;
+  return {discovery,holdout:coverage.missingFlow.length-discovery};
+};
+export const flowSignalReason=counts=>`거래량 급증 사건의 수급 분류 근거 누락(탐색 ${counts.discovery}건, 평가 ${counts.holdout}건). 투자자 유형·사분위를 확인할 수 없어 판정을 보류합니다.`;
 
 // 진입: t+1 시가. 청산: 진입일을 1일째로 센 h번째 거래일 종가.
 // 시장 조정: 같은 구간의 지수 수익률(t 종가→청산일 종가)을 뺀다. 지수 시가가 없어 하루 밤사이 차이가 남는다.
@@ -205,7 +215,7 @@ export function runFlowEventStudy(input) {
   const minEvents=input.minEvents??30;
   if(!Number.isSafeInteger(minEvents)||minEvents<1)throw Error('minEvents는 양의 정수여야 합니다.');
   const sessions=input.sessions;
-  const coverage={tiedFlow:0},all=detectEvents(sessions,ratio,coverage);
+  const coverage={tiedFlow:0,missingFlow:[]},all=detectEvents(sessions,ratio,coverage),signalCoverage=missingSignals(coverage,input.holdoutStart);
   const main=horizons.at(-1);
   // 같은 종목의 평가 기간이 겹치면 첫 사건만 쓴다(표본 독립성).
   const lastUsed=new Map();
@@ -222,6 +232,7 @@ export function runFlowEventStudy(input) {
     const def=quartileDefinition(values);cuts[type]=def.cuts;quartileStatus[type]=def.status;
   }
   const missing={};
+  if(signalCoverage.discovery+signalCoverage.holdout)missing['수급 분류 근거 미확인']=signalCoverage.discovery+signalCoverage.holdout;
   const cells=[];
   for (const period of ['discovery','holdout']) {
     const pool=events.filter(e=>(e.date<input.holdoutStart)===(period==='discovery'));
@@ -243,7 +254,7 @@ export function runFlowEventStudy(input) {
         const q={};
         for (const k of [1,2,3,4]) q[`Q${k}`]=summarizeFlowWindows(byQ[k],h);
         const observedSpread=q.Q4.n&&q.Q1.n?q.Q4.meanBps-q.Q1.meanBps:null;
-        const spread=measured.Q4.missing||measured.Q1.missing?null:observedSpread;
+        const spread=signalCoverage.discovery||period==='holdout'&&signalCoverage.holdout||measured.Q4.missing||measured.Q1.missing?null:observedSpread;
         cells.push({period,type,horizon:h,pending,purged,coverage:measured,unclassified:summarizeFlowWindows(unclassified,h),unclassifiedCoverage:unknown,...q,q4MinusQ1Bps:spread,observedQ4MinusQ1Bps:observedSpread});
       }
     }
@@ -251,6 +262,7 @@ export function runFlowEventStudy(input) {
   const verdicts=TYPES.map(type=>{
     const cell=(period)=>cells.find(c=>c.period===period&&c.type===type&&c.horizon===main);
     const d=cell('discovery'),o=cell('holdout');
+    if(signalCoverage.discovery||signalCoverage.holdout)return {type,verdict:'insufficient',reason:flowSignalReason(signalCoverage),signalCoverage,holdoutQ4:o.Q4,discoveryQ4:d.Q4};
     if (!cuts[type]) return {type,verdict:'insufficient',reason:flowQuartileReason(quartileStatus[type]),quartileStatus:quartileStatus[type]};
     const dc=d.coverage.Q4,oc=o.coverage.Q4,comparison=o.coverage.Q1;
     if(dc.missing||oc.missing||comparison.missing)return {type,verdict:'insufficient',
@@ -272,8 +284,8 @@ export function runFlowEventStudy(input) {
     volumeRatio:ratio,lookback:LOOKBACK,horizons,holdoutStart:input.holdoutStart,
     calendarBasis,calendarNotice:flowCalendarNotice(calendarBasis),
     entry:calendarBasis==='input-sequence'?'사건 다음 입력 행 시가 (실제 거래일 미검증)':'사건 다음 거래일 시가',adjustment:'지수 종가 기준 시장 조정, 고정 왕복 비용 차감',
-    events:{detected:all.length,tiedFlowExcluded:coverage.tiedFlow,nonOverlapping:events.length,discovery:discovery.length,holdout:events.length-discovery.length},
-    quartileCuts:cuts,quartileStatus,missing,cells,verdicts,
+    events:{detected:all.length,tiedFlowExcluded:coverage.tiedFlow,missingFlow:signalCoverage,nonOverlapping:events.length,discovery:discovery.length,holdout:events.length-discovery.length},
+    quartileCuts:cuts,quartileStatus,signalCoverage,missing,cells,verdicts,
     caveats:[
       '사분위 경계는 탐색 구간에서만 계산해 평가 구간에 동결합니다. 경계를 가로지르는 동점은 분리하지 않으며 전체 사건 성과를 별도로 표시합니다.',
       '판정에 필요한 종료 사건의 시세 누락은 따로 집계하고 결과를 보류합니다. 아직 종료되지 않은 사건은 평가 대기입니다.',
@@ -293,7 +305,7 @@ export function collectFlowEvents(input,{volumeRatio=5,horizon=20,costMultiplier
   if(!finite(costMultiplier)||costMultiplier<1||costMultiplier>10)throw Error('비용 배수는 1~10이어야 합니다.');
   const sessions=input.sessions;
   const lastUsed=new Map();
-  const coverage={tiedFlow:0};
+  const coverage={tiedFlow:0,missingFlow:[]};
   const events=detectEvents(sessions,volumeRatio,coverage).filter(e=>{
     const prev=lastUsed.get(e.symbol);
     if (prev!==undefined&&e.index<=prev+horizon) return false;
@@ -320,5 +332,5 @@ export function collectFlowEvents(input,{volumeRatio=5,horizon=20,costMultiplier
     if(quartile)scored.push({...e,period,quartile,netBps:r.netBps,exitIndex:e.index+horizon});else unknownByPeriod[period][e.type].push({index:e.index,netBps:r.netBps});
   }
   const unclassified=Object.fromEntries(Object.entries(unknownByPeriod).map(([p,types])=>[p,Object.fromEntries(Object.entries(types).map(([t,rows])=>[t,summarizeFlowWindows(rows,horizon)]))]));
-  return {cuts,quartileStatus,events:scored,pending,missing,purged,outcomeCoverage,unclassified,unclassifiedCoverage,tiedFlowExcluded:coverage.tiedFlow,calendarBasis};
+  return {cuts,quartileStatus,events:scored,pending,missing,purged,outcomeCoverage,unclassified,unclassifiedCoverage,tiedFlowExcluded:coverage.tiedFlow,signalCoverage:missingSignals(coverage,input.holdoutStart),calendarBasis};
 }

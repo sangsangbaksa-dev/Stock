@@ -188,7 +188,7 @@ export function portfolioView(state,body,{now=Date.now(),demo=false}={}){
   const after=valued?fills.filter(f=>Date.parse(f.at)>=Date.parse(paper.at)):[];
   const costAfter=after.reduce((n,f)=>n+(f.fee||0)+(f.tax||0)+(f.slippage||0),0);
   return {
-    demo,valuationCalendar:state.comparison?.valuationCalendar,calendarBasis:state.comparison?.calendarBasis,checkedAt:state.check?.checkedAt||null,valuationAt:paper.at,historical:paper.historical,
+    demo,startedAt:comparison?.startedAt??null,valuationCalendar:state.comparison?.valuationCalendar,calendarBasis:state.comparison?.calendarBasis,checkedAt:state.check?.checkedAt||null,valuationAt:paper.at,historical:paper.historical,
     openingUnverified:paper.openingUnverified,valuationGap:paper.valuationGap,valued,fileFuture,capital,equity,valuationCash,cash:ai?.cash??null,
     pnl,returnPct:pnl===null?null:pnl/capital,preCostPnl:pnl===null?null:pnl+costs.total-costAfter,fillsAfterMark:after.length,
     drawdown:valued&&Number.isFinite(ai.drawdown)?ai.drawdown:null,

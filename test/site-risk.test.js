@@ -210,3 +210,14 @@ test('paper exposure compliance uses exact won cross-products even at one-won bo
  const equal=riskBoard(boundary);assert.equal(equal.limits.find(r=>r.key==='symbol').state,'ok');assert.equal(equal.limits.find(r=>r.key==='cash').state,'ok');
  const below=riskBoard({...boundary,cash:capital/5-1});assert.equal(below.limits.find(r=>r.key==='cash').state,'over');assert.match(below.limits.find(r=>r.key==='cash').text,/미만/);
 });
+
+test('first observation after a missing opening-day close is inception return, never a daily return or monthly pace',()=>{
+ const symbol='005930',now=Date.parse('2026-12-22T07:00:00Z'),checkedAt='2026-12-22T06:30:00.000Z';
+ const frame=(at,close,open=10000)=>({at,quotes:{[symbol]:{open,close,openVolume:100000,halted:false,corporateAction:false}}});
+ const raw={version:1,market:'KRX',state:'complete',checkedAt,rows:[{symbol,route:'skip',currentBps:3000,quoteAt:checkedAt}],comparison:{market:'KRX',symbols:[symbol],initialKrw:1000000,initialWeights:{[symbol]:3000},feeBps:0,slippageBps:0,sellTaxBps:{[symbol]:0},participationBps:100,frames:[frame('2026-12-21T00:00:00.000Z',null),frame('2026-12-22T06:00:00.000Z',15000,15000)]}};
+ const v=readSiteFile(raw,{now});assert.equal(v.startedAt,'2026-12-21T00:00:00.000Z');assert.equal(v.pnl,150000);assert.equal(v.holdings[0].units,30);
+ assert.equal(dayChange(v),null);assert.equal(holdingDayChange(v,v.holdings[0]),null);assert.equal(riskBoard(v).worstDay,null);assert.equal(riskBoard(v).missingDays,1);assert.equal(periodReturn(v).gapped,true);assert.equal(periodReturn(v).pnl,150000);
+ const same=readSiteFile({...raw,comparison:{...raw.comparison,frames:[frame('2026-12-22T06:00:00.000Z',15000,10000)]}},{now});assert.equal(dayChange(same).pnl,150000);assert.equal(riskBoard(same).missingDays,0);
+ const days=Array.from({length:40},(_,i)=>new Date(Date.UTC(2026,10,2+i)).toISOString().slice(0,10)).filter(isKrxSession).slice(0,22);
+ const many=base({startedAt:'2026-10-30T00:00:00Z',history:days.map((d,i)=>({t:at(d,15),v:1000+i})),equity:1021});assert.equal(riskBoard(many).pace.monthly,null);assert.equal(riskBoard(many).missingDays,1);assert.notEqual(riskBoard(many).worstDay.day,days[0]);assert.equal(periodReturn(many,5).gapped,false);
+});

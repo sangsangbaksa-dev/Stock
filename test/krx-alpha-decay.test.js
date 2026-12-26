@@ -92,3 +92,22 @@ test('two constant economically verified cohorts have descriptive decay but no a
  assert.equal(out.z,null);assert.equal(out.verdict,'insufficient');
  const varied=alphaDecay(auditSamples(fixture(true)),{cutoff});assert.equal(varied.verdict,'memorization-suspect');assert.ok(Number.isFinite(varied.z)&&varied.z<-2);
 });
+
+test('archived unscored outcomes cannot manufacture positive decision edge or forward persistence',async()=>{
+ const {decisionEdge}=await import('../public/krx-quant-stats.js'),{normaliseAuditDecisions,threeStrike}=await import('../public/krx-three-strike.js');
+ const make=(i,loss=false)=>{
+  const at=new Date(Date.UTC(2024,0,1+i*7)),checkedAt=at.toISOString(),recordedAt=new Date(+at+60000).toISOString(),entryDay=new Date(+at+86400000).toISOString().slice(0,10),entryPrice=10000,exitPrice=loss?1000:10100+(i%5)*10,netBps=(exitPrice/entryPrice-1)*10000-10;
+  return {checkedAt,recordedAt,rows:[{symbol:'900001',decision:'change',currentBps:0,comparisonBps:1000,horizonSessions:1,roundTripCostBps:10,nextSessionOpen:{state:'scored',entryDay,exitDay:entryDay,entryAt:entryDay+'T00:00:00Z',exitAt:entryDay+'T06:30:00Z',entryPrice,exitPrice,netBps,portfolioBps:netBps*.1}}]};
+ };
+ const good=Array.from({length:20},(_,i)=>make(i)),loss=make(20,true),missing=structuredClone(loss);missing.rows[0].nextSessionOpen={state:'unscored',code:'missing-daily-bar'};
+ assert.equal(decisionEdge([...good,loss]).verdict,'edge-not-shown');
+ const blocked=decisionEdge([...good,missing,structuredClone(missing)]);
+ assert.equal(blocked.verdict,'incomplete-evidence');assert.equal(blocked.all.n,20);assert.equal(blocked.all.pValue,null);assert.equal(blocked.all.tStat,null);assert.equal(blocked.unresolvedOutcomes,1);assert.deepEqual(blocked.unresolvedReasons,{'missing-daily-bar':1});assert.equal(blocked.duplicates,1);
+ assert.equal(threeStrike([...good,missing]).scored,20);assert.equal(threeStrike([...good,missing]).unresolvedOutcomes,1);
+ const pending=structuredClone(loss);pending.rows[0].nextSessionOpen={state:'pending',code:'holding-horizon-not-complete'};assert.equal(decisionEdge([...good,pending]).verdict,'edge-observed');
+ const unplanned={checkedAt:loss.checkedAt,recordedAt:loss.recordedAt,rows:[{symbol:'900001',decision:'skip',nextSessionOpen:{state:'unscored',code:'alternative-not-archived'}}]};assert.equal(decisionEdge([...good,unplanned]).verdict,'edge-observed');
+ const absent=structuredClone(loss);delete absent.rows[0].nextSessionOpen;assert.equal(decisionEdge([...good,absent]).verdict,'incomplete-evidence');assert.deepEqual(normaliseAuditDecisions([absent]).unresolved.map(x=>x.reason),['basis-not-present']);
+ const before=good,after=Array.from({length:20},(_,i)=>make(21+i)),bad=make(41,true),gap=structuredClone(bad);gap.rows[0].nextSessionOpen={state:'unscored',code:'missing-daily-bar'};
+ const options={cutoff:'2024-05-20',minEach:20};assert.equal(alphaDecay(auditSamples({rounds:[...before,...after,bad]}),options).verdict,'no-forward-edge');
+ const result=alphaDecay(auditSamples({rounds:[...before,...after,gap]}),options);assert.equal(result.verdict,'insufficient');assert.equal(result.after.n,20);assert.equal(result.unresolvedOutcomes,1);assert.equal(result.unverifiedWindows,0);assert.match(result.reason,/결과 근거가 누락/);
+});

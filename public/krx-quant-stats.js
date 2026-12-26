@@ -387,8 +387,8 @@ function windowSignTest(means){
 // repeated overlapping scores on a symbol, then gives nonoverlapping market
 // windows equal weight. Distinct windows may still share regime exposure.
 export function decisionEdge(rounds,{basis='nextSessionOpen',minSample=20,evidenceAsOf=null,now=Date.now()}={}){
-  const {list,invalid,conflicts,duplicates,unverifiedEconomics}=normaliseAuditDecisions(Array.isArray(rounds)?rounds:[],{basis,evidenceAsOf,now});
-  const unreadable=invalid>0||conflicts>0||!Array.isArray(rounds);
+  const {list,invalid,conflicts,duplicates,unverifiedEconomics,unresolved}=normaliseAuditDecisions(Array.isArray(rounds)?rounds:[],{basis,evidenceAsOf,now});
+  const unreadable=invalid>0||conflicts>0||!Array.isArray(rounds),incomplete=unresolved.length>0,withhold=unreadable||incomplete;
   const rows=list.map(d=>({symbol:d.symbol,decision:d.decision,entry:d.entryDay,exit:d.exitDay,netBps:d.netBps}));
   rows.sort((a,b)=>a.entry<b.entry?-1:a.entry>b.entry?1:a.exit<b.exit?-1:a.exit>b.exit?1:String(a.symbol).localeCompare(String(b.symbol)));
   const lastExit=new Map(),kept=[];let overlapping=0;
@@ -402,12 +402,12 @@ export function decisionEdge(rounds,{basis='nextSessionOpen',minSample=20,eviden
     const sorted=[...x].sort((a,b)=>a-b);
     const blocks=decisionWindowMeans(list),blockCount=blocks.length,blockMeanBps=mean(blocks),s=sd(blocks);
     return {n,meanBps:mean(x),medianBps:quantile(sorted,0.5),hitRate:x.filter(v=>v>0).length/n,
-      blockCount,blockMeanBps,tStat:!unreadable&&s>0&&blockCount>=3?blockMeanBps/s*Math.sqrt(blockCount):null,pValue:unreadable?null:windowSignTest(blocks)};
+      blockCount,blockMeanBps,tStat:!withhold&&s>0&&blockCount>=3?blockMeanBps/s*Math.sqrt(blockCount):null,pValue:withhold?null:windowSignTest(blocks)};
   };
   const all=summarize(kept),change=summarize(kept.filter(r=>r.decision==='change')),hold=summarize(kept.filter(r=>r.decision!=='change'));
-  const verdict=unreadable?'unreadable':all.blockCount<minSample?'insufficient-sample':all.blockMeanBps>0&&finite(all.pValue)&&all.pValue<0.05?'edge-observed':'edge-not-shown';
-  return {basis,verdict,minSample,invalid,conflicts,duplicates,unverifiedEconomics,overlappingSkipped:overlapping,all,change,hold,
-    note:(unverifiedEconomics?'과거 형식 '+unverifiedEconomics+'건은 시세·비용을 다시 계산할 수 없는 참고값입니다. ':'')+'평균 bp와 적중률은 비용 차감 후 건별 결과입니다. 검정은 기간이 겹치는 종목을 한 묶음으로 보며 각 기간에 같은 비중을 줍니다. 연속해서 겹치면 전체가 한 기간입니다. 서로 다른 기간도 같은 시장 흐름을 탈 수 있어, 관찰 결과는 수익성의 증명이 아닙니다.'};
+  const verdict=unreadable?'unreadable':incomplete?'incomplete-evidence':all.blockCount<minSample?'insufficient-sample':all.blockMeanBps>0&&finite(all.pValue)&&all.pValue<0.05?'edge-observed':'edge-not-shown';
+  return {basis,verdict,minSample,invalid,conflicts,duplicates,unverifiedEconomics,unresolvedOutcomes:unresolved.length,unresolvedReasons:Object.fromEntries([...new Set(unresolved.map(r=>r.reason))].sort().map(reason=>[reason,unresolved.filter(r=>r.reason===reason).length])),overlappingSkipped:overlapping,all,change,hold,
+    note:(incomplete?'저장된 판단 '+unresolved.length+'건의 결과 근거 누락으로 관측 평균만 표시하고 추론을 보류합니다. ':'')+(unverifiedEconomics?'과거 형식 '+unverifiedEconomics+'건은 시세·비용을 다시 계산할 수 없는 참고값입니다. ':'')+'평균 bp와 적중률은 비용 차감 후 건별 결과입니다. 검정은 기간이 겹치는 종목을 한 묶음으로 보며 각 기간에 같은 비중을 줍니다. 연속해서 겹치면 전체가 한 기간입니다. 서로 다른 기간도 같은 시장 흐름을 탈 수 있어, 관찰 결과는 수익성의 증명이 아닙니다.'};
 }
 
 // Probability of Backtest Overfitting by combinatorially symmetric cross-validation

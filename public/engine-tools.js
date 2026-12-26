@@ -156,10 +156,11 @@ export function renderMemory(doc,{storage,example=false,offerExample=true,names=
   const all=edge.all;
   const summary=all.n?`채점 ${all.n}건 · 건당 평균 ${bp(all.meanBps)} · 적중 ${Math.round(all.hitRate*100)}%. `+
     (edge.verdict==='insufficient-sample'?`독립 기간 ${all.blockCount}개라 아직 표본 부족(기준 ${edge.minSample}개).`
-      :edge.verdict==='edge-observed'?'비용 뺀 우위가 보이지만 수익성 증명은 아니에요.':'비용 뺀 우위는 아직 안 보여요.')
+      :edge.verdict==='incomplete-evidence'?'결과 근거 누락으로 우위 판정을 보류해요.':edge.verdict==='edge-observed'?'비용 뺀 우위가 보이지만 수익성 증명은 아니에요.':'비용 뺀 우위는 아직 안 보여요.')
     :'채점된 판단이 없어요.';
   out.append(card,el('p','up-mem-edge',summary));
   if(strike.mixedCohorts)out.append(el('p','up-empty-note','동시 확정된 손익은 순서를 만들지 않고 손실을 보수적으로 집계해요.'));
+  if(edge.unresolvedOutcomes)out.append(el('p','up-empty-note',`저장된 판단 ${edge.unresolvedOutcomes}건의 결과 근거가 누락됐어요. 연속 손실과 평균은 채점된 판단만의 참고값이며 우위 추론은 보류해요.`));
   if(edge.unverifiedEconomics)out.append(el('p','up-empty-note',`과거 형식 ${edge.unverifiedEconomics}건은 가격·비용 검산이 불가능한 참고용 결과예요. 새 감사 파일에서 다시 확인하세요.`));
   if(memory.length){
     const wrap=el('div','up-table-wrap'),t=el('table','up-table up-mem-table');

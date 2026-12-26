@@ -169,3 +169,21 @@ test('one busy entry month cannot hide behind quiet months in the turnover gate'
  const blocked=runEdgeLab({...input,maxEventsPerMonth:3});const bad=blocked.results[0];assert.equal(bad.state,'killed',bad.reason);assert.equal(bad.round,6);assert.equal(bad.holdoutN,4);assert.equal(bad.maxMonthEvents,4);assert.equal(bad.maxMonth,'2020-03');assert.equal(bad.averageEventsPer21Sessions,.8);assert.match(bad.reason,/2020-03.*4건.*3건/);
  const allowed=runEdgeLab({...input,maxEventsPerMonth:4});assert.equal(allowed.results[0].state,'survived',allowed.results[0].reason);assert.equal(allowed.results[0].maxMonthEvents,4);assert.match(edgeLabReport(allowed),/진입월 최대 4건.*21거래일 환산 평균 0.8건/);
 });
+
+test('a missing abnormal-volume signal cannot turn a known losing cohort into a surviving strategy',async()=>{
+ const {runFlowEventStudy,collectFlowEvents}=await import('../public/krx-flow-events.js');
+ const days=[];for(let i=0;days.length<150;i++){const d=new Date(Date.UTC(2020,0,1+i));if(![0,6].includes(d.getUTCDay()))days.push(d.toISOString().slice(0,10));}
+ const sessions=days.map(date=>({date,marketClose:100,symbols:{}}));
+ for(let k=0;k<18;k++){
+   const symbol=String(900001+k),event=k<12?20+2*k:50+2*(k-12);
+   for(let i=0;i<days.length;i++)sessions[i].symbols[symbol]={open:10000,close:i===event+1?(k===16?1000:k===17?10000:10800+(k%4)*100):10000,volume:i===event?1000:100,marketCapKrw:1e9,netBuyKrw:{institution:i===event?(k<12?(k+1)*1e6:k===17?1e6:20e6):0,foreign:0,retail:0},halted:false,corporateAction:false};
+ }
+ const input={sessions,holdoutStart:days[45],costBps:20,minEvents:3,horizons:[1],variants:[{volumeRatio:5,horizon:1,type:'institution'}]};
+ const full=runEdgeLab(input);assert.equal(full.results[0].state,'killed');assert.equal(full.results[0].round,2);assert.equal(full.results[0].holdoutMeanBps,-1060);
+ const bad=structuredClone(input);delete bad.sessions[58].symbols['900017'].netBuyKrw;
+ const lab=runEdgeLab(bad);assert.equal(lab.results[0].state,'killed');assert.equal(lab.results[0].round,0);assert.deepEqual(lab.results[0].signalCoverage,{discovery:0,holdout:1});assert.match(lab.results[0].reason,/수급 분류 근거 누락.*평가 1건/);assert.match(edgeLabReport(lab),/수급 분류 근거 누락/);
+ const flow=runFlowEventStudy(bad);assert.equal(flow.missing['수급 분류 근거 미확인'],1);assert.ok(flow.verdicts.every(v=>v.verdict==='insufficient'));assert.deepEqual(flow.signalCoverage,{discovery:0,holdout:1});assert.equal(flow.cells.find(c=>c.period==='holdout'&&c.type==='institution').q4MinusQ1Bps,null);
+ const training=structuredClone(input);training.sessions[20].symbols['900001'].marketCapKrw=0;assert.deepEqual(collectFlowEvents(training,{horizon:1}).signalCoverage,{discovery:1,holdout:0});assert.equal(runEdgeLab(training).results[0].round,0);
+ const tie=structuredClone(input);tie.sessions[58].symbols['900017'].netBuyKrw={institution:2e7,foreign:2e7,retail:0};assert.deepEqual(runFlowEventStudy(tie).signalCoverage,{discovery:0,holdout:0});assert.equal(runFlowEventStudy(tie).events.tiedFlowExcluded,1);
+ const zero=structuredClone(input);zero.sessions[58].symbols['900017'].netBuyKrw={institution:0,foreign:-1,retail:-2};assert.deepEqual(runFlowEventStudy(zero).signalCoverage,{discovery:0,holdout:0});
+});
