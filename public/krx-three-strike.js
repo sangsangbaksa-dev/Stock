@@ -4,7 +4,7 @@
 
 import {krxPaperTime,krxPaperDay} from './krx-paper-execution.js';
 import {krxSymbol} from './krx-result.js';
-import {knownKrxHorizonClose} from './krx-sessions.js';
+import {knownKrxHorizonClose,isKrxSession,krxLateOpen,krxEvidenceSession} from './krx-sessions.js';
 import {validKrxCost} from './trade-case.js';
 
 export const STRIKE_LIMIT=3;
@@ -31,6 +31,19 @@ function auditEconomics(row,s,required){
   return {legacy:false,signature:[currentBps,comparisonBps,horizonSessions,roundTripCostBps,entryPrice,exitPrice,portfolioBps,keeping?alternativeNetBps:null]};
 }
 
+function canonicalSessionDates(decisionAt,decisionDay,s,row,basis,entryAt){
+ if(![decisionDay,s.entryDay,s.exitDay].every(isKrxSession))return false;
+ const next=basis==='nextSessionOpen';
+ const first=knownKrxHorizonClose(decisionAt,1,{next}),last=knownKrxHorizonClose(decisionAt,row.horizonSessions,{next});
+ if(first!==null&&krxPaperDay(first)!==s.entryDay||last!==null&&krxPaperDay(last)!==s.exitDay)return false;
+ // Only enforce an independently confirmed special opening here. Ordinary
+ // weekday hours can differ in an explicitly documented exceptional session.
+ if(finite(entryAt)&&Object.hasOwn(krxLateOpen,s.entryDay)){
+   const known=krxEvidenceSession(s.entryDay);
+   if(!known||(next?entryAt!==known.open:entryAt<known.open))return false;
+ }
+ return true;
+}
 const archivedPlan=row=>weight(row.currentBps)&&weight(row.comparisonBps)&&row.currentBps!==row.comparisonBps&&Number.isSafeInteger(row.horizonSessions)&&row.horizonSessions>=1&&row.horizonSessions<=20&&validKrxCost(row.roundTripCostBps);
 const reasonCode=s=>typeof s.code==='string'&&/^[a-z0-9-]{1,80}$/.test(s.code)?s.code:'unverified-outcome';
 
@@ -76,7 +89,7 @@ export function normaliseAuditDecisions(rounds,{basis='nextSessionOpen',evidence
         // interval, and a one-session outcome must close on its entry day.
         if(!checkedEconomics.legacy){
           const elapsed=(Date.parse(s.exitDay+'T00:00:00Z')-Date.parse(s.entryDay+'T00:00:00Z'))/86400000;
-          if(row.horizonSessions===1?elapsed!==0:elapsed<row.horizonSessions-1){invalid++;continue;}
+          if((row.horizonSessions===1?elapsed!==0:elapsed<row.horizonSessions-1)||!canonicalSessionDates(decisionAt,decisionDay,s,row,basis,entryAt)){invalid++;continue;}
         }
         economics=checkedEconomics.signature??null;
         record={symbol:row.symbol,decision:row.decision,checkedAt,entryDay:s.entryDay,exitDay:s.exitDay,netBps:s.netBps,...(checkedEconomics.legacy?{unverifiedEconomics:true}:{}),...(finite(exitAt)?{exitAt:new Date(exitAt).toISOString()}: {})};

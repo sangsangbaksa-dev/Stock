@@ -76,7 +76,7 @@ export function disclosureStudySummary(report,{now=Date.now()}={}){
   const horizons=[1,5,20],statuses=['scored','pending','unavailable','excluded'];
   const empty=()=>Object.fromEntries(horizons.map(h=>[h,{events:0,scored:0,pending:0,unavailable:0,excluded:0}]));
   const actual=empty(),groups=new Map(),events=[];
-  const receipts=new Set(),issuerBySymbol=new Map(),symbolByIssuer=new Map(),issuerCategories=new Set(),canonicalWindows=new Map();
+  const receipts=new Set(),issuerBySymbol=new Map(),symbolByIssuer=new Map(),issuerCategories=new Set(),canonicalWindows=new Map(),symbolOutcomes=new Map();
   const daysBetween=(from,to)=>(Date.parse(to+'T00:00:00Z')-Date.parse(from+'T00:00:00Z'))/86400000;
   const historical=report.inputKind==='historical-unverified',known=day=>day>=krxKnown.from&&day<=krxKnown.to;
   const declared=report.evaluatedAt==null?null:krxPaperTime(report.evaluatedAt);
@@ -153,6 +153,13 @@ export function disclosureStudySummary(report,{now=Date.now()}={}){
         if(canonicalWindows.has(h)&&canonicalWindows.get(h)!==window)return null;
         canonicalWindows.set(h,window);
         if(h!==1&&canonicalWindows.get(1)&&JSON.parse(canonicalWindows.get(1))[0]!==entry)return null;
+        // Categories can differ for two legitimate filings, but the price
+        // outcome is measured on the same symbol and horizon from one input.
+        const proof=v.exitCloseAt==null?null:krxPaperTime(v.exitCloseAt);
+        if(proof!==null&&(!Number.isFinite(proof)||!exit||krxPaperDay(proof)!==exit)||v.reason!=null&&typeof v.reason!=='string')return null;
+        const outcomeKey=item.symbol+':'+h,signature=JSON.stringify([v.status,entry,exit,v.status==='scored'?v.grossBps:null,v.reason??null,proof]);
+        if(symbolOutcomes.has(outcomeKey)&&symbolOutcomes.get(outcomeKey)!==signature)return null;
+        symbolOutcomes.set(outcomeKey,signature);
       }
       for(const totals of [actual[h],group[h]]){totals.events++;totals[v.status]++;}
       if(h===1&&events.length<25)events.push({symbol:item.symbol,category:item.category.slice(0,45),title:item.title.slice(0,120),

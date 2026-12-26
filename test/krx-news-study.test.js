@@ -191,6 +191,14 @@ test('canonical disclosure receipts cannot be duplicated, quarantined and active
  assert.equal(disclosureStudySummary(viewReport()).identityBound,false);
 });
 
+test('different categories for the same symbol cannot disagree on canonical measured outcomes',()=>{
+ const report=study([makeAlert(1),makeAlert(2,{title:'유상증자결정',category:'corporate-action'})]);assert.equal(report.events.length,2);assert.ok(report.events.every(e=>e.status==='study'));assert.ok(disclosureStudySummary(report));assert.deepEqual(report.events[0].outcomes,report.events[1].outcomes);
+ const bad=structuredClone(report);bad.events[1].outcomes[1].grossBps=-500;assert.equal(disclosureStudySummary(bad),null);
+ const status=structuredClone(report);for(const h of [1,5,20]){const v=status.events[1].outcomes[h];v.status='unavailable';v.grossBps=null;v.reason='missing-price-or-status';delete v.exitCloseAt;for(const c of [status.coverage[h],status.byCategory['corporate-action'][h]]){c.scored--;c.unavailable++;}}
+ assert.equal(disclosureStudySummary(status),null);
+ const proof=structuredClone(report);delete proof.events[1].outcomes[1].exitCloseAt;assert.equal(disclosureStudySummary(proof),null);
+ const other=study([makeAlert(1),makeAlert(2,{title:'[기재정정] 유상증자결정',category:'corporate-action'})]);assert.ok(disclosureStudySummary(other));
+});
 test('explicit missing roster membership cannot be replaced by an orphan quote in any horizon',async()=>{
  const {compactValidatedKrxResearch}=await import('../public/krx-research-format.js');
  const alert=makeAlert(1),rostered=priceFile();

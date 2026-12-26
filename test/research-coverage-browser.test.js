@@ -148,6 +148,10 @@ test('research flags synthetic gaps and then clears warnings on a complete run',
       second.category='earnings';second.status='study';second.outcomes=structuredClone(first.outcomes);
       for(const h of [1,5,20]){const status=first.outcomes[h].status;const group={events:1,scored:0,pending:0,unavailable:0,excluded:0,[status]:1};forged.coverage[h].excluded--;forged.coverage[h][status]++;forged.byCategory.continuity[h]={...group};forged.byCategory.earnings??={};forged.byCategory.earnings[h]={...group};}
       await canonicalFile(forged);await page.getByText(/지원하는 공시 분석 JSON/).waitFor();assert.equal(await news.locator('li').count(),0);
+      const independent=studyKrxDisclosures({version:1,source:'OpenDART',scope:'domestic-listed-official-filings-only',day:'2026-12-01',complete:true,checkedAt:'2026-12-01T07:00:00Z',hasPublicationTime:false,alerts:[alerts[0],{...alerts[1],title:'유상증자결정',category:'corporate-action'}]},
+        {inputKind:'synthetic',source:'fixture',calendar:{'2026-12-02':{open:'09:00',close:'15:30'}},sessions:[{date:'2026-12-02',quotes:{'00A001':{open:100,close:105,halted:false,corporateAction:false}}}]},{asOf:Date.parse('2026-12-03T07:00:00Z')});
+      await canonicalFile(independent);await news.getByText("corporate-action · 1 / 1건",{exact:true}).waitFor();assert.match(await news.textContent(),/평가 2건/);
+      const inconsistent=structuredClone(independent);inconsistent.events[1].outcomes[1].grossBps=-500;await canonicalFile(inconsistent);await page.getByText(/지원하는 공시 분석 JSON/).waitFor();assert.equal(await news.locator('li').count(),0);
       const broken=structuredClone(diary);broken.events[0].outcomes[1].entryDay=broken.observationDay;
       await page.locator('#research-disclosure-report').setInputFiles({name:'broken-disclosure.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(broken))});
       await page.getByText(/지원하는 공시 분석 JSON/).waitFor();assert.equal(await news.locator('li').count(),0);

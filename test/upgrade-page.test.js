@@ -701,6 +701,18 @@ test('actual 390px preflight expires at earliest changed quote with no plan or c
  await p.clock.setSystemTime(new Date('2026-12-24T02:00:00Z'));await p.evaluate(()=>dispatchEvent(new Event('focus')));await p.locator('#pf-out .up-pf-overall[data-state="stop"]').waitFor();assert.deepEqual(errors,[]);
 });
 
+test('actual 390px audit import never releases safety using a Saturday or skipped-session profit',{skip:!driver,timeout:30000},async t=>{
+ const {chromium}=await import(driver),browser=await chromium.launch({executablePath:process.env.MARKET_DESK_CHROMIUM});t.after(()=>browser.close());
+ const p=await browser.newPage({viewport:{width:390,height:844}}),errors=[];p.on('pageerror',e=>errors.push(e.message));
+ const make=(d,e,exit)=>{const net=(exit/100-1)*10000-20;return {checkedAt:d+'T01:00:00Z',recordedAt:d+'T01:01:00Z',rows:[{symbol:'900001',decision:'change',currentBps:0,comparisonBps:1000,horizonSessions:1,roundTripCostBps:20,nextSessionOpen:{state:'scored',entryDay:e,exitDay:e,entryAt:e+'T00:00:00Z',exitAt:e+'T06:30:00Z',entryPrice:100,exitPrice:exit,netBps:net,portfolioBps:net*.1}}]};};
+ const base={version:2,market:'KRX',evidenceAsOf:'2026-12-24T07:00:00Z',rounds:[make('2026-12-14','2026-12-15',99),make('2026-12-15','2026-12-16',99),make('2026-12-16','2026-12-17',99)]};
+ await p.clock.setFixedTime(new Date('2026-12-24T07:01:00Z'));
+ await p.route('**/*',async route=>{const u=new URL(route.request().url());if(u.origin!=='https://desk.test')return route.abort();const f=u.pathname;if(!/^\/(?:assets\/)?[\w.-]+\.(html|css|js|svg|webp)$/.test(f))return route.fulfill({status:404,body:''});const body=await readFile(new URL('../public'+f,import.meta.url)).catch(()=>null);return body?route.fulfill({body,contentType:({html:'text/html',css:'text/css',js:'text/javascript',svg:'image/svg+xml',webp:'image/webp'})[f.split('.').at(-1)]}):route.fulfill({status:404,body:''});});
+ await p.goto('https://desk.test/upgrade.html');await p.waitForSelector('#site-file');const upload=data=>p.locator('#site-file').setInputFiles({name:'synthetic-audit.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(data))});
+ await upload(base);const card=p.locator('#mem-out .up-mem-strike');await card.filter({hasText:'안전 모드'}).waitFor();assert.equal(await card.getAttribute('data-state'),'stop');
+ for(const day of ['2026-12-19','2026-12-22']){await upload({...base,rounds:[...base.rounds,make('2026-12-18',day,102)]});await card.filter({hasText:'감사 근거 확인 필요'}).waitFor();assert.equal(await card.getAttribute('data-state'),'stop');}
+ await upload({...base,rounds:[...base.rounds,make('2026-12-18','2026-12-21',102)]});await card.filter({hasText:'정상'}).waitFor();assert.equal(await card.getAttribute('data-state'),'ok');assert.deepEqual(errors,[]);
+});
 test('actual roster count must match both plan counts; all cash remains valid',()=>{
  const fresh='2026-12-10T02:00:00Z',a='900001',b='900002',rows=[{symbol:a},{symbol:b}];
  for(const current of [0,800]){

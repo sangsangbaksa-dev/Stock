@@ -1,4 +1,7 @@
 import test from 'node:test';
+import {isKrxSession} from '../public/krx-sessions.js';
+const shiftTradingFixture=(d,n)=>new Date(Date.parse(d+'T00:00:00Z')+n*86400000).toISOString().slice(0,10);
+const previousTradingFixture=d=>{do{d=shiftTradingFixture(d,-1);}while(!isKrxSession(d));return d;};
 import assert from 'node:assert/strict';
 import {alphaDecay,auditSamples} from '../public/krx-alpha-decay.js';
 
@@ -65,14 +68,19 @@ test('date-complete net-bp-only audit claims are descriptive and cannot trigger 
  assert.equal(out.unverifiedWindows,0);assert.equal(out.unverifiedEconomics,40);
  assert.equal(out.verdict,'insufficient');assert.equal(out.z,undefined);
  assert.match(out.reason,/시세.*비용/);
- const canonical=rounds.map(r=>({...r,recordedAt:r.checkedAt,rows:r.rows.map(row=>{
-  const s=row.nextSessionOpen,entryPrice=10000,exitPrice=10000+(s.netBps+10);
-  return {...row,currentBps:0,comparisonBps:1000,horizonSessions:1,roundTripCostBps:10,
-    nextSessionOpen:{...s,entryAt:s.entryDay+'T00:00:00Z',exitAt:s.entryDay+'T06:30:00Z',entryPrice,exitPrice,portfolioBps:s.netBps*.1}};
- })}));
+ const before=[],after=[];for(let d='2026-09-01';d<='2026-12-24';d=shiftTradingFixture(d,1))if(isKrxSession(d))(d<=cutoff?before:after).push(d);
+ const dates=[...before.slice(-20),...after.slice(0,20)];
+ const canonical=rounds.map((r,i)=>{const entryDay=dates[i],checkedAt=previousTradingFixture(entryDay)+'T05:00:00Z';
+  return {...r,checkedAt,recordedAt:checkedAt,rows:r.rows.map(row=>{
+   const s=row.nextSessionOpen,entryPrice=10000,exitPrice=10000+(s.netBps+10);
+   return {...row,currentBps:0,comparisonBps:1000,horizonSessions:1,roundTripCostBps:10,
+    nextSessionOpen:{...s,entryDay,exitDay:entryDay,entryAt:entryDay+'T00:00:00Z',exitAt:entryDay+'T06:30:00Z',entryPrice,exitPrice,portfolioBps:s.netBps*.1}};
+  })};
+ });
  const verified=alphaDecay(auditSamples({rounds:canonical}),{cutoff});
  assert.equal(verified.unverifiedEconomics,0);assert.equal(verified.verdict,'memorization-suspect');assert.ok(verified.z<=-2);
- const mixed=alphaDecay(auditSamples({rounds:[...canonical.slice(0,39),rounds[39]]}),{cutoff});
+ const last=canonical[39],old={checkedAt:last.checkedAt,rows:[{symbol:'900001',decision:'change',nextSessionOpen:{state:'scored',entryDay:dates[39],exitDay:dates[39],netBps:rounds[39].rows[0].nextSessionOpen.netBps}}]};
+ const mixed=alphaDecay(auditSamples({rounds:[...canonical.slice(0,39),old]}),{cutoff});
  assert.equal(mixed.unverifiedEconomics,1);assert.equal(mixed.verdict,'insufficient');
 });
 
@@ -80,7 +88,7 @@ test('two constant economically verified cohorts have descriptive decay but no a
  const {isKrxSession}=await import('../public/krx-sessions.js');
  const dates=[];for(let at=Date.UTC(2026,0,5);dates.length<40;at+=86400000){const d=new Date(at).toISOString().slice(0,10);if(isKrxSession(d))dates.push(d);}
  const fixture=(vary=false)=>({rounds:dates.map((entryDay,i)=>{
-  const checkedAt=new Date(Date.parse(entryDay+'T00:00:00Z')-18*3600000).toISOString();
+  const checkedAt=previousTradingFixture(entryDay)+'T06:00:00Z';
   const entryPrice=10000,exitPrice=(i<20?11001:10101)+(vary?i%3*10:0),netBps=(exitPrice/entryPrice-1)*10000-20;
   return {checkedAt,recordedAt:checkedAt,rows:[{symbol:'900001',decision:'change',currentBps:0,comparisonBps:1000,horizonSessions:1,roundTripCostBps:20,
     nextSessionOpen:{state:'scored',entryDay,exitDay:entryDay,entryAt:entryDay+'T00:00:00Z',exitAt:entryDay+'T06:30:00Z',entryPrice,exitPrice,netBps,portfolioBps:netBps*.1}}]};

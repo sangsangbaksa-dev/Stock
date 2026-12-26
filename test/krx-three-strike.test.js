@@ -1,6 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {decisionMemory,normaliseAuditDecisions,scoredDecisions,threeStrike} from '../public/krx-three-strike.js';
+import {isKrxSession} from '../public/krx-sessions.js';
+const dayShift=(d,n)=>new Date(Date.parse(d+'T00:00:00Z')+n*86400000).toISOString().slice(0,10);
+const adjacent=(d,n)=>{do{d=dayShift(d,n);}while(!isKrxSession(d));return d;};
+const weeks=[];for(let d='2026-07-06';weeks.length<20;d=dayShift(d,7))if(isKrxSession(d))weeks.push(d);
+
 
 const scored=(symbol,decision,exitDay,netBps,entryDay='2026-11-02')=>({symbol,decision,
   nextSessionOpen:{state:'scored',entryDay,exitDay,netBps}});
@@ -82,12 +87,25 @@ test('scored audit results cannot use a pre-decision fill or evidence later than
  assert.equal(threeStrike(audit('afterDecision',valid),{...options,basis:'afterDecision'}).state,'unreadable');
 });
 
+test('canonical safety cannot be released by weekend or skipped next-session profit',async()=>{
+ const {decisionEdge}=await import('../public/krx-quant-stats.js');
+ const make=(d,e,exit)=>{const net=(exit/100-1)*10000-20;return {checkedAt:d+'T01:00:00Z',recordedAt:d+'T01:01:00Z',rows:[{symbol:'900001',decision:'change',currentBps:0,comparisonBps:1000,horizonSessions:1,roundTripCostBps:20,nextSessionOpen:{state:'scored',entryDay:e,exitDay:e,entryAt:e+'T00:00:00Z',exitAt:e+'T06:30:00Z',entryPrice:100,exitPrice:exit,netBps:net,portfolioBps:net*.1}}]};};
+ const opts={now:Date.parse('2026-12-24T07:01:00Z'),evidenceAsOf:'2026-12-24T07:00:00Z'};
+ const losses=[make('2026-12-14','2026-12-15',99),make('2026-12-15','2026-12-16',99),make('2026-12-16','2026-12-17',99)];
+ assert.equal(threeStrike(losses,opts).state,'safety');
+ for(const d of ['2026-12-19','2026-12-22']){
+   const records=[...losses,make('2026-12-18',d,102)];assert.equal(normaliseAuditDecisions(records,opts).invalid,1);assert.equal(normaliseAuditDecisions(records,opts).list.length,3);assert.equal(threeStrike(records,opts).state,'unreadable');assert.notEqual(decisionEdge(records,opts).verdict,'edge-observed');
+ }
+ assert.equal(threeStrike([...losses,make('2026-12-18','2026-12-21',102)],opts).state,'normal');
+ const delayed=make('2026-12-30','2027-01-04',102),later={now:Date.parse('2027-01-04T07:01:00Z'),evidenceAsOf:'2027-01-04T07:00:00Z'};
+ assert.equal(normaliseAuditDecisions([delayed],later).invalid,1);delayed.rows[0].nextSessionOpen.entryAt='2027-01-04T01:00:00Z';assert.equal(normaliseAuditDecisions([delayed],later).invalid,0);
+});
 test('canonical audit evidence requires entry after the archived final decision and distinct timing cannot be deduped',async()=>{
  const {decisionEdge}=await import('../public/krx-quant-stats.js');
  const {auditSamples}=await import('../public/krx-alpha-decay.js');
  const opts={basis:'afterDecision',now:Date.parse('2026-12-25T10:00:00Z'),evidenceAsOf:'2026-12-25T08:00:00Z'};
  const series=Array.from({length:20},(_,i)=>{
-   const date=new Date(Date.UTC(2026,6,6+i*7)).toISOString().slice(0,10);
+   const date=weeks[i];
    return {checkedAt:date+'T00:25:00Z',recordedAt:date+'T00:45:00Z',rows:[{symbol:'900001',decision:'change',currentBps:0,comparisonBps:800,horizonSessions:1,roundTripCostBps:20,
     afterDecision:{state:'scored',entryAt:date+'T00:30:00Z',entryDay:date,exitAt:date+'T06:30:00Z',exitDay:date,netBps:50+i%3,entryPrice:100,exitPrice:100*(1+(70+i%3)/10000),portfolioBps:(50+i%3)*.08}}]};
  });
@@ -117,8 +135,7 @@ test('canonical audit recomputes price direction, costs and portfolio impact ins
  const {auditSamples}=await import('../public/krx-alpha-decay.js');
  const options={now:Date.parse('2026-12-25T10:00:00Z')};
  const make=(i,decision='change',from=0,to=800,exit=100)=>{
-   const d=new Date(Date.UTC(2026,6,6+i*7)).toISOString().slice(0,10);
-   const e=new Date(Date.UTC(2026,6,7+i*7)).toISOString().slice(0,10);
+   const d=weeks[i],e=adjacent(d,1);
    const alternative=Math.sign(to-from)*(exit/100-1)*10000-20,net=decision==='change'?alternative:-alternative;
    return {checkedAt:d+'T00:25:00Z',recordedAt:d+'T00:26:00Z',rows:[{symbol:'900001',decision,currentBps:from,comparisonBps:to,horizonSessions:1,roundTripCostBps:20,nextSessionOpen:{state:'scored',entryDay:e,exitDay:e,entryAt:e+'T00:00:00Z',exitAt:e+'T06:30:00Z',entryPrice:100,exitPrice:exit,netBps:net,portfolioBps:net*Math.abs(to-from)/10000,...(decision==='change'?{}:{alternativeNetBps:alternative})}}]};
  };
@@ -170,8 +187,8 @@ test('canonical audit cannot claim twenty sessions from same-day prices or zero-
  const {auditSamples}=await import('../public/krx-alpha-decay.js');
  const options={now:Date.parse('2026-12-25T10:00:00Z')};
  const make=(offset,horizon=20,exitOffset=0)=>{
-  const start=new Date(Date.UTC(2026,2,2+offset)),exit=new Date(Date.UTC(2026,2,2+offset+exitOffset)),day=start.toISOString().slice(0,10),last=exit.toISOString().slice(0,10);
-  const checked=new Date(start.getTime()-86400000).toISOString().slice(0,10);
+  const start=new Date(Date.UTC(2026,2,3+offset)),exit=new Date(Date.UTC(2026,2,3+offset+exitOffset)),day=start.toISOString().slice(0,10),last=exit.toISOString().slice(0,10);
+  const checked=adjacent(day,-1);
   return {checkedAt:checked+'T05:00:00Z',recordedAt:checked+'T05:05:00Z',rows:[{symbol:'000001',decision:'change',currentBps:0,comparisonBps:800,horizonSessions:horizon,roundTripCostBps:20,nextSessionOpen:{state:'scored',entryDay:day,exitDay:last,entryAt:day+'T00:00:00Z',exitAt:last+'T06:30:00Z',entryPrice:100,exitPrice:102,netBps:180,portfolioBps:14.4}}]};
  };
  const fake=Array.from({length:20},(_,i)=>make(i*7));
@@ -182,5 +199,5 @@ test('canonical audit cannot claim twenty sessions from same-day prices or zero-
  assert.equal(normaliseAuditDecisions([instant],options).invalid,1);
  assert.equal(normaliseAuditDecisions([make(0,1,1)],options).invalid,1);
  assert.equal(normaliseAuditDecisions([make(0,20,18)],options).invalid,1);
- assert.equal(normaliseAuditDecisions([make(0,20,25)],options).list.length,1);
+ assert.equal(normaliseAuditDecisions([make(0,20,27)],options).list.length,1);
 });
