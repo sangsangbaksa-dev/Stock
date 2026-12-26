@@ -379,7 +379,7 @@ export function startEngine(doc=document,win=window){
     const saved=savedPlan(storage),rawAudit=load(storage,auditKey),audit=isAudit(rawAudit)?rawAudit:null;
     // 예시는 내 파일이 하나도 없을 때만 쓴다. 계획·감사·관측 중 하나라도 불러왔으면 나머지 칸은 예시로 채우지 않고 비운다.
     const mine=source==='file'||!!saved||!!audit||!!replaySummary(load(storage,replayKey));
-    const demo=!mine,partial=mine&&source==='demo';
+    const demo=!mine,partial=mine&&source==='demo',exampleResult=source==='file'&&view.demo===true,mixedExample=exampleResult&&!!(saved||audit);
     if(mine)memExample=false;
     // 화면을 켜 둔 채 30분이 지나면 '검토 가능'이 남아 있지 않게 그 순간 다시 그린다.
     if(expiry!==null)win.clearTimeout(expiry);
@@ -398,13 +398,14 @@ export function startEngine(doc=document,win=window){
 
     // 결과 파일의 종목 경로(대시보드와 같은 파일, 같은 검증기)
     let rows=[];const resultRaw=source==='file'?loadSaved(storage):null;
-    try{rows=demo?demoRows(plan):resultRaw?parseFlowImport(resultRaw).record.rows:[];}catch{rows=[];}
+    try{rows=demo?demoRows(plan):resultRaw&&!mixedExample?parseFlowImport(resultRaw).record.rows:[];}catch{rows=[];}
     const names=new Map(rows.filter(r=>r.name).map(r=>[r.symbol,r.name]));
-    if(source==='file'&&plan)plan=bindPlanRoster(plan,rows);
+    if(source==='file'&&plan)plan=bindPlanRoster(plan,exampleResult?[]:rows);
 
     // 첫 줄: 경로와 확대 판정
     const reasonCmd=$('up-reason-cmd');reasonCmd.replaceChildren();
     const warns=[];
+    if(exampleResult)warns.push('예시 결과 파일은 실제 계좌 위험·검토 후보의 근거가 될 수 없습니다. 실제 결과 파일을 불러오기 전에는 확대 검토를 열지 않아요.');
     if(plan){
       set('up-route',routeLabel[plan.route]+(plan.route==='ordinary'&&plan.candidates.length?` · 후보 ${plan.candidates.length}종목`:plan.route==='urgent'?' · 1종목':''));
       set('up-reason',plan.reason||(plan.route==='ordinary'?`공시 근거까지 갖춘 토론은 최대 ${plan.maxDebates??0}종목이에요.`:plan.route==='urgent'?'일반 토론·배심 없이 독립 위험 검토 한 번만 거쳐요.':''));
@@ -415,7 +416,7 @@ export function startEngine(doc=document,win=window){
       set('up-meta',bits.join(' · '));
       if(plan.stale)warns.push('점검한 지 30분이 지난 계획이에요. 새 점검 전까지 참고만 하세요.');
       if(!plan.checkedAt)warns.push('점검 시각이 없는 옛 계획이에요. 새로 만든 계획으로 확인하세요.');
-      if(planSource==='file'&&source==='file'&&plan.checkedAt&&view.checkedAt&&Date.parse(plan.checkedAt)!==Date.parse(view.checkedAt))
+      if(planSource==='file'&&source==='file'&&!exampleResult&&plan.checkedAt&&view.checkedAt&&Date.parse(plan.checkedAt)!==Date.parse(view.checkedAt))
         warns.push(`결과 파일(${kst(view.checkedAt)})과 계획(${kst(plan.checkedAt)})은 서로 다른 회차예요. 아래 표에서 경로는 결과, 결론은 계획 기준이에요.`);
       const absent=plan.candidates.filter(c=>c.rosterMissing),blocked=plan.candidates.filter(c=>c.resultStop);
       if(absent.length)warns.push('검토 후보 '+absent.map(c=>c.name||c.symbol).join(', ')+'가 결과 파일에 없습니다. 같은 회차의 전체 결과 파일을 확인하기 전에는 해당 후보를 확대하지 않아요.');
@@ -431,7 +432,7 @@ export function startEngine(doc=document,win=window){
     }
     const warn=$('up-warn');warn.textContent=warns.join(' ');warn.hidden=!warns.length;
 
-    const {list,verdict}=engineGates({history:partial?null:view.history,plan,audit,names,initialCapital:view.capital,calendar:view.valuationCalendar,resultCheckedAt:source==='file'?view.checkedAt:null});
+    const {list,verdict}=engineGates({history:partial||exampleResult?null:view.history,plan,audit,names,initialCapital:exampleResult?null:view.capital,calendar:exampleResult?null:view.valuationCalendar,resultCheckedAt:source==='file'&&!exampleResult?view.checkedAt:null});
     $('up-verdict').dataset.state=verdict.state;
     set('up-verdict-head',verdict.headline);set('up-verdict-detail',verdict.detail);
     const parts=[['계좌 차단',verdict.blocks.filter(b=>b.scope==='account'&&!b.warn).length,'건'],
@@ -459,7 +460,7 @@ export function startEngine(doc=document,win=window){
     const board=symbolBoard(rows,plan,{verdict,names}),body=$('up-board');body.replaceChildren();
     set('up-board-count',String(board.length));
     const cell=(tag,cls,...kids)=>{const n=el(tag,cls);n.setAttribute('role',tag==='th'?'rowheader':'cell');n.append(...kids);return n;};
-    const detailSymbols=new Set((source==='file'||demo?[...view.holdings,...view.closed]:[]).map(h=>h.symbol));
+    const detailSymbols=new Set((source==='file'&&!mixedExample||demo?[...view.holdings,...view.closed]:[]).map(h=>h.symbol));
     for(const r of board){
       const tr=el('tr');tr.setAttribute('role','row');if(r.scope)tr.dataset.candidate='';
       const a=el(detailSymbols.has(r.symbol)&&!r.rosterMissing?'a':'span',null,r.name);if(a.tagName?.toUpperCase()==='A'||detailSymbols.has(r.symbol)&&!r.rosterMissing)a.href='/detail.html?code='+encodeURIComponent(r.symbol);
@@ -486,20 +487,20 @@ export function startEngine(doc=document,win=window){
     // 검토 흐름과 남은 확인
     renderFlow(doc,{plan,storage});
     const checks=$('up-checks');checks.replaceChildren();
-    for(const c of remainingChecks(plan,verdict)){const li=el('li',null,c.text);li.append(commandRow(c.cmd));checks.append(li);}
+    for(const c of exampleResult?[]:remainingChecks(plan,verdict)){const li=el('li',null,c.text);li.append(commandRow(c.cmd));checks.append(li);}
     checks.hidden=!checks.childNodes.length;
 
     // 판단 기억 · 출고 전 점검
     renderMemory(doc,{storage,example:memExample,offerExample:demo,names,auditCommand:commands.audit});
     $('up-split').dataset.memory=audit||memExample?'on':'empty';
     if(source==='file'&&Array.isArray((resultRaw?.result??resultRaw)?.rows))pfExample=null;
-    renderPreflight(doc,{raw:resultRaw,source,example:pfExample});
+    renderPreflight(doc,{raw:resultRaw,source,example:pfExample,exampleFile:exampleResult});
 
     // 비용 뺀 성적
     const v=view.valued&&!partial;
     const shown=(id,value,text)=>{set(id,v?text:'—');$(id).dataset.tone=v?tone(value):'flat';};
     const none=partial?'결과 파일 없음':'평가 불가';
-    set('up-perf-tag',demo?'예시':'');$('up-perf-tag').hidden=!demo;
+    set('up-perf-tag',demo||exampleResult?'예시':'');$('up-perf-tag').hidden=!(demo||exampleResult);
     shown('p-ai',view.pnl,signedWon(view.pnl));
     set('p-ai-sub',v?pct(view.returnPct)+' · 원금 '+won(view.capital):none);
     shown('p-base',view.baseline.pnl,signedWon(view.baseline.pnl));

@@ -90,3 +90,20 @@ test('result verdicts and wrapped ledger dates reject JS calendar rollover',()=>
   const leap={...valid,checkedAt:'2028-02-29T09:32:00+09:00',rows:[{...valid.rows[0],quoteAt:'2028-02-29T00:30:00Z'}]};
   assert.equal(parseFlowImport(leap,{now:Date.parse('2028-02-29T00:33:00Z')}).state.snapshot.publication.routing[0].verdict.action,'buy');
 });
+
+test('legacy portfolio separates future ledger quantities from unobserved per-symbol marks',{skip:!driver,timeout:30000},async t=>{
+ const {chromium}=await import(driver),browser=await chromium.launch({executablePath:process.env.MARKET_DESK_CHROMIUM});t.after(()=>browser.close());
+ const page=await browser.newPage({viewport:{width:390,height:844}}),errors=[];page.on('pageerror',e=>errors.push(e.message));
+ await page.route('**/*',async route=>{
+   const url=new URL(route.request().url());if(url.origin!=='https://paper.test')return route.abort();
+   const name=url.pathname==='/'?'index.html':url.pathname.slice(1);if(!/^[a-z0-9-]+\.(html|css|js)$/.test(name))return route.fulfill({status:404,body:''});
+   const body=await readFile(new URL('../public/'+name,import.meta.url)).catch(()=>null);
+   return body?route.fulfill({contentType:({js:'text/javascript',css:'text/css',html:'text/html'})[name.split('.').at(-1)],body}):route.fulfill({status:404,body:''});
+ });
+ const symbol='900001',checkedAt='2026-12-28T00:30:00Z',input={version:1,market:'KRX',state:'complete',checkedAt,rows:[{symbol,route:'skip',currentBps:800,quoteAt:checkedAt}],comparison:{market:'KRX',symbols:[symbol],initialKrw:1000000,initialWeights:{[symbol]:800},feeBps:0,slippageBps:0,sellTaxBps:{[symbol]:0},participationBps:100,frames:[{at:'2026-12-28T00:00:00Z',quotes:{[symbol]:{open:10000,close:11000,openVolume:100000,halted:false,corporateAction:false}}}]}};
+ await page.clock.install({time:new Date('2026-12-28T00:29:00Z')});await page.goto('https://paper.test/?view=portfolio');
+ await page.locator('#desktop-file').setInputFiles({name:'future.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(input))});
+ await page.locator('#holdings').filter({hasText:'파일 원장 수량'}).waitFor();assert.equal(await page.locator('#equity').innerText(),'—');const held=await page.locator('#holdings').innerText();assert.match(held,/8주 · 평가 보류/);assert.match(held,/파일 원장 현금/);assert.doesNotMatch(held,/88,000|8\.7%|평가 기준 12\.28/);
+ assert.match(await page.locator('#heartbeat').innerText(),/현재보다 뒤의 시각/);assert.ok(await page.getByRole('button',{name:'전체 모의 체결 기록 내보내기'}).isVisible());
+ await page.clock.fastForward(120000);await page.locator('#holdings').filter({hasText:'88,000'}).waitFor();assert.match(await page.locator('#equity').innerText(),/1,008,000/);assert.match(await page.locator('#holdings').innerText(),/가상 현금/);assert.doesNotMatch(await page.locator('#holdings').innerText(),/평가 보류/);assert.deepEqual(errors,[]);
+});

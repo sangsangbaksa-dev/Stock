@@ -89,12 +89,14 @@ function watchReceipt(body) {
   return {model,symbols,requested:validScope?new Set(scope.symbols):null,scopeMismatch:Object.hasOwn(body,'reviewScope')&&!validScope};
 }
 
+export const isDemoFlowInput=input=>input?.demo===true||input?.result?.demo===true;
 export function parseFlowImport(input,{now=Date.now()}={}) {
+  const demo=isDemoFlowInput(input);
   if (input?.kind==='krx-auto-dispatch') {
     const dispatch=normaliseKrxDispatchRecord(input);
     if(!dispatch||Date.parse(dispatch.finishedAt)>now+300000) throw Error('자동 모델 요청 기록 JSON 형식이 아닙니다.');
     return {state:null,record:freeze({
-      kind:'dispatch',label:'자동 모델 요청 기록',at:dispatch.finishedAt,rows:[],nodes:[],dispatch,
+      kind:'dispatch',...(demo?{demo:true}:{}),label:demo?'예시 모델 요청 기록':'자동 모델 요청 기록',at:dispatch.finishedAt,rows:[],nodes:[],dispatch,
       status:dispatch.responseCount?'로컬 CLI 응답이 기록됨':'응답 항목 없음 · 분석 결과를 생성하지 않음',
     })};
   }
@@ -103,7 +105,7 @@ export function parseFlowImport(input,{now=Date.now()}={}) {
     const followup=krxUnansweredRulesLabel(health.unansweredRules,health.state);
     // No time- or filename-based joins: the status file carries no reliable symbol/result identity.
     return {state:null,record:freeze({
-      kind:'health',label:health.source==='provided'?'지정 파일 점검 상태':'자동 점검 상태',at:health.finishedAt,rows:[],nodes:[],
+      kind:'health',...(demo?{demo:true}:{}),label:demo?'예시 점검 상태':health.source==='provided'?'지정 파일 점검 상태':'자동 점검 상태',at:health.finishedAt,rows:[],nodes:[],
       status:(healthOutcomes[health.state]??'확인 가능한 결과 기록 없음')+(followup?' · '+followup:''),model:health.modelReview||null,
       healthSource:health.source,readiness:health.readiness||null,
       startedAt:health.startedAt,finishedAt:health.finishedAt,
@@ -175,9 +177,9 @@ export function parseFlowImport(input,{now=Date.now()}={}) {
     return {symbol:row.symbol,name:row.name,route:row.route,notes:row.note,quoteAt,newsAt:row.newsAt,
       sources:row.sources,conditions:row.invalidate,stop,response,requestStatus,nodes,...(ledgerScope?{ledgerScope}:{})};
   });
-  return {state,record:freeze({kind,
-    label:failed?'점검 실패':rules?.scope==='unanswered'?'미응답 규칙 보완':
+  return {state:demo?{...state,demo:true}:state,record:freeze({kind,...(demo?{demo:true}:{}),
+    label:demo?'예시 결과 파일':failed?'점검 실패':rules?.scope==='unanswered'?'미응답 규칙 보완':
       ({ledger:'수동 판정 원장',rules:'규칙 관찰',watch:'자동 관찰',result:'가져온 분석 결과'})[kind],
-    at,rows,nodes:[],status,ledgerAt,generatedAt:rules?.generatedAt||null,ruleScope:rules?.scope||null,model:watch?.model||null,dispatch,...(holdingSweep?{holdingSweep}:{}),
+    at,rows,nodes:[],status:demo?'예시 자료 · 실제 사용자 운용 기록이 아님 · '+status:status,ledgerAt,generatedAt:rules?.generatedAt||null,ruleScope:rules?.scope||null,model:watch?.model||null,dispatch,...(holdingSweep?{holdingSweep}:{}),
   })};
 }

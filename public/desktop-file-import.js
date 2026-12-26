@@ -1,5 +1,5 @@
 import {readJsonText} from './file-json-text.js';
-import {parseFlowImport} from './flow-observation.js';
+import {parseFlowImport,isDemoFlowInput} from './flow-observation.js';
 
 import {cleanupNotice,removeLegacy} from './desktop-legacy.js';
 
@@ -16,7 +16,7 @@ export function readSharedFile(getSession,{now=Date.now()}={}) {
   if(content.length>maxFileBytes) return {parsed:null};
   try {
     const value=JSON.parse(content);
-    if(value?.demo===true||value?.result?.demo===true) return null;
+    if(isDemoFlowInput(value)) return null;
     const parsed=parseFlowImport(value,{now});
     return parsed.state?{parsed}:null;
   } catch {return {parsed:null};}
@@ -47,6 +47,9 @@ export function startDesktopFileImport({input,clear,getStorage,feedback,apply,re
       let value;
       try { value=JSON.parse(content); }
       catch { return report('유효한 JSON 파일인지 확인하세요.'); }
+      // The old desk cannot maintain a separate example ledger/history.
+      // Never blend example files with the user's paper record.
+      if(isDemoFlowInput(value))return report('예시 파일은 기존 투자 기록 화면에 불러오지 않습니다. 새 대시보드에서 예시로 확인해 주세요.');
       let parsed;
       try { parsed=parseFlowImport(value); }
       catch(error) {

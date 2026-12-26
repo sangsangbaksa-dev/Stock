@@ -179,7 +179,7 @@ export function renderMemory(doc,{storage,example=false,offerExample=true,names=
 }
 
 // 결과 파일을 대시보드에 올리기 전에 kr:validate와 같은 함수로 먼저 본다.
-export function renderPreflight(doc,{raw,source,example=null}){
+export function renderPreflight(doc,{raw,source,example=null,exampleFile=false}){
   const $=id=>doc.getElementById(id);
   const out=$('pf-out');out.replaceChildren();
   const body=raw&&Object.hasOwn(raw,'recordedAt')&&Object.hasOwn(raw,'result')?raw.result:raw;
@@ -196,6 +196,7 @@ export function renderPreflight(doc,{raw,source,example=null}){
     :'보류 · 실패 항목을 고치기 전엔 끝난 게 아니에요';
   const ol=el('ol','up-pf-checks');
   for(const c of report.checks){const li=el('li');li.dataset.state=c.ok?'ok':'stop';li.append(el('b',null,c.ok?'통과':'실패'),el('span',null,c.name),el('small',null,c.detail));ol.append(li);}
+  if(exampleFile)head.textContent='예시 파일 검산 · '+head.textContent;
   out.append(head,ol);
   if(report.hurdles.length){
     const grid=el('div','up-hurdles');
@@ -214,6 +215,7 @@ export function renderPreflight(doc,{raw,source,example=null}){
     }
     out.append(grid);
   }
+  if(exampleFile)out.append(el('p','up-live-note','예시 파일의 점검 결과입니다. 실제 계좌나 검토 승인 근거가 아닙니다.'));
   if(example)out.append(el('p','up-live-note',example==='pass'?'가상 결과예요. 실제 종목·시세가 아니에요.':'가상 결과예요. 예상 이점을 문턱보다 낮게, 주문 수량 필드를 일부러 넣었어요.'));
 }
 

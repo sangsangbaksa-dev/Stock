@@ -38,9 +38,10 @@ const weight = bps => Number.isFinite(bps)?display(bps/100,1)+'%':'—';
 const viewKey=()=>{
   const state=imported||server;
   // 30분이 지나면 '최근 평가액'이 '이전 평가액'으로 바뀌어야 하므로 평가 상태도 함께 본다.
-  const paper=paperPerformancePresentation(state.comparison,state.snapshot?.performance||state.comparison?.strategies.ai);
+  const book=state.snapshot?.performance||state.comparison?.strategies.ai,paper=paperPerformancePresentation(state.comparison,book);
+  const now=Date.now(),markEvidence=Object.values(book?.positions||{}).map(p=>Number.isFinite(Date.parse(p.at))&&Date.parse(p.at)<=now);
   return JSON.stringify([imported?importSource:server,new Date(Date.now()+9*3600000).toISOString().slice(0,10),
-    Date.parse(state.nextAt)<Date.now(),paper.canShowValuation,paper.historical]);
+    Date.parse(state.nextAt)<now,paper.canShowValuation,paper.historical,markEvidence,state.mode==='desktop'?importedFreshness(state.check?.checkedAt,now)?.status:null]);
 };
 const stockLabel=(names,symbol)=>names?.get(symbol)?names.get(symbol)+' ('+symbol+')':symbol;
 function render() {
@@ -432,15 +433,16 @@ function renderPortfolio(post,account,paper,names,comparison){
   holdings.replaceChildren();
   if(paper.valuationGap)holdings.append(node('p',(paper.at?'이전 공통 모의 평가 '+recordedTime(paper.at):'검증된 공통 모의 평가 없음')+
     ' · 아래 모의 보유·현금과 체결은 그 평가와 시점이 다를 수 있습니다.','portfolio-meta'));
-  if (account) holdings.append(node('p','가상 현금 '+money.format(account.cash),'portfolio-meta'));
+  if (account) holdings.append(node('p',(!paper.canShowValuation||paper.valuationGap?'파일 원장 현금 ':'가상 현금 ')+money.format(account.cash),'portfolio-meta'));
   if(comparison?.initialStatus==='partial'||comparison?.partialRounds)holdings.append(node('p',[comparison.initialStatus==='partial'?'초기 일부 체결':null,comparison.partialRounds?'일부 체결 '+comparison.partialRounds+'회':null,'요청한 목표 비중을 모두 체결하지 못했습니다. 실제 모의 체결 수량만 표시합니다.'].filter(Boolean).join(' · '),'portfolio-meta'));
   const positions=Object.entries(account?.positions || {});
   for (const [symbol,position] of positions) {
-    const value=Number.isFinite(position.mark)?position.units*position.mark:null;
+    const markAt=Date.parse(position.at),markVerified=paper.canShowValuation&&Number.isFinite(position.mark)&&Number.isFinite(markAt)&&markAt<=Date.now();
+    const value=markVerified?position.units*position.mark:null;
     const row=node('div','','portfolio-row');
     row.append(node('strong',stockLabel(names,symbol)),node('span',display(position.units,Number.isInteger(position.units)?0:4)+'주 · '+(value===null?'평가 보류':
-      money.format(value)+(account.valuationCurrent!==false&&account.equity>0?' · '+display(100*value/account.equity,1)+'%':''))),
-      node('p','평가 기준 '+(position.at ? dateLabel(position.at) : '확인 중')));
+      money.format(value)+(!paper.valuationGap&&account.valuationCurrent!==false&&account.equity>0?' · '+display(100*value/account.equity,1)+'%':''))),
+      node('p',markVerified?'평가 기준 '+dateLabel(position.at):'파일 원장 수량 · 평가 기준 미확인'));
     holdings.append(row);
   }
   if (!positions.length) holdings.append(node('p',!account?'모의 보유 기록 미확인.':
@@ -455,7 +457,7 @@ function renderPortfolio(post,account,paper,names,comparison){
       const download=node('button','전체 모의 체결 기록 내보내기','account-link');
       download.type='button';
       download.onclick=()=>{
-        const file=new Blob([JSON.stringify({market:'KRX',fillPriceBasis:krxPaperFillPriceBasis,fills:account.fills,reconciled:account.reconciled},null,2)],{type:'application/json'});
+        const file=new Blob([JSON.stringify({market:'KRX',demo:false,fillPriceBasis:krxPaperFillPriceBasis,fills:account.fills,reconciled:account.reconciled},null,2)],{type:'application/json'});
         const url=URL.createObjectURL(file), link=document.createElement('a');
         link.href=url;link.download='market-desk-paper-fills.json';link.click();
         setTimeout(()=>URL.revokeObjectURL(url),1000);

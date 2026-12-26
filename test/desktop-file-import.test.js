@@ -117,3 +117,11 @@ test('a file selected before lazy desk initialization is consumed once; clear an
  await u.choose(inputFile(result));old.done(JSON.stringify(result));await new Promise(r=>setImmediate(r));assert.equal(u.applied.length,1);
  const pending=deferred(),v=fixture({selected:{size:500,text:()=>pending.promise}});v.close();pending.done(JSON.stringify(result));await new Promise(r=>setImmediate(r));assert.equal(v.applied.length,0);
 });
+
+test('direct and wrapped example imports never replace tab-local paper records',async()=>{
+ const t=fixture();await t.choose(inputFile(result));assert.equal(t.applied.length,1);
+ for(const value of [{...result,demo:true},{recordedAt:at,result:{...result,demo:true}},{demo:true,kind:'krx-auto-health'}]){
+   await t.choose(inputFile(value));assert.equal(t.applied.length,1);assert.match(t.messages.at(-1),/예시 파일은 기존 투자 기록 화면에 불러오지 않습니다/);
+ }
+ assert.equal(t.applied[0].state.demo,undefined);assert.equal(t.input.value,'');
+});

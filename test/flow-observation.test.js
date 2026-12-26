@@ -147,3 +147,10 @@ test('rule receipts require a real generated timestamp and the exact fresh quote
  assert.equal(get({state:'error',rows:[first]},{mode:'stale',scope:'unanswered-model-symbols'}).generatedAt,null);
  assert.equal(get({rows:[first]},{scope:'unanswered-model-symbols'}).ruleScope,'unanswered');
 });
+
+test('normalized example result and wrapped example ledger retain visible demo provenance',()=>{
+ for(const input of [{...result,demo:true},{recordedAt:checkedAt,result:{...result,demo:true}}]){
+   const {state,record}=parseFlowImport(input);assert.equal(state.demo,true);assert.equal(record.demo,true);assert.match(record.label,/예시/);assert.match(record.status,/실제 사용자 운용 기록이 아님/);
+ }
+ assert.equal(parseFlowImport(result).record.demo,undefined);
+});
