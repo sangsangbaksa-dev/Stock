@@ -12,6 +12,7 @@ export const krxClosed=new Set([
 // 정규장이 늦게 열리는 날(한국시간). 근거는 lib/krx-market-calendar.js와 같다.
 export const krxLateOpen=Object.freeze({'2027-01-04':'10:00'});
 export const krxOpenAt=day=>krxLateOpen[day]??'09:00';
+export function assertKnownSpecialOpen(day,entry){if(entry!==null&&Object.hasOwn(krxLateOpen,day)&&entry?.open!==krxLateOpen[day])throw Error(day+' 확인된 개장 시각과 다릅니다.');}
 // 휴장일을 확인해 둔 기간. 이 밖의 날짜로는 '며칠 뒤 풀린다' 같은 약속을 하지 않는다.
 export const krxKnown=Object.freeze({from:'2026-01-01',to:'2027-12-31'});
 // day: 한국 날짜 'YYYY-MM-DD'. 목록이 없는 해(2026·2027년 밖)는 주말만 거른다.

@@ -1,5 +1,5 @@
 import {krxSymbol} from './krx-result.js';
-import {isKrxSession,krxKnown} from './krx-sessions.js';
+import {isKrxSession,krxKnown,assertKnownSpecialOpen} from './krx-sessions.js';
 import {cleanIndustryLabel} from './krx-industry.js';
 import {krxPaperPrice as price,krxPaperRate as rate,krxPaperObject as object,
   krxPaperCanMark,usableKrxOpen,krxReplaySession,rebalanceKrxPaper,reconcileKrxPaper} from './krx-paper-execution.js';
@@ -44,6 +44,7 @@ function validate(input,asOf) {
   if(!Number.isFinite(dayStamp(first))||!Number.isFinite(dayStamp(last))) throw Error('거래일 형식은 YYYY-MM-DD입니다.');
   const calendarDates=Object.keys(calendar);
   if(calendarDates.length>4000||calendarDates.some(date=>!Number.isFinite(dayStamp(date)))) throw Error('거래일 표의 날짜를 확인하세요.');
+  if(inputKind==='historical-unverified')for(const date of calendarDates)assertKnownSpecialOpen(date,calendar[date]);
   const openDates=calendarDates.filter(d=>d>=first&&d<=last&&calendar[d]!==null).sort();
   if(openDates.length!==sessions.length||openDates.some((d,i)=>sessions[i]?.date!==d))
     throw Error('기록이 공식 거래일 표와 시간순으로 한 줄씩 일치해야 합니다.');

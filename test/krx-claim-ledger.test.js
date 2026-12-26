@@ -8,7 +8,7 @@ import {recordDecision} from '../lib/decision-audit.js';
 const stamp='2026-12-04T00:32:00.000Z', quoteAt='2026-12-04T00:30:00.000Z', now=new Date('2026-12-04T00:36:00.000Z');
 const symbols=['005930','000660','010100','010200','010300'];
 function base(weights=[1000,1000,1500,1500,1500],sameIndustry=false){
-  return {checkedAt:stamp,rows:symbols.map((symbol,i)=>({symbol,quoteAt,route:'skip',
+  return {state:'complete',checkedAt:stamp,rows:symbols.map((symbol,i)=>({symbol,quoteAt,route:'skip',
     currentBps:weights[i],sector:sameIndustry&&i<2?'반도체 '+(i?' ':''):'업종 '+i}))};
 }
 function result(draft,i,targetBps,claimId){

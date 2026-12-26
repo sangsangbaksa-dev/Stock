@@ -5,7 +5,7 @@
 // 투자자별 수급은 장 마감 뒤 확정되므로 진입은 항상 사건 다음 거래일 시가다.
 
 import {krxSymbol} from './krx-result.js';
-import {isKrxSession,krxKnown} from './krx-sessions.js';
+import {isKrxSession,krxKnown,assertKnownSpecialOpen} from './krx-sessions.js';
 import {krxReplaySession} from './krx-paper-execution.js';
 import {centered,centeredSd} from './krx-quant-stats.js';
 
@@ -60,6 +60,7 @@ function validateFlowCalendar(input){
       if(!present)throw Error(date+' 거래일 표가 누락되었습니다. 확인 기간 밖의 평일은 개장 시간 또는 null(휴장)을 명시하세요.');
       declared=true;open=calendar[date]!==null;
     }
+    if(present&&open)assertKnownSpecialOpen(date,calendar[date]);
     if(present&&open&&!krxReplaySession(at,calendar))throw Error(date+' 거래일 개장·마감 시간을 확인하세요.');
     if(open&&!dates.has(date))throw Error(date+' 거래일 자료가 누락되었습니다.');
     if(!open&&dates.has(date))throw Error(date+' 휴장일 자료를 거래일로 입력할 수 없습니다.');

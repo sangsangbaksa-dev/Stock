@@ -285,3 +285,11 @@ test('canonical report cannot relabel a same-issuer title to inflate independent
  assert.equal(disclosureStudySummary(forged),null);
  const invalid=study([alerts[0],{...alerts[1],category:'earnings'}]);assert.equal(invalid.counts.quarantined,1);
 });
+
+test('historical disclosure prices cannot override confirmed delayed opening',()=>{
+ const data={inputKind:'historical-unverified',source:'synthetic special session',calendar:{'2027-01-04':{open:'09:00',close:'09:30'}},sessions:[{date:'2027-01-04',quotes:{'005930':quote(100,105)}}]};
+ assert.throws(()=>studyKrxDisclosures(diary([]),data,{asOf:Date.parse('2027-01-04T09:45:00+09:00')}),/2027-01-04 확인된 개장 시각/);
+ data.calendar['2027-01-04']={open:'10:00',close:'15:30'};
+ assert.throws(()=>studyKrxDisclosures(diary([]),data,{asOf:Date.parse('2027-01-04T09:45:00+09:00')}),/장 마감/);
+ assert.doesNotThrow(()=>studyKrxDisclosures(diary([]),data,{asOf:Date.parse('2027-01-04T16:00:00+09:00')}));
+});

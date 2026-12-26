@@ -260,3 +260,14 @@ test('historical research cannot erase a known trading day from both data and ca
  // Synthetic calendar experiments still use their own explicit schedule.
  assert.equal(readKrxResearchInput({...missing,inputKind:'synthetic'},opts).sessions.length,137);
 });
+
+test('known delayed opening cannot manufacture a historical completed equity day before the exchange opens',async()=>{
+ const {makeKrxResearchDemo}=await import('../public/krx-research-demo.js'),{isKrxSession}=await import('../public/krx-sessions.js'),{compareKrxResearch,packKrxResearch}=await import('../public/krx-research.js');
+ const original=makeKrxResearchDemo(),days=[],calendar={};for(let t=Date.parse('2027-01-04T00:00:00Z');days.length<121;t-=86400000){const d=new Date(t).toISOString().slice(0,10);if(isKrxSession(d)){days.unshift(d);calendar[d]={open:d==='2027-01-04'?'10:00':'09:00',close:'15:30'};}else calendar[d]=null;}
+ const input={...original,inputKind:'historical-unverified',source:'synthetic delayed-open fixture',calendar,holdoutStart:days[63],sessions:original.sessions.slice(0,121).map((r,i)=>({...r,date:days[i]}))},early={asOf:Date.parse('2027-01-04T09:45:00+09:00')};
+ assert.throws(()=>compareKrxResearch(input,early),/장 마감/);
+ const bad=structuredClone(input);bad.calendar['2027-01-04']={open:'09:00',close:'09:30'};
+ assert.throws(()=>compareKrxResearch(bad,early),/2027-01-04 확인된 개장 시각/);assert.throws(()=>packKrxResearch(bad,early),/확인된 개장 시각/);
+ assert.doesNotThrow(()=>compareKrxResearch(input,{asOf:Date.parse('2027-01-04T16:00:00+09:00')}));
+ assert.doesNotThrow(()=>compareKrxResearch({...bad,inputKind:'synthetic'},early));
+});

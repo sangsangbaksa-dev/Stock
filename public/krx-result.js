@@ -28,6 +28,7 @@ export function assertFreshDecision(result,now) {
   if (result.observationOnly===true || result.engine==='local-rules' || result.ruleBased===true) {
     throw Error('관찰 전용 결과는 수동 판정 원장에 기록할 수 없습니다.');
   }
+  if(result.state!=='complete')throw Error('시세 점검이 완료된 결과만 새 수동 판정으로 기록할 수 있습니다. 실패 또는 미확인 점검은 다시 확인하세요.');
   const nowAt=now.getTime(), checked=time(result.checkedAt);
   if (!(nowAt>=checked && nowAt-checked<krxBarMs)) throw Error('지난 회차 또는 미래 점검은 새 판정으로 기록할 수 없습니다.');
   for (const row of result.rows) {

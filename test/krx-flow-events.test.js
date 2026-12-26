@@ -282,3 +282,11 @@ test('historical survival requires explicit false halt and corporate-action obse
  const missingLookback=structuredClone(input);delete missingLookback.sessions[279].symbols['310007'].halted;
  assert.equal(read(missingLookback).flow.verdicts[0].verdict,'insufficient');
 });
+
+test('historical flow never accepts a declared early opening on the confirmed delayed Jan 4 session',async t=>{
+ t.mock.timers.enable({apis:['Date'],now:Date.parse('2027-01-04T09:45:00+09:00')});
+ const {isKrxSession}=await import('../public/krx-sessions.js');const dates=[];for(let t=Date.UTC(2027,0,4);dates.length<22;t-=86400000){const date=new Date(t).toISOString().slice(0,10);if(isKrxSession(date))dates.unshift(date);}
+ const input={inputKind:'historical-unverified',source:'synthetic delayed-open regression',sessions:dates.map(date=>({date,marketClose:10000,symbols:{'900001':{open:10000,close:10000,volume:100,marketCapKrw:1e9,netBuyKrw:{institution:1e6,foreign:0,retail:0},halted:false,corporateAction:false}}})),holdoutStart:'2027-01-04',costBps:20,horizons:[1],calendar:{'2027-01-04':{open:'09:00',close:'09:30'}}};
+ assert.throws(()=>runFlowEventStudy(input),/2027-01-04 확인된 개장 시각/);input.calendar['2027-01-04']={open:'10:00',close:'15:30'};
+ assert.throws(()=>runFlowEventStudy(input),/장 마감/);
+});

@@ -91,6 +91,9 @@ export function readEnginePlan(raw,{now=Date.now()}={}){
     if(!prior)stageMap.set(name,stage);
   }
   const stages=[...stageMap.values()];
+  // A named Astra/GPT plan is not evidence of a callable local provider or
+  // compatibility with the older Claude-specific claim and usage commands.
+  const alternateModel=stages.some(s=>/\b(?:astra|gpt[- ]|openai)/i.test(s.model));
   const alerts=raw.holdingAlerts,checkedHoldings=int(raw.checkedHoldings,0,99),expectedHoldings=int(raw.expectedHoldings,0,99);
   // A manual review plan can only be opened after all configured holdings
   // have been checked. An empty configured portfolio legitimately uses 0/0.
@@ -106,7 +109,7 @@ export function readEnginePlan(raw,{now=Date.now()}={}){
     route:raw.route,reason:capacityInvalid?'일반 토론 가능 종목 수와 확인된 근거가 일치하지 않습니다. 새 검토 계획을 만들기 전에는 규칙 관찰만 합니다.':text(raw.reason)||null,preparedAt,checkedAt,
     stale:checkedAt?now-Date.parse(checkedAt)>=slotMs:null,
     checkedHoldings,expectedHoldings,holdingEvidenceInvalid,
-    maxDebates,capacityInvalid,candidates,strike,stages,dilutionWatch:watchOf(raw.dilutionWatch,checkedAt),
+    maxDebates,capacityInvalid,alternateModel,candidates,strike,stages,dilutionWatch:watchOf(raw.dilutionWatch,checkedAt),
     urgentStart:raw.requiresExplicitUrgentStart===true,
     unverified:(Array.isArray(alerts?.unverified)?alerts.unverified:[]).filter(a=>krxSymbol(a?.symbol)).slice(0,10)
       .map(a=>({symbol:a.symbol,reason:text(a.reason,160)})),
@@ -161,7 +164,7 @@ function resolveStrike(plan,audit,now){
   return {choice:strict||{...saved,state:'conflicting'},conflict:true,other};
 }
 
-const holdingBlocked=plan=>!!plan&&['ordinary','urgent'].includes(plan.route)&&(plan.holdingEvidenceInvalid===true||plan.holdingQuoteInvalid===true||!Number.isSafeInteger(plan.checkedHoldings)||!Number.isSafeInteger(plan.expectedHoldings)||plan.checkedHoldings<0||plan.checkedHoldings!==plan.expectedHoldings||!!plan.unverified?.length);
+const holdingBlocked=plan=>!!plan&&['ordinary','urgent'].includes(plan.route)&&(plan.holdingEvidenceInvalid===true||plan.holdingQuoteInvalid===true||plan.holdingRosterMismatch===true||!Number.isSafeInteger(plan.checkedHoldings)||!Number.isSafeInteger(plan.expectedHoldings)||plan.checkedHoldings<0||plan.checkedHoldings!==plan.expectedHoldings||!!plan.unverified?.length);
 
 export function engineGates({history,plan,audit=null,names=new Map(),now=Date.now(),initialCapital=null,calendar,startedAt=null,resultCheckedAt=null,valuationGap=false,fillsAfterMark=0,exposureLimits=null}){
   const year=kstYear(plan?.checkedAt??plan?.preparedAt);
@@ -254,9 +257,10 @@ export function engineGates({history,plan,audit=null,names=new Map(),now=Date.no
   if(holdingBlocked(plan))list.push({key:'holding-sweep',title:'보유 전체 점검',scope:'account',state:'unknown',
     rule:'설정 보유 전부 확인 후에만 모델 검토 경로를 열 수 있어요.',
     headline:'보유 전수 확인 미완료',figure:`${plan.checkedHoldings??'—'}/${plan.expectedHoldings??'—'}`,figureNote:'확인 / 전체',
-    detail:plan.holdingQuoteInvalid?'현재 보유 비중 또는 최신 30분 이내 시세가 확인되지 않습니다. 다른 후보도 검토를 열지 않아요.':'일부 보유 근거가 없거나 확인 수가 일치하지 않습니다. 다른 후보도 검토를 열지 않아요.',
+    detail:plan.holdingRosterMismatch?`결과 파일의 실제 보유 ${plan.actualHoldings}종목과 계획의 확인 수가 다르거나 최대 10종목을 초과합니다. 다른 후보도 검토를 열지 않아요.`:plan.holdingQuoteInvalid?'현재 보유 비중 또는 최신 30분 이내 시세가 확인되지 않습니다. 다른 후보도 검토를 열지 않아요.':'일부 보유 근거가 없거나 확인 수가 일치하지 않습니다. 다른 후보도 검토를 열지 않아요.',
     release:'새 전체 점검 및 검토 계획을 불러오세요.',blocks:[{who:'계좌 전체',what:'보유 전체 자료 미확인',release:'전체 보유를 다시 확인'}]});
   if(plan?.capacityInvalid)list.push({key:'ordinary-capacity',title:'일반 토론 근거',scope:'account',state:'unknown',rule:'공시와 가격을 확인한 종목만 일반 검토를 열 수 있어요.',headline:'토론 근거 미확인',figure:String(plan.maxDebates??'—'),figureNote:'계획에 적힌 토론 수',detail:'토론 가능 종목 수와 확인한 후보 근거가 맞지 않습니다. 계획을 다시 만들어 주세요.',release:'전체 점검으로 새 계획을 확인하세요.',blocks:[{who:'계좌 전체',what:'일반 토론 근거 수 미확인',release:'새 검토 계획 확인'}]});
+  if(plan?.alternateModel&&['ordinary','urgent'].includes(plan.route))list.push({key:'planned-model-route',title:'계획 모델 실행 경로',scope:'account',state:'unknown',rule:'모델 이름만으로 실제 실행·검토권을 확인하지 않습니다.',headline:'Astra 실행 미확인',figure:'—',figureNote:'실제 실행 근거',detail:'Astra/GPT 모델이 기록된 계획입니다. 이 파일만으로 로컬 실행 경로와 검토권을 확인할 수 없습니다.',release:'현재 로컬 모델 설정과 실제 실행 기록을 확인하세요.',blocks:[{who:'계좌 전체',what:'모델 실행 경로 미확인',release:'실제 Astra 실행 근거 확인'}]});
   return {list,verdict:verdictOf(list,plan)};
 }
 const drawText=v=>{const t=plain(Math.abs(v),1);return (v<0&&t!=='0.0'?'−':v>0&&t!=='0.0'?'+':'')+t+'%';};
@@ -296,7 +300,7 @@ function candidateBlock(c,plan){
   if(c.proof!=='pinned-pair')return '공시 근거 미확인';
   return null;
 }
-const eligibleCandidate=(c,plan)=>!plan?.capacityInvalid&&c.scope==='paper-increase-review'&&!candidateBlock(c,plan);
+const eligibleCandidate=(c,plan)=>!plan?.capacityInvalid&&!plan?.alternateModel&&c.scope==='paper-increase-review'&&!candidateBlock(c,plan);
 // Equality of timestamps alone does not prove that the result file contains
 // the plan's candidates. Use only the validated result roster.
 const currentQuote=(row,now)=>{const age=now-Date.parse(row?.quoteAt);return Number.isFinite(age)&&age>=0&&age<slotMs;};
@@ -307,7 +311,9 @@ export function bindPlanRoster(plan,rows,{routing=null,now=Date.now()}={}){
   // alone don't establish the complete holding roster or current quote age.
   const holdingQuoteInvalid=!!by&&routing.some(r=>!Number.isInteger(r.currentBps)||r.currentBps<0||
     r.currentBps>0&&(!currentQuote(r,now)||r.waiting||!!roster.get(r.symbol)?.stop));
-  return {...plan,rosterChecked:true,holdingQuoteInvalid,candidates:plan.candidates.map(c=>({...c,rosterMissing:!roster.has(c.symbol),
+  const actualHoldings=by&&routing.every(r=>Number.isInteger(r.currentBps)&&r.currentBps>=0)?routing.filter(r=>r.currentBps>0).length:null;
+  const holdingRosterMismatch=actualHoldings!==null&&(actualHoldings!==plan.expectedHoldings||actualHoldings!==plan.checkedHoldings||actualHoldings>10);
+  return {...plan,rosterChecked:true,holdingQuoteInvalid,holdingRosterMismatch,actualHoldings,candidates:plan.candidates.map(c=>({...c,rosterMissing:!roster.has(c.symbol),
     resultStop:roster.get(c.symbol)?.stop??null,quoteStale:!!by&&roster.has(c.symbol)&&!currentQuote(by.get(c.symbol),now)}))};
 }
 function nextRosterBoundary(plan,routing,now){
@@ -367,6 +373,7 @@ function conclusion(r,plan,verdict){
   if(r.scope&&r.proof==='missing-pinned-pair')return {tone:'idle',text:'유지'};
   if(holdingBlocked(plan)&&(r.scope||['urgent','debate'].includes(r.route)))return {tone:'warn',text:'보유 전수 확인 보류'};
   if(plan?.capacityInvalid&&(r.scope||r.route==='debate'))return {tone:'warn',text:'토론 근거 확인 필요'};
+  if(plan?.alternateModel&&(r.scope||['debate','urgent'].includes(r.route)))return {tone:'warn',text:'계획 모델 실행 미확인'};
   if(r.scope&&r.quoteStale)return {tone:'warn',text:'후보 시세 미확인'};
   if(candidateBlock(r,plan))return {tone:'warn',text:'확대 보류'};
   if(r.scope==='paper-increase-review')return verdict&&!verdict.accountOpen?{tone:'warn',text:'확대 보류'}:{tone:'go',text:'확대 검토 가능'};
@@ -383,6 +390,7 @@ function nextStep(r,plan,verdict){
   if(r.scope&&r.proof==='missing-pinned-pair')return {tone:'stop',text:'공시 근거가 없어 이번엔 못 바꿔요'};
   if(holdingBlocked(plan)&&(r.scope||['urgent','debate'].includes(r.route)))return {tone:'warn',text:'전체 보유 재점검 · 규칙 관찰만'};
   if(plan?.capacityInvalid&&(r.scope||r.route==='debate'))return {tone:'warn',text:'토론 수와 근거 재확인 · 규칙 관찰만'};
+  if(plan?.alternateModel&&(r.scope||['debate','urgent'].includes(r.route)))return {tone:'warn',text:'계획 모델의 실제 경로와 검토권 확인 · 규칙 관찰만'};
   if(r.scope&&r.quoteStale)return {tone:'warn',text:'후보 시세 재점검 · 규칙 관찰만'};
   const blocked=candidateBlock(r,plan);if(blocked)return {tone:'warn',text:blocked+' · 새 점검과 계획으로 확인'};
   if(r.scope==='paper-increase-review')return verdict&&!verdict.accountOpen?{tone:'warn',text:verdict.accountUnseen?'확인 안 된 계좌 장치를 확인한 뒤 검토':'계좌 전체 차단이 풀린 뒤 검토'}
@@ -396,6 +404,7 @@ function nextStep(r,plan,verdict){
 // ── 남은 단계와 확인 ─────────────────────────────────────────
 export function remainingChecks(plan,verdict=null){
   if(!plan||!['ordinary','urgent'].includes(plan.route))return [];
+  if(plan.alternateModel)return [{text:'Astra/GPT 실행 경로와 사용량·검토권은 이 계획만으로 확인할 수 없어요. 현재 로컬 설정과 실제 실행 근거를 확인하세요.'}];
   if(plan.capacityInvalid)return [{text:'일반 토론 근거를 재확인하고 새 검토 계획 만들기',cmd:commands.review}];
   if(holdingBlocked(plan))return [{text:'전체 보유를 재확인하고 새 검토 계획 만들기',cmd:commands.review}];
   const out=[{text:'모델 부르기 직전 /usage에 나온 실제 숫자 저장',cmd:'npm run kr:usage -- 세션 주간 Fable주간'},
@@ -564,7 +573,7 @@ export function startEngine(doc=document,win=window){
     // 검토 흐름과 남은 확인
     renderFlow(doc,{plan,storage});
     const checks=$('up-checks');checks.replaceChildren();
-    for(const c of exampleResult?[]:remainingChecks(plan,verdict)){const li=el('li',null,c.text);li.append(commandRow(c.cmd));checks.append(li);}
+    for(const c of exampleResult?[]:remainingChecks(plan,verdict)){const li=el('li',null,c.text);if(c.cmd)li.append(commandRow(c.cmd));checks.append(li);}
     checks.hidden=!checks.childNodes.length;
 
     // 판단 기억 · 출고 전 점검

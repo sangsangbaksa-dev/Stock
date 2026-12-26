@@ -479,7 +479,7 @@ test('actual mobile conflicting audit closes the expansion verdict and candidate
  const p=await b.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true}),errors=[];p.on('pageerror',e=>errors.push(e.message));
  const symbol='005930',checkedAt='2026-12-10T02:00:00Z',result={version:1,market:'KRX',state:'complete',checkedAt,rows:[{symbol,name:'가상 종목',sector:'가상 업종',route:'skip',currentBps:800,quoteAt:checkedAt}],comparison:{market:'KRX',symbols:[symbol],initialKrw:1000000,initialWeights:{[symbol]:800},feeBps:0,slippageBps:0,sellTaxBps:{[symbol]:0},participationBps:100,frames:['2026-12-08','2026-12-09'].map(d=>({at:d+'T06:00:00.000Z',quotes:{[symbol]:{open:10000,close:10000,openVolume:100000,halted:false,corporateAction:false}}}))}};
  const audit={rounds:['2026-12-04','2026-12-07','2026-12-08'].map((d,i)=>{const entryDay=['2026-12-07','2026-12-08','2026-12-09'][i],entryPrice=10000,exitPrice=9800-i*100,netBps=(exitPrice/entryPrice-1)*10000-10;return {checkedAt:d+'T00:00:00Z',recordedAt:d+'T00:01:00Z',rows:[{symbol,decision:'change',currentBps:0,comparisonBps:1000,horizonSessions:1,roundTripCostBps:10,nextSessionOpen:{state:'scored',entryDay,exitDay:entryDay,entryAt:entryDay+'T00:00:00Z',exitAt:entryDay+'T06:30:00Z',entryPrice,exitPrice,netBps,portfolioBps:netBps*.1}}]};})};
- const rawPlan=plan({checkedAt,threeStrike:{state:'normal',streak:0,scored:3,limit:3},candidates:[{symbol,scope:'paper-increase-review',postEvent:'clear',paperChangeProof:'pinned-pair',dilution:{status:'clear'}}]});
+ const rawPlan=plan({checkedAt,checkedHoldings:1,expectedHoldings:1,threeStrike:{state:'normal',streak:0,scored:3,limit:3},candidates:[{symbol,scope:'paper-increase-review',postEvent:'clear',paperChangeProof:'pinned-pair',dilution:{status:'clear'}}]});
  await p.clock.setFixedTime(new Date('2026-12-10T02:10:00Z'));
  await p.addInitScript(({result,rawPlan})=>{sessionStorage.setItem('market-desk:site-file',JSON.stringify(result));sessionStorage.setItem('market-desk:engine-plan',JSON.stringify(rawPlan));},{result,rawPlan});
  await p.route('**/*',async route=>{const u=new URL(route.request().url());if(u.origin!=='https://desk.test')return route.abort();const pathname=u.pathname;if(!/^\/(?:assets\/)?[\w.-]+\.(html|css|js|svg|webp)$/.test(pathname))return route.fulfill({status:404,body:''});const body=await readFile(new URL('../public'+pathname,import.meta.url)).catch(()=>null);return body?route.fulfill({body,contentType:({html:'text/html',css:'text/css',js:'text/javascript',svg:'image/svg+xml',webp:'image/webp'})[pathname.split('.').at(-1)]}):route.fulfill({status:404,body:''});});
@@ -552,7 +552,7 @@ test('actual newer ledger fill without common mark withholds engine expansion un
  const page=await browser.newPage({viewport:{width:390,height:844}}),errors=[];page.on('pageerror',e=>errors.push(e.message));
  const symbol='900001',checkedAt='2026-12-10T01:30:00Z',bar=(at,close,more={})=>({at,quotes:{[symbol]:{open:10000,close,openVolume:100000,halted:false,corporateAction:false}},...more});
  const result={version:1,market:'KRX',state:'complete',checkedAt,rows:[{symbol,name:'가상 종목',sector:'가상 업종',route:'skip',currentBps:1600,quoteAt:checkedAt}],comparison:{market:'KRX',symbols:[symbol],initialKrw:1000000,initialWeights:{[symbol]:800},feeBps:0,slippageBps:0,sellTaxBps:{[symbol]:0},participationBps:100,frames:[bar('2026-12-08T06:00:00Z',10000),bar('2026-12-09T06:00:00Z',10000),bar('2026-12-10T00:00:00Z',10000,{decidedAt:'2026-12-10T00:31:00Z',ai:{[symbol]:1600}}),bar('2026-12-10T01:00:00Z',null)]}};
- const rawPlan=plan({checkedAt,preparedAt:checkedAt,candidates:[{symbol,scope:'paper-increase-review',postEvent:'clear',paperChangeProof:'pinned-pair',dilution:{status:'clear'}}]});
+ const rawPlan=plan({checkedAt,checkedHoldings:1,expectedHoldings:1,preparedAt:checkedAt,candidates:[{symbol,scope:'paper-increase-review',postEvent:'clear',paperChangeProof:'pinned-pair',dilution:{status:'clear'}}]});
  const v=readSiteFile(result,{now:Date.parse('2026-12-10T01:35:00Z')});assert.equal(v.valuationGap,true);assert.equal(v.fillsAfterMark,1);
  await page.clock.setFixedTime(new Date('2026-12-10T01:35:00Z'));
  await page.addInitScript(({result,rawPlan})=>{sessionStorage.setItem('market-desk:site-file',JSON.stringify(result));sessionStorage.setItem('market-desk:engine-plan',JSON.stringify(rawPlan));},{result,rawPlan});
@@ -575,7 +575,7 @@ test('actual held stock exposure over 30% bars even another clear candidate unti
  const p=await browser.newPage({viewport:{width:390,height:844}}),errors=[];p.on('pageerror',e=>errors.push(e.message));
  const symbol='900001',other='900002',checkedAt='2026-12-10T00:30:00Z',quote=close=>({open:10000,close,openVolume:100000,halted:false,corporateAction:false});
  const result={version:1,market:'KRX',state:'complete',checkedAt,rows:[{symbol,name:'가상 보유',sector:'가상 업종 A',route:'skip',currentBps:3021,quoteAt:checkedAt},{symbol:other,name:'가상 후보',sector:'가상 업종 B',route:'skip',currentBps:0,quoteAt:checkedAt}],comparison:{market:'KRX',symbols:[symbol,other],initialKrw:1000000,initialWeights:{[symbol]:3000,[other]:0},feeBps:0,slippageBps:0,sellTaxBps:{[symbol]:0,[other]:0},participationBps:100,frames:['2026-12-08T06:00:00Z','2026-12-09T06:00:00Z','2026-12-10T00:00:00Z'].map((at,i)=>({at,quotes:{[symbol]:quote(i===2?10100:10000),[other]:quote(10000)}}))}};
- const rawPlan=plan({checkedAt,preparedAt:checkedAt,candidates:[{symbol:other,scope:'paper-increase-review',postEvent:'clear',paperChangeProof:'pinned-pair',dilution:{status:'clear'}}]});
+ const rawPlan=plan({checkedAt,checkedHoldings:1,expectedHoldings:1,preparedAt:checkedAt,candidates:[{symbol:other,scope:'paper-increase-review',postEvent:'clear',paperChangeProof:'pinned-pair',dilution:{status:'clear'}}]});
  await p.clock.setFixedTime(new Date('2026-12-10T00:35:00Z'));await p.addInitScript(({result,rawPlan})=>{sessionStorage.setItem('market-desk:site-file',JSON.stringify(result));sessionStorage.setItem('market-desk:engine-plan',JSON.stringify(rawPlan));},{result,rawPlan});
  await p.route('**/*',async route=>{const u=new URL(route.request().url());if(u.origin!=='https://desk.test')return route.abort();const f=u.pathname;if(!/^\/(?:assets\/)?[\w.-]+\.(html|css|js|svg|webp)$/.test(f))return route.fulfill({status:404,body:''});const body=await readFile(new URL('../public'+f,import.meta.url)).catch(()=>null);return body?route.fulfill({body,contentType:({html:'text/html',css:'text/css',js:'text/javascript',svg:'image/svg+xml',webp:'image/webp'})[f.split('.').at(-1)]}):route.fulfill({status:404,body:''});});
  await p.goto('https://desk.test/upgrade.html');await p.locator('#up-gates').filter({hasText:'보유 한도 초과'}).waitFor();assert.equal(await p.locator('#up-verdict-head').innerText(),'축소·유지만');assert.match(await p.locator('#up-gates').innerText(),/가장 큰 종목 30\.2%/);assert.doesNotMatch(await p.locator('#up-board').innerText(),/확대 검토 가능/);assert.doesNotMatch(await p.locator('#up-checks').innerText(),/approve-scale/);
@@ -601,7 +601,7 @@ test('actual mobile planned Astra roles display exact model and no legacy fallba
  await p.locator('#site-file').setInputFiles({name:'plan.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(astra))});
  await p.waitForFunction(()=>document.querySelector('#up-plan-chip').dataset.source==='file');
  const tri=p.locator('#up-flow [data-id="debate-triage"]');assert.match(await tri.innerText(),/계획 모델: GPT-6.3 Astra/);
- assert.doesNotMatch(await p.locator('#up-flow').innerText(),/Opus|Sonnet|Fable/);assert.match(await p.locator('#up-flow-detail').innerText(),/실제 실행 여부/);
+ assert.doesNotMatch(await p.locator('#up-flow').innerText(),/Opus|Sonnet|Fable/);assert.doesNotMatch(await p.locator('#up-checks').innerText(),/claim-fable|approve-scale|kr:usage|Fable/);assert.match(await p.locator('#up-flow-detail').innerText(),/실제 실행 여부/);
  await p.locator('#up-flow [data-id="final-judge"]').click();assert.match(await p.locator('#up-flow-detail').innerText(),/계획 모델: GPT-6.3 Astra Persistent/);
  assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));assert.deepEqual(errors,[]);
 });
@@ -649,7 +649,10 @@ test('actual mobile preflight blocks unpinned urgent target and market quote sta
    await upload(raw);await p.locator('#pf-out').filter({hasText:reason}).waitFor();
    assert.equal(await p.locator('#pf-out .up-pf-overall').getAttribute('data-state'),'stop');assert.match(await p.locator('#pf-out .up-pf-overall').innerText(),/보류/);
  }
- await upload(base);await p.locator('#pf-out .up-pf-overall[data-state="ok"]').waitFor();assert.match(await p.locator('#pf-out').innerText(),/검토권 확인은 별도/);assert.deepEqual(errors,[]);
+ await upload(base);await p.locator('#pf-out .up-pf-overall[data-state="ok"]').waitFor();assert.match(await p.locator('#pf-out').innerText(),/검토권 확인은 별도/);
+ const failed={version:1,market:'KRX',state:'error',reviewPolicy:4,checkedAt:base.checkedAt,rows:[{symbol:'900001',sector:'합성',route:'skip',currentBps:800,quoteAt:null,reason:'합성 시세 점검 실패'}]};
+ await upload(failed);await p.locator('#pf-out').filter({hasText:'완료된 결과만'}).waitFor();assert.equal(await p.locator('#pf-out .up-pf-overall').getAttribute('data-state'),'stop');assert.match(await p.locator('#up-board').innerText(),/점검 실패/);
+ await upload({...failed,state:'complete',rows:[{...failed.rows[0],reason:'가상 유지'}]});await p.locator('#pf-out .up-pf-overall[data-state="ok"]').waitFor();assert.deepEqual(errors,[]);
 });
 
 test('incomplete whole-account holding evidence blocks both manual paths, including a different candidate',()=>{
@@ -674,7 +677,11 @@ test('actual 390px engine withholds incomplete whole-book review and restores on
  await p.clock.setFixedTime(new Date(now));await p.addInitScript(({result,rawPlan})=>{sessionStorage.setItem('market-desk:site-file',JSON.stringify(result));sessionStorage.setItem('market-desk:engine-plan',JSON.stringify(rawPlan));},{result,rawPlan});
  await p.route('**/*',async route=>{const u=new URL(route.request().url());if(u.origin!=='https://desk.test')return route.abort();const f=u.pathname;if(!/^\/(?:assets\/)?[\w.-]+\.(html|css|js|svg|webp)$/.test(f))return route.fulfill({status:404,body:''});const body=await readFile(new URL('../public'+f,import.meta.url)).catch(()=>null);return body?route.fulfill({body,contentType:({html:'text/html',css:'text/css',js:'text/javascript',svg:'image/svg+xml',webp:'image/webp'})[f.split('.').at(-1)]}):route.fulfill({status:404,body:''});});
  await p.goto('https://desk.test/upgrade.html');await p.locator('#up-gates').filter({hasText:'보유 전수 확인 미완료'}).waitFor();assert.equal(await p.locator('#up-verdict-head').innerText(),'확인 부족');assert.match(await p.locator('#up-meta').innerText(),/보유 확인 1\/2/);assert.doesNotMatch(await p.locator('#up-board').innerText(),/확대 검토 가능|approve-scale/);assert.doesNotMatch(await p.locator('#up-checks').innerText(),/approve-scale|claim-fable/);
- await p.evaluate(rawPlan=>{rawPlan.checkedHoldings=2;rawPlan.holdingAlerts.unverified=[];sessionStorage.setItem('market-desk:engine-plan',JSON.stringify(rawPlan));dispatchEvent(new StorageEvent('storage',{key:null}));},rawPlan);await p.locator('#up-verdict-head').filter({hasText:'검토 가능'}).waitFor();assert.match(await p.locator('#up-board').innerText(),/확대 검토 가능/);assert.deepEqual(errors,[]);
+ for(const n of [0,1,11]){
+   await p.evaluate(({rawPlan,n})=>{rawPlan.checkedHoldings=n;rawPlan.expectedHoldings=n;rawPlan.holdingAlerts.unverified=[];sessionStorage.setItem('market-desk:engine-plan',JSON.stringify(rawPlan));dispatchEvent(new StorageEvent('storage',{key:null}));},{rawPlan,n});
+   await p.locator('#up-gates').filter({hasText:'실제 보유 2종목'}).waitFor();assert.equal(await p.locator('#up-verdict-head').innerText(),'확인 부족');assert.doesNotMatch(await p.locator('#up-board').innerText(),/확대 검토 가능/);assert.doesNotMatch(await p.locator('#up-checks').innerText(),/approve-scale|claim-fable/);
+ }
+ await p.evaluate(rawPlan=>{rawPlan.checkedHoldings=2;rawPlan.expectedHoldings=2;rawPlan.holdingAlerts.unverified=[];sessionStorage.setItem('market-desk:engine-plan',JSON.stringify(rawPlan));dispatchEvent(new StorageEvent('storage',{key:null}));},rawPlan);await p.locator('#up-verdict-head').filter({hasText:'검토 가능'}).waitFor();assert.match(await p.locator('#up-board').innerText(),/확대 검토 가능/);assert.deepEqual(errors,[]);
 });
 
 test('actual 390px preflight expires at earliest changed quote with no plan or comparison',{skip:!driver,timeout:40000},async t=>{
@@ -694,6 +701,16 @@ test('actual 390px preflight expires at earliest changed quote with no plan or c
  await p.clock.setSystemTime(new Date('2026-12-24T02:00:00Z'));await p.evaluate(()=>dispatchEvent(new Event('focus')));await p.locator('#pf-out .up-pf-overall[data-state="stop"]').waitFor();assert.deepEqual(errors,[]);
 });
 
+test('actual roster count must match both plan counts; all cash remains valid',()=>{
+ const fresh='2026-12-10T02:00:00Z',a='900001',b='900002',rows=[{symbol:a},{symbol:b}];
+ for(const current of [0,800]){
+  const routing=rows.map(r=>({...r,currentBps:current,quoteAt:fresh}));
+  for(const n of [0,1,2,11]){
+   const p=readEnginePlan(plan({checkedHoldings:n,expectedHoldings:n}),{now});
+   const bound=bindPlanRoster(p,rows,{routing,now});assert.equal(bound.actualHoldings,current?2:0);assert.equal(bound.holdingRosterMismatch,n!==(current?2:0));
+  }
+ }
+});
 test('unexpired plan cannot override expired holdings or candidate quotes from the validated result',()=>{
  const flat=history([100,101,102,103]),a='900001',b='900002',fresh='2026-12-10T02:00:00.000Z',old='2026-12-10T01:39:59.000Z';
  const p=readEnginePlan(plan({checkedHoldings:1,expectedHoldings:1,candidates:[{symbol:a,scope:'paper-increase-review',postEvent:'clear',paperChangeProof:'pinned-pair',dilution:{status:'clear'}}]}),{now});
@@ -741,4 +758,12 @@ test('actual mobile zero-capacity ordinary plan cannot offer claim or approval w
  await p.goto('https://desk.test/upgrade.html');await p.locator('#up-verdict-head').filter({hasText:'확인 부족'}).waitFor();
  assert.match(await p.locator('#up-reason').innerText(),/토론 가능 종목 수/);assert.doesNotMatch(await p.locator('#up-board').innerText(),/확대 검토 가능/);assert.doesNotMatch(await p.locator('#up-checks').innerText(),/claim-fable|approve-scale/);
  await p.evaluate(good=>sessionStorage.setItem('market-desk:engine-plan',JSON.stringify(good)),good);await p.reload();await p.locator('#up-verdict-head').filter({hasText:'검토 가능'}).waitFor();assert.match(await p.locator('#up-board').innerText(),/확대 검토 가능/);assert.deepEqual(errors,[]);
+});
+
+test('Astra/GPT plan names do not authorize legacy Fable commands or claim actual execution',()=>{
+ const raw=plan({stages:[{name:'debate-triage',label:'선별',model:'GPT-6.3 Astra Persistent',effort:'high'}]}),p=readEnginePlan(raw,{now}),gate=currentGate({history:history([100,100]),plan:p});
+ assert.equal(p.alternateModel,true);assert.equal(gate.verdict.accountOpen,false);assert.match(gate.list.find(g=>g.key==='planned-model-route').detail,/실행 경로와 검토권/);
+ assert.doesNotMatch(JSON.stringify(remainingChecks(p,gate.verdict)),/claim-fable|approve-scale|kr:usage|Fable/);
+ assert.match(symbolBoard([],p,{verdict:gate.verdict})[0].result.text,/모델 실행 미확인/);
+ const legacy=readEnginePlan(plan(),{now});assert.equal(legacy.alternateModel,false);assert.ok(remainingChecks(legacy).some(x=>/claim-fable/.test(x.cmd)));
 });

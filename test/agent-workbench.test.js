@@ -80,3 +80,13 @@ test('preflight and record-time guard agree for urgent target binding, stale quo
  assert.match(preflight({...base,checkedAt:'2026-12-24T01:06:00Z'},at).checks.find(c=>c.name==='점검 신선도').detail,/현재보다 뒤/);
  assert.equal(preflight({...base,rows:[null]},at).ok,false);
 });
+
+test('failed or incomplete scan is preserved as an observation but cannot pass new decision preflight',async()=>{
+ const {assertFreshDecision}=await import('../lib/decision-audit.js'),{parseFlowImport}=await import('../public/flow-observation.js');
+ const at=Date.parse('2026-12-24T01:05:00Z'),base={version:1,market:'KRX',state:'complete',reviewPolicy:4,checkedAt:'2026-12-24T01:01:00Z',rows:[{symbol:'900001',sector:'합성',route:'skip',currentBps:800,quoteAt:null,reason:'가상 기록'}]};
+ assert.doesNotThrow(()=>assertFreshDecision(base,new Date(at)));assert.equal(preflight(base,at).ok,true);
+ for(const state of ['error',undefined,'partial']){
+  const raw={...base,state};assert.throws(()=>assertFreshDecision(raw,new Date(at)),/완료된 결과만/);const report=preflight(raw,at);assert.equal(report.ok,false);assert.match(report.checks.find(c=>c.name==='운용 규칙 검산').detail,/완료된 결과만/);
+ }
+ const parsed=parseFlowImport({...base,state:'error'},{now:at});assert.equal(parsed.state.check.state,'error');assert.match(parsed.record.status,/점검 실패/);
+});

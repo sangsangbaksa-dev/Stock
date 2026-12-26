@@ -44,6 +44,19 @@ test('actual first post-recording open vs next day are distinct, exclude pre-dec
   near(result.nextSessionOpen.netBps,-20);
 });
 
+test('audit rejects disagreeing verified opening and terminal intraday prices on the same daily basis',()=>{
+ const input=fixture(),item=input.stocks[symbol];item.daily[2]=daily(next,100,115);
+ const bar=(d,at,end,open,close)=>({at:stamp(d,at),closeAt:stamp(d,end),open,close,openVolume:1000,...quote});
+ item.intraday.push(bar(today,'15:00','15:30',110,115),bar(next,'09:00','09:30',100,101),bar(next,'15:00','15:30',110,115));
+ const score=x=>auditDecisionRecords([record(trade)],prepareKrxAuditEvidence(x)).rounds[0].rows[0];
+ const ok=score(input);near(ok.afterDecision.netBps,1480);near(ok.nextSessionOpen.netBps,1480);
+ const closes=structuredClone(input);for(const q of closes.stocks[symbol].intraday.filter(x=>x.closeAt.endsWith('15:30:00+09:00')))q.close=90;
+ const bad=score(closes);for(const basis of ['afterDecision','nextSessionOpen'])assert.deepEqual(bad[basis],{state:'unscored',code:'daily-intraday-price-conflict'});
+ const first=structuredClone(input);first.stocks[symbol].intraday.find(x=>x.at===stamp(next,'09:00')).open=120;
+ assert.equal(score(first).nextSessionOpen.code,'daily-intraday-price-conflict');near(score(first).afterDecision.netBps,1480);
+ const partial=structuredClone(input);partial.stocks[symbol].intraday=partial.stocks[symbol].intraday.filter(x=>!x.at.startsWith(next)&&!x.closeAt.endsWith('15:30:00+09:00'));
+ near(score(partial).nextSessionOpen.netBps,1480);near(score(partial).afterDecision.netBps,1480);
+});
 test('earlier missing quotes or quantity never get skipped for a later favorable opening',()=>{
   let input=fixture();
   input.stocks[symbol].intraday.splice(1,1);
@@ -166,6 +179,21 @@ test('audit writer treats equal UTC instants as one decision and quarantines con
  assert.deepEqual(result,auditDecisionRecords([conflicting,a],null));
 });
 
+test('conflicting archived change and alternative cannot create a favorable audit by priority',async()=>{
+ const {normaliseAuditDecisions}=await import('../public/krx-three-strike.js');
+ const input=fixture();input.stocks[symbol].daily[2]=daily(next,100,115);
+ const evidence=prepareKrxAuditEvidence(input),a=record(trade),b=record(hold,{claimId:'123-2'});
+ near(auditDecisionRecords([a],evidence).rounds[0].rows[0].nextSessionOpen.netBps,1480);
+ near(auditDecisionRecords([b],evidence).rounds[0].rows[0].nextSessionOpen.netBps,-1480);
+ const x=auditDecisionRecords([a,b],evidence);
+ assert.deepEqual(x,auditDecisionRecords([b,a],evidence));assert.deepEqual(x,auditDecisionRecords([a,b,a],evidence));
+ for(const basis of ['afterDecision','nextSessionOpen']){
+   assert.equal(x.rounds[0].rows[0][basis].code,'conflicting-decision-records');assert.equal(x.counts[basis].scored,0);assert.equal(x.counts[basis].unscored,1);assert.equal(normaliseAuditDecisions(x.rounds,{basis}).invalid,1);
+ }
+ const filler=record({symbol,route:'skip',currentBps:0},{claimId:'123-3',claimedSymbols:[]});
+ assert.deepEqual(auditDecisionRecords([filler,a],evidence),auditDecisionRecords([a],evidence));
+ assert.deepEqual(auditDecisionRecords([filler,b],evidence),auditDecisionRecords([b],evidence));
+});
 test('weekend audit evidence cannot manufacture a profitable next-session opening',()=>{
  const input=fixture(),sat='2026-11-28',sun='2026-11-29';
  const rec=record(trade);rec.recordedAt=stamp(next,'09:40');rec.result.checkedAt=stamp(next,'09:32');
