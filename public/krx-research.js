@@ -2,7 +2,7 @@ import {krxSymbol} from './krx-result.js';
 import {isKrxSession,krxKnown} from './krx-sessions.js';
 import {cleanIndustryLabel} from './krx-industry.js';
 import {krxPaperPrice as price,krxPaperRate as rate,krxPaperObject as object,
-  krxPaperCanMark,krxReplaySession,rebalanceKrxPaper,reconcileKrxPaper} from './krx-paper-execution.js';
+  krxPaperCanMark,usableKrxOpen,krxReplaySession,rebalanceKrxPaper,reconcileKrxPaper} from './krx-paper-execution.js';
 import {robustnessGate,researchTearSheets} from './krx-quant-stats.js';
 import {krxTickerWindowCoverage} from './krx-ticker-window-coverage.js';
 import {krxFactorCheck,researchSignalCloses} from './krx-factor-check.js';
@@ -138,7 +138,7 @@ function weeklyRankObservation(data,signalDate,row) {
   const signals=[],moves=[];
   for(const {symbol,momentum} of data.ranked){
     const q=row.quotes[symbol];
-    if(!Object.hasOwn(row.universe,symbol)||!q||!price(q.open)||!price(q.close)||q.halted||q.corporateAction) continue;
+    if(!Object.hasOwn(row.universe,symbol)||!usableKrxOpen(q)||!price(q.close)) continue;
     signals.push(momentum);moves.push(q.close/q.open-1);
   }
   const scorable=data.ranked.length, observed=moves.length;

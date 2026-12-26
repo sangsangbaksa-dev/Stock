@@ -200,3 +200,25 @@ test('explicit confirmed later opening cannot be moved to an earlier audit fill'
  input.calendar.sessions['2027-01-04']={open:'10:00',close:'15:30'};
  assert.equal(prepareKrxAuditEvidence(input,now).sessions.get('2027-01-04').start,Date.parse('2027-01-04T10:00:00+09:00'));
 });
+
+test('truncated known calendar cannot turn an overdue loss into pending and improve edge',async()=>{
+ const {isKrxSession}=await import('../public/krx-sessions.js'),{decisionEdge}=await import('../public/krx-quant-stats.js'),{threeStrike}=await import('../public/krx-three-strike.js');
+ const calendar={},days=[];for(let t=Date.parse('2026-01-05T00:00:00Z');days.length<83;t+=86400000){const d=new Date(t).toISOString().slice(0,10);if(isKrxSession(d)){calendar[d]=regular;days.push(d);}else calendar[d]=null;}
+ // Include enough observed sessions to reach the last decision's next-session outcome.
+ const dailyRows=days.map(d=>daily(d,10000,10100)),records=Array.from({length:21},(_,i)=>{const d=days[1+4*i];return {recordedAt:stamp(d,'10:01'),claimId:'20-'+(i+1),claimedSymbols:[symbol],result:{market:'KRX',state:'complete',checkedAt:stamp(d,'10:00'),rows:[trade]}};});
+ const stop=days[81],exit=days[82];dailyRows.at(-1).close=7000;
+ const input={version:1,market:'KRX',asOf:stamp('2026-12-24','16:00'),participationBps:1000,calendar:{source:'synthetic',complete:true,from:days[0],through:exit,sessions:calendar},stocks:{[symbol]:{source:'synthetic',basis:{kind:'raw',id:quote.basisId,actions:{source:'synthetic',from:days[0],through:exit,complete:true,events:[]}},intraday:[],daily:dailyRows}}};
+ const now=new Date('2026-12-24T16:01:00+09:00');
+ const audit=x=>auditDecisionRecords(records,prepareKrxAuditEvidence(x,now)),edge=x=>decisionEdge(x.rounds,{evidenceAsOf:x.evidenceAsOf,now:+now});
+ const all=audit(input);assert.equal(edge(all).verdict,'edge-not-shown');assert.ok(edge(all).all.meanBps<0);
+ const gap=structuredClone(input);gap.stocks[symbol].daily.pop();assert.equal(edge(audit(gap)).verdict,'incomplete-evidence');
+ const truncated=structuredClone(gap);truncated.calendar.through=stop;delete truncated.calendar.sessions[exit];
+ const bad=audit(truncated),last=bad.rounds.at(-1).rows[0].nextSessionOpen;
+ assert.deepEqual(last,{state:'unscored',code:'calendar-coverage-unverified'});assert.equal(edge(bad).verdict,'incomplete-evidence');
+ // Imported canonical file must also fail closed for an explicitly overdue pending claim.
+ const legacy=structuredClone(bad);legacy.rounds.at(-1).rows[0].nextSessionOpen={state:'pending',code:'next-session-not-complete'};
+ assert.equal(edge(legacy).verdict,'incomplete-evidence');assert.equal(threeStrike(legacy.rounds,{evidenceAsOf:legacy.evidenceAsOf,now:+now}).unresolvedOutcomes,1);
+ // Capture before the next actual close is genuinely pending, even if imported much later.
+ legacy.evidenceAsOf=stamp(stop,'16:00');assert.equal(edge(legacy).verdict,'edge-observed');
+ const early=structuredClone(truncated);early.asOf=stamp(stop,'16:00');const pending=audit(early);assert.deepEqual(pending.rounds.at(-1).rows[0].nextSessionOpen,{state:'pending',code:'next-session-not-complete'});
+});

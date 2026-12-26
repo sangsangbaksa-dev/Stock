@@ -9,6 +9,7 @@
 // is a price a paper order could have used. A halt, corporate action, missing
 // quote or roster exit inside the window makes that name's outcome missing;
 // it is counted, never filled with 0%.
+import {usableKrxOpen} from './krx-paper-execution.js';
 import {benjaminiHochberg,studentTCdf,centered,centeredSd} from './krx-quant-stats.js';
 
 export const FACTOR_HORIZONS=Object.freeze([1,5,20]);
@@ -74,7 +75,7 @@ function forwardReturn(sessions,start,h,symbol){
     if(!Object.hasOwn(row.universe||{},symbol)||!q||q.halted||q.corporateAction||!okPrice(q.close))return {missing:true};
   }
   const entry=sessions[start].quotes[symbol].open,exit=sessions[end].quotes[symbol].close;
-  if(!okPrice(entry)||!okPrice(exit))return {missing:true};
+  if(!usableKrxOpen(sessions[start].quotes[symbol])||!okPrice(exit))return {missing:true};
   return {r:exit/entry-1};
 }
 

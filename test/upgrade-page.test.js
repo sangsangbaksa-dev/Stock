@@ -718,3 +718,27 @@ test('actual engine expires unchanged held quote earlier than saved plan even wi
  await p.reload();await p.locator('#up-verdict-head').filter({hasText:'확인 부족'}).waitFor();
  assert.doesNotMatch(await p.locator('#up-board').innerText(),/확대 검토 가능/);assert.deepEqual(errors,[]);
 });
+
+test('ordinary review capacity must agree with evidence; urgent zero remains valid',()=>{
+ for(const bad of [{maxDebates:0,evidenceReadyDebates:0},{maxDebates:null},{maxDebates:2,evidenceReadyDebates:2},{maxDebates:1,evidenceReadyDebates:0}]){
+  const parsed=readEnginePlan(plan(bad),{now}),gate=currentGate({history:history([100,100]),plan:parsed});
+  assert.equal(parsed.capacityInvalid,true);assert.equal(gate.verdict.accountOpen,false);assert.match(parsed.reason,/일반 토론 가능 종목 수/);
+  assert.ok(!remainingChecks(parsed,gate.verdict).some(x=>/claim-fable|approve-scale|kr:start/.test(x.cmd)));
+  assert.doesNotMatch(symbolBoard([],parsed,{verdict:gate.verdict})[0].result.text,/확대 검토 가능/);
+ }
+ const valid=readEnginePlan(plan({maxDebates:1,evidenceReadyDebates:1}),{now});assert.equal(valid.capacityInvalid,false);
+ const urgent=readEnginePlan(plan({route:'urgent',maxDebates:0}),{now});assert.equal(urgent.capacityInvalid,false);assert.ok(remainingChecks(urgent).some(x=>/claim-fable -- urgent/.test(x.cmd)));
+});
+
+test('actual mobile zero-capacity ordinary plan cannot offer claim or approval while valid plan can',{skip:!driver,timeout:30000},async t=>{
+ const {chromium}=await import(driver),browser=await chromium.launch({executablePath:process.env.MARKET_DESK_CHROMIUM});t.after(()=>browser.close());
+ const p=await browser.newPage({viewport:{width:390,height:844},reducedMotion:'reduce'}),errors=[];p.on('pageerror',e=>errors.push(e.message));
+ const symbol='900001',checkedAt='2026-12-10T02:00:00.000Z',quoteAt=checkedAt,quote={open:10000,close:10000,openVolume:100000,halted:false,corporateAction:false};
+ const result={version:1,market:'KRX',state:'complete',checkedAt,rows:[{symbol,sector:'가상 A',route:'skip',currentBps:800,quoteAt}],comparison:{market:'KRX',symbols:[symbol],initialKrw:1000000,initialWeights:{[symbol]:800},feeBps:0,slippageBps:0,sellTaxBps:{[symbol]:0},participationBps:100,frames:['2026-12-08T06:00:00Z','2026-12-09T06:00:00Z'].map(at=>({at,quotes:{[symbol]:quote}}))}};
+ const good=plan({checkedAt,preparedAt:'2026-12-10T02:05:00Z',checkedHoldings:1,expectedHoldings:1,maxDebates:1,evidenceReadyDebates:1,candidates:[{symbol,scope:'paper-increase-review',postEvent:'clear',paperChangeProof:'pinned-pair',dilution:{status:'clear'}}],dilutionWatch:{status:'full',from:'2026-06-13',to:'2026-12-10',missingWeekdays:0,sharesSessions:120,lookbackSessions:120}}),bad={...good,maxDebates:0,evidenceReadyDebates:0,stages:[]};
+ await p.clock.setFixedTime(new Date(now));await p.addInitScript(({result,bad})=>{if(sessionStorage.getItem('fixture-ready'))return;sessionStorage.setItem('fixture-ready','1');sessionStorage.setItem('market-desk:site-file',JSON.stringify(result));sessionStorage.setItem('market-desk:engine-plan',JSON.stringify(bad));},{result,bad});
+ await p.route('**/*',async route=>{const u=new URL(route.request().url());if(u.origin!=='https://desk.test')return route.abort();const f=u.pathname;if(!/^\/(?:assets\/)?[\w.-]+\.(html|css|js|svg|webp)$/.test(f))return route.fulfill({status:404,body:''});const body=await readFile(new URL('../public'+f,import.meta.url)).catch(()=>null);return body?route.fulfill({body,contentType:({html:'text/html',css:'text/css',js:'text/javascript',svg:'image/svg+xml',webp:'image/webp'})[f.split('.').at(-1)]}):route.fulfill({status:404,body:''});});
+ await p.goto('https://desk.test/upgrade.html');await p.locator('#up-verdict-head').filter({hasText:'확인 부족'}).waitFor();
+ assert.match(await p.locator('#up-reason').innerText(),/토론 가능 종목 수/);assert.doesNotMatch(await p.locator('#up-board').innerText(),/확대 검토 가능/);assert.doesNotMatch(await p.locator('#up-checks').innerText(),/claim-fable|approve-scale/);
+ await p.evaluate(good=>sessionStorage.setItem('market-desk:engine-plan',JSON.stringify(good)),good);await p.reload();await p.locator('#up-verdict-head').filter({hasText:'검토 가능'}).waitFor();assert.match(await p.locator('#up-board').innerText(),/확대 검토 가능/);assert.deepEqual(errors,[]);
+});

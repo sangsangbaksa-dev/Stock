@@ -4,6 +4,7 @@
 
 import {krxPaperTime,krxPaperDay} from './krx-paper-execution.js';
 import {krxSymbol} from './krx-result.js';
+import {knownKrxHorizonClose} from './krx-sessions.js';
 import {validKrxCost} from './trade-case.js';
 
 export const STRIKE_LIMIT=3;
@@ -83,7 +84,9 @@ export function normaliseAuditDecisions(rounds,{basis='nextSessionOpen',evidence
       } else if(planFields){
         if(!archivedPlan(row)||hasRecorded&&(!finite(recordedAt)||recordedAt<at||recordedAt-at>=30*60*1000||recordedAt>nowMs||(asOf!==null&&(!finite(asOf)||recordedAt>asOf)))){invalid++;continue;}
         timing=[hasRecorded?recordedAt:null];economics=economicsRowKeys.map(k=>row[k]);
-        if(s.state==='unscored')unresolved={symbol:row.symbol,decision:row.decision,checkedAt,reason:reasonCode(s)};
+        const horizonClose=asOf!==null?knownKrxHorizonClose(hasRecorded?recordedAt:at,row.horizonSessions,{next:basis==='nextSessionOpen'}):null;
+        const overdue=s.state==='pending'&&horizonClose!==null&&horizonClose<=asOf;
+        if(s.state==='unscored'||overdue)unresolved={symbol:row.symbol,decision:row.decision,checkedAt,reason:overdue?'calendar-coverage-unverified':reasonCode(s)};
       }
       const signature=JSON.stringify([row.decision,s.state,record,timing,economics,unresolved]);
       const prior=selected.get(key);

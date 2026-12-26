@@ -188,6 +188,16 @@ test('a missing abnormal-volume signal cannot turn a known losing cohort into a 
   assert.equal(lab.results[0].state,'killed');assert.equal(lab.results[0].round,0);assert.deepEqual(lab.results[0].volumeCoverage,{discovery:0,holdout:1});assert.equal(lab.results[0].holdoutMeanBps,930);
   assert.deepEqual(flow.volumeCoverage,{discovery:0,holdout:1});assert.deepEqual(flow.signalCoverage,{discovery:0,holdout:0});assert.equal(cell.q4MinusQ1Bps,null);assert.equal(cell.Q4.meanBps,930);assert.equal(flow.verdicts[0].verdict,'insufficient');assert.match(flow.verdicts[0].reason,/거래량 급증 자격 근거 누락/);assert.match(edgeLabReport(lab),/거래량 급증 자격 근거 누락/);
  }
+ const calendar={};for(let t=Date.parse(days[0]+'T00:00:00Z');t<=Date.parse(days.at(-1)+'T00:00:00Z');t+=86400000){const d=new Date(t);calendar[d.toISOString().slice(0,10)]=[0,6].includes(d.getUTCDay())?null:{open:'09:00',close:'15:30'};}
+ const historical={...input,inputKind:'historical-unverified',calendar,source:'synthetic row-gap regression'};
+ assert.equal(runEdgeLab(historical).results[0].holdoutMeanBps,-1060);assert.equal(runFlowEventStudy(historical).verdicts[0].verdict,'not-supported');
+ for(const absent of [true,false]){
+  const gap=structuredClone(historical);if(absent)delete gap.sessions[58].symbols['900017'];else gap.sessions[58].symbols['900017']=null;
+  const lab=runEdgeLab(gap),flow=runFlowEventStudy(gap);assert.equal(lab.results[0].state,'killed');assert.equal(lab.results[0].round,0);assert.equal(lab.results[0].holdoutMeanBps,930);assert.deepEqual(flow.volumeCoverage,{discovery:0,holdout:1});assert.deepEqual(lab.results[0].volumeCoverage,{discovery:0,holdout:1});assert.equal(flow.verdicts[0].verdict,'insufficient');assert.equal(flow.cells.find(c=>c.period==='holdout'&&c.type==='institution').q4MinusQ1Bps,null);
+ }
+ const trailing=structuredClone(historical);for(let k=120;k<trailing.sessions.length;k++)delete trailing.sessions[k].symbols['900017'];assert.equal(runFlowEventStudy(trailing).volumeCoverage.holdout,0);
+ trailing.sessions[120].symbols['900017']=null;assert.equal(runFlowEventStudy(trailing).volumeCoverage.holdout,1);
+ const outOfWarmup=structuredClone(historical);for(let k=0;k<20;k++)delete outOfWarmup.sessions[k].symbols['900017'];assert.equal(runFlowEventStudy(outOfWarmup).volumeCoverage.discovery,0);
  const noSpike=structuredClone(input);delete noSpike.sessions[57].symbols['900017'].volume;noSpike.sessions[58].symbols['900017'].volume=100;assert.equal(runFlowEventStudy(noSpike).volumeCoverage.holdout,0);
  const halt=structuredClone(input);delete halt.sessions[57].symbols['900017'].volume;halt.sessions[57].symbols['900017'].halted=true;assert.equal(runFlowEventStudy(halt).volumeCoverage.holdout,0);
  const prelisting=structuredClone(input);for(let k=0;k<50;k++)delete prelisting.sessions[k].symbols['900017'];assert.equal(runFlowEventStudy(prelisting).volumeCoverage.holdout,0);

@@ -70,7 +70,7 @@ export function startMarketStrip(doc,win,{load=loadMarket,clock=Date.now}={}){
   const box=doc.getElementById('h-market'),list=doc.getElementById('h-market-list'),note=doc.getElementById('h-market-note');
   let shown='',shownData=null,session='',busy=false,asked=-Infinity,timer=null,futureRetry=false;
   const evidence=d=>indexRows(d).map(q=>[q.code,q.price,q.change,q.rate,q.up,q.down,q.flat]);
-  const older=d=>['ok','partial'].includes(d?.state)&&marketOrderConflict(shownData,d,evidence);
+  const older=d=>['ok','partial'].includes(d?.state)&&marketOrderConflict(marketTime(shownData,clock())?shownData:null,d,evidence);
   const visible=()=>doc.visibilityState==='visible';
   function draw(data,conflict){
     const now=clock(),future=futureMarketTime(data,now),fetched=marketTime(data,now);
@@ -96,7 +96,8 @@ export function startMarketStrip(doc,win,{load=loadMarket,clock=Date.now}={}){
   // 탭이 보일 때만 다음 조회를 잡는다. 장중에는 60초마다, 장 시작 전이면 09:00 직후.
   function plan(){
     if(timer!==null){win.clearTimeout(timer);timer=null;}
-    const next=nextQuoteAt(session,asked,marketEveryMs)??(!session&&futureRetry?asked+marketEveryMs:null);if(next===null||busy||!visible())return;
+    const now=clock(),rollback=asked>now;
+    const next=rollback?now:nextQuoteAt(session,asked,marketEveryMs)??(!session&&futureRetry?asked+marketEveryMs:null);if(next===null||busy||!visible())return;
     const wait=Math.max(0,next-clock());
     timer=win.setTimeout(()=>{timer=null;refresh();},session==='open'?Math.min(marketEveryMs,wait):wait);
   }
@@ -112,7 +113,7 @@ export function startMarketStrip(doc,win,{load=loadMarket,clock=Date.now}={}){
       draw(data,conflict);
     }finally{busy=false;plan();}
   }
-  doc.addEventListener('visibilitychange',()=>{if(visible()&&clock()-asked>=marketEveryMs)refresh();else plan();});
+  doc.addEventListener('visibilitychange',()=>{if(visible()&&(clock()<asked||clock()-asked>=marketEveryMs))refresh();else plan();});
   return refresh();
 }
 

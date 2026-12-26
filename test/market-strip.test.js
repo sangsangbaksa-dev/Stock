@@ -209,3 +209,29 @@ test('actual detail retains verified prices through older and equal conflicting 
  await p.clock.fastForward(61000);await p.waitForFunction(()=>!document.querySelector('#d-market-source').textContent.includes('이전 조회 시각'));assert.equal(await p.locator('#d-market-price').innerText(),'70,000원');
  await p.clock.fastForward(61000);await p.locator('#d-market-price').filter({hasText:'72,000원'}).waitFor();
 });
+
+test('home index rollback accepts the first current observation and still rejects truly older evidence',async t=>{
+ const before=ok({fetchedAt:'2026-12-24T02:00:00Z',indices:[{...indices[1],price:4200,change:0,rate:0}]}),
+ corrected=ok({fetchedAt:'2026-12-24T01:00:00Z',indices:[{...indices[1],price:4050,change:0,rate:0}]}),
+ newer=ok({fetchedAt:'2026-12-24T01:01:00Z',indices:[{...indices[1],price:4060,change:0,rate:0}]});
+ const p=open(t,[before,corrected,newer,corrected]);p.now=at('2026-12-24T02:00:01Z');await p.start();assert.match(p.text('h-market-list'),/4,200/);
+ p.now=at('2026-12-24T01:00:01Z');await p.see('hidden');await p.see('visible');
+ assert.equal(p.calls,2);assert.equal(p.$('h-market-list').hidden,false);assert.match(p.text('h-market-list'),/4,050/);assert.match(p.text('h-market-note'),/10:00/);
+ await p.tick(60000);assert.match(p.text('h-market-list'),/4,060/);await p.tick(60000);assert.match(p.text('h-market-list'),/4,060/);assert.match(p.text('h-market-note'),/이전 조회 시각/);
+});
+
+test('actual mobile home index recovers on the first poll after wall-clock rollback',{skip:!driver,timeout:30000},async t=>{
+ const {chromium}=await import(driver),b=await chromium.launch({executablePath:process.env.MARKET_DESK_CHROMIUM});t.after(()=>b.close());
+ const p=await b.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true}),errors=[];p.on('pageerror',e=>errors.push(e.message));let fetched='2026-12-24T02:00:00Z',price=4200;
+ await p.clock.install({time:new Date('2026-12-24T02:00:01Z')});
+ await p.route('**/*',async route=>{
+   const u=new URL(route.request().url());if(u.origin!=='https://stock.test')return route.abort();
+   if(u.pathname==='/api/market')return route.fulfill({json:ok({fetchedAt:fetched,indices:[{...indices[1],price,change:0,rate:0}]})});
+   const name=u.pathname==='/'?'home.html':u.pathname.slice(1);if(!/^[a-z0-9-]+\.(html|css|js)$/.test(name))return route.fulfill({status:404,body:''});const body=await read(name).catch(()=>null);return body?route.fulfill({contentType:({html:'text/html',css:'text/css',js:'text/javascript'})[name.split('.').at(-1)],body}):route.fulfill({status:404,body:''});
+ });
+ await p.goto('https://stock.test/home.html');await p.locator('#h-market-list').filter({hasText:'4,200.00'}).waitFor();
+ price=4050;fetched='2026-12-24T01:01:00Z';await p.clock.setSystemTime(new Date('2026-12-24T01:00:01Z'));await p.clock.runFor(60000);
+ await p.locator('#h-market-list').filter({hasText:'4,050.00'}).waitFor();assert.match(await p.locator('#h-market-note').innerText(),/10:01/);
+ price=4060;fetched='2026-12-24T01:02:00Z';await p.clock.runFor(60000);await p.locator('#h-market-list').filter({hasText:'4,060.00'}).waitFor();
+ assert.deepEqual(errors,[]);
+});

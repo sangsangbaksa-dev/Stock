@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
-import {choseong,normalize,readUniverse,pruneFutureUniverse,mergeUniverse,searchStocks,startStocks,watchKey,watchStore} from '../public/stocks.js';
+import {choseong,normalize,requiredCatalogDay,readUniverse,pruneFutureUniverse,mergeUniverse,searchStocks,startStocks,watchKey,watchStore} from '../public/stocks.js';
 import {demoInput,storageKey} from '../public/site-data.js';
 
 const day='2026-12-24';
@@ -261,7 +261,7 @@ test('new smaller complete board removes delisted names and refreshes risk; fail
  const row=code=>p.get('s-list').children.find(item=>item.dataset.symbol===code);
  const tags=code=>p.parts(row(code),'s-tags').children.map(x=>x.textContent);
  assert.ok(row('900001'));assert.ok(!tags('900002').includes('거래정지'));
- await retry();assert.equal(row('900001'),undefined);assert.ok(tags('900002').includes('거래정지'));assert.equal(p.get('s-count').textContent,'3종목');
+ await retry();assert.equal(row('900001'),undefined);assert.ok(tags('900002').includes('거래정지 (이전)'));assert.equal(p.get('s-count').textContent,'3종목');
  await retry();assert.equal(row('900001'),undefined);assert.ok(tags('900002').includes('관리종목'));assert.ok(!tags('900002').includes('거래정지'));
  assert.ok(tags('900003').includes('이전 목록'));assert.match(p.get('s-state-text').textContent,/코스닥 최신 목록을 확인하지 못해/);
  await retry();assert.ok(!row('900001'));assert.ok(tags('900002').includes('관리종목 (이전)'));
@@ -323,7 +323,7 @@ test('미래 거래일 목록은 위험 상태를 가리지 않고 오늘의 응
  assert.ok(!p.rows().includes('삼성전자'));assert.match(p.get('s-state-text').textContent,/코스피 목록을 받지 못/);
  const refresh=async()=>{p.get('s-refresh').fire('click');await new Promise(resolve=>setImmediate(resolve));};
  await refresh();let row=p.get('s-list').children.find(i=>i.dataset.symbol==='005930');assert.ok(row);assert.ok(p.parts(row,'s-tags').children.some(v=>v.textContent==='거래정지'));
- await refresh();row=p.get('s-list').children.find(i=>i.dataset.symbol==='005930');assert.ok(p.parts(row,'s-tags').children.some(v=>v.textContent==='거래정지 (이전)'));assert.match(p.get('s-state-text').textContent,/코스피 최신 목록/);
+ await refresh();row=p.get('s-list').children.find(i=>i.dataset.symbol==='005930');assert.ok(p.parts(row,'s-tags').children.some(v=>v.textContent==='거래정지 (이전)'));assert.match(p.get('s-state-text').textContent,/코스피.*최신 목록/);
 });
 
 test('actual phone quarantines future catalog and demo/future paper holdings',{skip:!driver,timeout:60000},async t=>{
@@ -433,4 +433,30 @@ test('actual phone omits ambiguous listing and never presents the prior unflagge
  assert.match(await p.locator('#s-state-text').innerText(),/종목코드 중복 1개.*상장 시장·위험 상태/);assert.match(await p.locator('#s-info').innerText(),/코스피.*이전 목록/s);
  // The user's existing watch entry remains, but it cannot turn into an eligible quote or a known market.
  await p.getByRole('button',{name:/관심/}).first().click();await row.waitFor();assert.match(await row.innerText(),/상장 시장·위험 상태 미확인/);assert.doesNotMatch(await row.innerText(),/코스피|코스닥/);assert.deepEqual(errors,[]);
+});
+
+test('old but structurally complete board becomes stale at known session open, not holiday or delayed pre-open',()=>{
+ const at=s=>Date.parse(s+'+09:00'),old=payload(),before=at('2026-12-28T08:59:59'),open=at('2026-12-28T09:00:00');
+ assert.equal(requiredCatalogDay(before),day);assert.equal(requiredCatalogDay(open),'2026-12-28');
+ assert.equal(requiredCatalogDay(at('2026-12-25T11:00:00')),day);
+ assert.equal(requiredCatalogDay(at('2027-01-04T09:00:00')),'2026-12-30');assert.equal(requiredCatalogDay(at('2027-01-04T10:00:00')),'2027-01-04');
+ assert.equal(requiredCatalogDay(at('2029-01-04T11:00:00')),null);
+ const current=readUniverse(old,{now:before});assert.equal(current.state,'complete');
+ const aged=pruneFutureUniverse(current,open),first=readUniverse(old,{now:open});assert.equal(first.state,'partial');assert.ok(first.boards.every(b=>b.complete&&b.stale));assert.ok(first.stocks.filter(r=>!r.reference).every(r=>r.catalogStale));
+ assert.deepEqual(aged,first);
+ const fresh=readUniverse(payload({dates:{KOSPI:'2026-12-28',KOSDAQ:'2026-12-28',KONEX:'2026-12-28'}}),{now:open});
+ const merged=mergeUniverse(aged,fresh,{now:open});assert.equal(merged.state,'complete');assert.ok(merged.stocks.filter(r=>!r.reference).every(r=>!r.catalogStale));
+});
+
+test('actual phone flags old risk at first load and after opening while a fresh catalogue clears it',{skip:!driver,timeout:45000},async t=>{
+ const {chromium}=await import(driver),browser=await chromium.launch({executablePath:process.env.MARKET_DESK_CHROMIUM});t.after(()=>browser.close());
+ const p=await browser.newPage({viewport:{width:390,height:844}}),errors=[];p.on('pageerror',e=>errors.push(e.message));
+ const symbol='900001',old=payload({rows:{KOSPI:[[symbol,'가상 주식',0,0]],KOSDAQ:[['900003','가상 C']],KONEX:[['900004','가상 D']]}}),fresh=payload({...old,dates:{KOSPI:'2026-12-28',KOSDAQ:'2026-12-28',KONEX:'2026-12-28'}});let current=false;
+ await p.route('**/*',async r=>{const u=new URL(r.request().url());if(u.origin!=='https://desk.test')return r.abort();if(u.pathname==='/api/universe')return r.fulfill({json:current?fresh:old});if(u.pathname==='/api/market'){
+  const fetchedAt='2026-12-28T02:00:00Z';return r.fulfill({json:{state:'ok',session:'open',fetchedAt,quotes:{[symbol]:{price:11000,change:1000,rate:10,prevClose:10000}},missing:[]}});
+ }const f=await readFile(new URL('../public'+u.pathname,import.meta.url)).catch(()=>null),types={html:'text/html',js:'text/javascript',css:'text/css',svg:'image/svg+xml',webp:'image/webp'};return f?r.fulfill({body:f,contentType:types[u.pathname.split('.').at(-1)]??'application/octet-stream'}):r.fulfill({status:404});});
+ await p.clock.install({time:new Date('2026-12-28T01:59:45+09:00')});await p.goto('https://desk.test/stocks.html?q='+symbol);const row=p.locator('[data-symbol="'+symbol+'"]');await row.waitFor();assert.equal(await p.locator('#s-state').isVisible(),false);
+ await p.clock.setSystemTime(new Date('2026-12-28T11:00:00+09:00'));await p.clock.runFor(16000);await row.filter({hasText:'거래정지 (이전)'}).waitFor();assert.match(await p.locator('#s-state-text').innerText(),/위험 상태도 최신 확인/);
+ await p.reload();await row.filter({hasText:'거래정지 (이전)'}).waitFor();assert.match(await p.locator('#s-state-text').innerText(),/최신 목록/);
+ current=true;await p.locator('#s-refresh').click();await p.waitForFunction(()=>!document.querySelector('#s-state-text')?.textContent);assert.doesNotMatch(await row.innerText(),/거래정지 \(이전\)/);assert.match(await row.innerText(),/거래정지/);assert.deepEqual(errors,[]);
 });

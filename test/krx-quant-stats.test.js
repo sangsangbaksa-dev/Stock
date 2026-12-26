@@ -119,7 +119,7 @@ function makeFrozenCohort({size=21,length=168}={}){
       const n=sessions.length;
       sessions.push({date:d.toISOString().slice(0,10),
         universe:Object.fromEntries(symbols.map(s=>[s,{state:'eligible'}])),
-        quotes:Object.fromEntries(symbols.map((s,k)=>[s,{signalClose:100*(1+(k+1)/1000)**n,open:100,close:100+k,halted:false,corporateAction:false}]))});
+        quotes:Object.fromEntries(symbols.map((s,k)=>[s,{signalClose:100*(1+(k+1)/1000)**n,open:100,close:100+k,openVolume:100000,halted:false,corporateAction:false}]))});
     }
     d.setUTCDate(d.getUTCDate()+1);
   }

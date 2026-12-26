@@ -99,11 +99,14 @@ export function readEnginePlan(raw,{now=Date.now()}={}){
     (alerts!=null&&(typeof alerts!=='object'||Array.isArray(alerts)||
       Object.hasOwn(alerts,'source')&&alerts.source!=='configured'||
       Object.hasOwn(alerts,'unverified')&&(!Array.isArray(alerts.unverified)||alerts.unverified.length>0)));
+  const maxDebates=int(raw.maxDebates,0,5),pinned=candidates.filter(c=>c.proof==='pinned-pair').length,reported=Object.hasOwn(raw,'evidenceReadyDebates');
+  const capacityInvalid=raw.route==='ordinary'&&(maxDebates===null||maxDebates<=0||
+    reported&&(int(raw.evidenceReadyDebates,0,5)!==maxDebates||maxDebates!==Math.min(5,pinned)));
   return {
-    route:raw.route,reason:text(raw.reason)||null,preparedAt,checkedAt,
+    route:raw.route,reason:capacityInvalid?'일반 토론 가능 종목 수와 확인된 근거가 일치하지 않습니다. 새 검토 계획을 만들기 전에는 규칙 관찰만 합니다.':text(raw.reason)||null,preparedAt,checkedAt,
     stale:checkedAt?now-Date.parse(checkedAt)>=slotMs:null,
     checkedHoldings,expectedHoldings,holdingEvidenceInvalid,
-    maxDebates:int(raw.maxDebates,0,5),candidates,strike,stages,dilutionWatch:watchOf(raw.dilutionWatch,checkedAt),
+    maxDebates,capacityInvalid,candidates,strike,stages,dilutionWatch:watchOf(raw.dilutionWatch,checkedAt),
     urgentStart:raw.requiresExplicitUrgentStart===true,
     unverified:(Array.isArray(alerts?.unverified)?alerts.unverified:[]).filter(a=>krxSymbol(a?.symbol)).slice(0,10)
       .map(a=>({symbol:a.symbol,reason:text(a.reason,160)})),
@@ -253,6 +256,7 @@ export function engineGates({history,plan,audit=null,names=new Map(),now=Date.no
     headline:'보유 전수 확인 미완료',figure:`${plan.checkedHoldings??'—'}/${plan.expectedHoldings??'—'}`,figureNote:'확인 / 전체',
     detail:plan.holdingQuoteInvalid?'현재 보유 비중 또는 최신 30분 이내 시세가 확인되지 않습니다. 다른 후보도 검토를 열지 않아요.':'일부 보유 근거가 없거나 확인 수가 일치하지 않습니다. 다른 후보도 검토를 열지 않아요.',
     release:'새 전체 점검 및 검토 계획을 불러오세요.',blocks:[{who:'계좌 전체',what:'보유 전체 자료 미확인',release:'전체 보유를 다시 확인'}]});
+  if(plan?.capacityInvalid)list.push({key:'ordinary-capacity',title:'일반 토론 근거',scope:'account',state:'unknown',rule:'공시와 가격을 확인한 종목만 일반 검토를 열 수 있어요.',headline:'토론 근거 미확인',figure:String(plan.maxDebates??'—'),figureNote:'계획에 적힌 토론 수',detail:'토론 가능 종목 수와 확인한 후보 근거가 맞지 않습니다. 계획을 다시 만들어 주세요.',release:'전체 점검으로 새 계획을 확인하세요.',blocks:[{who:'계좌 전체',what:'일반 토론 근거 수 미확인',release:'새 검토 계획 확인'}]});
   return {list,verdict:verdictOf(list,plan)};
 }
 const drawText=v=>{const t=plain(Math.abs(v),1);return (v<0&&t!=='0.0'?'−':v>0&&t!=='0.0'?'+':'')+t+'%';};
@@ -292,7 +296,7 @@ function candidateBlock(c,plan){
   if(c.proof!=='pinned-pair')return '공시 근거 미확인';
   return null;
 }
-const eligibleCandidate=(c,plan)=>c.scope==='paper-increase-review'&&!candidateBlock(c,plan);
+const eligibleCandidate=(c,plan)=>!plan?.capacityInvalid&&c.scope==='paper-increase-review'&&!candidateBlock(c,plan);
 // Equality of timestamps alone does not prove that the result file contains
 // the plan's candidates. Use only the validated result roster.
 const currentQuote=(row,now)=>{const age=now-Date.parse(row?.quoteAt);return Number.isFinite(age)&&age>=0&&age<slotMs;};
@@ -362,6 +366,7 @@ function conclusion(r,plan,verdict){
   if(r.scope&&plan?.stale!==false)return {tone:'idle',text:'새 점검 뒤 판단'};
   if(r.scope&&r.proof==='missing-pinned-pair')return {tone:'idle',text:'유지'};
   if(holdingBlocked(plan)&&(r.scope||['urgent','debate'].includes(r.route)))return {tone:'warn',text:'보유 전수 확인 보류'};
+  if(plan?.capacityInvalid&&(r.scope||r.route==='debate'))return {tone:'warn',text:'토론 근거 확인 필요'};
   if(r.scope&&r.quoteStale)return {tone:'warn',text:'후보 시세 미확인'};
   if(candidateBlock(r,plan))return {tone:'warn',text:'확대 보류'};
   if(r.scope==='paper-increase-review')return verdict&&!verdict.accountOpen?{tone:'warn',text:'확대 보류'}:{tone:'go',text:'확대 검토 가능'};
@@ -377,6 +382,7 @@ function nextStep(r,plan,verdict){
   if(r.scope&&plan?.stale!==false)return {tone:'idle',text:'점검과 계획을 새로 만들어 확인'};
   if(r.scope&&r.proof==='missing-pinned-pair')return {tone:'stop',text:'공시 근거가 없어 이번엔 못 바꿔요'};
   if(holdingBlocked(plan)&&(r.scope||['urgent','debate'].includes(r.route)))return {tone:'warn',text:'전체 보유 재점검 · 규칙 관찰만'};
+  if(plan?.capacityInvalid&&(r.scope||r.route==='debate'))return {tone:'warn',text:'토론 수와 근거 재확인 · 규칙 관찰만'};
   if(r.scope&&r.quoteStale)return {tone:'warn',text:'후보 시세 재점검 · 규칙 관찰만'};
   const blocked=candidateBlock(r,plan);if(blocked)return {tone:'warn',text:blocked+' · 새 점검과 계획으로 확인'};
   if(r.scope==='paper-increase-review')return verdict&&!verdict.accountOpen?{tone:'warn',text:verdict.accountUnseen?'확인 안 된 계좌 장치를 확인한 뒤 검토':'계좌 전체 차단이 풀린 뒤 검토'}
@@ -390,6 +396,7 @@ function nextStep(r,plan,verdict){
 // ── 남은 단계와 확인 ─────────────────────────────────────────
 export function remainingChecks(plan,verdict=null){
   if(!plan||!['ordinary','urgent'].includes(plan.route))return [];
+  if(plan.capacityInvalid)return [{text:'일반 토론 근거를 재확인하고 새 검토 계획 만들기',cmd:commands.review}];
   if(holdingBlocked(plan))return [{text:'전체 보유를 재확인하고 새 검토 계획 만들기',cmd:commands.review}];
   const out=[{text:'모델 부르기 직전 /usage에 나온 실제 숫자 저장',cmd:'npm run kr:usage -- 세션 주간 Fable주간'},
     plan.route==='urgent'?{text:'긴급 검토권을 받았는지(claimed) 확인',cmd:'npm run kr:claim-fable -- urgent 점검.json'}:{text:'일반 검토권을 받았는지(claimed) 확인',cmd:'npm run kr:claim-fable -- full 점검.json'}];

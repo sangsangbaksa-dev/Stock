@@ -42,6 +42,17 @@ export function isKrxClosingMark(day,at,calendar){
 }
 const dateInKst=at=>new Date(at+9*3600000).toISOString().slice(0,10);
 const shiftDay=(day,n)=>new Date(Date.parse(day+'T00:00:00Z')+n*86400000).toISOString().slice(0,10);
+// Independent bounded calendar for proving an archived horizon already ended.
+// Unknown future years must not be extrapolated into fabricated completion.
+export function knownKrxHorizonClose(decisionAt,horizon,{next=false}={}){
+  if(!Number.isFinite(decisionAt)||Math.abs(decisionAt)>8640000000000000-9*3600000||!Number.isSafeInteger(horizon)||horizon<1||horizon>20)return null;
+  const day=dateInKst(decisionAt);if(day<krxKnown.from||day>krxKnown.to||!isKrxSession(day))return null;
+  for(let d=next?shiftDay(day,1):day,count=0;d<=krxKnown.to;d=shiftDay(d,1)){
+    if(!isKrxSession(d))continue;
+    if(++count===horizon)return Date.parse(d+'T15:30:00+09:00');
+  }
+  return null;
+}
 export function lastCompletedKrxSession(now=Date.now(),calendar){
   if(!Number.isFinite(now)||Math.abs(now)>8640000000000000-9*3600000)return null;
   let day=dateInKst(now);

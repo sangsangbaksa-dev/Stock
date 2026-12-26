@@ -2,6 +2,7 @@
 // 현재가는 한국투자증권 연결이 있을 때만 보이는 줄에 덧붙이고, 없으면 목록만 그대로 둔다.
 import {currentView,recordStore,storageKey} from './site-data.js';
 import {exchangeBoards} from './market-scope.js';
+import {krxKnown,krxOpenAt,isKrxSession,lastCompletedKrxSession} from './krx-sessions.js';
 import {loadMarket,marketQuery,marketTime,futureMarketTime,maxCodes,quoteOf,marketOrderConflict,marketOrderNote,quoteEvidence} from './market-live.js';
 
 export const watchKey='market-desk:watchlist';
@@ -105,9 +106,19 @@ function assembleUniverse(stocks,boards,reference,conflicts=[]){
     state:!listed?'unavailable':boards.every(board=>board.complete&&!board.stale)?'complete':'partial'};
 }
 const seoulDayAt=now=>new Date(now+9*3600000).toISOString().slice(0,10);
+// A complete response may still be a previous session's risk catalogue.
+// On holidays or before the actual (possibly delayed) open, the last
+// completed session is the latest necessary evidence.
+export function requiredCatalogDay(now=Date.now()){
+  if(!Number.isFinite(now)||Math.abs(now)>8640000000000000-9*3600000)return null;
+  const day=seoulDayAt(now);
+  if(day<krxKnown.from||day>krxKnown.to)return null;
+  const expected=isKrxSession(day)&&now>=Date.parse(day+'T'+krxOpenAt(day)+':00+09:00')?day:lastCompletedKrxSession(now);
+  return expected>=krxKnown.from?expected:null;
+}
 export function readUniverse(data,{now=Date.now()}={}){
   if(data?.version!==1||!data.rows||typeof data.rows!=='object'||!Array.isArray(data.kinds)||!Array.isArray(data.risks))throw Error('universe schema');
-  const seen=new Set(),stocks=[],today=seoulDayAt(now);
+  const seen=new Set(),stocks=[],today=seoulDayAt(now),required=requiredCatalogDay(now);
   // A compact reply may itself be contradictory. Index all valid, nonfuture
   // listing identities before accepting any rows; the first board must not
   // hide a halted/managed row later in the same reply.
@@ -141,9 +152,9 @@ export function readUniverse(data,{now=Date.now()}={}){
       }))valid=false;
     }
     const asOf=validDay(reported)&&!future?reported:null;
-    const complete=!!rows&&!!asOf&&valid;
-    for(const s of stocks.slice(before))s.catalogStale=!complete;
-    return {market,name:boardNames[market],count:rows&&(complete||stocks.length>before)?stocks.length-before:null,asOf,complete,stale:false,...(future?{future:true}:{})};
+    const complete=!!rows&&!!asOf&&valid,stale=!!asOf&&!!required&&asOf<required;
+    for(const s of stocks.slice(before))s.catalogStale=!complete||stale;
+    return {market,name:boardNames[market],count:rows&&(complete||stocks.length>before)?stocks.length-before:null,asOf,complete,stale,...(future?{future:true}:{})};
   });
   const refDate=data.reference?.asOf,refFuture=validDay(refDate)&&refDate>today;
   const refRows=!refFuture&&Array.isArray(data.reference?.rows)?data.reference.rows:[],before=stocks.length;
@@ -158,12 +169,13 @@ export function readUniverse(data,{now=Date.now()}={}){
 // correction. Remove its rows and its monotonic merge anchor together.
 export function pruneFutureUniverse(universe,now=Date.now()){
   if(!universe)return universe;
-  const today=seoulDayAt(now),future=universe.boards.filter(b=>b.asOf&&b.asOf>today).map(b=>b.market);
+  const today=seoulDayAt(now),required=requiredCatalogDay(now),future=universe.boards.filter(b=>b.asOf&&b.asOf>today).map(b=>b.market);
+  const aged=universe.boards.filter(b=>!b.stale&&b.asOf&&required&&b.asOf<required).map(b=>b.market);
   const refFuture=!!universe.reference.asOf&&universe.reference.asOf>today;
-  if(!future.length&&!refFuture)return universe;
+  if(!future.length&&!refFuture&&!aged.length)return universe;
   const missing={asOf:null,complete:false,stale:false,future:true};
-  return assembleUniverse(universe.stocks.filter(row=>row.reference?!refFuture:!future.includes(row.market)),
-    universe.boards.map(b=>future.includes(b.market)?{...b,...missing,count:null}:b),
+  return assembleUniverse(universe.stocks.filter(row=>row.reference?!refFuture:!future.includes(row.market)).map(row=>aged.includes(row.market)?{...row,catalogStale:true}:row),
+    universe.boards.map(b=>future.includes(b.market)?{...b,...missing,count:null}:aged.includes(b.market)?{...b,stale:true}:b),
     refFuture?{...universe.reference,...missing,count:0,status:null}:universe.reference,universe.conflicts);
 }
 // Each market has its own dated source. A smaller successful successor may
@@ -178,7 +190,7 @@ export function mergeUniverse(previous,next,{now=Date.now()}={}){
   for(const c of previous.conflicts||[]){
     const resolved=!unresolved.has(c.symbol)&&c.markets.every(market=>{
       const fresh=next.boards.find(b=>b.market===market),old=previous.boards.find(b=>b.market===market);
-      return fresh?.complete&&(!old?.asOf||fresh.asOf>=old.asOf);
+      return fresh?.complete&&!fresh.stale&&(!old?.asOf||fresh.asOf>=old.asOf);
     });
     if(!resolved){const set=unresolved.get(c.symbol)??new Set();c.markets.forEach(m=>set.add(m));unresolved.set(c.symbol,set);}
   }

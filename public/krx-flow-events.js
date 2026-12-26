@@ -116,11 +116,15 @@ function detectEvents(sessions,ratio,coverage={tiedFlow:0,missingFlow:[],missing
   const events=[],confirmedBlocked=row=>row?.halted===true||row?.corporateAction===true;
   const symbols=new Set(sessions.flatMap(s=>Object.keys(s.symbols)));
   for(const symbol of symbols){
-    const first=sessions.findIndex(s=>s.symbols[symbol]!=null);
+    const first=sessions.findIndex(s=>s.symbols[symbol]!=null);if(first<0)continue;
+    let last=sessions.length-1;while(last>first&&sessions[last].symbols[symbol]==null)last--;
     // Listing warmup has no complete 20-session baseline by design.
     for(let t=Math.max(LOOKBACK,first+LOOKBACK);t<sessions.length;t++){
       const row=sessions[t].symbols[symbol];
-      if(!row||confirmedBlocked(row)||row.volume===0)continue;
+      // An interior missing historical observation is not evidence of an inactive ticker.
+      // Do not infer a listing before first evidence or beyond last evidence unless
+      // the source explicitly marked that day unknown (null).
+      if(!row&&(!strict||t>last&&!Object.hasOwn(sessions[t].symbols,symbol))||confirmedBlocked(row)||row?.volume===0)continue;
       let sum=0,unknown=blocked(row,strict),excluded=false;
       for(let k=t-LOOKBACK;k<t;k++){
         const prior=sessions[k].symbols[symbol],v=prior?.volume;
@@ -132,7 +136,7 @@ function detectEvents(sessions,ratio,coverage={tiedFlow:0,missingFlow:[],missing
       }
       if(excluded)continue;
       const {flow,tied,missing}=flowClassification(row);
-      const currentKnown=positive(row.volume),lowerBound=sum/LOOKBACK;
+      const currentKnown=positive(row?.volume),lowerBound=sum/LOOKBACK;
       // Nonnegative missing prior volumes cannot make a spike if the
       // current volume is already below the known-volume lower threshold.
       if(currentKnown&&finite(lowerBound)&&row.volume<lowerBound*ratio)continue;
