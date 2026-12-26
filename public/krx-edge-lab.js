@@ -1,7 +1,7 @@
 // 밤새 돌리는 가설 판정실. 미리 정한 변형 목록을 같은 라운드에 차례로 넣고
 // 한 라운드라도 떨어지면 폐기한다. 살아남아도 매매 승인이 아니라 다음 모의 회차에서 볼 후보다.
 // 착안: X에 공유된 Scout/Judge/Risk 봇 "엣지 랩" 예시(비용·슬리피지·처음 보는 폭락 주간·거래 횟수 상한·아침 폐기 보고서).
-import {collectFlowEvents,flowInputProvenance} from './krx-flow-events.js';
+import {collectFlowEvents,flowInputProvenance,flowCalendarNotice} from './krx-flow-events.js';
 import {normalInv,studentTInv} from './krx-quant-stats.js';
 
 const TYPES=['institution','foreign','retail'];
@@ -80,7 +80,7 @@ export function runEdgeLab(input,options={}) {
     if (!cache.has(key)) cache.set(key,collectFlowEvents(input,{volumeRatio:v.volumeRatio,horizon:v.horizon,costMultiplier:mult}));
     return cache.get(key);
   };
-  load(variants[0],1); // 거래일·지수·비용 형식을 먼저 확인한다.
+  const {calendarBasis}=load(variants[0],1); // 거래일·지수·비용 형식을 먼저 확인한다.
   const crash=crashSessions(input.sessions,input.holdoutStart,rules.crashBps);
   const holdoutDays=input.sessions.filter(s=>s.date>=input.holdoutStart).length;
   const months=Math.max(1,holdoutDays/21);
@@ -123,7 +123,7 @@ export function runEdgeLab(input,options={}) {
   for (const r of results) if (r.state==='killed') killedByRound[r.round]=(killedByRound[r.round]||0)+1;
   return {
     lab:'krx-edge-lab',generatedAt:now.toISOString(),
-    ...flowInputProvenance(input),
+    ...flowInputProvenance(input),calendarBasis,calendarNotice:flowCalendarNotice(calendarBasis),
     // 아침 9시 전에는 UTC 날짜가 하루 전이라 보고서 날짜는 한국시간으로 적는다.
     reportDay:new Date(now.getTime()+9*3600e3).toISOString().slice(0,10),holdoutStart:input.holdoutStart,holdoutEnd:input.sessions.at(-1).date,holdoutSessions:holdoutDays,
     variantsTested:results.length,survived:survived.length,killedByRound,tHurdle:r2(tHurdle),rules,
@@ -144,8 +144,9 @@ export function edgeLabReport(lab) {
   const plain=provenance.inputSource.replace(/[\\`*_[\]{}()#<>!|]/g,'\\$&');
   const lines=[`# 아침 폐기 보고서 (${lab.reportDay})`,'',
     `**입력 자료:** ${provenance.provenanceNotice}`,
+    `**거래일 범위:** ${flowCalendarNotice(lab.calendarBasis)}`,
     ...(plain?[`입력자가 표시한 출처(미검증): ${plain}`]:[]),'',
-    `변형 ${lab.variantsTested}개 중 ${lab.survived}개 생존. 평가 ${lab.holdoutStart}~${lab.holdoutEnd}(${lab.holdoutSessions}거래일), 비용 차감·배당 제외, 다중검정 t 문턱 ${lab.tHurdle}(사건일이 적으면 더 높음), 평가 구간 폭락 거래일 ${lab.crashSessionsInHoldout}일. 비용 스트레스 ${lab.rules.costStress}배, 상위 ${r2(lab.rules.trimTop*100)}% 제외.`,''];
+    `변형 ${lab.variantsTested}개 중 ${lab.survived}개 생존. 평가 ${lab.holdoutStart}~${lab.holdoutEnd}(${lab.holdoutSessions}${lab.calendarBasis==='input-sequence'||!lab.calendarBasis?'개 입력 행':'거래일'}), 비용 차감·배당 제외, 다중검정 t 문턱 ${lab.tHurdle}(사건일이 적으면 더 높음), 평가 구간 폭락 ${lab.crashSessionsInHoldout}개 행. 비용 스트레스 ${lab.rules.costStress}배, 상위 ${r2(lab.rules.trimTop*100)}% 제외.`,''];
   const dropped=Object.entries(lab.killedByRound).map(([k,n])=>`${ROUND_NAMES[k]} ${n}`).join(', ');
   if (dropped) lines.push(`폐기 라운드: ${dropped}`,'');
   lines.push('## 생존');

@@ -33,7 +33,8 @@ test('edge lab page: demo result names its period, sample and hurdle; a bad file
     nodes.get('lab-demo').events.click();
     await settled();
     assert.equal(nodes.get('lab-output').hidden,false,nodes.get('lab-status').textContent);
-    assert.match(nodes.get('lab-summary').textContent,/평가 기간은 \d{4}-\d{2}-\d{2}~\d{4}-\d{2}-\d{2}\(\d+거래일\)이고 비용은 빼고 배당은 넣지 않았습니다/);
+    assert.match(nodes.get('lab-summary').textContent,/평가 기간은 \d{4}-\d{2}-\d{2}~\d{4}-\d{2}-\d{2}\(\d+개 입력 행\)이고 비용은 빼고 배당은 넣지 않았습니다/);
+    assert.match(nodes.get('lab-source').textContent,/실제 연속 거래일을 확인하지 않았습니다/);
     assert.match(nodes.get('lab-survivors').textContent,/사건일 \d+일/);
     assert.match(nodes.get('lab-survivors').textContent,/매매 승인이 아닙니다/);
     assert.doesNotMatch(nodes.get('lab-killed').textContent,/(^|\s)-\d/);

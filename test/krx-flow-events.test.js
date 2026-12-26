@@ -177,3 +177,31 @@ test('hypothesis gate uses unrounded significance rather than promoting a near m
  assert.equal(exact.holdoutQ4.tStat,2);assert.equal(exact.verdict,'hypothesis-survives');
  assert.ok(above.holdoutQ4.tStat>2);assert.equal(above.verdict,'hypothesis-survives');
 });
+
+test('historical flow study cannot compress a missing real trading session into a falsely profitable next day',async()=>{
+ const {isKrxSession}=await import('../public/krx-sessions.js');
+ const dates=[];for(let t=Date.parse('2026-10-12T00:00:00Z');dates.length<42;t+=86400000){const d=new Date(t).toISOString().slice(0,10);if(isKrxSession(d))dates.push(d);}
+ const symbols=Array.from({length:9},(_,i)=>String(900001+i));
+ const sessions=dates.map((date,k)=>({date,marketClose:1000,symbols:Object.fromEntries(symbols.map((symbol,i)=>[symbol,{
+ open:100,close:k===32&&i===8?150:100,volume:(k===20&&i<8||k===30&&i===8)?1000:100,marketCapKrw:1e9,
+ netBuyKrw:{institution:(i+1)*1e6,foreign:0,retail:0},halted:false,corporateAction:false}]))}));
+ const input={inputKind:'historical-unverified',source:'synthetic validation fixture',sessions,holdoutStart:dates[27],costBps:20,horizons:[1],minEvents:1};
+ const full=collectFlowEvents(input,{horizon:1}),hold=full.events.find(e=>e.period==='holdout');
+ assert.equal(full.calendarBasis,'known-krx-calendar');assert.equal(hold.netBps,-20);assert.equal(dates[hold.exitIndex],dates[31]);
+ const removed={...input,sessions:sessions.filter((_,i)=>i!==31)};
+ assert.throws(()=>collectFlowEvents(removed,{horizon:1}),/거래일.*누락|누락.*거래일/);
+ assert.throws(()=>runFlowEventStudy(removed),/거래일.*누락|누락.*거래일/);
+ const lookback={...input,sessions:sessions.filter((_,i)=>i!==10)};
+ assert.throws(()=>runFlowEventStudy(lookback),/거래일.*누락|누락.*거래일/);
+});
+
+test('historical flow dates outside the built-in table require explicit weekday coverage',()=>{
+ const sessions=build({days:40,names:4}).filter(s=>![0,6].includes(new Date(s.date+'T00:00:00Z').getUTCDay()));
+ const input={sessions,holdoutStart:sessions[22].date,costBps:20,horizons:[1],inputKind:'historical-unverified'};
+ assert.throws(()=>runFlowEventStudy(input),/거래일 표가 누락/);
+ const calendar=Object.fromEntries(sessions.map(s=>[s.date,{open:'09:00',close:'15:30'}]));
+ const valid=runFlowEventStudy({...input,calendar});assert.equal(valid.calendarBasis,'declared-calendar');assert.match(valid.calendarNotice,/표 자체는 미검증/);
+ const gap=sessions[11].date;delete calendar[gap];
+ assert.throws(()=>runFlowEventStudy({...input,calendar,sessions:sessions.filter(s=>s.date!==gap)}),/거래일 표가 누락/);
+ const synthetic=runFlowEventStudy({...input,inputKind:'synthetic'});assert.equal(synthetic.calendarBasis,'input-sequence');assert.match(synthetic.entry,/실제 거래일 미검증/);
+});

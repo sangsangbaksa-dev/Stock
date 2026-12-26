@@ -4,6 +4,9 @@
 // 옮기지 않고, 사용자가 가진 국내 자료에서 같은 가설이 비용 차감 후에도 남는지만 다시 확인한다.
 // 투자자별 수급은 장 마감 뒤 확정되므로 진입은 항상 사건 다음 거래일 시가다.
 
+import {isKrxSession,krxKnown} from './krx-sessions.js';
+import {krxReplaySession} from './krx-paper-execution.js';
+
 const TYPES=['institution','foreign','retail'];
 const DEFAULT_HORIZONS=[5,20,50];
 const LOOKBACK=20;
@@ -28,6 +31,39 @@ function costFor(costs,symbol) {
   return value;
 }
 
+// Historical row order is not evidence that every real session is present.
+// The built-in table is bounded; outside it require a declared weekday verdict.
+function validateFlowCalendar(input){
+  if(input.inputKind!=='historical-unverified')return 'input-sequence';
+  const {sessions,calendar}=input,first=sessions[0].date,last=sessions.at(-1).date,dayMs=86400000,
+    from=Date.parse(first+'T00:00:00Z'),through=Date.parse(last+'T00:00:00Z');
+  if(through-from>6000*dayMs)throw Error('거래일 표의 날짜 범위가 너무 넓습니다.');
+  if(calendar!==undefined&&(!calendar||typeof calendar!=='object'||Array.isArray(calendar)||Object.keys(calendar).length>6001||Object.keys(calendar).some(d=>!isDate(d))))
+    throw Error('거래일 표의 날짜와 개장·휴장 상태를 확인하세요.');
+  const dates=new Set(sessions.map(s=>s.date));
+  let declared=false;
+  for(let at=from;at<=through;at+=dayMs){
+    const date=new Date(at).toISOString().slice(0,10),known=date>=krxKnown.from&&date<=krxKnown.to,
+      weekend=[0,6].includes(new Date(at).getUTCDay()),present=calendar!==undefined&&Object.hasOwn(calendar,date);
+    let open;
+    if(known||weekend){
+      open=!weekend&&isKrxSession(date);
+      if(present&&(calendar[date]!==null)!==open)throw Error(date+' 거래일 표가 확인된 개장·휴장일과 다릅니다.');
+    }else{
+      if(!present)throw Error(date+' 거래일 표가 누락되었습니다. 확인 기간 밖의 평일은 개장 시간 또는 null(휴장)을 명시하세요.');
+      declared=true;open=calendar[date]!==null;
+    }
+    if(present&&open&&!krxReplaySession(at,calendar))throw Error(date+' 거래일 개장·마감 시간을 확인하세요.');
+    if(open&&!dates.has(date))throw Error(date+' 거래일 자료가 누락되었습니다.');
+    if(!open&&dates.has(date))throw Error(date+' 휴장일 자료를 거래일로 입력할 수 없습니다.');
+  }
+  const end=krxReplaySession(through,calendar!==undefined&&Object.hasOwn(calendar,last)?calendar:undefined);
+  if(!end||end.close>Date.now())throw Error('과거 자료는 한국시간 기준 장 마감이 지난 거래일까지 입력하세요.');
+  return declared?'declared-calendar':'known-krx-calendar';
+}
+export const flowCalendarNotice=basis=>basis==='known-krx-calendar'?'확인된 KRX 거래일 표와 입력 날짜가 일치합니다.':
+  basis==='declared-calendar'?'확인 기간 밖은 입력자가 제공한 개장·휴장 표와 대조했습니다. 거래일 표 자체는 미검증입니다.':
+  '가상·출처 미확인 자료의 입력 행 기준입니다. 실제 연속 거래일을 확인하지 않았습니다.';
 function validate(input) {
   if (!input||typeof input!=='object') throw Error('사건연구 입력 JSON이 필요합니다.');
   const {sessions,holdoutStart}=input;
@@ -40,11 +76,12 @@ function validate(input) {
     if (!finite(s.marketClose)||s.marketClose<=0) throw Error(`${s.date}의 시장 지수 종가(marketClose)가 필요합니다.`);
     if (!s.symbols||typeof s.symbols!=='object') throw Error(`${s.date}의 종목 자료가 없습니다.`);
   }
+  const calendarBasis=validateFlowCalendar(input);
   const horizons=input.horizons??DEFAULT_HORIZONS;
   if (!Array.isArray(horizons)||!horizons.length||horizons.some(h=>!Number.isInteger(h)||h<1||h>120))
     throw Error('horizons는 1~120 거래일 정수 목록이어야 합니다.');
   validateCosts(input.costBps??input.costs);
-  return [...new Set(horizons)].sort((a,b)=>a-b);
+  return {horizons:[...new Set(horizons)].sort((a,b)=>a-b),calendarBasis};
 }
 
 // A common positive market cap cannot break a tie in net buying.
@@ -144,7 +181,7 @@ export function flowInputProvenance(input) {
 }
 
 export function runFlowEventStudy(input) {
-  const horizons=validate(input);
+  const {horizons,calendarBasis}=validate(input);
   const ratio=input.volumeRatio??5;
   if (!finite(ratio)||ratio<1.5) throw Error('volumeRatio는 1.5 이상이어야 합니다.');
   const minEvents=input.minEvents??30;
@@ -205,7 +242,8 @@ export function runFlowEventStudy(input) {
     ...flowInputProvenance(input),
     source:'Kang (2025) arXiv:2512.14134 가설을 국내 입력으로 재검증',
     volumeRatio:ratio,lookback:LOOKBACK,horizons,holdoutStart:input.holdoutStart,
-    entry:'사건 다음 거래일 시가',adjustment:'지수 종가 기준 시장 조정, 고정 왕복 비용 차감',
+    calendarBasis,calendarNotice:flowCalendarNotice(calendarBasis),
+    entry:calendarBasis==='input-sequence'?'사건 다음 입력 행 시가 (실제 거래일 미검증)':'사건 다음 거래일 시가',adjustment:'지수 종가 기준 시장 조정, 고정 왕복 비용 차감',
     events:{detected:all.length,tiedFlowExcluded:coverage.tiedFlow,nonOverlapping:events.length,discovery:discovery.length,holdout:events.length-discovery.length},
     quartileCuts:cuts,missing,cells,verdicts,
     caveats:[
@@ -221,7 +259,7 @@ export function runFlowEventStudy(input) {
 
 // 여러 라운드 판정용: 한 변형(거래량 배수·기간)의 사건별 비용 차감 결과를 그대로 돌려준다.
 export function collectFlowEvents(input,{volumeRatio=5,horizon=20,costMultiplier=1}={}) {
-  validate({...input,horizons:[horizon]});
+  const {calendarBasis}=validate({...input,horizons:[horizon]});
   if(!finite(volumeRatio)||volumeRatio<1.5)throw Error('volumeRatio는 1.5 이상이어야 합니다.');
   if(!finite(costMultiplier)||costMultiplier<1||costMultiplier>10)throw Error('비용 배수는 1~10이어야 합니다.');
   const sessions=input.sessions;
@@ -250,5 +288,5 @@ export function collectFlowEvents(input,{volumeRatio=5,horizon=20,costMultiplier
     scored.push({...e,period:e.date<input.holdoutStart?'discovery':'holdout',quartile:quartileOf(e.intensity,cuts[e.type]),
       netBps:r.netBps,exitIndex:e.index+horizon});
   }
-  return {cuts,events:scored,pending,missing,purged,tiedFlowExcluded:coverage.tiedFlow};
+  return {cuts,events:scored,pending,missing,purged,tiedFlowExcluded:coverage.tiedFlow,calendarBasis};
 }

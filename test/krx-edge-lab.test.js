@@ -148,7 +148,7 @@ test('actual planted demo and legacy exports retain explicit unverified input pr
   assert.equal(JSON.parse(JSON.stringify(lab)).inputKind,'synthetic');
   const legacy=runEdgeLab({sessions:demo.sessions,holdoutStart:demo.holdoutStart,costBps:demo.costBps,variants:[variants[0]]});
   assert.equal(legacy.inputKind,'unknown-unverified');assert.match(edgeLabReport(legacy),/입력 출처·자료 종류가 확인되지 않았습니다/);
-  const claimed=runEdgeLab({...demo,inputKind:'historical-unverified',source:'[claim](https://example.invalid)\n# fake',variants:[variants[0]]});
+  const claimed=runEdgeLab({...demo,calendar:Object.fromEntries(demo.sessions.map(s=>[s.date,{open:'09:00',close:'15:30'}])),inputKind:'historical-unverified',source:'[claim](https://example.invalid)\n# fake',variants:[variants[0]]});
   assert.match(edgeLabReport(claimed),/독립적으로 확인하지 않았습니다/);
   assert.ok(!edgeLabReport(claimed).includes('\n# fake'));
   assert.ok(!edgeLabReport(claimed).includes('[claim](https://example.invalid)'));

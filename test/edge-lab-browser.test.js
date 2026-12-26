@@ -39,12 +39,20 @@ test('edge lab renders the kill report from synthetic data without leaving the p
       await page.locator('#lab-file').setInputFiles({name:'synthetic.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(demo))});
       await page.locator('#lab-output').waitFor({state:'visible',timeout:30_000});
       assert.match(await page.locator('#lab-source').innerText(),/가상 자료입니다.*실제 시장 성과/);
+      assert.match(await page.locator('#lab-summary').innerText(),/개 입력 행/);
       for(const id of ['lab-json','lab-report']){
         const pending=page.waitForEvent('download');await page.locator('#'+id).click();const download=await pending;
         const value=await readFile(await download.path(),'utf8');
         if(id==='lab-json')assert.equal(JSON.parse(value).inputKind,'synthetic');
         else assert.match(value,/가상 자료입니다.*실제 시장 성과/);
       }
+      const {isKrxSession}=await import('../public/krx-sessions.js');
+      const dates=[];for(let t=Date.parse('2026-10-12T00:00:00Z');dates.length<30;t+=86400000){const day=new Date(t).toISOString().slice(0,10);if(isKrxSession(day))dates.push(day);}
+      const missing={inputKind:'historical-unverified',source:'synthetic validation',costBps:20,holdoutStart:dates[22],sessions:dates.filter((_,i)=>i!==10).map(date=>({date,marketClose:1000,symbols:{}}))};
+      await page.locator('#lab-file').setInputFiles({name:'gap.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(missing))});
+      await page.waitForFunction(()=>document.querySelector('#lab-status').textContent.includes('거래일 자료가 누락'));
+      assert.equal(await page.locator('#lab-output').isHidden(),true);
+
     }
     assert.deepEqual(errors,[]);
     await context.close();

@@ -30,8 +30,8 @@ function busy(on) {
 
 function render(lab,sourceText) {
   last=lab;
-  $('lab-summary').textContent=`변형 ${lab.variantsTested}개 중 ${lab.survived}개가 모든 관문을 통과했습니다. 평가 기간은 ${lab.holdoutStart}~${lab.holdoutEnd}(${lab.holdoutSessions}거래일)이고 비용은 빼고 배당은 넣지 않았습니다. 변형 수로 높인 t 문턱은 ${lab.tHurdle}부터이며 사건일이 적으면 더 높습니다. 평가 구간 폭락 거래일은 ${lab.crashSessionsInHoldout}일입니다.`;
-  $('lab-source').textContent=[lab.provenanceNotice,lab.inputSource?'입력자가 표시한 출처(미검증): '+lab.inputSource:'',sourceText].filter(Boolean).join(' ');
+  $('lab-summary').textContent=`변형 ${lab.variantsTested}개 중 ${lab.survived}개가 모든 관문을 통과했습니다. 평가 기간은 ${lab.holdoutStart}~${lab.holdoutEnd}(${lab.holdoutSessions}${lab.calendarBasis==='input-sequence'||!lab.calendarBasis?'개 입력 행':'거래일'})이고 비용은 빼고 배당은 넣지 않았습니다. 변형 수로 높인 t 문턱은 ${lab.tHurdle}부터이며 사건일이 적으면 더 높습니다. 평가 구간 폭락 표본은 ${lab.crashSessionsInHoldout}개입니다.`;
+  $('lab-source').textContent=[lab.provenanceNotice,lab.calendarNotice,lab.inputSource?'입력자가 표시한 출처(미검증): '+lab.inputSource:'',sourceText].filter(Boolean).join(' ');
   // 관문별 깔때기: 들어온 수와 떨어진 수
   const funnel=$('lab-funnel');
   funnel.replaceChildren();
