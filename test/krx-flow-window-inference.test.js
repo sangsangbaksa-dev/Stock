@@ -44,3 +44,26 @@ test('edge lab must not pass four mutually overlapping forward return windows',a
  const r=runEdgeLab(input).results[0];assert.equal(r.holdoutN,4);assert.equal(r.holdoutDays,4);
  assert.equal(r.state,'killed');assert.equal(r.round,0);assert.equal(r.holdoutWindows,1);assert.equal(r.holdoutT,null);
 });
+test('constant or boundary-tied intensity cannot define an upper quartile even with profitable separated outcomes',async()=>{
+ const {collectFlowEvents}=await import('../public/krx-flow-events.js'),{runEdgeLab}=await import('../public/krx-edge-lab.js');
+ const make=distribution=>{
+  const sessions=Array.from({length:49},(_,i)=>({date:date(i),marketClose:100,symbols:{}}));
+  for(let k=0;k<12;k++)for(let i=0;i<sessions.length;i++){
+   const at=k<8?20+2*k:40+2*(k-8),intensity=k<8?distribution[k]:20;
+   sessions[i].symbols[String(900001+k)]={open:10000,close:i===at+1?10800+(k%4)*100:10000,volume:i===at?1000:100,marketCapKrw:1e9,
+   netBuyKrw:{institution:i===at?intensity*1e6:0,foreign:0,retail:0},halted:false,corporateAction:false};
+  }
+  return {inputKind:'synthetic',sessions,holdoutStart:date(38),costBps:20,minEvents:3,horizons:[1],variants:[{type:'institution',volumeRatio:5,horizon:1}]};
+ };
+ for(const distribution of [Array(8).fill(1),[1,2,2,3,4,5,6,7]]){
+  const input=make(distribution),collected=collectFlowEvents(input,{horizon:1}),flow=runFlowEventStudy(input),edge=runEdgeLab(input).results[0];
+  assert.equal(collected.cuts.institution,null);assert.equal(collected.quartileStatus.institution,'tied-quartile-boundary');
+  assert.equal(collected.events.length,0);assert.equal(collected.unclassified.holdout.institution.n,4);
+  const cell=flow.cells.find(c=>c.period==='holdout'&&c.type==='institution');
+  assert.equal(cell.Q4.n,0);assert.equal(cell.unclassified.n,4);assert.ok(cell.unclassified.meanBps>900);
+  assert.equal(flow.verdicts[0].verdict,'insufficient');assert.match(flow.verdicts[0].reason,/동점/);
+  assert.equal(edge.state,'killed');assert.equal(edge.round,0);assert.match(edge.reason,/동점/);
+ }
+ const unknown=make(Array(8).fill(1));delete unknown.costBps;const withoutCost=collectFlowEvents(unknown,{horizon:1});assert.equal(withoutCost.unclassified.holdout.institution.meanBps,null);assert.equal(withoutCost.unclassifiedCoverage.holdout.institution.missing,4);
+ const distinct=collectFlowEvents(make([1,2,3,4,5,6,7,8]),{horizon:1});assert.equal(distinct.quartileStatus.institution,'ready');assert.equal(distinct.events.filter(e=>e.period==='discovery'&&e.quartile===4).length,2);
+});

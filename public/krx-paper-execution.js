@@ -89,6 +89,9 @@ export function rebalanceKrxPaper(targetBook,weights,frame,config,{reason='decis
   safeWon(exactEquity);
   const cashFloor=ceilDiv(exactEquity,5n);
   const targets=new Map(relevant.map(s=>[s,safeWon(exactEquity*BigInt(weights.get(s)||0)/(bp*BigInt(quotes[s].open)))]));
+  // A positive target rounded to zero remains an unexecuted leg even if
+  // other legs fill; integer feasibility is not evidence of full allocation.
+  const positiveZero=relevant.some(s=>(weights.get(s)||0)>0&&targets.get(s)===0);
   // A positive stock target from cash is not an explicit cash allocation.
   // Initial and later discretionary entries both wait if every target rounds below one share.
   if(!book.positions.size&&relevant.every(s=>targets.get(s)===0)) return 'unfilled';
@@ -163,7 +166,7 @@ export function rebalanceKrxPaper(targetBook,weights,frame,config,{reason='decis
   }
   const finalExposureFits=exposureFits();
   Object.assign(targetBook,{cash:next.cash,cost:next.cost,notional:next.notional,positions:next.positions,marks:next.marks,fills:next.fills});
-  if(finalExposureFits&&relevant.every(s=>(next.positions.get(s)||0)===targets.get(s))) return 'filled';
+  if(!positiveZero&&finalExposureFits&&relevant.every(s=>(next.positions.get(s)||0)===targets.get(s))) return 'filled';
   return next.fills.length===startingFills?'unfilled':'partial';
 }
 

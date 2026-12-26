@@ -1,7 +1,7 @@
 // 밤새 돌리는 가설 판정실. 미리 정한 변형 목록을 같은 라운드에 차례로 넣고
 // 한 라운드라도 떨어지면 폐기한다. 살아남아도 매매 승인이 아니라 다음 모의 회차에서 볼 후보다.
 // 착안: X에 공유된 Scout/Judge/Risk 봇 "엣지 랩" 예시(비용·슬리피지·처음 보는 폭락 주간·거래 횟수 상한·아침 폐기 보고서).
-import {collectFlowEvents,flowInputProvenance,flowCalendarNotice,summarizeFlowWindows} from './krx-flow-events.js';
+import {collectFlowEvents,flowInputProvenance,flowCalendarNotice,summarizeFlowWindows,flowQuartileReason} from './krx-flow-events.js';
 import {normalInv,studentTInv,centered,centeredSd} from './krx-quant-stats.js';
 
 const TYPES=['institution','foreign','retail'];
@@ -94,8 +94,9 @@ export function runEdgeLab(input,options={}) {
     const t=o.tStat,days=new Set(hold.map(e=>e.index)).size;
     const hurdleT=o.windows>1?studentTInv(passLevel,o.windows-1):null;
     const coverage={discovery:base.outcomeCoverage.discovery[v.type].Q4,holdout:base.outcomeCoverage.holdout[v.type].Q4};
-    const stats={coverage,discoveryN:disc.length,holdoutN:hold.length,holdoutDays:days,discoveryWindows:d.windows,holdoutWindows:o.windows,holdoutWindowMeanBps:r2(o.windowMeanBps),holdoutMeanBps:r2(mean(net)),holdoutT:r2(t),hurdleT:r2(hurdleT)};
+    const stats={coverage,quartileStatus:base.quartileStatus[v.type],unclassified:{discovery:base.unclassified.discovery[v.type],holdout:base.unclassified.holdout[v.type]},discoveryN:disc.length,holdoutN:hold.length,holdoutDays:days,discoveryWindows:d.windows,holdoutWindows:o.windows,holdoutWindowMeanBps:r2(o.windowMeanBps),holdoutMeanBps:r2(mean(net)),holdoutT:r2(t),hurdleT:r2(hurdleT)};
     const kill=(round,reason,extra={})=>({id,...v,state:'killed',round,reason,...stats,...extra});
+    if(base.quartileStatus[v.type]!=='ready')return kill(0,flowQuartileReason(base.quartileStatus[v.type]));
     // 0. Hold the verdict if any elapsed required outcomes are missing.
     if(coverage.discovery.missing||coverage.holdout.missing)return kill(0,`종료 사건 결과 누락 ${coverage.discovery.missing+coverage.holdout.missing}건 (탐색 ${coverage.discovery.missing}, 평가 ${coverage.holdout.missing}); 관측된 성과만으로 통과시키지 않습니다.`);
     if (disc.length<rules.minEvents||hold.length<rules.minEvents) return kill(0,`상위 사분위 표본 부족(탐색 ${disc.length}, 평가 ${hold.length}, 최소 ${rules.minEvents})`);

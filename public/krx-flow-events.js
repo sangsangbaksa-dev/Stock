@@ -26,8 +26,9 @@ function validateCosts(costs){
      (Object.hasOwn(costs,'symbols')&&(!costs.symbols||typeof costs.symbols!=='object'||Array.isArray(costs.symbols)||Object.values(costs.symbols).some(v=>!validCost(v)))))throw Error('왕복 비용(bp)은 0~2000이어야 합니다.');
 }
 
+const costValue=(costs,symbol)=>finite(costs)?costs:costs?.symbols?.[symbol]??costs?.default;
 function costFor(costs,symbol) {
-  const value=finite(costs)?costs:costs?.symbols?.[symbol]??costs?.default;
+  const value=costValue(costs,symbol);
   if (!validCost(value)) throw Error(`${symbol}의 왕복 비용(bp)을 확인하세요.`);
   return value;
 }
@@ -174,11 +175,15 @@ export function summarizeFlowWindows(events,h) {
 }
 
 // 탐색 구간에서만 사분위 경계를 정해 동결하고 평가 구간에 그대로 적용한다.
-function quartileCuts(values) {
-  const sorted=[...values].sort((a,b)=>a-b);
-  const at=p=>sorted[Math.min(sorted.length-1,Math.floor(p*sorted.length))];
-  return [at(0.25),at(0.5),at(0.75)];
+function quartileDefinition(values) {
+  if(values.length<8)return {cuts:null,status:'insufficient-discovery'};
+  const sorted=[...values].sort((a,b)=>a-b),indices=[.25,.5,.75].map(p=>Math.floor(p*sorted.length));
+  // Moving all ties into the higher bucket can turn identical intensities
+  // into a fictitious strongest quartile. Keep the group unclassified.
+  if(indices.some(i=>sorted[i-1]>=sorted[i]))return {cuts:null,status:'tied-quartile-boundary'};
+  return {cuts:indices.map(i=>sorted[i]),status:'ready'};
 }
+export const flowQuartileReason=status=>status==='tied-quartile-boundary'?'탐색 구간 수급 강도 동점이 사분위 경계를 가로질러 분리할 수 없음':'탐색 구간 사건이 8건 미만이라 사분위를 정하지 않음';
 const quartileOf=(value,cuts)=>1+cuts.filter(c=>value>=c).length;
 const quartileCoverage=()=>Object.fromEntries([1,2,3,4].map(q=>['Q'+q,{scored:0,missing:0,pending:0,purged:0}]));
 const typeCoverage=()=>Object.fromEntries(TYPES.map(type=>[type,quartileCoverage()]));
@@ -211,10 +216,10 @@ export function runFlowEventStudy(input) {
     return true;
   });
   const discovery=events.filter(e=>e.date<input.holdoutStart);
-  const cuts={};
+  const cuts={},quartileStatus={};
   for (const type of TYPES) {
     const values=discovery.filter(e=>e.type===type).map(e=>e.intensity);
-    cuts[type]=values.length>=8?quartileCuts(values):null;
+    const def=quartileDefinition(values);cuts[type]=def.cuts;quartileStatus[type]=def.status;
   }
   const missing={};
   const cells=[];
@@ -222,31 +227,31 @@ export function runFlowEventStudy(input) {
     const pool=events.filter(e=>(e.date<input.holdoutStart)===(period==='discovery'));
     for (const type of TYPES) {
       for (const h of horizons) {
-        const byQ={1:[],2:[],3:[],4:[]};
+        const byQ={1:[],2:[],3:[],4:[]},unclassified=[];
         let pending=0,purged=0;
-        const measured=quartileCoverage();
+        const measured=quartileCoverage(),unknown={scored:0,missing:0,pending:0,purged:0};
         for (const e of pool.filter(x=>x.type===type)) {
-          const quartile=cuts[type]?quartileOf(e.intensity,cuts[type]):null,cohort=quartile?measured['Q'+quartile]:null;
+          const quartile=cuts[type]?quartileOf(e.intensity,cuts[type]):null,cohort=quartile?measured['Q'+quartile]:unknown;
           if (period==='discovery'&&crossesHoldout(sessions,e,h,input.holdoutStart)) {purged+=1;if(cohort)cohort.purged++;continue;}
           if (!sessions[e.index+h]) {pending+=1;if(cohort)cohort.pending++;continue;}
-          if (!cohort) continue;
+          if(!quartile&&!validCost(costValue(input.costBps??input.costs,e.symbol))){const why='분류 보류 사건 비용 미확인';missing[why]=(missing[why]||0)+1;cohort.missing++;continue;}
           const r=outcome(sessions,e,h,costFor(input.costBps??input.costs,e.symbol));
           if (r.state==='pending') {pending+=1;cohort.pending++;continue;}
           if (r.state==='missing') {missing[r.reason]=(missing[r.reason]||0)+1;cohort.missing++;continue;}
-          byQ[quartile].push({index:e.index,netBps:r.netBps});cohort.scored++;
+          (quartile?byQ[quartile]:unclassified).push({index:e.index,netBps:r.netBps});cohort.scored++;
         }
         const q={};
         for (const k of [1,2,3,4]) q[`Q${k}`]=summarizeFlowWindows(byQ[k],h);
         const observedSpread=q.Q4.n&&q.Q1.n?q.Q4.meanBps-q.Q1.meanBps:null;
         const spread=measured.Q4.missing||measured.Q1.missing?null:observedSpread;
-        cells.push({period,type,horizon:h,pending,purged,coverage:measured,...q,q4MinusQ1Bps:spread,observedQ4MinusQ1Bps:observedSpread});
+        cells.push({period,type,horizon:h,pending,purged,coverage:measured,unclassified:summarizeFlowWindows(unclassified,h),unclassifiedCoverage:unknown,...q,q4MinusQ1Bps:spread,observedQ4MinusQ1Bps:observedSpread});
       }
     }
   }
   const verdicts=TYPES.map(type=>{
     const cell=(period)=>cells.find(c=>c.period===period&&c.type===type&&c.horizon===main);
     const d=cell('discovery'),o=cell('holdout');
-    if (!cuts[type]) return {type,verdict:'insufficient',reason:'탐색 구간 사건이 8건 미만이라 사분위를 정하지 않음'};
+    if (!cuts[type]) return {type,verdict:'insufficient',reason:flowQuartileReason(quartileStatus[type]),quartileStatus:quartileStatus[type]};
     const dc=d.coverage.Q4,oc=o.coverage.Q4,comparison=o.coverage.Q1;
     if(dc.missing||oc.missing||comparison.missing)return {type,verdict:'insufficient',
       reason:`종료된 사건의 결과 누락(탐색 Q4 ${dc.missing}건, 평가 Q4 ${oc.missing}건, 평가 Q1 ${comparison.missing}건). 관측된 성과만으로 판정하지 않음`,
@@ -268,9 +273,9 @@ export function runFlowEventStudy(input) {
     calendarBasis,calendarNotice:flowCalendarNotice(calendarBasis),
     entry:calendarBasis==='input-sequence'?'사건 다음 입력 행 시가 (실제 거래일 미검증)':'사건 다음 거래일 시가',adjustment:'지수 종가 기준 시장 조정, 고정 왕복 비용 차감',
     events:{detected:all.length,tiedFlowExcluded:coverage.tiedFlow,nonOverlapping:events.length,discovery:discovery.length,holdout:events.length-discovery.length},
-    quartileCuts:cuts,missing,cells,verdicts,
+    quartileCuts:cuts,quartileStatus,missing,cells,verdicts,
     caveats:[
-      '사분위 경계는 탐색 구간에서만 계산해 평가 구간에 동결했습니다.',
+      '사분위 경계는 탐색 구간에서만 계산해 평가 구간에 동결합니다. 경계를 가로지르는 동점은 분리하지 않으며 전체 사건 성과를 별도로 표시합니다.',
       '판정에 필요한 종료 사건의 시세 누락은 따로 집계하고 결과를 보류합니다. 아직 종료되지 않은 사건은 평가 대기입니다.',
       '청산일이 평가 구간에 걸치는 탐색 사건은 탐색 성과에서 뺐습니다(purged).',
       '투자자별 수급 자료의 확정·공개 시각을 입력자가 확인해야 합니다. 장중 잠정치는 쓰지 마세요.',
@@ -295,24 +300,25 @@ export function collectFlowEvents(input,{volumeRatio=5,horizon=20,costMultiplier
     lastUsed.set(e.symbol,e.index);
     return true;
   });
-  const cuts={};
+  const cuts={},quartileStatus={};
   for (const type of TYPES) {
     const values=events.filter(e=>e.date<input.holdoutStart&&e.type===type).map(e=>e.intensity);
-    cuts[type]=values.length>=8?quartileCuts(values):null;
+    const def=quartileDefinition(values);cuts[type]=def.cuts;quartileStatus[type]=def.status;
   }
-  const scored=[],outcomeCoverage={discovery:typeCoverage(),holdout:typeCoverage()};
+  const scored=[],outcomeCoverage={discovery:typeCoverage(),holdout:typeCoverage()},unknownByPeriod=Object.fromEntries(['discovery','holdout'].map(p=>[p,Object.fromEntries(TYPES.map(t=>[t,[]]))])),unclassifiedCoverage=Object.fromEntries(['discovery','holdout'].map(p=>[p,Object.fromEntries(TYPES.map(t=>[t,{scored:0,missing:0,pending:0,purged:0}]))]));
   let pending=0,missing=0,purged=0;
   for (const e of events) {
     const period=e.date<input.holdoutStart?'discovery':'holdout',quartile=cuts[e.type]?quartileOf(e.intensity,cuts[e.type]):null,
-      cohort=quartile?outcomeCoverage[period][e.type]['Q'+quartile]:null;
+      cohort=quartile?outcomeCoverage[period][e.type]['Q'+quartile]:unclassifiedCoverage[period][e.type];
     if (period==='discovery'&&crossesHoldout(sessions,e,horizon,input.holdoutStart)) {purged+=1;if(cohort)cohort.purged++;continue;}
     if (!sessions[e.index+horizon]) {pending+=1;if(cohort)cohort.pending++;continue;}
-    if (!cohort) continue;
+    if(!quartile&&!validCost(costValue(input.costBps??input.costs,e.symbol))){missing++;cohort.missing++;continue;}
     const r=outcome(sessions,e,horizon,costFor(input.costBps??input.costs,e.symbol)*costMultiplier);
     if (r.state==='pending') {pending+=1;cohort.pending++;continue;}
     if (r.state==='missing') {missing+=1;cohort.missing++;continue;}
     cohort.scored++;
-    scored.push({...e,period,quartile,netBps:r.netBps,exitIndex:e.index+horizon});
+    if(quartile)scored.push({...e,period,quartile,netBps:r.netBps,exitIndex:e.index+horizon});else unknownByPeriod[period][e.type].push({index:e.index,netBps:r.netBps});
   }
-  return {cuts,events:scored,pending,missing,purged,outcomeCoverage,tiedFlowExcluded:coverage.tiedFlow,calendarBasis};
+  const unclassified=Object.fromEntries(Object.entries(unknownByPeriod).map(([p,types])=>[p,Object.fromEntries(Object.entries(types).map(([t,rows])=>[t,summarizeFlowWindows(rows,horizon)]))]));
+  return {cuts,quartileStatus,events:scored,pending,missing,purged,outcomeCoverage,unclassified,unclassifiedCoverage,tiedFlowExcluded:coverage.tiedFlow,calendarBasis};
 }

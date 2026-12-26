@@ -120,7 +120,7 @@ function render() {
   renderUsage(state);
   const names=new Map((stored?.publication?.routing||[]).filter(row=>row.name).map(row=>[row.symbol,row.name]));
   renderXray(paper.canShowValuation?account:null,{capital,circuit,historical:paper.historical,names,routing:snapshot?.publication?.routing});
-  renderPortfolio(snapshot?.publication,account,paper,names);
+  renderPortfolio(snapshot?.publication,account,paper,names,state.comparison);
   updateFlow(state.mode, snapshot, state.market, {
     state:state.check?.state, observationOnly:state.observationOnly, ruleBased:state.ruleBased, records:flowRecords,
   });
@@ -350,7 +350,7 @@ function renderUsage(state) {
     history.append(row);
   }
 }
-function renderPortfolio(post,account,paper,names){
+function renderPortfolio(post,account,paper,names,comparison){
   get('publication-time').textContent=post ? dateLabel(post.at) : '';
   get('portfolio').dataset.empty=String(!post&&!account);
   get('xray-empty-title').textContent=paper.valuationGap?'최신 원장과 평가 시각이 달라 X-ray를 보류했어요':post||account?'평가 기록이 없어 X-ray를 그리지 못했어요':'아직 불러온 투자 기록이 없어요';
@@ -430,6 +430,7 @@ function renderPortfolio(post,account,paper,names){
   if(paper.valuationGap)holdings.append(node('p',(paper.at?'이전 공통 모의 평가 '+recordedTime(paper.at):'검증된 공통 모의 평가 없음')+
     ' · 아래 모의 보유·현금과 체결은 그 평가와 시점이 다를 수 있습니다.','portfolio-meta'));
   if (account) holdings.append(node('p','가상 현금 '+money.format(account.cash),'portfolio-meta'));
+  if(comparison?.initialStatus==='partial'||comparison?.partialRounds)holdings.append(node('p',[comparison.initialStatus==='partial'?'초기 일부 체결':null,comparison.partialRounds?'일부 체결 '+comparison.partialRounds+'회':null,'요청한 목표 비중을 모두 체결하지 못했습니다. 실제 모의 체결 수량만 표시합니다.'].filter(Boolean).join(' · '),'portfolio-meta'));
   const positions=Object.entries(account?.positions || {});
   for (const [symbol,position] of positions) {
     const value=Number.isFinite(position.mark)?position.units*position.mark:null;
