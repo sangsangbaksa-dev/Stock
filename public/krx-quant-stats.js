@@ -142,7 +142,11 @@ export function tearSheet(series,benchmark=null){
   const cagr=dd?(growth>0?growth**(QUANT_PERIODS/n)-1:-1):null;
   const downside=Math.sqrt(rs.reduce((t,r)=>t+Math.min(r,0)**2,0)/n);
   const sorted=[...rs].sort((a,b)=>a-b),var95=quantile(sorted,0.05);
-  const tail=sorted.filter(r=>r<=var95);
+  // Empirical expected shortfall integrates exactly the worst 5% of
+  // probability mass. Including every observation tied at VaR would make
+  // 96 flat days dilute four severe losses into a falsely calm tail.
+  const mass=n/20,whole=Math.floor(mass),rest=mass-whole;
+  const cvar95=(sorted.slice(0,whole).reduce((sum,r)=>sum+r,0)+(rest?rest*sorted[whole]:0))/mass;
   const wins=rs.filter(r=>r>0),losses=rs.filter(r=>r<0);
   const gainSum=wins.reduce((t,r)=>t+r,0),lossSum=-losses.reduce((t,r)=>t+r,0);
   const sheet={...base,insufficient:false,
@@ -151,7 +155,7 @@ export function tearSheet(series,benchmark=null){
     sortino:downside>0?m/downside*Math.sqrt(QUANT_PERIODS):null,
     maxDrawdown:dd?.maxDrawdown??null,longestDrawdownSessions:dd?.longestDrawdownSessions??null,
     calmar:dd&&dd.maxDrawdown>0?cagr/dd.maxDrawdown:null,
-    var95,cvar95:mean(tail),skew,excessKurtosis:kurtosis===null?null:kurtosis-3,
+    var95,cvar95,skew,excessKurtosis:kurtosis===null?null:kurtosis-3,
     winRate:wins.length+losses.length?wins.length/(wins.length+losses.length):null,
     profitFactor:lossSum>0?gainSum/lossSum:null,
     bestDay:sorted.at(-1),worstDay:sorted[0]};

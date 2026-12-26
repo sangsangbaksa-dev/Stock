@@ -9,7 +9,7 @@
 // is a price a paper order could have used. A halt, corporate action, missing
 // quote or roster exit inside the window makes that name's outcome missing;
 // it is counted, never filled with 0%.
-import {benjaminiHochberg,studentTCdf} from './krx-quant-stats.js';
+import {benjaminiHochberg,studentTCdf,centered,centeredSd} from './krx-quant-stats.js';
 
 export const FACTOR_HORIZONS=Object.freeze([1,5,20]);
 export const FACTOR_QUANTILES=5;
@@ -22,8 +22,8 @@ export const FACTORS=Object.freeze({
 });
 
 const okPrice=x=>typeof x==='number'&&Number.isFinite(x)&&x>0;
-const mean=a=>a.length?a.reduce((s,x)=>s+x,0)/a.length:null;
-const sd=a=>{if(a.length<2)return null;const m=mean(a);return Math.sqrt(a.reduce((s,x)=>s+(x-m)**2,0)/(a.length-1));};
+const mean=a=>a.length?centered(a).average:null;
+const sd=a=>a.length<2?null:centeredSd(centered(a));
 const weekId=s=>{const t=Date.parse(s+'T00:00:00Z'),dow=new Date(t).getUTCDay();return t-(dow+6)%7*86400000;};
 
 function ranks(values){
@@ -61,8 +61,8 @@ function factorValues(sessions,i,symbol){
   const closes=researchSignalCloses(sessions,i,symbol);
   if(!closes)return null;
   const last=closes.at(-1),tail=closes.slice(-21);
-  const moves=tail.slice(1).map((c,j)=>c/tail[j]-1),m=mean(moves);
-  const vol=Math.sqrt(mean(moves.map(r=>(r-m)**2))*252);
+  const moves=tail.slice(1).map((c,j)=>c/tail[j]-1),sample=centered(moves),s=centeredSd(sample);
+  const vol=s*Math.sqrt((moves.length-1)/moves.length*252);
   return {momentum63:last/closes[0]-1,reversal5:-(last/closes.at(-6)-1),lowVol20:-vol,trend20:last/mean(closes.slice(-20))-1};
 }
 
@@ -192,6 +192,7 @@ export function krxFactorCheck(config){
     const entry=results[f][h],d=entry.discovery,c=entry.confirmation;
     const reasons=[];
     if(d.observed<4||c.observed<4)reasons.push('few-snapshots');
+    if(c.observed>=4&&c.icStd===0)reasons.push('constant-confirmation-ic');
     let verdict='insufficient';
     if(!reasons.length){
       const sameSign=Math.sign(d.icMean)===Math.sign(c.icMean)&&c.icMean!==0;
