@@ -127,32 +127,45 @@ export function readUniverse(data,{now=Date.now()}={}){
     const asOf=validDay(reported)&&!future?reported:null;
     const complete=!!rows&&!!asOf&&valid;
     for(const s of stocks.slice(before))s.catalogStale=!complete;
-    return {market,name:boardNames[market],count:rows&&(complete||stocks.length>before)?stocks.length-before:null,asOf,complete,stale:false};
+    return {market,name:boardNames[market],count:rows&&(complete||stocks.length>before)?stocks.length-before:null,asOf,complete,stale:false,...(future?{future:true}:{})};
   });
   const refDate=data.reference?.asOf,refFuture=validDay(refDate)&&refDate>today;
   const refRows=!refFuture&&Array.isArray(data.reference?.rows)?data.reference.rows:[],before=stocks.length;
   let refValid=true;
   for(const item of refRows)if(!add(item,()=>({reference:true,kind:'장외 참고'})))refValid=false;
   const asOf=validDay(refDate)&&!refFuture?refDate:null;
-  const reference={status:refFuture?null:data.reference?.status??null,asOf,complete:refValid&&!!asOf&&['available','ready'].includes(data.reference?.status),stale:false,count:stocks.length-before};
+  const reference={status:refFuture?null:data.reference?.status??null,asOf,complete:refValid&&!!asOf&&['available','ready'].includes(data.reference?.status),stale:false,count:stocks.length-before,...(refFuture?{future:true}:{})};
   for(const row of stocks.slice(before))row.catalogStale=!reference.complete;
   return assembleUniverse(stocks,boards,reference);
 }
+// A once-valid catalog can become future-dated after a device clock
+// correction. Remove its rows and its monotonic merge anchor together.
+export function pruneFutureUniverse(universe,now=Date.now()){
+  if(!universe)return universe;
+  const today=seoulDayAt(now),future=universe.boards.filter(b=>b.asOf&&b.asOf>today).map(b=>b.market);
+  const refFuture=!!universe.reference.asOf&&universe.reference.asOf>today;
+  if(!future.length&&!refFuture)return universe;
+  const missing={asOf:null,complete:false,stale:false,future:true};
+  return assembleUniverse(universe.stocks.filter(row=>row.reference?!refFuture:!future.includes(row.market)),
+    universe.boards.map(b=>future.includes(b.market)?{...b,...missing,count:null}:b),
+    refFuture?{...universe.reference,...missing,count:0,status:null}:universe.reference);
+}
 // Each market has its own dated source. A smaller successful successor may
 // reflect delistings, while a missing/older market must remain visibly stale.
-export function mergeUniverse(previous,next){
+export function mergeUniverse(previous,next,{now=Date.now()}={}){
+  previous=pruneFutureUniverse(previous,now);next=pruneFutureUniverse(next,now);
   if(!previous)return next;
   const stocks=[],boards=[];
   for(const board of next.boards){
     const old=previous.boards.find(x=>x.market===board.market);
     const useNext=board.complete&&(!old?.asOf||board.asOf>=old.asOf);
     const useOld=!useNext&&old?.count!=null;
-    const chosen=useOld?{...old,stale:true}:board;
+    const chosen=useOld?{...old,stale:true,...(board.future?{future:true}:{})}:board;
     boards.push(chosen);
     stocks.push(...(useOld?previous:next).stocks.filter(x=>x.market===board.market).map(x=>({...x,catalogStale:chosen.stale||!chosen.complete})));
   }
   const r=next.reference,o=previous.reference,useR=r.complete&&(!o.asOf||r.asOf>=o.asOf),keepOld=!useR&&o.count>0;
-  const reference=keepOld?{...o,stale:true}:r;
+  const reference=keepOld?{...o,stale:true,...(r.future?{future:true}:{})}:r;
   stocks.push(...(keepOld?previous:next).stocks.filter(x=>x.reference).map(x=>({...x,catalogStale:reference.stale||!reference.complete})));
   // A symbol can move market. Keep the newest available market evidence,
   // preferring a freshly fetched row over a retained row on the same date.
@@ -345,10 +358,11 @@ export function startStocks(doc,win,get=win.fetch.bind(win),{now=Date.now}={}){
   // Local-only check for a clock correction while the search remains open.
   // Ordinary passage of time never requests fresh network data.
   function watchQuoteClock(){
-    if(clockWatch||!connected)return;
+    if(clockWatch||!connected&&!universe)return;
     clockWatch=win.setTimeout(()=>{
       clockWatch=0;
-      if(validateQuoteClock()){drawQuotes();planQuotes();}
+      const previous=universe;universe=pruneFutureUniverse(universe,now());
+      if(validateQuoteClock()||universe!==previous){readHeld();drawState();drawInfo();draw();}
       watchQuoteClock();
     },15000);
   }
@@ -429,6 +443,8 @@ export function startStocks(doc,win,get=win.fetch.bind(win),{now=Date.now}={}){
     hint.hidden=false;
   }
   function draw(){
+    const previous=universe;universe=pruneFutureUniverse(universe,now());
+    if(universe!==previous){drawInfo();drawState();}
     win.clearTimeout(drawTimer);
     clear.hidden=!input.value;
     drawFilters();
@@ -479,22 +495,23 @@ export function startStocks(doc,win,get=win.fetch.bind(win),{now=Date.now}={}){
     const lost=universe?.boards.filter(board=>board.count==null).map(board=>board.name)??[];
     const stale=universe?.boards.filter(board=>board.count!=null&&(board.stale||!board.complete)).map(board=>board.name)??[];
     const offline=win.navigator?.onLine===false;
+    const future=universe?.boards.some(b=>b.future)||universe?.reference.future;
     stateText.textContent=phase==='loading'?'':phase==='failed'
       ?(offline?'인터넷 연결이 끊겨 있어요. 연결되면 다시 불러올게요.':'종목 목록을 받지 못했어요. 잠시 뒤 다시 시도해 주세요.')
-      :(offline?'인터넷 연결이 끊겨 받아 둔 목록을 표시해요. ':'')+(lost.length?lost.join('·')+' 목록을 받지 못했어요. 그 시장의 종목은 지금 검색되지 않아요. ':'')+(stale.length?stale.join('·')+' 최신 목록을 확인하지 못해 이전 또는 일부 목록을 표시해요. 위험 상태도 최신 확인이 필요합니다.':'');
+      :(offline?'인터넷 연결이 끊겨 받아 둔 목록을 표시해요. ':'')+(lost.length?lost.join('·')+' 목록을 받지 못했어요. 그 시장의 종목은 지금 검색되지 않아요. ':'')+(stale.length?stale.join('·')+' 최신 목록을 확인하지 못해 이전 또는 일부 목록을 표시해요. 위험 상태도 최신 확인이 필요합니다.':'')+(future?' 기기 날짜보다 뒤인 목록은 표시하지 않았어요.':'');
     stateBox.hidden=!stateText.textContent;
   }
   async function load(){
     if(busy)return;
-    readHeld();busy=true;retry.disabled=true;$('s-refresh').disabled=true;
+    readHeld();universe=pruneFutureUniverse(universe,now());busy=true;retry.disabled=true;$('s-refresh').disabled=true;
     if(!universe)phase='loading';
     drawState();drawInfo();draw();
     try{
       const response=await get(listUrl,{signal:AbortSignal.timeout(20000)});
       if(!response.ok&&response.status!==503)throw Error('universe status');
       const next=readUniverse(await response.json(),{now:now()});
-      if(!next.stocks.length&&!universe)throw Error('universe empty');
-      universe=mergeUniverse(universe,next);
+      if(!next.stocks.length&&!universe&&!next.boards.some(b=>b.future)&&!next.reference.future)throw Error('universe empty');
+      universe=mergeUniverse(universe,next,{now:now()});
       phase='ready';
     }catch{universe=staleUniverse(universe);phase=universe?'ready':'failed';}
     busy=false;retry.disabled=false;$('s-refresh').disabled=false;

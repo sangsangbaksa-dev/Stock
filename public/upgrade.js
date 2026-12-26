@@ -80,8 +80,16 @@ export function readEnginePlan(raw,{now=Date.now()}={}){
     const valid=streak!==null&&scored!==null&&limit===STRIKE_LIMIT&&strike.unresolvedOutcomes!==null&&streak<=scored&&state===(scored===0?'no-data':streak>=STRIKE_LIMIT?'safety':streak===STRIKE_LIMIT-1?'watch':'normal');
     if(!valid)strike={...strike,state:'unreadable',streak:null,limit:STRIKE_LIMIT};
   }
-  const stages=(Array.isArray(raw.stages)?raw.stages:[]).slice(0,12).flatMap(r=>text(r?.label,60)?
-    [{name:text(r.name,60),label:text(r.label,60),model:text(r.model,20),effort:text(r.effort,20)}]:[]);
+  const stageModel=v=>typeof v==='string'&&v.trim().length<=80&&!/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/u.test(v)?v.trim():'';
+  const stageMap=new Map();
+  if(Array.isArray(raw.stages)&&raw.stages.length>32)throw Error('검토 계획의 역할 목록이 너무 깁니다.');
+  for(const r of Array.isArray(raw.stages)?raw.stages:[]){
+    const name=text(r?.name,60),label=text(r?.label,60);if(!name||!label)continue;
+    const stage={name,label,model:stageModel(r.model),effort:text(r.effort,20)},prior=stageMap.get(name);
+    if(prior&&(prior.model!==stage.model||prior.effort!==stage.effort))throw Error('검토 계획의 같은 역할에 서로 다른 모델 또는 설정이 기록되었습니다.');
+    if(!prior)stageMap.set(name,stage);
+  }
+  const stages=[...stageMap.values()];
   const alerts=raw.holdingAlerts;
   return {
     route:raw.route,reason:text(raw.reason)||null,preparedAt,checkedAt,
@@ -364,13 +372,16 @@ export function startEngine(doc=document,win=window){
   let shell=null;
 
   function savedPlan(storage){
-    try{const t=storage?.getItem(planKey);return t?readEnginePlan(JSON.parse(t)):null;}
-    catch{try{storage?.removeItem(planKey);}catch{}return null;}
+    let t=null;
+    try{t=storage?.getItem(planKey);return {present:!!t,plan:t?readEnginePlan(JSON.parse(t)):null,error:null};}
+    catch(e){return {present:!!t,plan:null,error:/미래/.test(e?.message||'')?'저장한 검토 계획의 시각이 기기 현재보다 뒤입니다. 파일은 보존하고 검토는 보류합니다.':'저장한 검토 계획을 확인할 수 없습니다. 파일을 보존했으니 다시 확인하거나 지워 주세요.'};}
   }
   let memExample=false,pfExample=null,expiry=null;
   function claim(raw,storage){
     if(raw?.kind===replayKind){
-      if(!replaySummary(raw))return '사장실 관제에서 저장한 관측 기록 JSON인지 확인해 주세요.';
+      const replay=replaySummary(raw);
+      if(!replay)return '사장실 관제에서 저장한 관측 기록 JSON인지 확인해 주세요.';
+      if(replay.future)return '기기 현재 시각보다 뒤인 관측 기록은 표시하지 않았어요. 날짜와 시각을 확인한 뒤 다시 불러오세요.';
       if(!store(storage,replayKey,raw))return '브라우저가 탭 보관을 막아 관측 기록을 저장하지 못했어요.';
       shell?.refresh();return true;
     }
@@ -390,19 +401,19 @@ export function startEngine(doc=document,win=window){
   for(const b of doc.querySelectorAll('[data-pf-demo]'))b.addEventListener('click',()=>{pfExample=b.dataset.pfDemo;shell?.refresh();});
 
   function render(view,source,storage){
-    const saved=savedPlan(storage),rawAudit=load(storage,auditKey),audit=isAudit(rawAudit)?rawAudit:null;
+    const savedEntry=savedPlan(storage),saved=savedEntry.plan,rawAudit=load(storage,auditKey),audit=isAudit(rawAudit)?rawAudit:null;
     // 예시는 내 파일이 하나도 없을 때만 쓴다. 계획·감사·관측 중 하나라도 불러왔으면 나머지 칸은 예시로 채우지 않고 비운다.
-    const mine=source==='file'||!!saved||!!audit||!!replaySummary(load(storage,replayKey));
+    const mine=source==='file'||savedEntry.present||!!audit||!!replaySummary(load(storage,replayKey));
     const demo=!mine,partial=mine&&source==='demo',exampleResult=source==='file'&&view.demo===true,mixedExample=exampleResult&&!!(saved||audit);
     if(mine)memExample=false;
     // 화면을 켜 둔 채 30분이 지나면 '검토 가능'이 남아 있지 않게 그 순간 다시 그린다.
     if(expiry!==null)win.clearTimeout(expiry);
     expiry=saved?.stale===false?win.setTimeout(()=>{expiry=null;shell?.refresh();},Math.max(0,Date.parse(saved.checkedAt)+slotMs-Date.now())+500):null;
     let plan=saved||(demo?demoPlan():null);
-    const planSource=saved?'file':plan?'demo':'none';
+    const planSource=saved?'file':savedEntry.present?'invalid':plan?'demo':'none';
     const chip=$('up-plan-chip');chip.dataset.source=planSource;
-    chip.textContent=planSource==='file'?'계획 · '+(saved.checkedAt?kst(saved.checkedAt):'시각 없음')+(saved.stale?' · 지남':''):planSource==='demo'?'예시 계획':'계획 없음';
-    $('up-plan-forget').hidden=planSource!=='file';
+    chip.textContent=planSource==='file'?'계획 · '+(saved.checkedAt?kst(saved.checkedAt):'시각 없음')+(saved.stale?' · 지남':''):planSource==='demo'?'예시 계획':planSource==='invalid'?'계획 확인 보류':'계획 없음';
+    $('up-plan-forget').hidden=!savedEntry.present;
     if(partial){
       const c=$('site-chip'),n=$('site-note');
       c.dataset.source='none';c.textContent='결과 파일 없음';
@@ -419,6 +430,7 @@ export function startEngine(doc=document,win=window){
     // 첫 줄: 경로와 확대 판정
     const reasonCmd=$('up-reason-cmd');reasonCmd.replaceChildren();
     const warns=[];
+    if(savedEntry.error)warns.push(savedEntry.error);
     if(exampleResult)warns.push('예시 결과 파일은 실제 계좌 위험·검토 후보의 근거가 될 수 없습니다. 실제 결과 파일을 불러오기 전에는 확대 검토를 열지 않아요.');
     if(plan){
       set('up-route',routeLabel[plan.route]+(plan.route==='ordinary'&&plan.candidates.length?` · 후보 ${plan.candidates.length}종목`:plan.route==='urgent'?' · 1종목':''));

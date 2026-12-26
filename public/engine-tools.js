@@ -29,27 +29,31 @@ const modelText=s=>s.model==='local'?'로컬 검산':s.model==='CLI'?'터미널'
 
 // plan: readEnginePlan 결과, live: 역할별 마지막 상태(Map) 또는 null
 export function flowColumns(plan,live=null){
-  const used=new Set((plan?.stages||[]).map(s=>s.name));
+  const stages=new Map((plan?.stages||[]).map(s=>[s.name,s])),used=new Set(stages.keys());
   if(used.size){used.add('session');used.add('krx-review-coordinator');}
   return FLOW.map(col=>({stage:col.stage,nodes:col.ids.map(id=>{
     const s=stationById.get(id);
-    const status=live?.get(id)?.status;
-    return {id,short:s.short,label:s.label,model:modelText(s),task:s.task,team:s.team,
-      planned:!plan?null:used.has(id),live:status&&status!=='idle'?status:null};
+    const status=live?.get(id)?.status,planned=!plan?null:used.has(id),stage=stages.get(id);
+    const local=s.model==='local'||s.model==='CLI';
+    const model=local?modelText(s):plan?(stage?.model||'모델 미확인'):modelText(s);
+    const modelSource=local?'local':plan?(stage?.model?'plan':'unknown'):'default';
+    return {id,short:s.short,label:s.label,model,modelSource,task:s.task,team:s.team,
+      planned,live:status&&status!=='idle'?status:null};
   })}));
 }
 
 // 사장실 관제에서 저장한 관측 기록(역할·종류·시각만). 대화 내용은 들어 있지 않다.
-export function replaySummary(raw){
+export function replaySummary(raw,{now=Date.now()}={}){
   const data=readOfficeReplay(raw);
-  if(!data)return null;
+  if(!data||!Number.isFinite(now))return null;
+  if(Date.parse(data.recordedAt)>now)return {future:true,recordedAt:data.recordedAt,count:data.events.length,status:null,recent:[]};
   const first=Date.parse(data.events[0].at);
   const events=data.events.map(e=>({...e,t:(Date.parse(e.at)-first)/1000,note:''}));
   const state=stateAt(events,events.at(-1).t+1,liveStationStatus(data.events,Date.parse(data.recordedAt)));
   const kind={start:'시작',work:'작업',idle:'대기',handoff:'인계',end:'종료',error:'오류'};
   const recent=events.slice(-8).reverse().map(e=>({at:e.at,who:stationById.get(e.role)?.short||e.role,
     what:(kind[e.kind]||e.kind)+(e.kind==='handoff'&&stationById.get(e.target)?' → '+stationById.get(e.target).short:'')}));
-  return {count:events.length,first:data.events[0].at,last:data.events.at(-1).at,status:state.status,recent};
+  return {future:false,recordedAt:data.recordedAt,count:events.length,first:data.events[0].at,last:data.events.at(-1).at,status:state.status,recent};
 }
 
 // ── 판단 기억 ───────────────────────────────────────────────
@@ -62,7 +66,7 @@ export function auditStrike(raw,{now=Date.now()}={}){
 
 // ── 화면 조각 ───────────────────────────────────────────────
 export const bp=v=>v==null||!Number.isFinite(v)?'—':`${v>0?'+':v<0?'−':''}${Math.abs(v).toLocaleString('ko-KR',{maximumFractionDigits:1})}bp`;
-const hm=iso=>new Intl.DateTimeFormat('ko-KR',{timeZone:'Asia/Seoul',hour:'2-digit',minute:'2-digit',hour12:false}).format(new Date(iso));
+const observationStamp=iso=>new Date(Date.parse(iso)+9*3600000).toISOString().slice(0,19).replace('T',' ');
 const store=(storage,key,raw)=>{try{storage?.setItem(key,JSON.stringify(raw));return true;}catch{return false;}};
 const load=(storage,key)=>{try{const t=storage?.getItem(key);return t?JSON.parse(t):null;}catch{return null;}};
 const drop=(storage,key)=>{try{storage?.removeItem(key);}catch{}};
@@ -90,7 +94,7 @@ export function renderFlow(doc,{plan,storage}){
   const detail=$('up-flow-detail');
   const intro=!plan?'검토 계획을 불러오면 이번 회차에 거칠 역할이 표시돼요. 역할을 누르면 맡은 일이 나와요.'
     :!plan.stages.length?'이번 회차는 모델 검토를 열지 않아요. 모든 역할이 쉬고 로컬 규칙 관찰만 남아요.'
-    :'‘이번에 거침’이라고 적힌 역할만 일해요. 역할을 누르면 맡은 일이 나와요.';
+    :'‘이번에 거침 · 계획’은 계획 파일에 포함된 역할입니다. 실제 실행 여부나 실제 모델 사용을 확인한 뜻이 아닙니다.';
   const buttons=[];
   for(const c of cols){
     const col=el('li','up-flow-col'),nodes=el('div','up-flow-nodes');
@@ -98,15 +102,17 @@ export function renderFlow(doc,{plan,storage}){
       const b=el('button','up-flow-node');b.type='button';b.dataset.team=n.team;b.dataset.id=n.id;
       if(n.planned!==null)b.dataset.planned=n.planned?'on':'off';
       if(n.live)b.dataset.live=n.live;
-      b.append(el('b',null,n.short),el('small',null,n.live?STATUS_TEXT[n.live]:n.model));
+      const modelLabel=n.modelSource==='plan'?'계획 모델: '+n.model:n.modelSource==='default'?'기본 역할 모델: '+n.model:n.model;
+      b.append(el('b',null,n.short),el('small','up-flow-model',modelLabel));
+      if(n.live)b.append(el('small','up-flow-live','별도 관측 '+observationStamp(replay.recordedAt).slice(0,10)+': '+STATUS_TEXT[n.live]));
       // 거치는지 여부는 색만이 아니라 글자로도 알린다.
-      if(n.planned!==null)b.append(el('small','up-flow-mark',n.planned?'이번에 거침':'안 거침'));
+      if(n.planned!==null)b.append(el('small','up-flow-mark',n.planned?'이번에 거침 · 계획':'안 거침 · 계획'));
       b.setAttribute('aria-pressed','false');b.setAttribute('aria-controls','up-flow-detail');
       b.addEventListener('click',()=>{
         const on=b.getAttribute('aria-pressed')!=='true';
         for(const x of buttons)x.setAttribute('aria-pressed','false');
         b.setAttribute('aria-pressed',String(on));
-        detail.textContent=on?`${n.label} · ${n.model}${n.planned===false?' · 이번 회차엔 안 거침':n.planned?' · 이번에 거침':''}. ${n.task}`:intro;
+        detail.textContent=on?`${n.label} · ${modelLabel}${n.planned===false?' · 계획에서 제외':n.planned?' · 계획에 포함':''}${n.live?' · 별도 관측 '+observationStamp(replay.recordedAt)+' KST: '+STATUS_TEXT[n.live]+' (계획 회차 연관 미확인)':''}. ${n.task}`:intro;
       });
       buttons.push(b);nodes.append(b);
     }
@@ -116,11 +122,13 @@ export function renderFlow(doc,{plan,storage}){
   detail.textContent=intro;
   const live=$('up-live');live.replaceChildren();
   $('up-live-forget').hidden=!replay;
-  if(replay){
-    live.append(el('p','up-live-head',`관측 기록 · 신호 ${replay.count}건 · ${hm(replay.first)}–${hm(replay.last)} KST`));
+  if(replay?.future){
+    live.append(el('p','up-live-note','기기 현재 시각보다 뒤인 관측 기록입니다. 기록 시각 '+observationStamp(replay.recordedAt)+' KST · 역할 상태 표시를 보류합니다. 기기 시각과 파일을 확인해 주세요.'));
+  }else if(replay){
+    live.append(el('p','up-live-head',`관측 기록 · 신호 ${replay.count}건 · ${observationStamp(replay.first)}–${observationStamp(replay.last)} KST`));
     const ol=el('ol','up-live-feed');
-    for(const r of replay.recent)ol.append(el('li',null,`${hm(r.at)} ${r.who} ${r.what}`));
-    live.append(ol,el('p','up-live-note','올린 파일 기준의 마지막 상태예요. 실시간이 아니고 대화 내용은 없어요.'));
+    for(const r of replay.recent)ol.append(el('li',null,`${observationStamp(r.at)} ${r.who} ${r.what}`));
+    live.append(ol,el('p','up-live-note','저장 시각 '+observationStamp(replay.recordedAt)+' KST · 별도 관측 기록입니다. 현재 검토 계획과 동일 회차인지 확인되지 않았으며 실시간 상태나 모델 실행 증거가 아닙니다.'));
   }else live.append(el('p','up-live-note','실제로 누가 일했는지는 내 PC 사장실 관제의 "관측 기록 저장"으로 받은 파일을 올리면 칸마다 표시돼요. 공개 사이트는 PC 기록을 직접 읽지 않아요.'),commandRow('npm run kr:office'));
 }
 

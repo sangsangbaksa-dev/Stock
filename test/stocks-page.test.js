@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
-import {choseong,normalize,readUniverse,searchStocks,startStocks,watchKey,watchStore} from '../public/stocks.js';
+import {choseong,normalize,readUniverse,pruneFutureUniverse,mergeUniverse,searchStocks,startStocks,watchKey,watchStore} from '../public/stocks.js';
 import {demoInput,storageKey} from '../public/site-data.js';
 
 const day='2026-12-24';
@@ -374,4 +374,35 @@ test('actual phone hides now-future accepted quote after a clock correction and 
  assert.doesNotMatch(await row.innerText(),/12,000/);assert.equal(await p.locator('#s-source').isVisible(),false);assert.match(await p.locator('#s-quote-note').innerText(),/현재보다 뒤/);
  await row.getByText('10,000',{exact:true}).waitFor();assert.match(await p.locator('#s-source').innerText(),/10:00 조회/);assert.doesNotMatch(await p.locator('#s-quote-note').innerText(),/현재보다 뒤|이전 조회 시각/);
  assert.equal(n,2);assert.deepEqual(errors,[]);await ctx.close();
+});
+
+test('a catalog accepted yesterday is quarantined if the device clock is corrected backward',()=>{
+ const current=Date.parse('2026-12-28T02:00:00Z'),corrected=Date.parse('2026-12-27T02:00:00Z');
+ const later=readUniverse(payload({dates:{KOSPI:'2026-12-28',KOSDAQ:day,KONEX:day}}),{now:current});
+ const stripped=pruneFutureUniverse(later,corrected);
+ assert.equal(stripped.boards[0].count,null);assert.equal(stripped.boards[0].asOf,null);assert.equal(stripped.boards[0].future,true);
+ assert.ok(!stripped.stocks.some(x=>x.market==='KOSPI'));assert.ok(stripped.stocks.some(x=>x.market==='KOSDAQ'));
+ const newDay=readUniverse(payload({dates:{KOSPI:'2026-12-27',KOSDAQ:day,KONEX:day},rows:{...payload().rows,KOSPI:[['005930','삼성전자',0,0]]}}),{now:corrected});
+ const merged=mergeUniverse(later,newDay,{now:corrected});
+ assert.equal(merged.boards[0].asOf,'2026-12-27');assert.equal(merged.stocks.find(x=>x.symbol==='005930').risk.label,'거래정지');
+});
+test('actual phone clears a now-future catalog and accepts verified corrected-day halt status',{skip:!driver,timeout:60000},async t=>{
+ const {chromium}=await import(driver),browser=await chromium.launch({...process.env.MARKET_DESK_CHROMIUM&&{executablePath:process.env.MARKET_DESK_CHROMIUM}});t.after(()=>browser.close());
+ const ctx=await browser.newContext({viewport:{width:390,height:844},timezoneId:'Asia/Seoul'}),p=await ctx.newPage(),errors=[];p.on('pageerror',e=>errors.push(e.message));
+ await p.clock.install({time:new Date('2026-12-28T02:00:00Z')});
+ let n=0;await ctx.route('**/*',async r=>{
+  const u=new URL(r.request().url());if(u.origin!=='https://desk.test')return r.abort();
+  if(u.pathname==='/api/universe'){
+    const first=n++===0;if(!first)await new Promise(resolve=>setTimeout(resolve,500));
+    return r.fulfill({json:first?payload({dates:{KOSPI:'2026-12-28',KOSDAQ:day,KONEX:day}}):payload({dates:{KOSPI:'2026-12-27',KOSDAQ:day,KONEX:day},rows:{...payload().rows,KOSPI:[['005930','삼성전자',0,0]]}})});
+  }
+  if(u.pathname==='/api/market')return r.fulfill({json:{state:'off'}});
+  const types={'.html':'text/html','.js':'text/javascript','.css':'text/css','.svg':'image/svg+xml','.woff2':'font/woff2','.webp':'image/webp','.png':'image/png'};
+  const f=await readFile(new URL('../public'+u.pathname,import.meta.url)).catch(()=>null);return f?r.fulfill({body:f,contentType:types[u.pathname.slice(u.pathname.lastIndexOf('.'))]||'application/octet-stream'}):r.fulfill({status:404,body:'missing'});
+ });
+ await p.goto('https://desk.test/stocks.html?q=005930');const row=p.locator('[data-symbol="005930"]');await row.waitFor();
+ await p.clock.setSystemTime(new Date('2026-12-27T02:00:00Z'));await p.locator('#s-refresh').click();
+ assert.equal(await row.count(),0);assert.match(await p.locator('#s-state-text').innerText(),/기기 날짜보다 뒤/);
+ await row.locator('.s-tags').filter({hasText:'거래정지'}).waitFor();assert.equal(await p.locator('#s-state').isVisible(),false);
+ assert.deepEqual(errors,[]);await ctx.close();
 });

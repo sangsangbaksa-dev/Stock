@@ -583,3 +583,55 @@ test('actual held stock exposure over 30% bars even another clear candidate unti
  await p.evaluate(({result,symbol})=>{result.rows[0].currentBps=3000;result.comparison.frames.at(-1).quotes[symbol].close=10000;sessionStorage.setItem('market-desk:site-file',JSON.stringify(result));dispatchEvent(new StorageEvent('storage',{key:null}));},{result,symbol});await p.locator('#up-verdict-head').filter({hasText:'검토 가능'}).waitFor();assert.match(await p.locator('#up-gates').innerText(),/보유 한도 이내/);assert.match(await p.locator('#up-board').innerText(),/확대 검토 가능/);
  await p.evaluate(({result})=>{result.rows[0].sector=null;result.rows[0].currentBps=3000;result.comparison.frames.at(-1).quotes[result.rows[0].symbol].close=10000;sessionStorage.setItem('market-desk:site-file',JSON.stringify(result));dispatchEvent(new StorageEvent('storage',{key:null}));},{result});await p.locator('#up-gates').filter({hasText:'보유 한도 미확인'}).waitFor();assert.equal(await p.locator('#up-verdict-head').innerText(),'확인 부족');assert.deepEqual(errors,[]);
 });
+
+test('review flow uses the imported planned model, never a static or observed execution claim',()=>{
+ const raw=plan({stages:[{name:'debate-triage',label:'선별',model:'GPT-6.3 Astra',effort:'high'},{name:'final-judge',label:'판정',model:'GPT-6.3 Astra Persistent',effort:'high'},{name:'kr:validate',label:'검산',model:'local'}]});
+ const nodes=flowColumns(readEnginePlan(raw,{now})).flatMap(c=>c.nodes),by=id=>nodes.find(n=>n.id===id);
+ assert.equal(by('debate-triage').model,'GPT-6.3 Astra');assert.equal(by('debate-triage').modelSource,'plan');
+ assert.equal(by('final-judge').model,'GPT-6.3 Astra Persistent');assert.equal(by('krx-review-coordinator').modelSource,'unknown');assert.equal(by('krx-urgent-risk').modelSource,'unknown');
+ assert.equal(by('kr:validate').model,'로컬 검산');assert.equal(by('session').model,'터미널');
+ assert.throws(()=>readEnginePlan({...raw,stages:[...raw.stages,{...raw.stages[0],model:'Opus'}]},{now}),/서로 다른 모델/);
+ const legacy=flowColumns(readEnginePlan(plan(),{now})).flatMap(c=>c.nodes).find(n=>n.id==='debate-triage');assert.equal(legacy.model,'Opus');assert.equal(legacy.modelSource,'plan');
+});
+test('actual mobile planned Astra roles display exact model and no legacy fallback',{skip:!driver,timeout:40000},async t=>{
+ const {chromium}=await import(driver),browser=await chromium.launch({...process.env.MARKET_DESK_CHROMIUM&&{executablePath:process.env.MARKET_DESK_CHROMIUM}});t.after(()=>browser.close());
+ const p=await browser.newPage({viewport:{width:390,height:844},reducedMotion:'reduce'}),errors=[];p.on('pageerror',e=>errors.push(e.message));await p.clock.setFixedTime(new Date(now));
+ await p.route('**/*',async r=>{const u=new URL(r.request().url());if(u.origin!=='https://desk.test')return r.abort();if(!/^\/(?:assets\/)?[\w.-]+\.(html|css|js|svg|webp)$/.test(u.pathname))return r.abort();const type={html:'text/html',js:'text/javascript',css:'text/css',svg:'image/svg+xml',webp:'image/webp'}[u.pathname.split('.').at(-1)];const body=await readFile(new URL('../public'+u.pathname,import.meta.url)).catch(()=>null);return body?r.fulfill({body,contentType:type}):r.fulfill({status:404,body:''});});
+ await p.goto('https://desk.test/upgrade.html');await p.locator('#up-flow .up-flow-node').first().waitFor();
+ const astra=plan({stages:['debate-triage','krx-debate-pro','final-judge'].map((name,i)=>({name,label:name,model:i===2?'GPT-6.3 Astra Persistent':'GPT-6.3 Astra',effort:'high'})),candidates:[]});
+ await p.locator('#site-file').setInputFiles({name:'plan.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(astra))});
+ await p.waitForFunction(()=>document.querySelector('#up-plan-chip').dataset.source==='file');
+ const tri=p.locator('#up-flow [data-id="debate-triage"]');assert.match(await tri.innerText(),/계획 모델: GPT-6.3 Astra/);
+ assert.doesNotMatch(await p.locator('#up-flow').innerText(),/Opus|Sonnet|Fable/);assert.match(await p.locator('#up-flow-detail').innerText(),/실제 실행 여부/);
+ await p.locator('#up-flow [data-id="final-judge"]').click();assert.match(await p.locator('#up-flow-detail').innerText(),/계획 모델: GPT-6.3 Astra Persistent/);
+ assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));assert.deepEqual(errors,[]);
+});
+
+test('future observation is quarantined; actual past snapshot dates are retained',()=>{
+ const make=d=>({version:1,kind:'market-desk-office-replay',recordedAt:d+'T02:02:03.000Z',events:[{at:d+'T02:02:00.000Z',run:'run-1',role:'session',kind:'start'},{at:d+'T02:02:01.000Z',run:'run-1',role:'risk-juror',kind:'work'}]});
+ const time=Date.parse('2026-12-24T02:10:00Z');
+ const future=replaySummary(make('2026-12-25'),{now:time});assert.equal(future.future,true);assert.equal(future.status,null);assert.equal(future.recent.length,0);
+ const old=replaySummary(make('2026-12-23'),{now:time});assert.equal(old.future,false);assert.match(old.recordedAt,/2026-12-23/);assert.equal(old.status.get('risk-juror').status,'working');
+});
+test('actual mobile replay import blocks future, dates older observations and quarantines cached future after clock reset',{skip:!driver,timeout:40000},async t=>{
+ const {chromium}=await import(driver),browser=await chromium.launch({...process.env.MARKET_DESK_CHROMIUM&&{executablePath:process.env.MARKET_DESK_CHROMIUM}});t.after(()=>browser.close());
+ const p=await browser.newPage({viewport:{width:390,height:844},reducedMotion:'reduce'}),errors=[];p.on('pageerror',e=>errors.push(e.message));const time=Date.parse('2026-12-24T02:10:00Z');await p.clock.install({time:new Date(time)});
+ const rawPlan=plan({checkedAt:'2026-12-24T02:00:00Z',preparedAt:'2026-12-24T02:05:00Z',route:'hold',stages:[],candidates:[]});
+ await p.addInitScript(({planKey,rawPlan})=>sessionStorage.setItem(planKey,JSON.stringify(rawPlan)),{planKey,rawPlan});
+ await p.route('**/*',async r=>{const u=new URL(r.request().url());if(u.origin!=='https://desk.test')return r.abort();if(!/^\/(?:assets\/)?[\w.-]+\.(html|css|js|svg|webp)$/.test(u.pathname))return r.abort();const type={html:'text/html',js:'text/javascript',css:'text/css',svg:'image/svg+xml',webp:'image/webp'}[u.pathname.split('.').at(-1)];const body=await readFile(new URL('../public'+u.pathname,import.meta.url)).catch(()=>null);return body?r.fulfill({body,contentType:type}):r.fulfill({status:404,body:''});});
+ const raw=d=>({version:1,kind:'market-desk-office-replay',recordedAt:d+'T02:02:03.000Z',events:[{at:d+'T02:02:00.000Z',run:'run-1',role:'session',kind:'start'},{at:d+'T02:02:01.000Z',run:'run-1',role:'risk-juror',kind:'work'}]});
+ const file=d=>({name:'observation.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(raw(d)))});
+ await p.goto('https://desk.test/upgrade.html');const risk=p.locator('#up-flow [data-id="risk-juror"]');await risk.waitFor();
+ await p.locator('#site-file').setInputFiles(file('2026-12-25'));await p.locator('#site-note').filter({hasText:'기기 현재 시각보다 뒤'}).waitFor();assert.equal(await risk.getAttribute('data-live'),null);
+ await p.locator('#site-file').setInputFiles(file('2026-12-23'));await p.locator('#up-live').filter({hasText:'2026-12-23'}).waitFor();
+ assert.match(await risk.innerText(),/별도 관측 2026-12-23: 작업 중/);assert.match(await p.locator('#up-live').innerText(),/현재 검토 계획과 동일 회차인지 확인되지 않았/);
+ await risk.click();assert.match(await p.locator('#up-flow-detail').innerText(),/계획 회차 연관 미확인/);
+ await p.locator('#site-file').setInputFiles(file('2026-12-25'));await p.locator('#site-note').filter({hasText:'기기 현재 시각보다 뒤'}).waitFor();assert.match(await risk.innerText(),/2026-12-23/);
+ await p.clock.setSystemTime(new Date('2026-12-22T02:10:00Z'));await p.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')));
+ await p.locator('#up-live').filter({hasText:'역할 상태 표시를 보류'}).waitFor();assert.equal(await risk.getAttribute('data-live'),null);
+ assert.equal(await p.locator('#up-plan-chip').innerText(),'계획 확인 보류');assert.match(await p.locator('#up-warn').innerText(),/파일은 보존/);
+ assert.ok(await p.evaluate(key=>!!sessionStorage.getItem(key),planKey));
+ await p.clock.setSystemTime(new Date(time));await p.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')));
+ await p.locator('#up-live').filter({hasText:'2026-12-23'}).waitFor();assert.match(await p.locator('#up-plan-chip').innerText(),/계획 ·/);
+ assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));assert.deepEqual(errors,[]);
+});
