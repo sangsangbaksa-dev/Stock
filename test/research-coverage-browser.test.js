@@ -115,6 +115,10 @@ test('research flags synthetic gaps and then clears warnings on a complete run',
       assert.match(await news.textContent(),/고정 · 1 \/ 1건/);
       assert.match(await news.textContent(),/<img src=x onerror=alert\(1\)>/);
       assert.equal(await news.locator('img').count(),0);assert.match(await news.textContent(),/00A001/);
+      const shifted=structuredClone(diary);shifted.inputKind='historical-unverified';
+      for(const [h,end] of [[1,'2026-12-03'],[5,'2026-12-09'],[20,'2026-12-30']]){const x=shifted.events[0].outcomes[h];x.entryDay='2026-12-03';x.exitDay=end;x.grossBps=5000;}
+      await page.locator('#research-disclosure-report').setInputFiles({name:'contradictory-known-calendar.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(shifted))});
+      await page.getByText(/지원하는 공시 분석 JSON/).waitFor();assert.equal(await news.locator('li').count(),0);
       const broken=structuredClone(diary);broken.events[0].outcomes[1].entryDay=broken.observationDay;
       await page.locator('#research-disclosure-report').setInputFiles({name:'broken-disclosure.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(broken))});
       await page.getByText(/지원하는 공시 분석 JSON/).waitFor();assert.equal(await news.locator('li').count(),0);

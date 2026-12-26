@@ -68,8 +68,8 @@ test('rehashed no-fill paper cash claims obey cost, drawdown and shared initial 
   }
   const good=trial();cash(good,'strategy');cash(good,'baseline');
   assert.deepEqual(verify(good.derive()),good.m);
-  const mixed=trial();cash(mixed,'strategy');assert.deepEqual(verify(mixed.derive()),mixed.m);
-  const free=trial();free.m.strategy.costKrw=0;free.m.latestAligned.strategyCostKrw=0;
+  const mixed=trial();cash(mixed,'baseline');assert.deepEqual(verify(mixed.derive()),mixed.m);
+  const free=trial();free.m.strategy.costKrw=0;free.m.latestAligned.strategyCostKrw=0;free.m.baseline.costKrw=0;free.m.latestAligned.baselineCostKrw=0;
   assert.deepEqual(verify(free.derive()),free.m);
   for(const side of ['strategy','baseline']){
     const cost=trial();cash(cost,side);cost.m[side].costKrw=1;cost.m.latestAligned[side+'CostKrw']=1;
@@ -81,4 +81,17 @@ test('rehashed no-fill paper cash claims obey cost, drawdown and shared initial 
   }
   const diverge=trial();cash(diverge,'strategy',10001);cash(diverge,'baseline');
   assert.throws(()=>verify(diverge.derive()),/commit/);
+});
+
+test('an untouched baseline anchors minimum strategy drawdown to common starting cash',()=>{
+ const x=trial();
+ Object.assign(x.m.baseline,{fills:0,costKrw:0,maxDrawdownPct:0,markedEquityKrw:1_000_000});
+ Object.assign(x.m.strategy,{fills:1,costKrw:100,maxDrawdownPct:0,markedEquityKrw:500_000});
+ Object.assign(x.m.latestAligned,{strategyKrw:500_000,baselineKrw:1_000_000,differenceKrw:-500_000,strategyCostKrw:100,baselineCostKrw:0});
+ assert.throws(()=>verify(x.derive()),/commit/);
+ x.m.strategy.maxDrawdownPct=49.999;assert.throws(()=>verify(x.derive()),/commit/);
+ x.m.strategy.maxDrawdownPct=50-1e-12;assert.deepEqual(verify(x.derive()),x.m);
+ x.m.strategy.maxDrawdownPct=75;assert.deepEqual(verify(x.derive()),x.m);
+ const fewer=trial();fewer.m.baseline.fills=2;assert.throws(()=>verify(fewer.derive()),/commit/);
+ const lessCost=trial();lessCost.m.baseline.costKrw=6;lessCost.m.latestAligned.baselineCostKrw=6;assert.throws(()=>verify(lessCost.derive()),/commit/);
 });

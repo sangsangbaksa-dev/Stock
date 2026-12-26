@@ -51,3 +51,27 @@ test('transitive overlaps, crossing-cutoff outcomes and legacy exit-less samples
  assert.equal(out.after.n,2);assert.equal(out.after.windows,1);assert.equal(out.verdict,'insufficient');
  assert.throws(()=>alphaDecay([],{cutoff:'2025-02-30'}),/기준일/);
 });
+
+test('date-complete net-bp-only audit claims are descriptive and cannot trigger memorization inference',()=>{
+ const rounds=Array.from({length:40},(_,i)=>{
+  const entryDay=new Date(Date.UTC(2026,9,12+i*1)).toISOString().slice(0,10);
+  const checkedAt=new Date(Date.UTC(2026,9,11+i,5)).toISOString();
+  const netBps=(i<20?100:-10)+(i%5-2);
+  return {checkedAt,rows:[{symbol:'900001',decision:'change',nextSessionOpen:{state:'scored',entryDay,exitDay:entryDay,netBps}}]};
+ });
+ const cutoff='2026-10-31',out=alphaDecay(auditSamples({rounds}),{cutoff});
+ assert.equal(out.before.n,20);assert.equal(out.after.n,20);
+ assert.equal(out.before.meanBps,100);assert.equal(out.after.meanBps,-10);
+ assert.equal(out.unverifiedWindows,0);assert.equal(out.unverifiedEconomics,40);
+ assert.equal(out.verdict,'insufficient');assert.equal(out.z,undefined);
+ assert.match(out.reason,/시세.*비용/);
+ const canonical=rounds.map(r=>({...r,recordedAt:r.checkedAt,rows:r.rows.map(row=>{
+  const s=row.nextSessionOpen,entryPrice=10000,exitPrice=10000+(s.netBps+10);
+  return {...row,currentBps:0,comparisonBps:1000,horizonSessions:1,roundTripCostBps:10,
+    nextSessionOpen:{...s,entryAt:s.entryDay+'T00:00:00Z',exitAt:s.entryDay+'T06:30:00Z',entryPrice,exitPrice,portfolioBps:s.netBps*.1}};
+ })}));
+ const verified=alphaDecay(auditSamples({rounds:canonical}),{cutoff});
+ assert.equal(verified.unverifiedEconomics,0);assert.equal(verified.verdict,'memorization-suspect');assert.ok(verified.z<=-2);
+ const mixed=alphaDecay(auditSamples({rounds:[...canonical.slice(0,39),rounds[39]]}),{cutoff});
+ assert.equal(mixed.unverifiedEconomics,1);assert.equal(mixed.verdict,'insufficient');
+});

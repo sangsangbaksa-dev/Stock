@@ -74,7 +74,7 @@ export function normaliseAuditDecisions(rounds,{basis='nextSessionOpen',evidence
           if(row.horizonSessions===1?elapsed!==0:elapsed<row.horizonSessions-1){invalid++;continue;}
         }
         economics=checkedEconomics.signature??null;
-        record={symbol:row.symbol,decision:row.decision,checkedAt,entryDay:s.entryDay,exitDay:s.exitDay,netBps:s.netBps,...(finite(exitAt)?{exitAt:new Date(exitAt).toISOString()}: {})};
+        record={symbol:row.symbol,decision:row.decision,checkedAt,entryDay:s.entryDay,exitDay:s.exitDay,netBps:s.netBps,...(checkedEconomics.legacy?{unverifiedEconomics:true}:{}),...(finite(exitAt)?{exitAt:new Date(exitAt).toISOString()}: {})};
         timing=[hasRecorded?recordedAt:null,entryAt,exitAt];
       }
       const signature=JSON.stringify([row.decision,s.state,record,timing,economics]);

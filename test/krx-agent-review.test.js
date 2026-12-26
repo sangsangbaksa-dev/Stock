@@ -164,7 +164,7 @@ test('plan does not open an increase debate the event guard would reject',()=>{
   packet.independentEvidence=Object.fromEntries(ids.map((symbol,i)=>[symbol,[disclosure(symbol,'2026120400000'+(i+1),quote)]]));
   packet.daily=ids.map(symbol=>quietDaily(symbol));
   // A +9% close three sessions ago on ids[0]: increase is blocked, a held name may only shrink.
-  const shocked=quietDailyBars();
+  const shocked=quietDaily(ids[0]).bars;
   shocked[shocked.length-3]={...shocked[shocked.length-3],c:Math.round(shocked[shocked.length-4].c*1.09)};
   packet.daily[0]={...packet.daily[0],bars:shocked};
   const plan=prepareKrxAgentReview(packet,command,now);
@@ -219,4 +219,22 @@ test('plan carries each candidate dilution state and the disclosure watch covera
   const plan=prepareKrxAgentReview(packet,{mode:'urgent-only'},now);
   assert.deepEqual(plan.candidates[0].dilution,{status:'dilution',source:'filing',date:'2026-11-20'});
   assert.equal(plan.dilutionWatch.missingWeekdays,12);
+});
+
+test('recent event evidence is anchored to the packet day and never clears stale or future daily bars',async()=>{
+ const {validateKrxEntryEligibility}=await import('../lib/krx-universe.js'),{packetPostEventStatus}=await import('../lib/krx-history-window.js');
+ const packet=base(),symbol=ids[0],day='2026-12-24';packet.mode='urgent';packet.draft.checkedAt=day+'T00:32:00Z';packet.draft.rows=packet.draft.rows.map((r,i)=>({...r,quoteAt:day+'T00:30:00Z',...(i===0?{route:'urgent',trigger:'price'}:{})}));packet.facts[0].move=-.05;
+ packet.universe.dates.KOSPI=day;for(const e of Object.values(packet.entryEligibility))e.day=day;
+ const now=new Date(day+'T00:34:00Z'),row=packet.draft.rows[0],change=targetBps=>validateKrxEntryEligibility(packet,{rows:[{...row,targetBps}]});
+ for(const [sampleDay,status] of [[day,'clear'],['2026-12-11','unknown'],['2026-12-29','unknown']]){
+  packet.daily=ids.map(s=>quietDaily(s,26,s===symbol?sampleDay:day));
+  const candidate=prepareKrxAgentReview(packet,command,now).candidates[0];assert.equal(candidate.postEvent,status);assert.equal(candidate.scope,status==='clear'?'paper-increase-review':'reduce-only');
+  if(status==='clear')assert.doesNotThrow(()=>change(900));else assert.throws(()=>change(900),/급등락/);
+  assert.doesNotThrow(()=>change(700));
+ }
+ packet.daily=ids.map(s=>quietDaily(s,26,day));packet.historyQuality={previousTradingDay:'2026-12-10'};assert.equal(packetPostEventStatus(packet,symbol).status,'unknown');assert.throws(()=>change(900),/급등락/);
+ packet.historyQuality.previousTradingDay='2026-12-23';assert.doesNotThrow(()=>change(900));
+ packet.daily.push(quietDaily(symbol,26,day));assert.equal(packetPostEventStatus(packet,symbol).status,'unknown');
+ const holiday={draft:{checkedAt:'2026-09-28T00:32:00Z'},daily:[quietDaily(symbol,26,'2026-09-28')],historyQuality:{previousTradingDay:'2026-09-23'}};
+ assert.equal(packetPostEventStatus(holiday,symbol).status,'clear');
 });

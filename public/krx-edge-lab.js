@@ -2,29 +2,29 @@
 // 한 라운드라도 떨어지면 폐기한다. 살아남아도 매매 승인이 아니라 다음 모의 회차에서 볼 후보다.
 // 착안: X에 공유된 Scout/Judge/Risk 봇 "엣지 랩" 예시(비용·슬리피지·처음 보는 폭락 주간·거래 횟수 상한·아침 폐기 보고서).
 import {collectFlowEvents,flowInputProvenance,flowCalendarNotice} from './krx-flow-events.js';
-import {normalInv,studentTInv} from './krx-quant-stats.js';
+import {normalInv,studentTInv,centered,centeredSd} from './krx-quant-stats.js';
 
 const TYPES=['institution','foreign','retail'];
 const finite=value=>typeof value==='number'&&Number.isFinite(value);
 
-function mean(values) {return values.length?values.reduce((x,y)=>x+y,0)/values.length:null;}
+function mean(values){if(!values.length)return null;const m=centered(values).average;return finite(m)?m:null;}
 // 같은 날 들어간 사건들은 그날 시장 충격을 함께 맞는다. 사건 수만큼 독립이라고 보면 t값이 부풀어서,
 // 사건일을 한 묶음으로 본 분산과 보통의 분산 중 큰 쪽을 쓴다. 하루 한 건이면 보통의 t와 같다.
 export function clusteredT(events) {
   const n=events.length,byDay=new Map();
   if (!n) return {t:null,days:0};
-  const m=mean(events.map(e=>e.netBps));
-  let plain=0;
-  for (const e of events) {
-    const gap=e.netBps-m;
-    plain+=gap**2;
+  const sample=centered(events.map(e=>e.netBps)),m=sample.average,s=centeredSd(sample);
+  for(let i=0;i<n;i++){
+    const e=events[i],gap=sample.deviations[i];
     byDay.set(e.index,(byDay.get(e.index)??0)+gap);
   }
   const days=byDay.size;
-  if (days<2) return {t:null,days};
+  if(days<2||!finite(m)||!finite(s)||s<=0)return {t:null,days};
   const grouped=[...byDay.values()].reduce((sum,x)=>sum+x**2,0)*days/(days-1)/n**2;
-  const variance=Math.max(plain/(n-1)/n,grouped);
-  return {t:variance>0?m/Math.sqrt(variance):null,days};
+  const variance=Math.max(s*s/n,grouped);
+  const t=finite(variance)&&variance>0?m/Math.sqrt(variance):null;
+  return {t:finite(t)?t:null,days};
+
 }
 const r2=x=>x===null?null:Math.round(x*100)/100;
 // 화면과 보고서에 쓰는 숫자. 음수는 − 기호로 적는다.

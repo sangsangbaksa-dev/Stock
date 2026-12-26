@@ -15,11 +15,11 @@ const finite=x=>typeof x==='number'&&Number.isFinite(x);
 const mean=a=>a.length?a.reduce((s,x)=>s+x,0)/a.length:null;
 // Center around the first observation before computing the average deviation.
 // This avoids creating a nonzero shape/covariance from a rounded raw sum.
-function centered(a){
+export function centered(a){
   const anchor=a[0],offset=mean(a.map(x=>x-anchor));
   return {average:anchor+offset,deviations:a.map(x=>(x-anchor)-offset)};
 }
-function centeredSd(c){
+export function centeredSd(c){
   if(c.deviations.length<2)return null;
   const s=Math.sqrt(c.deviations.reduce((sum,d)=>sum+d*d,0)/(c.deviations.length-1));
   // Apply the same effective zero variance rule to ratios, moments and regression.

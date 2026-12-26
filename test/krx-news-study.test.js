@@ -80,10 +80,12 @@ test('missing price, pending periods and unverified calendar are not replaced by
   missing.quotes['005930']=quote(100,100,{halted:true});
   assert.equal(study([makeAlert(1)],prices).events[0].outcomes[5].reason,'halted');
   prices.inputKind='historical-unverified';
+  // The synthetic fixture deliberately skips Nov 9; the historical parser must use the known open day.
+  prices.calendar['2026-11-09']={open:'09:00',close:'15:30'};prices.sessions.push({date:'2026-11-09',quotes:{'005930':quote()}});prices.sessions.sort((a,b)=>a.date.localeCompare(b.date));
   prices.sessions=prices.sessions.filter(x=>x.date<='2026-11-11');
   e=studyKrxDisclosures(diary([makeAlert(1)]),prices,{asOf:Date.parse('2026-11-11T07:00:00Z')}).events[0];
   assert.equal(e.outcomes[5].reason,'horizon-not-closed');
-  delete prices.calendar['2026-11-09'];
+  delete prices.calendar['2026-11-09'];prices.sessions=prices.sessions.filter(x=>x.date!=='2026-11-09');
   e=study([makeAlert(1)],prices).events[0];
   assert.equal(e.outcomes[1].reason,'calendar-gap');
   assert.equal(e.outcomes[1].entryDay,null);
@@ -227,4 +229,22 @@ test('disclosure viewer rejects impossible calendar horizon lengths and non-nest
  assert.ok(disclosureStudySummary(pending),'unclosed later windows are legal');
  const missing=structuredClone(prices);delete missing.sessions.find(r=>r.date==='2026-11-10').quotes['005930'];
  assert.ok(disclosureStudySummary(study([makeAlert(1)],missing)),'prefix all unavailable remains legal');
+});
+
+test('historical disclosure calendar cannot shift a real next-session outcome by declaring an open day closed',async()=>{
+ const {isKrxSession}=await import('../public/krx-sessions.js');
+ const observed='2026-11-23',asOf=Date.parse('2026-12-26T00:00:00Z'),filingId='20261123000001',symbol='910001';
+ const source={version:1,source:'OpenDART',scope:'domestic-listed-official-filings-only',complete:true,hasPublicationTime:false,day:observed,checkedAt:observed+'T10:00:00Z',
+ alerts:[{filingId,corpCode:'00123456',symbol,publishedDate:observed,firstSeenAt:observed+'T06:05:00Z',priceStatus:'unconfirmed',modelEligible:false,title:'회생절차개시신청',category:'continuity',url:'https://dart.fss.or.kr/dsaf001/main.do?rcpNo='+filingId}]};
+ const file={inputKind:'historical-unverified',source:'synthetic fixture for historical validation',calendar:{},sessions:[]};
+ for(let i=0;i<33;i++){const date=new Date(Date.UTC(2026,10,23+i)).toISOString().slice(0,10);file.calendar[date]=isKrxSession(date)?{open:'09:00',close:'15:30'}:null;if(file.calendar[date])file.sessions.push({date,universe:{[symbol]:{state:'eligible',sector:'가상',sellTaxBps:20}},quotes:{[symbol]:quote(100,date==='2026-11-25'?150:100)}});}
+ const run=f=>studyKrxDisclosures(source,f,{asOf});
+ const good=run(file);assert.equal(good.events[0].outcomes[1].entryDay,'2026-11-24');assert.equal(good.events[0].outcomes[1].grossBps,0);assert.ok(disclosureStudySummary(good));
+ const shifted=structuredClone(file);shifted.calendar['2026-11-24']=null;shifted.sessions=shifted.sessions.filter(x=>x.date!=='2026-11-24');
+ assert.throws(()=>run(shifted),/2026-11-24.*개장·휴장일/);
+ const synthetic=run({...shifted,inputKind:'synthetic'});assert.equal(synthetic.events[0].outcomes[1].entryDay,'2026-11-25');assert.equal(synthetic.events[0].outcomes[1].grossBps,5000);assert.ok(disclosureStudySummary(synthetic));
+ // A previously exported contradictory historical report must not pass the viewer.
+ assert.equal(disclosureStudySummary({...synthetic,inputKind:'historical-unverified'}),null);
+ const falseOpen=structuredClone(file);falseOpen.calendar['2026-12-25']={open:'09:00',close:'15:30'};assert.throws(()=>run(falseOpen),/2026-12-25.*개장·휴장일/);
+ const gap=structuredClone(shifted);delete gap.calendar['2026-11-24'];const withheld=run(gap);assert.equal(withheld.events[0].outcomes[1].reason,'calendar-gap');assert.equal(withheld.events[0].outcomes[1].grossBps,null);assert.ok(disclosureStudySummary(withheld));
 });

@@ -75,3 +75,21 @@ test('covariance training and frozen holdout must observe the symbol in that ses
   const excluded=fixture();excluded.sessions.at(-1).universe[symbol].state='excluded';
   assert.equal(runKrxQuantBenchmark(excluded,opts).comparable,true);
 });
+
+test('display rejects impossible shared candidate universe and feasible subset counts',async()=>{
+  const {portfolioBenchmarkSummary}=await import('../public/research-evidence.js');
+  const valid=runKrxQuantBenchmark(fixture(),opts);
+  assert.ok(portfolioBenchmarkSummary(valid));
+  const excessive=structuredClone(valid);excessive.feasibleBaskets=999999999;
+  assert.equal(portfolioBenchmarkSummary(excessive),null);
+  const boundary=structuredClone(valid);boundary.feasibleBaskets=43758;
+  assert.ok(portfolioBenchmarkSummary(boundary));
+  boundary.feasibleBaskets++;assert.equal(portfolioBenchmarkSummary(boundary),null);
+  const disjoint=structuredClone(valid);
+  disjoint.exact.basket=Array.from({length:10},(_,i)=>String(910001+i));
+  assert.equal(portfolioBenchmarkSummary(disjoint),null);
+  const distinct=structuredClone(valid);distinct.exact.basket[0]='910001';distinct.feasibleBaskets=1;
+  assert.equal(portfolioBenchmarkSummary(distinct),null);
+  const unique=structuredClone(valid);unique.exact={...structuredClone(unique.greedy),name:'exact-covariance-search'};unique.feasibleBaskets=1;
+  assert.ok(portfolioBenchmarkSummary(unique));
+});

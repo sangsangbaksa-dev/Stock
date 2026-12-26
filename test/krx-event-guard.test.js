@@ -47,7 +47,7 @@ test('kr:validate blocks a paper increase after an event but still allows holdin
     entryEligibility:{[symbol]:{policy:krxEntryPolicy,market:'KOSPI',group:'ST',day,block:null}}});
   const change=(p,targetBps)=>validateKrxEntryEligibility(p,{rows:[{...row,targetBps}]});
   assert.doesNotThrow(()=>change(packet([quietDaily(symbol)]),900));
-  const hot=packet([{symbol,sessions:26,bars:withLast(.07,{volume:3,ago:1})}]);
+  const hot=packet([{symbol,sessions:26,bars:withLast(.07,{volume:3,ago:1}).map((b,i)=>({...b,date:quietDaily(symbol).bars[i].date}))}]);
   assert.throws(()=>change(hot,900),/급등락·거래량 급증/);
   assert.doesNotThrow(()=>change(hot,800));
   assert.doesNotThrow(()=>change(hot,400));

@@ -53,7 +53,9 @@ test('entry uses the next session open so the event-day move is never counted',(
 });
 
 test('quartile cuts come only from discovery and an edge that exceeds cost survives the holdout',()=>{
-  const sessions=build({drift:(type,x)=>type==='institution'&&x>0.004?15:0});
+  const constant=runFlowEventStudy({sessions:build({drift:(type,x)=>type==='institution'&&x>0.004?15:0}),holdoutStart:day(250),horizons:[5,20],costBps:30,minEvents:10});
+  const fixed=constant.verdicts.find(v=>v.type==='institution');assert.equal(fixed.holdoutQ4.tStat,null);assert.equal(fixed.verdict,'not-supported');
+  const sessions=build({drift:(type,x)=>type==='institution'&&x>0.004?10+1000*x:0});
   const out=runFlowEventStudy({sessions,holdoutStart:day(250),horizons:[5,20],costBps:30,minEvents:10});
   const inst=out.verdicts.find(v=>v.type==='institution');
   assert.equal(inst.verdict,'hypothesis-survives');

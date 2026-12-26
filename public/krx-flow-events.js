@@ -6,6 +6,7 @@
 
 import {isKrxSession,krxKnown} from './krx-sessions.js';
 import {krxReplaySession} from './krx-paper-execution.js';
+import {centered,centeredSd} from './krx-quant-stats.js';
 
 const TYPES=['institution','foreign','retail'];
 const DEFAULT_HORIZONS=[5,20,50];
@@ -143,7 +144,9 @@ function outcome(sessions,event,h,cost) {
   if (!finite(close)||close<=0) return {state:'missing',reason:'청산 종가 없음'};
   const stockBps=(close-open)/open*10000;
   const marketBps=(exit.marketClose-sessions[event.index].marketClose)/sessions[event.index].marketClose*10000;
-  return {state:'scored',grossBps:stockBps-marketBps,netBps:stockBps-marketBps-cost};
+  const grossBps=stockBps-marketBps,netBps=grossBps-cost;
+  if(!finite(grossBps)||!finite(netBps))return {state:'missing',reason:'수익률 계산 범위 초과'};
+  return {state:'scored',grossBps,netBps};
 }
 
 // 탐색 사건이라도 청산일이 평가 구간에 들어가면 평가 가격을 미리 본 셈이다. 그런 사건은 탐색에서 뺀다.
@@ -155,9 +158,9 @@ const crossesHoldout=(sessions,event,h,holdoutStart)=>{
 function summarize(values) {
   const n=values.length;
   if (!n) return {n:0,meanBps:null,tStat:null,hitRate:null};
-  const mean=values.reduce((a,b)=>a+b,0)/n;
-  const variance=n>1?values.reduce((a,b)=>a+(b-mean)**2,0)/(n-1):0;
-  const tStat=n>1&&variance>0?mean/Math.sqrt(variance/n):null;
+  const sample=centered(values),mean=finite(sample.average)?sample.average:null,s= centeredSd(sample);
+  const t=mean!==null&&finite(s)&&s>0?mean/(s/Math.sqrt(n)):null;
+  const tStat=finite(t)?t:null;
   // The numerical report is evidence, not display text. Do not round before a verdict.
   return {n,meanBps:mean,tStat,hitRate:values.filter(v=>v>0).length/n};
 }

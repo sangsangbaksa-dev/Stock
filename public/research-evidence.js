@@ -1,4 +1,5 @@
 import {krxSymbol} from './krx-result.js';
+import {isKrxSession,krxKnown} from './krx-sessions.js';
 import {readJsonText} from './file-json-text.js';
 import {krxPaperDay,krxPaperTime} from './krx-paper-execution.js';
 const el=(doc,tag,text)=>{const n=doc.createElement(tag);if(text!=null)n.textContent=text;return n;};
@@ -76,6 +77,15 @@ export function disclosureStudySummary(report){
   const actual=empty(),groups=new Map(),events=[];
   const receipts=new Set(),issuerBySymbol=new Map(),symbolByIssuer=new Map(),issuerCategories=new Set(),canonicalWindows=new Map();
   const daysBetween=(from,to)=>(Date.parse(to+'T00:00:00Z')-Date.parse(from+'T00:00:00Z'))/86400000;
+  const historical=report.inputKind==='historical-unverified',known=day=>day>=krxKnown.from&&day<=krxKnown.to;
+  // Historical report exports may predate the stricter producer. Within
+  // the bounded exchange calendar a claimed entry/exit can be checked
+  // without reconstructing prices. Leave missing evidence and outside dates alone.
+  const knownDays=[];
+  if(historical&&known(report.observationDay))for(let at=Date.parse(report.observationDay+'T00:00:00Z')+86400000;knownDays.length<20;at+=86400000){
+    const d=new Date(at).toISOString().slice(0,10);if(!known(d))break;if(isKrxSession(d))knownDays.push(d);
+  }
+  const impossibleSession=d=>d&&([0,6].includes(new Date(d+'T00:00:00Z').getUTCDay())||known(d)&&!isKrxSession(d));
   let lastKey='';
   if(canonical&&report.counts.quarantined>0&&!Array.isArray(report.quarantine))return null;
   for(const item of report.events){
@@ -108,6 +118,7 @@ export function disclosureStudySummary(report){
       const entry=calendarDay(v.entryDay)&&v.entryDay>report.observationDay?v.entryDay:null;
       const exit=calendarDay(v.exitDay)&&v.exitDay>report.observationDay?v.exitDay:null;
       if(v.entryDay!=null&&!entry||v.exitDay!=null&&!exit||exit&&!entry||entry&&exit&&(h===1?exit!==entry:exit<=entry))return null;
+      if(historical&&(impossibleSession(entry)||impossibleSession(exit)||entry&&knownDays[0]&&entry!==knownDays[0]||exit&&knownDays[h-1]&&exit!==knownDays[h-1]))return null;
       if(v.status==='scored'&&(!entry||!exit||!finite(v.grossBps)||v.grossBps< -10000)||
          v.status!=='scored'&&v.grossBps!=null)return null;
       // These are nested windows starting on the same first trading day.
@@ -207,8 +218,15 @@ export function portfolioBenchmarkSummary(data){
   }
   const comparable=entries.every(e=>e.holdout!==null);
   const [greedy,exact]=entries;
+  // Both strategies choose from the producer's single roster of at most 18.
+  // A report need not include that roster, but cannot claim impossible counts.
+  const sameBasket=greedy.basket.every(code=>exact.basket.includes(code));
+  let maxFeasible=1;
+  for(let i=1;i<=data.chosenCount;i++)maxFeasible=maxFeasible*(19-i)/i;
+  if(new Set([...greedy.basket,...exact.basket]).size>18||
+    data.feasibleBaskets>Math.round(maxFeasible)||(!sameBasket&&data.feasibleBaskets<2))return null;
   if(data.exact.trainingScore<data.greedy.trainingScore&&!approx(data.exact.trainingScore,data.greedy.trainingScore))return null;
-  if(greedy.basket.every(code=>exact.basket.includes(code))&&
+  if(sameBasket&&
     (!approx(data.exact.trainingScore,data.greedy.trainingScore)||
       Boolean(greedy.holdout)!==Boolean(exact.holdout)||
       (comparable?(!approx(greedy.holdout.endValueMultiple,exact.holdout.endValueMultiple)||

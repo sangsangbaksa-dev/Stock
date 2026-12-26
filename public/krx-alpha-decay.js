@@ -61,7 +61,7 @@ export function alphaDecay(samples,{cutoff,minEach=20}={}) {
   if (!isDate(cutoff)) throw Error('모델 학습 기준일(YYYY-MM-DD)을 입력하세요.');
   if (!Array.isArray(samples)) throw Error('표본 목록이 필요합니다.');
   if(!Number.isSafeInteger(minEach)||minEach<2)throw Error('기준일 전후 독립 기간 수는 2 이상의 정수여야 합니다.');
-  let crossing=0,unverified=0;
+  let crossing=0,unverified=0,unverifiedEconomics=0;
   const lists={before:[],after:[]},known={before:[],after:[]};
   for(const s of samples){
     if(!isDate(s?.entryDay)||!finite(s.netBps)){unverified++;continue;}
@@ -70,15 +70,16 @@ export function alphaDecay(samples,{cutoff,minEach=20}={}) {
       if(period==='before'&&s.exitDay>cutoff){crossing++;continue;}
       known[period].push(s);
     }else unverified++;
+    if(s.unverifiedEconomics)unverifiedEconomics++;
     lists[period].push(s.netBps);
   }
   const before=stats(blockMeans(known.before)),after=stats(blockMeans(known.after));
   const descBefore=stats(lists.before),descAfter=stats(lists.after);
   const result={cutoff,before:{n:descBefore.n,meanBps:round(descBefore.meanBps),windows:before.n,windowMeanBps:round(before.meanBps)},
-    after:{n:descAfter.n,meanBps:round(descAfter.meanBps),windows:after.n,windowMeanBps:round(after.meanBps)},crossingExcluded:crossing,unverifiedWindows:unverified};
+    after:{n:descAfter.n,meanBps:round(descAfter.meanBps),windows:after.n,windowMeanBps:round(after.meanBps)},crossingExcluded:crossing,unverifiedWindows:unverified,unverifiedEconomics};
   const note='기준일을 가로지르는 평가는 제외하고, 겹치거나 이어서 겹치는 기간은 한 묶음으로 계산합니다. 다른 기간도 독립이라고 입증된 것은 아니며 공급자가 밝힌 학습 범위와 실제 자료 범위가 다를 수 있습니다.';
-  if(unverified||before.n<minEach||after.n<minEach||before.se===null||after.se===null)
-    return {...result,verdict:'insufficient',reason:unverified?'평가 종료일이나 날짜 근거를 확인하지 못한 표본이 있어 추론을 보류합니다.':`기준일 전후 각각 겹치지 않는 평가 기간 ${minEach}개 이상이 필요합니다.`,note};
+  if(unverified||unverifiedEconomics||before.n<minEach||after.n<minEach||before.se===null||after.se===null)
+    return {...result,verdict:'insufficient',reason:unverified?'평가 종료일이나 날짜 근거를 확인하지 못한 표본이 있어 추론을 보류합니다.':unverifiedEconomics?'시세·비용을 다시 계산할 수 없는 과거 표본이 있어 평균은 참고값으로만 표시하고 추론을 보류합니다.':`기준일 전후 각각 겹치지 않는 평가 기간 ${minEach}개 이상이 필요합니다.`,note};
   const decay=after.meanBps-before.meanBps;
   const se=Math.sqrt(before.se**2+after.se**2);
   const z=se>0?decay/se:null;
