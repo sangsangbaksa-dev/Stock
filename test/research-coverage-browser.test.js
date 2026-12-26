@@ -127,6 +127,27 @@ test('research flags synthetic gaps and then clears warnings on a complete run',
       for(const [h,end] of [[1,'2026-12-03'],[5,'2026-12-09'],[20,'2026-12-30']]){const x=shifted.events[0].outcomes[h];x.entryDay='2026-12-03';x.exitDay=end;x.grossBps=5000;}
       await page.locator('#research-disclosure-report').setInputFiles({name:'contradictory-known-calendar.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(shifted))});
       await page.getByText(/지원하는 공시 분석 JSON/).waitFor();assert.equal(await news.locator('li').count(),0);
+	  // Actual browser import: unclosed historical next-session return cannot look measured.
+      const pendingMarks={events:1,scored:0,pending:1,unavailable:0,excluded:0};
+      const historical={...diary,inputKind:'historical-unverified',observationDay:'2026-12-24',coverage:{1:marks,5:pendingMarks,20:pendingMarks},byCategory:{고정:{1:marks,5:pendingMarks,20:pendingMarks}},
+        events:[{...diary.events[0],outcomes:{1:{status:'scored',entryDay:'2026-12-28',exitDay:'2026-12-28',grossBps:500},5:{status:'pending',entryDay:'2026-12-28',exitDay:null,grossBps:null},20:{status:'pending',entryDay:'2026-12-28',exitDay:null,grossBps:null}}}]};
+      const importHistorical=()=>page.locator('#research-disclosure-report').setInputFiles({name:'historical-close.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(historical))});
+      await page.clock.setFixedTime(new Date('2026-12-28T06:29:59Z'));
+      await importHistorical();await page.getByText(/지원하는 공시 분석 JSON/).waitFor();assert.equal(await news.locator('li').count(),0);
+      await page.clock.setFixedTime(new Date('2026-12-28T06:30:00Z'));
+      await importHistorical();await page.getByText(/고정 · 1 \/ 1건/).waitFor();assert.match(await news.textContent(),/\+500\.0bp/);
+      await page.clock.setFixedTime(new Date());
+      // Canonical receipt identity must use classification of its actual title.
+      const {studyKrxDisclosures}=await import('../lib/krx-news-study.js');
+      const alerts=[1,2].map(n=>{const filingId='2026120100000'+n;return {filingId,corpCode:'00000001',symbol:'00A001',publishedDate:'2026-12-01',firstSeenAt:'2026-12-01T06:05:00Z',priceStatus:'unconfirmed',modelEligible:false,title:'회생절차개시신청',category:'continuity',url:'https://dart.fss.or.kr/dsaf001/main.do?rcpNo='+filingId};});
+      const actual=studyKrxDisclosures({version:1,source:'OpenDART',scope:'domestic-listed-official-filings-only',day:'2026-12-01',complete:true,checkedAt:'2026-12-01T07:00:00Z',hasPublicationTime:false,alerts},
+        {inputKind:'synthetic',source:'fixture',calendar:{'2026-12-02':{open:'09:00',close:'15:30'}},sessions:[{date:'2026-12-02',quotes:{'00A001':{open:100,close:105,halted:false,corporateAction:false}}}]},{asOf:Date.parse('2026-12-03T07:00:00Z')});
+      const canonicalFile=data=>page.locator('#research-disclosure-report').setInputFiles({name:'canonical-study.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(data))});
+      await canonicalFile(actual);await news.getByText("continuity · 1 / 2건",{exact:true}).waitFor();assert.match(await news.textContent(),/평가 1건 · 대기 0건 · 자료 부족 0건 · 제외 1건/);
+      const forged=structuredClone(actual), first=forged.events[0],second=forged.events[1];
+      second.category='earnings';second.status='study';second.outcomes=structuredClone(first.outcomes);
+      for(const h of [1,5,20]){const status=first.outcomes[h].status;const group={events:1,scored:0,pending:0,unavailable:0,excluded:0,[status]:1};forged.coverage[h].excluded--;forged.coverage[h][status]++;forged.byCategory.continuity[h]={...group};forged.byCategory.earnings??={};forged.byCategory.earnings[h]={...group};}
+      await canonicalFile(forged);await page.getByText(/지원하는 공시 분석 JSON/).waitFor();assert.equal(await news.locator('li').count(),0);
       const broken=structuredClone(diary);broken.events[0].outcomes[1].entryDay=broken.observationDay;
       await page.locator('#research-disclosure-report').setInputFiles({name:'broken-disclosure.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(broken))});
       await page.getByText(/지원하는 공시 분석 JSON/).waitFor();assert.equal(await news.locator('li').count(),0);

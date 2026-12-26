@@ -248,3 +248,40 @@ test('historical disclosure calendar cannot shift a real next-session outcome by
  const falseOpen=structuredClone(file);falseOpen.calendar['2026-12-25']={open:'09:00',close:'15:30'};assert.throws(()=>run(falseOpen),/2026-12-25.*개장·휴장일/);
  const gap=structuredClone(shifted);delete gap.calendar['2026-11-24'];const withheld=run(gap);assert.equal(withheld.events[0].outcomes[1].reason,'calendar-gap');assert.equal(withheld.events[0].outcomes[1].grossBps,null);assert.ok(disclosureStudySummary(withheld));
 });
+
+test('historical disclosure imports cannot reveal a later observation or unclosed price',()=>{
+ const observed='2026-12-24',filingId='20261224000001',symbol='910001';
+ const source={version:1,source:'OpenDART',scope:'domestic-listed-official-filings-only',complete:true,hasPublicationTime:false,day:observed,checkedAt:observed+'T07:00:00Z',
+ alerts:[{filingId,corpCode:'00123456',symbol,publishedDate:observed,firstSeenAt:observed+'T06:05:00Z',priceStatus:'unconfirmed',modelEligible:false,title:'회생절차개시신청',category:'continuity',url:'https://dart.fss.or.kr/dsaf001/main.do?rcpNo='+filingId}]};
+ const file={inputKind:'historical-unverified',source:'synthetic fixture',calendar:{'2026-12-25':null,'2026-12-26':null,'2026-12-27':null,'2026-12-28':{open:'09:00',close:'15:30'}},sessions:[{date:'2026-12-28',quotes:{[symbol]:quote(100,105)}}]};
+ const close=Date.parse('2026-12-28T06:30:00Z'),recent=Date.parse('2026-12-24T07:00:00Z');
+ assert.throws(()=>studyKrxDisclosures(source,file,{asOf:close-1}));
+ const report=studyKrxDisclosures(source,file,{asOf:close});
+ assert.equal(report.events[0].outcomes[1].exitCloseAt,'2026-12-28T06:30:00.000Z');
+ assert.ok(disclosureStudySummary(report,{now:close}));assert.equal(disclosureStudySummary(report,{now:close-1}),null);
+ const legacy=structuredClone(report);delete legacy.evaluatedAt;delete legacy.events[0].outcomes[1].exitCloseAt;
+ assert.equal(disclosureStudySummary(legacy,{now:recent}),null);
+ assert.equal(disclosureStudySummary(legacy,{now:close-1}),null);assert.ok(disclosureStudySummary(legacy,{now:close}));
+ const early=structuredClone(legacy);early.events[0].outcomes[1].exitCloseAt='2026-12-28T05:30:00Z';
+ assert.equal(disclosureStudySummary(early,{now:close-1}),null);
+ const wrongDate=structuredClone(report);wrongDate.events[0].outcomes[1].exitCloseAt='2026-12-27T06:30:00Z';
+ assert.equal(disclosureStudySummary(wrongDate,{now:close}),null);
+ const pending=studyKrxDisclosures(source,{...file,calendar:{...file.calendar,[observed]:{open:'09:00',close:'15:30'}},sessions:[{date:observed,quotes:{[symbol]:quote(100,100)}}]},{asOf:recent});
+ assert.ok(disclosureStudySummary(pending,{now:recent}));assert.equal(disclosureStudySummary(pending,{now:Date.parse('2026-12-24T06:00:00Z')}),null);
+ assert.ok(disclosureStudySummary({...report,inputKind:'synthetic'},{now:recent}));
+});
+
+test('canonical report cannot relabel a same-issuer title to inflate independent evidence',()=>{
+ const alerts=[makeAlert(1),makeAlert(2)],good=study(alerts);
+ assert.equal(good.events[1].status,'same-issuer-category');assert.ok(disclosureStudySummary(good));
+ const forged=structuredClone(good),a=forged.events[0],b=forged.events[1];
+ b.category='earnings';b.status='study';b.outcomes=structuredClone(a.outcomes);
+ for(const h of [1,5,20]){
+   const status=a.outcomes[h].status,group={events:1,scored:0,pending:0,unavailable:0,excluded:0,[status]:1};
+   forged.coverage[h].excluded--;forged.coverage[h][status]++;
+   forged.byCategory.continuity[h]={...group};
+   forged.byCategory.earnings??={};forged.byCategory.earnings[h]={...group};
+ }
+ assert.equal(disclosureStudySummary(forged),null);
+ const invalid=study([alerts[0],{...alerts[1],category:'earnings'}]);assert.equal(invalid.counts.quarantined,1);
+});

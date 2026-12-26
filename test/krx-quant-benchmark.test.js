@@ -93,3 +93,23 @@ test('display rejects impossible shared candidate universe and feasible subset c
   const unique=structuredClone(valid);unique.exact={...structuredClone(unique.greedy),name:'exact-covariance-search'};unique.feasibleBaskets=1;
   assert.ok(portfolioBenchmarkSummary(unique));
 });
+
+test('historical benchmark viewer cannot show a future 40-session evaluation',async()=>{
+ const {isKrxSession}=await import('../public/krx-sessions.js'),{portfolioBenchmarkSummary}=await import('../public/research-evidence.js');
+ const input=fixture(),rows=input.sessions.slice(0,103),start='2026-12-24',symbols=['900001','900004','900007'],dates=[];
+ for(let t=Date.parse(start+'T00:00:00Z')-86400000;dates.length<63;t-=86400000){const d=new Date(t).toISOString().slice(0,10);if(isKrxSession(d))dates.unshift(d);}
+ for(let t=Date.parse(start+'T00:00:00Z');dates.length<103;t+=86400000){const d=new Date(t).toISOString().slice(0,10);if(isKrxSession(d))dates.push(d);}
+ const calendar={};for(let t=Date.parse(dates[0]+'T00:00:00Z');t<=Date.parse(dates.at(-1)+'T00:00:00Z');t+=86400000){const d=new Date(t).toISOString().slice(0,10);calendar[d]=isKrxSession(d)?{open:d==='2027-01-04'?'10:00':'09:00',close:'15:30'}:null;}
+ const historical={...input,inputKind:'historical-unverified',holdoutStart:start,sessions:rows.map((r,i)=>({...r,date:dates[i]})),calendar};
+ const early=Date.parse(start+'T07:30:00Z'),close=Date.parse(dates.at(-1)+'T06:30:00Z');
+ assert.throws(()=>runKrxQuantBenchmark(historical,{symbols,pick:3,asOf:early}),/마감/);
+ const report=runKrxQuantBenchmark(historical,{symbols,pick:3,asOf:close});
+ assert.equal(report.holdoutEnd,dates.at(-1));assert.equal(report.exact.holdout.days,40);
+ assert.equal(portfolioBenchmarkSummary(report,{now:early}),null);
+ assert.equal(portfolioBenchmarkSummary(report,{now:close-1}),null);assert.ok(portfolioBenchmarkSummary(report,{now:close}));
+ const legacy=structuredClone(report);delete legacy.holdoutEnd;delete legacy.holdoutCloseAt;
+ assert.equal(portfolioBenchmarkSummary(legacy,{now:early}),null);assert.ok(portfolioBenchmarkSummary(legacy,{now:close}));
+ const inflated=structuredClone(report);inflated.exact.holdout.days=inflated.greedy.holdout.days=41;assert.equal(portfolioBenchmarkSummary(inflated,{now:close}),null);
+ const omitted=structuredClone(report);omitted.exact.holdout.days=omitted.greedy.holdout.days=39;assert.equal(portfolioBenchmarkSummary(omitted,{now:close}),null);
+ assert.ok(portfolioBenchmarkSummary({...report,inputKind:'synthetic'},{now:early}));
+});

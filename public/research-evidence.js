@@ -1,5 +1,6 @@
 import {krxSymbol} from './krx-result.js';
-import {isKrxSession,krxKnown} from './krx-sessions.js';
+import {isKrxSession,krxKnown,krxEvidenceSession} from './krx-sessions.js';
+import {classifyDisclosure} from './krx-disclosure-classify.js';
 import {readJsonText} from './file-json-text.js';
 import {krxPaperDay,krxPaperTime} from './krx-paper-execution.js';
 const el=(doc,tag,text)=>{const n=doc.createElement(tag);if(text!=null)n.textContent=text;return n;};
@@ -43,7 +44,7 @@ export function renderTickerWindows(host,result){
   input.addEventListener('input',render);render();
 }
 
-export function disclosureStudySummary(report){
+export function disclosureStudySummary(report,{now=Date.now()}={}){
   if(report?.kind!=='krx-disclosure-study-v1'||(report.rosterBasis!=null&&!['session-roster','price-only-unverified'].includes(report.rosterBasis))||!calendarDay(report.observationDay)||!['synthetic','historical-unverified'].includes(report.inputKind)||
     !Array.isArray(report.events)||report.events.length>10000||!report.counts||!report.coverage)return null;
   const fields=['input','exactDuplicates','quarantined','events'];
@@ -78,6 +79,20 @@ export function disclosureStudySummary(report){
   const receipts=new Set(),issuerBySymbol=new Map(),symbolByIssuer=new Map(),issuerCategories=new Set(),canonicalWindows=new Map();
   const daysBetween=(from,to)=>(Date.parse(to+'T00:00:00Z')-Date.parse(from+'T00:00:00Z'))/86400000;
   const historical=report.inputKind==='historical-unverified',known=day=>day>=krxKnown.from&&day<=krxKnown.to;
+  const declared=report.evaluatedAt==null?null:krxPaperTime(report.evaluatedAt);
+  if(historical&&(!Number.isFinite(now)||declared!==null&&(!Number.isFinite(declared)||declared>now)))return null;
+  const limit=historical?(declared??now):null,limitDay=historical?krxPaperDay(limit):null;
+  if(historical&&report.observationDay>limitDay)return null;
+  // A legacy report carries no closing timestamp. On the current day it
+  // can use the bounded known session; an unknown session needs explicit proof.
+  const scoredBy=(outcome,exit)=>{
+    if(exit>limitDay)return false;
+    const proof=outcome.exitCloseAt==null?null:krxPaperTime(outcome.exitCloseAt);
+    if(proof!==null&&(!Number.isFinite(proof)||krxPaperDay(proof)!==exit||proof>limit))return false;
+    if(exit<limitDay)return true;
+    const session=known(exit)?krxEvidenceSession(exit):null;
+    return (session!==null||proof!==null)&&(!session||session.close<=limit);
+  };
   // Historical report exports may predate the stricter producer. Within
   // the bounded exchange calendar a claimed entry/exit can be checked
   // without reconstructing prices. Leave missing evidence and outside dates alone.
@@ -95,9 +110,9 @@ export function disclosureStudySummary(report){
       if(typeof item.filingId!=='string'||!/^\d{14}$/.test(item.filingId)||!item.filingId.startsWith(report.observationDay.replaceAll('-',''))||
          receipts.has(item.filingId)||blockedIds.has(item.filingId)||typeof item.corpCode!=='string'||!/^\d{8}$/.test(item.corpCode)||
          item.observationDay!==report.observationDay||Object.hasOwn(item,'publishedDate')&&item.publishedDate!==report.observationDay||
-         !Number.isFinite(observed)||krxPaperDay(observed)!==report.observationDay||
+         !Number.isFinite(observed)||krxPaperDay(observed)!==report.observationDay||historical&&observed>limit||
          item.url!=='https://dart.fss.or.kr/dsaf001/main.do?rcpNo='+item.filingId||
-         !['misconduct','continuity','corporate-action','dilution','earnings'].includes(item.category)||
+         item.category!==classifyDisclosure(item.title)||
          (issuerBySymbol.has(item.symbol)&&issuerBySymbol.get(item.symbol)!==item.corpCode)||
          (symbolByIssuer.has(item.corpCode)&&symbolByIssuer.get(item.corpCode)!==item.symbol))return null;
       const order=new Date(observed).toISOString()+':'+item.filingId;
@@ -121,6 +136,7 @@ export function disclosureStudySummary(report){
       if(historical&&(impossibleSession(entry)||impossibleSession(exit)||entry&&knownDays[0]&&entry!==knownDays[0]||exit&&knownDays[h-1]&&exit!==knownDays[h-1]))return null;
       if(v.status==='scored'&&(!entry||!exit||!finite(v.grossBps)||v.grossBps< -10000)||
          v.status!=='scored'&&v.grossBps!=null)return null;
+      if(historical&&v.status==='scored'&&!scoredBy(v,exit))return null;
       // These are nested windows starting on the same first trading day.
       // A one-day horizon cannot be skipped in a scored five- or twenty-day
       // prefix, and even an unknown calendar has at most one session per day.
@@ -189,12 +205,39 @@ export function mountDisclosureStudyReport(input,status,host){
 const calendarDay=x=>day(x)&&Number.isFinite(Date.parse(x+'T00:00:00Z'))&&new Date(x+'T00:00:00Z').toISOString().slice(0,10)===x;
 const fraction=x=>finite(x)&&x>=0&&x<=1;
 const approx=(a,b)=>Math.abs(a-b)<=1e-10*Math.max(1,Math.abs(a),Math.abs(b));
-export function portfolioBenchmarkSummary(data){
+export function portfolioBenchmarkSummary(data,{now=Date.now()}={}){
   if(data?.kind!=='krx-quant-benchmark-v1'||!['synthetic','historical-unverified'].includes(data.inputKind)||
     typeof data.source!=='string'||!data.source.trim()||data.source.length>160||
     !calendarDay(data.trainingEnd)||!calendarDay(data.holdoutStart)||data.trainingEnd>=data.holdoutStart||
     !Number.isInteger(data.chosenCount)||data.chosenCount<3||data.chosenCount>10||
     !integer(data.feasibleBaskets)||data.feasibleBaskets<1||!fraction(data.cashFraction)||!fraction(data.sectorCap)||!approx(data.cashFraction,.20)||!approx(data.sectorCap,.30))return null;
+  const historical=data.inputKind==='historical-unverified',hasEnd=data.holdoutEnd!=null;
+  if(hasEnd&&(!calendarDay(data.holdoutEnd)||data.holdoutEnd<data.holdoutStart))return null;
+  if(!hasEnd&&data.holdoutCloseAt!=null)return null;
+  let capacity=Infinity,exactSpan=false,end=data.holdoutEnd??null;
+  if(historical){
+    if(!Number.isFinite(now))return null;
+    const today=krxPaperDay(now),known=d=>d>=krxKnown.from&&d<=krxKnown.to;
+    const possible=d=>![0,6].includes(new Date(d+'T00:00:00Z').getUTCDay())&&(!known(d)||isKrxSession(d));
+    const completed=(d,proof=null)=>possible(d)&&d<=today&&
+      (d<today||(known(d)?krxEvidenceSession(d)?.close<=now:proof!==null))&&
+      (proof===null||Number.isFinite(proof)&&krxPaperDay(proof)===d&&proof<=now);
+    if(!completed(data.trainingEnd)||!possible(data.holdoutStart)||data.holdoutStart>today)return null;
+    const proof=data.holdoutCloseAt==null?null:krxPaperTime(data.holdoutCloseAt);
+    if(end&&!completed(end,proof))return null;
+    const through=end??today,from=Date.parse(data.holdoutStart+'T00:00:00Z'),to=Date.parse(through+'T00:00:00Z');
+    if(hasEnd&&(to-from)/86400000>6000)return null;
+    capacity=0;
+    exactSpan=hasEnd&&known(data.holdoutStart)&&known(through);
+    // Outside the bounded calendar weekdays are only an upper bound, not
+    // proven open days. A legacy report may end anywhere before today.
+    for(let t=from;t<=to&&capacity<=1500;t+=86400000){
+      const d=new Date(t).toISOString().slice(0,10);
+      if(possible(d)&&(d<today||completed(d,d===end?proof:null)))capacity++;
+    }
+    for(const row of [data.greedy,data.exact])if(row?.holdout===null&&
+      (!calendarDay(row.missingDate)||row.missingDate>through||!completed(row.missingDate,row.missingDate===end?proof:null)))return null;
+  }
   const entries=[];
   for(const [key,name] of [['greedy','single-name-rank'],['exact','exact-covariance-search']]){
     const row=data[key];
@@ -203,10 +246,10 @@ export function portfolioBenchmarkSummary(data){
       !finite(row.trainingScore))return null;
     const h=row.holdout;
     if(h===null){
-      if(!calendarDay(row.missingDate)||row.missingDate<data.holdoutStart)return null;
+      if(!calendarDay(row.missingDate)||row.missingDate<data.holdoutStart||hasEnd&&row.missingDate>data.holdoutEnd)return null;
       entries.push({key,basket:row.basket,missingDate:row.missingDate,holdout:null});continue;
     }
-    if(!h||!integer(h.days)||h.days<1||h.days>1500||!finite(h.endValueMultiple)||h.endValueMultiple<0||!fraction(h.maxDrawdown))return null;
+    if(!h||!integer(h.days)||h.days<1||h.days>1500||h.days>capacity||exactSpan&&h.days!==capacity||!finite(h.endValueMultiple)||h.endValueMultiple<0||!fraction(h.maxDrawdown))return null;
     // The producer holds fixed nonnegative cash and strictly positive
     // stock prices; its high-water mark starts at 1. Thus the terminal
     // value cannot fall below cash, and the final loss bounds drawdown.
@@ -232,7 +275,7 @@ export function portfolioBenchmarkSummary(data){
       (comparable?(!approx(greedy.holdout.endValueMultiple,exact.holdout.endValueMultiple)||
         !approx(greedy.holdout.maxDrawdown,exact.holdout.maxDrawdown)):greedy.missingDate!==exact.missingDate)))return null;
   if(comparable!==data.comparable||comparable&&entries[0].holdout.days!==entries[1].holdout.days)return null;
-  return {synthetic:data.inputKind==='synthetic',source:data.source,trainingEnd:data.trainingEnd,holdoutStart:data.holdoutStart,chosenCount:data.chosenCount,feasible:data.feasibleBaskets,cash:data.cashFraction,sector:data.sectorCap,comparable,entries};
+  return {synthetic:data.inputKind==='synthetic',source:data.source,trainingEnd:data.trainingEnd,holdoutStart:data.holdoutStart,holdoutEnd:end,chosenCount:data.chosenCount,feasible:data.feasibleBaskets,cash:data.cashFraction,sector:data.sectorCap,comparable,entries};
 }
 export function mountPortfolioBenchmark(input,status,host){
   if(!input||!host||!status)return;
@@ -248,7 +291,7 @@ export function mountPortfolioBenchmark(input,status,host){
       if(!r)throw Error('shape');
       status.textContent=(r.synthetic?'가상 자료 · 실적 아님':'로컬 과거 결과 · 원본 독립 미검증')+' · '+(r.comparable?'공통 기간 비교 가능':'비교 보류 · 확인되지 않은 시세');
       host.append(el(d,'p','출처(파일 기재): '+r.source),
-        el(d,'p','학습 종료 '+r.trainingEnd+' · 평가 시작 '+r.holdoutStart+' · '+r.chosenCount+'종목 · 조건을 충족한 '+r.feasible.toLocaleString('ko-KR')+'개 조합 · 시작 현금 '+(r.cash*100).toFixed(0)+'% · 최초 업종 상한 '+(r.sector*100).toFixed(0)+'%.'));
+        el(d,'p','학습 종료 '+r.trainingEnd+' · 평가 시작 '+r.holdoutStart+(r.holdoutEnd?'~'+r.holdoutEnd:'')+' · '+r.chosenCount+'종목 · 조건을 충족한 '+r.feasible.toLocaleString('ko-KR')+'개 조합 · 시작 현금 '+(r.cash*100).toFixed(0)+'% · 최초 업종 상한 '+(r.sector*100).toFixed(0)+'%.'));
       const cards=el(d,'div');cards.className='benchmark-pair';
       for(const entry of r.entries){
         const card=el(d,'article');

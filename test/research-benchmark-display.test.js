@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
 import {once} from 'node:events';
 import {readFile} from 'node:fs/promises';
+import {isKrxSession} from '../public/krx-sessions.js';
 import {portfolioBenchmarkSummary} from '../public/research-evidence.js';
 
 const make=()=>{
@@ -73,6 +74,17 @@ test('PC and phone: evidence index opens reachable panels, compares local report
       assert.equal(await panel.locator('img').count(),0);
       assert.match(await panel.innerText(),/47거래일.*1\.010배/s);
       assert.match(await panel.innerText(),/수수료·세금·슬리피지·배당/);
+      const historical=make();historical.inputKind='historical-unverified';historical.trainingEnd='2026-12-23';historical.holdoutStart='2026-12-24';
+      historical.greedy.holdout.days=historical.exact.holdout.days=40;
+      const dates=[];for(let t=Date.parse('2026-12-24T00:00:00Z');dates.length<40;t+=86400000){const d=new Date(t).toISOString().slice(0,10);if(isKrxSession(d))dates.push(d);}
+      historical.holdoutEnd=dates.at(-1);historical.holdoutCloseAt=historical.holdoutEnd+'T06:30:00Z';
+      await page.clock.setFixedTime(new Date('2026-12-24T07:30:00Z'));
+      await set(historical);await status.getByText(/불러오지 못했습니다/).waitFor();assert.equal(await panel.locator('article').count(),0);
+      const legacy=structuredClone(historical);delete legacy.holdoutEnd;delete legacy.holdoutCloseAt;
+      await set(legacy);await status.getByText(/불러오지 못했습니다/).waitFor();assert.equal(await panel.locator('article').count(),0);
+      await page.clock.setFixedTime(new Date(historical.holdoutCloseAt));
+      await set(historical);await status.getByText(/로컬 과거 결과/).waitFor();assert.equal(await panel.locator('article').count(),2);assert.match(await panel.innerText(),/40거래일/);
+      await page.clock.setFixedTime(new Date());
       const broken=make();broken.comparable=false;broken.exact.holdout=null;broken.exact.missingDate='2025-05-15';
       await set(broken);await status.getByText(/비교 보류/).waitFor();
       assert.match(await panel.innerText(),/평가 보류 · 자료 누락일 2025-05-15/);
