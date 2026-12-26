@@ -322,3 +322,23 @@ test('actual mobile detail marks a contradictory 11:00 daily value provisional a
  await page.getByText(/정규장이 끝난 뒤 값이에요/).waitFor();await page.locator('#d-daily-open').waitFor({state:'hidden'});assert.match(await page.locator('#d-daily-sum').innerText(),/종가 기준/);
  assert.deepEqual(issues,[]);
 });
+
+test('actual mobile detail recovers both quote and daily cache after device clock rollback',{skip:!process.env.MARKET_DESK_PLAYWRIGHT_MODULE,timeout:30000},async t=>{
+ const {chromium}=await import(process.env.MARKET_DESK_PLAYWRIGHT_MODULE),browser=await chromium.launch({headless:true,...(process.env.MARKET_DESK_CHROMIUM?{executablePath:process.env.MARKET_DESK_CHROMIUM}:{})});t.after(()=>browser.close());
+ const context=await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true,reducedMotion:'reduce'});t.after(()=>context.close());
+ const page=await context.newPage(),issues=[],calls=[];page.on('pageerror',e=>issues.push(e.message));
+ let fetched='2026-12-24T02:00:00Z',price=12000;
+ await context.route('**/*',async route=>{
+  const u=new URL(route.request().url());if(u.origin!=='https://desk.test')return route.abort();
+  if(u.pathname==='/api/market'){calls.push(u.search);const code=u.searchParams.get('codes')??u.searchParams.get('chart'),body=u.searchParams.has('chart')?{state:'ok',code,session:'open',fetchedAt:fetched,days:[{day:'2026-12-23',close:10000},{day:'2026-12-24',close:price}]}:{state:'ok',session:'open',fetchedAt:fetched,quotes:{[code]:{price,change:price-10000,rate:(price-10000)/100,prevClose:10000}},missing:[]};return route.fulfill({json:body});}
+  const f=u.pathname;if(!/^\/(?:assets\/)?[\w.-]+\.(html|css|js|svg|webp)$/.test(f))return route.abort();const data=await readFile(new URL('../public'+f,import.meta.url)).catch(()=>null);return data?route.fulfill({body:data,contentType:{html:'text/html',css:'text/css',js:'text/javascript',svg:'image/svg+xml',webp:'image/webp'}[f.split('.').at(-1)]}):route.fulfill({status:404});
+ });
+ await page.clock.install({time:new Date('2026-12-24T02:00:01Z')});await page.goto('https://desk.test/detail.html?code=005930');
+ await page.locator('#d-market-price').filter({hasText:'12,000원'}).waitFor();await page.locator('#d-daily-open').filter({hasText:'11:00'}).waitFor();
+ fetched='2026-12-24T01:01:00Z';price=10500;await page.clock.setSystemTime(new Date('2026-12-24T01:00:01Z'));await page.clock.runFor(60000);
+ await page.locator('#d-market-price').filter({hasText:'10,500원'}).waitFor();await page.locator('#d-daily-open').filter({hasText:'10:01'}).waitFor();
+ assert.match(await page.locator('#d-daily-sum').innerText(),/10,500/);assert.equal(calls.filter(x=>x.includes('chart=')).length,2);
+ fetched='2026-12-24T01:02:00Z';price=10600;await page.clock.runFor(60000);await page.locator('#d-market-price').filter({hasText:'10,600원'}).waitFor();
+ fetched='2026-12-24T01:01:30Z';price=9999;await page.clock.runFor(60000);await page.locator('#d-market-source').filter({hasText:'이전 조회 시각'}).waitFor();
+ assert.equal(await page.locator('#d-market-price').textContent(),'10,600원');assert.match(await page.locator('#d-market-source').innerText(),/10:02/);assert.deepEqual(issues,[]);
+});

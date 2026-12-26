@@ -152,6 +152,9 @@ export function parseFlowImport(input,{now=Date.now()}={}) {
     try{assertFreshDecision(body,new Date(ledgerAt));}catch{throw invalidLedger();}
   }
   const failed=state.check.state==='error';
+  // A producer-declared scoped repair is not a full account, even if its
+  // receipt is stale or malformed. Keep its per-symbol observation only.
+  const scopedRules=state.ruleBased&&body.ruleReport?.scope!=null;
   const rules=state.ruleBased?ruleReceipt(body,at,failed,now):null;
   const watch=state.observationOnly&&!state.ruleBased&&!failed?watchReceipt(body):null;
   const trace=watch?normaliseKrxDispatchRecord(body.dispatchTrace):null;
@@ -176,6 +179,7 @@ export function parseFlowImport(input,{now=Date.now()}={}) {
     :claimed?'검토권 범위를 담은 수동 원장 파일 · 실행 확인 아님'
     :ledgerAt?'수동 판정 원장 기록 있음'
     :rules?.scope==='unanswered'?'미응답 종목만 규칙으로 보완'
+    :scopedRules?'일부 종목 파일 · 관찰 범위 검증 미확인'
     :rules?'규칙 관찰 기록 있음'
     :watch?'자동 관찰 응답 기록 있음'
     :'결과 파일의 경로와 메모만 표시 · 단계 실행은 확인되지 않음';
@@ -194,7 +198,7 @@ export function parseFlowImport(input,{now=Date.now()}={}) {
     return {symbol:row.symbol,name:row.name,route:row.route,notes:row.note,quoteAt,newsAt:row.newsAt,
       sources:row.sources,conditions:row.invalidate,stop,response,requestStatus,nodes,...(ledgerScope?{ledgerScope}:{})};
   });
-  return {state:demo?{...state,demo:true}:state,record:freeze({kind,...(demo?{demo:true}:{}),
+  return {state:scopedRules?null:demo?{...state,demo:true}:state,record:freeze({kind,...(demo?{demo:true}:{}),
     label:demo?'예시 결과 파일':failed?'점검 실패':rules?.scope==='unanswered'?'미응답 규칙 보완':
       ({ledger:'수동 판정 원장',rules:'규칙 관찰',watch:'자동 관찰',result:'가져온 분석 결과'})[kind],
     at,rows,nodes:[],status:demo?'예시 자료 · 실제 사용자 운용 기록이 아님 · '+status:status,ledgerAt,generatedAt:rules?.generatedAt||null,ruleScope:rules?.scope||null,model:watch?.model||null,dispatch,...(holdingSweep?{holdingSweep}:{}),

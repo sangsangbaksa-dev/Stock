@@ -91,7 +91,8 @@ function mountMarket(doc,win){
   function plan(wait=0){
     clearTimeout(timer);timer=null;
     if(!target||off||away||doc.hidden||busy.has(target.symbol))return;
-    const e=quotes.get(target.symbol),left=e?e.at+quoteEvery-Date.now():0,next=e?nextQuoteAt(e.session,e.at,quoteEvery)??(!e.session&&e.future?e.at+quoteEvery:null):null;
+    const e=quotes.get(target.symbol),now=Date.now(),rollback=e&&e.at>now,left=e&&!rollback?e.at+quoteEvery-now:0,next=e?nextQuoteAt(e.session,e.at,quoteEvery)??(!e.session&&e.future?e.at+quoteEvery:null):null;
+    if(rollback)want=true; // A negative receipt age cannot throttle the corrected clock.
     if(left>0)want=false;
     if(e&&next===null&&!want)return;
     timer=setTimeout(ask,Math.max(wait,!e||want?left:next-Date.now(),0));
@@ -100,7 +101,7 @@ function mountMarket(doc,win){
     timer=null;want=false;
     const symbol=target.symbol;busy.add(symbol);
     const data=await loadMarket({codes:[symbol]}),at=Date.now(),future=futureMarketTime(data,at),prev=quotes.get(symbol);
-    const accepted=prev?.accepted,conflict=['ok','partial'].includes(data?.state)&&marketOrderConflict(accepted,data,d=>quoteEvidence(d,symbol));
+    const accepted=marketTime(prev?.accepted,at)?prev.accepted:null,conflict=['ok','partial'].includes(data?.state)&&marketOrderConflict(accepted,data,d=>quoteEvidence(d,symbol));
     const rejected=future||conflict,valid=!rejected&&['ok','partial'].includes(data?.state)&&marketTime(data,at)&&quoteOf(data,symbol);
     const session=rejected?prev?.session:data?marketPollingSession(data):prev?.session;
     quotes.set(symbol,{at,data:rejected?accepted:data,accepted:valid?data:accepted,session,future,conflict});
@@ -109,13 +110,14 @@ function mountMarket(doc,win){
     // 새 종목의 시세 조회를 그 응답 하나로 꺼 버리지 않는다.
     if(target?.symbol===symbol){off=!rejected&&data?.state==='off';works=found||works&&!!data&&!off;}
     const day=dailies.get(symbol);
-    const old=!day||day.session!==marketPollingSession(data)||Date.now()-day.at>=(dailyCloses(day.data,symbol).length>1?dailyEvery:quoteEvery);
+    const old=!day||day.at>at||futureMarketTime(day.data,at)||futureMarketTime(day.accepted,at)||day.session!==marketPollingSession(data)||at-day.at>=(dailyCloses(day.data,symbol).length>1?dailyEvery:quoteEvery);
     render();
     if(found&&old&&!rejected){
       const received=await loadMarket({chart:symbol}),chartAt=Date.now(),bad=futureMarketTime(received,chartAt);
-      const conflict=['ok','partial'].includes(received?.state)&&marketOrderConflict(day?.accepted,received,d=>dailyCloses(d,symbol,chartAt));
+      const accepted=marketTime(day?.accepted,chartAt)?day.accepted:null;
+      const conflict=['ok','partial'].includes(received?.state)&&marketOrderConflict(accepted,received,d=>dailyCloses(d,symbol,chartAt));
       const valid=!bad&&!conflict&&dailyCloses(received,symbol,chartAt).length>0;
-      dailies.set(symbol,{at:chartAt,session:marketPollingSession(data),data:bad||conflict?day?.accepted:received,accepted:valid?received:day?.accepted,future:bad,conflict});render();
+      dailies.set(symbol,{at:chartAt,session:marketPollingSession(data),data:bad||conflict?accepted:received,accepted:valid?received:accepted,future:bad,conflict});render();
     }
     busy.delete(symbol);
     if(target?.symbol===symbol)plan();

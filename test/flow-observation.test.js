@@ -183,3 +183,42 @@ test('actual mobile rule receipt distinguishes configured unknown weight from ve
  const body=p.locator('.krx-records-body');await body.filter({hasText:'전체 비중 미확인 종목'}).waitFor();assert.match(await body.innerText(),/900002 · 보유 여부 확인 전 검토 보류/);assert.match(await body.innerText(),/전수 확인 미완료/);
  const next=unknownWeightPacket(0);next.draft.checkedAt='2026-12-24T02:01:00.000Z';const control=buildRuleObservation(next,{now});await upload(control);await p.waitForFunction(()=>document.querySelector('.krx-records-selectors select').options.length===2);await p.locator('.krx-records-selectors select').first().selectOption('0');await body.filter({hasText:'전수 확인 · 모델 실행이나 검토권 증명 아님'}).waitFor();assert.doesNotMatch(await body.innerText(),/전체 비중 미확인 종목/);assert.deepEqual(errors,[]);
 });
+
+test('scoped rule repair is flow evidence only and cannot replace whole-account site state even with invalid receipt',async()=>{
+ const {readSiteFile}=await import('../public/site-data.js');
+ const {buildRuleObservation}=await import('../lib/krx-fallback.js');
+ const at='2026-12-24T01:00:00Z',now=new Date('2026-12-24T01:05:00Z');
+ const rows=[2000,4000,2000].map((currentBps,i)=>({symbol:String(900001+i),sector:'가상 업종 '+i,route:'skip',quoteAt:at,currentBps}));
+ const packet={draft:{version:1,market:'KRX',reviewPolicy:4,state:'complete',checkedAt:at,rows},daily:rows.map(r=>({symbol:r.symbol,sessions:25})),facts:rows.map(r=>({symbol:r.symbol,fresh:true})),issues:[],roundTripCostBps:Object.fromEntries(rows.map(r=>[r.symbol,20])),portfolioBaseline:{version:1,source:'configured',symbols:rows.map(r=>r.symbol)}};
+ const full=buildRuleObservation(packet,{now}),subset=buildRuleObservation(packet,{now,symbols:['900001']});
+ assert.ok(parseFlowImport(full,{now:+now}).state);assert.doesNotThrow(()=>readSiteFile(full,{now:+now}));
+ const parsed=parseFlowImport(subset,{now:+now});assert.equal(parsed.state,null);assert.equal(parsed.record.ruleScope,'unanswered');assert.deepEqual(parsed.record.rows.map(r=>r.symbol),['900001']);
+ assert.throws(()=>readSiteFile(subset,{now:+now}),/보유 기록이 없어요/);
+ for(const report of [{...subset.ruleReport,counts:{fresh:9}},{...subset.ruleReport,scope:'other'},{...subset.ruleReport,generatedAt:'2026-12-24T01:06:00Z'}]){
+  const input={...subset,ruleReport:report},bad=parseFlowImport(input,{now:+now});
+  assert.equal(bad.state,null);assert.equal(bad.record.ruleScope,null);assert.match(bad.record.status,/범위 검증 미확인/);assert.throws(()=>readSiteFile(input,{now:+now}),/보유 기록/);
+ }
+ const stale=buildRuleObservation(packet,{now:new Date('2026-12-24T01:45:00Z'),symbols:['900001']});
+ assert.equal(parseFlowImport(stale,{now:Date.parse('2026-12-24T01:45:00Z')}).state,null);
+});
+
+test('actual mobile scoped repair import keeps full cash, holdings and breach visible',{skip:!weightDriver,timeout:40000},async t=>{
+ const {chromium}=await import(weightDriver),browser=await chromium.launch({...process.env.MARKET_DESK_CHROMIUM&&{executablePath:process.env.MARKET_DESK_CHROMIUM}});t.after(()=>browser.close());const {readFile}=await import('node:fs/promises');
+ const p=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true,reducedMotion:'reduce'}),errors=[];p.on('pageerror',e=>errors.push(e.message));const now=new Date('2026-12-24T01:05:00Z');await p.clock.setFixedTime(now);
+ await p.route('**/*',async r=>{const u=new URL(r.request().url());if(u.origin!=='https://desk.test')return r.abort();const f=u.pathname==='/'?'/index.html':u.pathname;if(!/^\/(?:assets\/)?[\w.-]+\.(html|css|js|svg|webp)$/.test(f))return r.abort();const type={html:'text/html',js:'text/javascript',css:'text/css',svg:'image/svg+xml',webp:'image/webp'}[f.split('.').at(-1)];const body=await readFile(new URL('../public'+f,import.meta.url)).catch(()=>null);return body?r.fulfill({body,contentType:type}):r.fulfill({status:404,body:''});});
+ const at='2026-12-24T01:00:00Z',rows=[2000,4000,2000].map((currentBps,i)=>({symbol:String(900001+i),sector:'가상 업종 '+i,route:'skip',quoteAt:at,currentBps}));
+ const packet={draft:{version:1,market:'KRX',reviewPolicy:4,state:'complete',checkedAt:at,rows},daily:rows.map(r=>({symbol:r.symbol,sessions:25})),facts:rows.map(r=>({symbol:r.symbol,fresh:true})),issues:[],roundTripCostBps:Object.fromEntries(rows.map(r=>[r.symbol,20])),portfolioBaseline:{version:1,source:'configured',symbols:rows.map(r=>r.symbol)}};
+ const full=buildRuleObservation(packet,{now}),subset=buildRuleObservation(packet,{now,symbols:['900001']});
+ await p.goto('https://desk.test/?view=latest-decision');await p.waitForSelector('#desktop-file',{state:'attached'});
+ const upload=async raw=>{await p.locator('#desktop-file').setInputFiles({name:'synthetic-rule.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(raw))});await p.waitForFunction(()=>document.querySelector('#desktop-file').value==='');};
+ const feedback=p.locator('#import-feedback'),totals=p.locator('#headroom-totals'),list=p.locator('#headroom-list');
+ // Scoped-only first: no invented account totals.
+ await upload(subset);await feedback.filter({hasText:'투자 현황은 그대로'}).waitFor({state:'attached'});
+ assert.equal(await p.locator('#headroom').isVisible(),false);
+ await upload(full);await totals.filter({hasText:'현금 20.0%'}).waitFor();assert.match(await totals.innerText(),/보유 3\s*\/\s*10/);assert.match(await list.innerText(),/900002 단일 종목 40.0%/);
+ const before=[await totals.innerText(),await list.innerText()];
+ await upload(subset);await feedback.filter({hasText:'투자 현황은 그대로'}).waitFor({state:'attached'});assert.deepEqual([await totals.innerText(),await list.innerText()],before);
+ const malformed={...subset,ruleReport:{...subset.ruleReport,counts:{fresh:9}}};
+ await upload(malformed);await feedback.filter({hasText:'투자 현황은 그대로'}).waitFor({state:'attached'});assert.deepEqual([await totals.innerText(),await list.innerText()],before);
+ assert.deepEqual(errors,[]);
+});
