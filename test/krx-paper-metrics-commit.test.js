@@ -103,3 +103,16 @@ test('same nonzero fills preserve common equity, cost and aligned risk',()=>{
  const cost=fixture();cost.m.strategy.costKrw=4;cost.m.latestAligned.strategyCostKrw=4;assert.throws(()=>verify(cost.derive()),/commit/);
  const risk=fixture();risk.m.strategy.maxDrawdownPct=0.45;assert.throws(()=>verify(risk.derive()),/commit/);
 });
+
+test('weekly local commit cannot claim more fill legs than the replay engine could generate',()=>{
+ const fixture=(baseline,strategy)=>{
+  const x=trial();for(const [side,fills] of Object.entries({baseline,strategy}))Object.assign(x.m[side],{fills,markedEquityKrw:10000,costKrw:0,maxDrawdownPct:0});
+  Object.assign(x.m.latestAligned,{strategyKrw:10000,baselineKrw:10000,differenceKrw:0,strategyCostKrw:0,baselineCostKrw:0});return x;
+ };
+ const frameCount=5*13,ceiling=10*(2*frameCount-1);
+ assert.deepEqual(verify(fixture(10,10).derive()),fixture(10,10).m);
+ assert.deepEqual(verify(fixture(10,ceiling).derive()),fixture(10,ceiling).m);
+ for(const [b,s] of [[11,11],[1,1000000],[10,ceiling+1]])assert.throws(()=>verify(fixture(b,s).derive()),/commit/);
+ const altered=fixture(1,ceiling).derive(),shorter={...plan,calendar:{...calendar,[days[0]]:{open:'10:00',close:'15:30'}}};
+ assert.throws(()=>verify({...altered,plan:shorter}),/commit/);
+});

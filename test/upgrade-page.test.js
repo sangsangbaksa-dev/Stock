@@ -109,14 +109,13 @@ test('board puts plan candidates first and explains the next step for each',()=>
   const board=symbolBoard(rows,p);
   assert.deepEqual(board.map(r=>r.symbol),['005930','035420','000660','005380','105560']);
   assert.equal(board[0].result.text,'유지');assert.equal(board[0].next.text,'공시 근거가 없어 이번엔 못 바꿔요');
-  assert.match(board[1].next.text,/kr:approve-scale/);
-  assert.equal(board[2].result.text,'축소만 검토');assert.match(board[2].next.text,/줄이는 쪽만/);
+  assert.equal(board[1].result.text,'보유 전수 확인 보류');assert.match(board[1].next.text,/전체 보유 재점검/);
+  assert.equal(board[2].result.text,'보유 전수 확인 보류');assert.match(board[2].next.text,/전체 보유 재점검/);
   assert.equal(board[2].name,'SK하이닉스');
-  assert.match(board[3].next.text,/kr:start/);
+  assert.match(board[3].next.text,/전체 보유 재점검/);
   assert.match(board[4].next.text,/보유 확인 안 됨/);
   const checks=remainingChecks(p);
-  assert.ok(checks.some(c=>/kr:usage/.test(c.cmd)));
-  assert.ok(checks.some(c=>/approve-scale/.test(c.cmd)));
+  assert.equal(checks.length,1);assert.equal(checks[0].cmd,commands.review);
   assert.deepEqual(remainingChecks(readEnginePlan(plan({route:'hold',candidates:[]}),{now})),[]);
 });
 
@@ -651,4 +650,29 @@ test('actual mobile preflight blocks unpinned urgent target and market quote sta
    assert.equal(await p.locator('#pf-out .up-pf-overall').getAttribute('data-state'),'stop');assert.match(await p.locator('#pf-out .up-pf-overall').innerText(),/보류/);
  }
  await upload(base);await p.locator('#pf-out .up-pf-overall[data-state="ok"]').waitFor();assert.match(await p.locator('#pf-out').innerText(),/검토권 확인은 별도/);assert.deepEqual(errors,[]);
+});
+
+test('incomplete whole-account holding evidence blocks both manual paths, including a different candidate',()=>{
+ const flat=history([100,101,102,103]); const unverified=[{symbol:'900002',reason:'가상 완료 일봉 누락'}];
+ for(const patch of [{checkedHoldings:1,expectedHoldings:2,holdingAlerts:{unverified}},{checkedHoldings:undefined},{expectedHoldings:undefined},{checkedHoldings:4,expectedHoldings:3},
+  {checkedHoldings:2,expectedHoldings:2,holdingAlerts:{unverified}},{holdingAlerts:{unverified:[{symbol:'invalid'}]}},{holdingAlerts:{source:'paper',unverified:[]}}]){
+  for(const route of ['ordinary','urgent']){
+   const p=readEnginePlan(plan({...patch,route}),{now}),g=currentGate({history:flat,plan:p});
+   assert.equal(g.verdict.state,'unknown');assert.equal(g.verdict.accountOpen,false);assert.equal(g.list.find(x=>x.key==='holding-sweep').state,'unknown');
+   const row=symbolBoard([],p,{verdict:g.verdict}).find(r=>r.symbol==='005930');assert.equal(row.result.text,'보유 전수 확인 보류');
+   assert.deepEqual(remainingChecks(p,g.verdict).map(x=>x.cmd),[commands.review]);
+  }
+ }
+ for(const n of [0,2]){const p=readEnginePlan(plan({checkedHoldings:n,expectedHoldings:n,holdingAlerts:{source:'configured',unverified:[]}}),{now}),g=currentGate({history:flat,plan:p});assert.equal(g.verdict.accountOpen,true);assert.ok(remainingChecks(p,g.verdict).some(x=>/approve-scale/.test(x.cmd)));}
+});
+test('actual 390px engine withholds incomplete whole-book review and restores only after complete plan',{skip:!driver,timeout:30000},async t=>{
+ const {chromium}=await import(driver),browser=await chromium.launch({executablePath:process.env.MARKET_DESK_CHROMIUM});t.after(()=>browser.close());
+ const p=await browser.newPage({viewport:{width:390,height:844}}),errors=[];p.on('pageerror',e=>errors.push(e.message));
+ const a='900001',b='900002',checkedAt='2026-12-10T02:00:00Z',quote={open:10000,close:10000,openVolume:100000,halted:false,corporateAction:false};
+ const result={version:1,market:'KRX',state:'complete',checkedAt,rows:[{symbol:a,sector:'가상 A',route:'skip',currentBps:800,quoteAt:checkedAt},{symbol:b,sector:'가상 B',route:'skip',currentBps:800,quoteAt:checkedAt}],comparison:{market:'KRX',symbols:[a,b],initialKrw:1000000,initialWeights:{[a]:800,[b]:800},feeBps:0,slippageBps:0,sellTaxBps:{[a]:0,[b]:0},participationBps:100,frames:['2026-12-08T06:00:00Z','2026-12-09T06:00:00Z'].map(at=>({at,quotes:{[a]:quote,[b]:quote}}))}};
+ const rawPlan=plan({checkedAt,checkedHoldings:1,expectedHoldings:2,holdingAlerts:{unverified:[{symbol:b,reason:'완료 일봉 미확인'}]},candidates:[{symbol:a,scope:'paper-increase-review',postEvent:'clear',paperChangeProof:'pinned-pair',dilution:{status:'clear'}}],dilutionWatch:{status:'full',from:'2026-06-13',to:'2026-12-10',missingWeekdays:0,sharesSessions:120,lookbackSessions:120}});
+ await p.clock.setFixedTime(new Date(now));await p.addInitScript(({result,rawPlan})=>{sessionStorage.setItem('market-desk:site-file',JSON.stringify(result));sessionStorage.setItem('market-desk:engine-plan',JSON.stringify(rawPlan));},{result,rawPlan});
+ await p.route('**/*',async route=>{const u=new URL(route.request().url());if(u.origin!=='https://desk.test')return route.abort();const f=u.pathname;if(!/^\/(?:assets\/)?[\w.-]+\.(html|css|js|svg|webp)$/.test(f))return route.fulfill({status:404,body:''});const body=await readFile(new URL('../public'+f,import.meta.url)).catch(()=>null);return body?route.fulfill({body,contentType:({html:'text/html',css:'text/css',js:'text/javascript',svg:'image/svg+xml',webp:'image/webp'})[f.split('.').at(-1)]}):route.fulfill({status:404,body:''});});
+ await p.goto('https://desk.test/upgrade.html');await p.locator('#up-gates').filter({hasText:'보유 전수 확인 미완료'}).waitFor();assert.equal(await p.locator('#up-verdict-head').innerText(),'확인 부족');assert.match(await p.locator('#up-meta').innerText(),/보유 확인 1\/2/);assert.doesNotMatch(await p.locator('#up-board').innerText(),/확대 검토 가능|approve-scale/);assert.doesNotMatch(await p.locator('#up-checks').innerText(),/approve-scale|claim-fable/);
+ await p.evaluate(rawPlan=>{rawPlan.checkedHoldings=2;rawPlan.holdingAlerts.unverified=[];sessionStorage.setItem('market-desk:engine-plan',JSON.stringify(rawPlan));dispatchEvent(new StorageEvent('storage',{key:null}));},rawPlan);await p.locator('#up-verdict-head').filter({hasText:'검토 가능'}).waitFor();assert.match(await p.locator('#up-board').innerText(),/확대 검토 가능/);assert.deepEqual(errors,[]);
 });

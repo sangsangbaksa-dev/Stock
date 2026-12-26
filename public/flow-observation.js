@@ -4,7 +4,7 @@ import {parseKrxHealth} from './krx-health.js';
 import {krxObservationResponseSymbols,normaliseKrxModelReview,krxUnansweredRulesLabel} from './krx-watch-status.js';
 import {normaliseKrxDispatchRecord} from './krx-dispatch-record.js';
 import {krxBudgetCaps} from './krx-budget.js';
-import {krxSymbol} from './krx-result.js';
+import {assertFreshDecision,krxSymbol} from './krx-result.js';
 import {normaliseKrxHoldingSweep} from './krx-holding-sweep-record.js';
 import {krxBarMs} from './trade-case.js';
 
@@ -134,6 +134,23 @@ export function parseFlowImport(input,{now=Date.now()}={}) {
   if(claimed&&((Object.hasOwn(body,'claimId')&&body.claimId!==input.claimId)||
     [...claimed].some(symbol=>!sourceRows.has(symbol))||
     body.rows.some(row=>explicitLedgerRow(row)&&!claimed.has(row.symbol))))throw invalidLedger();
+  if(claimed){
+    // A v2 file represents a single manual claim. A full claim can save
+    // ordinary debates and skip/debate hypothetical alternatives, while an
+    // urgent claim can save only urgent reviews (at most one symbol).
+    // Unreviewed roster rows do not establish a claimed decision lane.
+    const explicit=body.rows.filter(explicitLedgerRow);
+    const ordinary=claimed.size<=krxBudgetCaps.fullSymbols&&
+      explicit.filter(row=>row.route==='debate').length<=krxBudgetCaps.maxDebates&&
+      explicit.every(row=>row.riskReview==null&&(row.route==='debate'||
+        row.route==='skip'&&Object.hasOwn(row,'auditAlternative')&&
+        (!Object.hasOwn(row,'targetBps')||row.targetBps===row.currentBps)));
+    const urgent=claimed.size<=krxBudgetCaps.urgentSymbols&&explicit.every(row=>row.route==='urgent');
+    if(!ordinary&&!urgent)throw invalidLedger();
+    // An actual writer checks the age and urgent target at record time,
+    // not just the original snapshot time. This still proves no execution.
+    try{assertFreshDecision(body,new Date(ledgerAt));}catch{throw invalidLedger();}
+  }
   const failed=state.check.state==='error';
   const rules=state.ruleBased?ruleReceipt(body,at,failed,now):null;
   const watch=state.observationOnly&&!state.ruleBased&&!failed?watchReceipt(body):null;

@@ -90,11 +90,18 @@ export function readEnginePlan(raw,{now=Date.now()}={}){
     if(!prior)stageMap.set(name,stage);
   }
   const stages=[...stageMap.values()];
-  const alerts=raw.holdingAlerts;
+  const alerts=raw.holdingAlerts,checkedHoldings=int(raw.checkedHoldings,0,99),expectedHoldings=int(raw.expectedHoldings,0,99);
+  // A manual review plan can only be opened after all configured holdings
+  // have been checked. An empty configured portfolio legitimately uses 0/0.
+  // Never let a malformed or filtered-out missing-holdings row hide a gap.
+  const holdingEvidenceInvalid=checkedHoldings===null||expectedHoldings===null||checkedHoldings!==expectedHoldings||
+    (alerts!=null&&(typeof alerts!=='object'||Array.isArray(alerts)||
+      Object.hasOwn(alerts,'source')&&alerts.source!=='configured'||
+      Object.hasOwn(alerts,'unverified')&&(!Array.isArray(alerts.unverified)||alerts.unverified.length>0)));
   return {
     route:raw.route,reason:text(raw.reason)||null,preparedAt,checkedAt,
     stale:checkedAt?now-Date.parse(checkedAt)>=slotMs:null,
-    checkedHoldings:int(raw.checkedHoldings,0,99),expectedHoldings:int(raw.expectedHoldings,0,99),
+    checkedHoldings,expectedHoldings,holdingEvidenceInvalid,
     maxDebates:int(raw.maxDebates,0,5),candidates,strike,stages,dilutionWatch:watchOf(raw.dilutionWatch,checkedAt),
     urgentStart:raw.requiresExplicitUrgentStart===true,
     unverified:(Array.isArray(alerts?.unverified)?alerts.unverified:[]).filter(a=>krxSymbol(a?.symbol)).slice(0,10)
@@ -149,6 +156,8 @@ function resolveStrike(plan,audit,now){
   const strict=[saved,other].find(x=>x.state==='unreadable')||[saved,other].find(x=>x.state==='safety');
   return {choice:strict||{...saved,state:'conflicting'},conflict:true,other};
 }
+
+const holdingBlocked=plan=>!!plan&&['ordinary','urgent'].includes(plan.route)&&(plan.holdingEvidenceInvalid===true||!Number.isSafeInteger(plan.checkedHoldings)||!Number.isSafeInteger(plan.expectedHoldings)||plan.checkedHoldings<0||plan.checkedHoldings!==plan.expectedHoldings||!!plan.unverified?.length);
 
 export function engineGates({history,plan,audit=null,names=new Map(),now=Date.now(),initialCapital=null,calendar,startedAt=null,resultCheckedAt=null,valuationGap=false,fillsAfterMark=0,exposureLimits=null}){
   const year=kstYear(plan?.checkedAt??plan?.preparedAt);
@@ -238,6 +247,11 @@ export function engineGates({history,plan,audit=null,names=new Map(),now=Date.no
       release:over.length||state==='unknown'?'새 공통 평가와 일치하는 계획에서 모든 한도를 다시 확인해 주세요.':null,
       blocks:over.map(x=>({who:'계좌 전체',what:x.label+' '+x.text,release:'해당 한도를 줄이고 새 평가로 확인'}))});
   }
+  if(holdingBlocked(plan))list.push({key:'holding-sweep',title:'보유 전체 점검',scope:'account',state:'unknown',
+    rule:'설정 보유 전부 확인 후에만 모델 검토 경로를 열 수 있어요.',
+    headline:'보유 전수 확인 미완료',figure:`${plan.checkedHoldings??'—'}/${plan.expectedHoldings??'—'}`,figureNote:'확인 / 전체',
+    detail:'일부 보유 근거가 없거나 확인 수가 일치하지 않습니다. 다른 후보도 검토를 열지 않아요.',
+    release:'새 전체 점검 및 검토 계획을 불러오세요.',blocks:[{who:'계좌 전체',what:'보유 전체 자료 미확인',release:'전체 보유를 다시 확인'}]});
   return {list,verdict:verdictOf(list,plan)};
 }
 const drawText=v=>{const t=plain(Math.abs(v),1);return (v<0&&t!=='0.0'?'−':v>0&&t!=='0.0'?'+':'')+t+'%';};
@@ -332,6 +346,7 @@ function conclusion(r,plan,verdict){
   if(r.unverified)return {tone:'stop',text:'확인 필요'};
   if(r.scope&&plan?.stale!==false)return {tone:'idle',text:'새 점검 뒤 판단'};
   if(r.scope&&r.proof==='missing-pinned-pair')return {tone:'idle',text:'유지'};
+  if(holdingBlocked(plan)&&(r.scope||['urgent','debate'].includes(r.route)))return {tone:'warn',text:'보유 전수 확인 보류'};
   if(candidateBlock(r,plan))return {tone:'warn',text:'확대 보류'};
   if(r.scope==='paper-increase-review')return verdict&&!verdict.accountOpen?{tone:'warn',text:'확대 보류'}:{tone:'go',text:'확대 검토 가능'};
   if(r.scope==='reduce-only')return {tone:'warn',text:'축소만 검토'};
@@ -345,6 +360,7 @@ function nextStep(r,plan,verdict){
   if(r.unverified)return {tone:'stop',text:'보유 확인 안 됨 · 규칙 관찰만'};
   if(r.scope&&plan?.stale!==false)return {tone:'idle',text:'점검과 계획을 새로 만들어 확인'};
   if(r.scope&&r.proof==='missing-pinned-pair')return {tone:'stop',text:'공시 근거가 없어 이번엔 못 바꿔요'};
+  if(holdingBlocked(plan)&&(r.scope||['urgent','debate'].includes(r.route)))return {tone:'warn',text:'전체 보유 재점검 · 규칙 관찰만'};
   const blocked=candidateBlock(r,plan);if(blocked)return {tone:'warn',text:blocked+' · 새 점검과 계획으로 확인'};
   if(r.scope==='paper-increase-review')return verdict&&!verdict.accountOpen?{tone:'warn',text:verdict.accountUnseen?'확인 안 된 계좌 장치를 확인한 뒤 검토':'계좌 전체 차단이 풀린 뒤 검토'}
     :plan.route==='urgent'?{tone:'go',text:'긴급 위험 검토'}:{tone:'go',text:'토론·배심 뒤 위험 배심 동의와 운영자 확인(kr:approve-scale)'};
@@ -357,6 +373,7 @@ function nextStep(r,plan,verdict){
 // ── 남은 단계와 확인 ─────────────────────────────────────────
 export function remainingChecks(plan,verdict=null){
   if(!plan||!['ordinary','urgent'].includes(plan.route))return [];
+  if(holdingBlocked(plan))return [{text:'전체 보유를 재확인하고 새 검토 계획 만들기',cmd:commands.review}];
   const out=[{text:'모델 부르기 직전 /usage에 나온 실제 숫자 저장',cmd:'npm run kr:usage -- 세션 주간 Fable주간'},
     plan.route==='urgent'?{text:'긴급 검토권을 받았는지(claimed) 확인',cmd:'npm run kr:claim-fable -- urgent 점검.json'}:{text:'일반 검토권을 받았는지(claimed) 확인',cmd:'npm run kr:claim-fable -- full 점검.json'}];
   if(plan.urgentStart)out.push({text:'호출 직전 시작 기록',cmd:'npm run kr:start -- 검토권ID 점검.json'});
@@ -440,6 +457,7 @@ export function startEngine(doc=document,win=window){
       if(plan.preparedAt)bits.push('계획 '+kst(plan.preparedAt)+' KST');
       if(plan.checkedHoldings!==null)bits.push(`보유 확인 ${plan.checkedHoldings}/${plan.expectedHoldings??'—'}`);
       set('up-meta',bits.join(' · '));
+      if(holdingBlocked(plan))warns.push('보유 전체 확인이 끝나지 않아 이 계획의 검토 경로를 열지 않아요.');
       if(plan.stale)warns.push('점검한 지 30분이 지난 계획이에요. 새 점검 전까지 참고만 하세요.');
       if(!plan.checkedAt)warns.push('점검 시각이 없는 옛 계획이에요. 새로 만든 계획으로 확인하세요.');
       if(planSource==='file'&&source==='file'&&!exampleResult&&plan.checkedAt&&view.checkedAt&&Date.parse(plan.checkedAt)!==Date.parse(view.checkedAt))
