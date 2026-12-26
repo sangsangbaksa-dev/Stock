@@ -113,6 +113,8 @@ function summarize(rows,h,stepSessions){
   },{expected:0,observed:0}));
   return {observed:n,effective:n/overlap,scheduled:rows.length,pending:rows.length-resolved.length,quantileCoverage:coverage,
     completeSpreadSnapshots:spreads.length,completeQuantileSnapshots:matched.length,
+    incompleteSignalSnapshots:resolved.filter(r=>r.scored<r.eligible).length,
+    incompleteOutcomeSnapshots:resolved.filter(r=>r.observed<r.scored).length,
     tiedQuantileSnapshots:resolved.filter(r=>r.reasons.includes('tied-quantile-boundary')).length,
     icMean:m,icStd:s,icir:s>0?m/s:null,tStat:t,hitRate:n?ics.filter(x=>x>0).length/n:null,
     spreadMean:mean(spreads),quantileMeans:qm,
@@ -182,16 +184,21 @@ export function krxFactorCheck(config){
   // Multiple-testing control across every factor x horizon tried.
   const tests=[];
   for(const f of Object.keys(results))for(const h of FACTOR_HORIZONS){
-    const c=results[f][h].confirmation;
+    const {discovery:d,confirmation:c}=results[f][h];
+    const incomplete=d.incompleteSignalSnapshots||d.incompleteOutcomeSnapshots||c.incompleteSignalSnapshots||c.incompleteOutcomeSnapshots;
     // 확인 회차가 몇 번뿐이면 정규분포 p값은 지나치게 작다. 겹친 기간을 뺀 회차 수의 t분포를 쓴다.
-    tests.push([f,h,c.tStat===null?null:c.effective>1?2*(1-studentTCdf(Math.abs(c.tStat),c.effective-1)):1]);
+    tests.push([f,h,incomplete||c.tStat===null?null:c.effective>1?2*(1-studentTCdf(Math.abs(c.tStat),c.effective-1)):1]);
   }
-  const q=benjaminiHochberg(tests.map(t=>t[2]));
+  // Missing evidence is not a smaller family. Retain every prespecified
+  // hypothesis with a conservative p=1 contribution, without pretending
+  // an unmeasured cell has an observed p or q.
+  const q=benjaminiHochberg(tests.map(t=>t[2]??1));
   const roundTripBps=2*(feeBps+slippageBps);
   tests.forEach(([f,h,p],k)=>{
     const entry=results[f][h],d=entry.discovery,c=entry.confirmation;
     const reasons=[];
     if(d.observed<4||c.observed<4)reasons.push('few-snapshots');
+    if(d.incompleteSignalSnapshots||d.incompleteOutcomeSnapshots||c.incompleteSignalSnapshots||c.incompleteOutcomeSnapshots)reasons.push('incomplete-frozen-cohort');
     if(c.observed>=4&&c.icStd===0)reasons.push('constant-confirmation-ic');
     let verdict='insufficient';
     if(!reasons.length){
@@ -200,7 +207,7 @@ export function krxFactorCheck(config){
     }
     // Both legs trade, so the spread pays a round trip of fee+slippage twice (sell tax excluded here).
     const netSpread=c.spreadMean===null?null:c.spreadMean-2*roundTripBps/10000;
-    Object.assign(entry,{direction:Math.sign(c.icMean??0),pValue:p,qValue:q[k],verdict,reasons,netSpreadAfterCosts:netSpread});
+    Object.assign(entry,{direction:Math.sign(c.icMean??0),pValue:p,qValue:p===null?null:q[k],verdict,reasons,netSpreadAfterCosts:netSpread});
   });
   return {kind:'factor-check',horizons:FACTOR_HORIZONS,quantiles:FACTOR_QUANTILES,
     snapshots:weekStarts.length,stepSessions:step,roundTripBps,factors:results,
@@ -208,8 +215,8 @@ export function krxFactorCheck(config){
       '탐색 수익률 기간이 확인 구간의 첫 신호일과 겹치면 탐색에서 제외합니다.',
       '분위는 신호일에 고정합니다. 미래 수익이 누락된 분위는 계산하지 않으며 종목을 채워 넣지 않습니다.',
       '다섯 분위의 평균 비교는 모두 확인된 같은 회차만, Q5−Q1은 상·하위 두 분위가 확인된 회차만 사용합니다.',
-      '순위 IC와 분위 비교는 확인된 자료만 사용하므로 누락 편향이 남을 수 있습니다.',
-      '구간 내부의 기간 중첩과 여러 시험을 근사 보정했습니다. 탐색적 진단일 뿐, 독립 표본이나 예측력 검증이 아닙니다.',
+      '불완전한 종목 결과의 순위 IC는 참고용 계산입니다. 탐색·확인 구간의 종료된 고정 종목군에 누락이 하나라도 있으면 p·q 및 재현 판정을 보류합니다.',
+      '구간 내부의 기간 중첩과 미측정 시험까지 포함한 12개 전체 다중검정을 근사 보정했습니다. 탐색적 진단일 뿐, 독립 표본이나 예측력 검증이 아닙니다.',
       '분위 수익률은 거래비용·세금 전 동일가중 평균이며 계좌 수익률이 아닙니다.']};
 }
 

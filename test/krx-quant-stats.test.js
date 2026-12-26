@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {tearSheet,returnsFromMarks,researchTearSheets,probabilisticSharpe,deflatedSharpe,signFlipPValue,benjaminiHochberg,
-  walkForward,robustnessGate,normalCdf,normalInv,studentTCdf,studentTInv} from '../public/krx-quant-stats.js';
+  walkForward,walkForwardPaired,robustnessGate,normalCdf,normalInv,studentTCdf,studentTInv} from '../public/krx-quant-stats.js';
 import {krxFactorCheck,spearman} from '../public/krx-factor-check.js';
 import {compareKrxResearch,readKrxResearchInput} from '../public/krx-research.js';
 import {makeKrxResearchDemo} from '../public/krx-research-demo.js';
@@ -481,4 +481,55 @@ test('rising day share includes observed flat days and never counts unavailable 
  const mixed=calc([1010000,...Array(99).fill(1000000)]);assert.equal(mixed.winRate,.5);assert.equal(mixed.risingDayRate,.01);assert.equal(mixed.flatDays,98);assert.equal(display(mixed),'1.0%');
  const flat=calc(Array(100).fill(1000000));assert.equal(flat.winRate,null);assert.equal(flat.risingDayRate,0);assert.equal(flat.flatDays,100);assert.equal(display(flat),'0.0%');
  const gap=calc([1010000,null,1000000,1000000]);assert.equal(gap.observations,2);assert.equal(gap.risingDayRate,.5);assert.equal(gap.flatDays,1);assert.equal(display(gap),'50.0%');
+});
+
+test('unmeasured factor horizons do not shrink the prespecified 12-test family',()=>{
+ const symbols=Array.from({length:10},(_,k)=>String(900001+k)),sessions=[],calendar={};
+ let seed=1;const rand=()=>{seed^=seed<<13;seed^=seed>>>17;seed^=seed<<5;return(seed>>>0)/4294967296;};
+ for(let date=new Date('2020-01-06T00:00:00Z');sessions.length<121;date=new Date(+date+86400000)){
+   if([0,6].includes(date.getUTCDay()))continue;const i=sessions.length,day=date.toISOString().slice(0,10);
+   calendar[day]={open:'09:00',close:'15:30'};const rank=symbols.map((s,k)=>({s,v:k*.3+rand()*10})).sort((a,b)=>a.v-b.v);
+   sessions.push({date:day,universe:Object.fromEntries(symbols.map((s,k)=>[s,{state:'eligible',sector:'가상 업종 '+k,sellTaxBps:0}])),
+     quotes:Object.fromEntries(symbols.map((s,k)=>[s,{signalClose:100000+i*(100+k*100),open:10000,close:i>=64&&date.getUTCDay()===2?null:10000+100*rank.findIndex(x=>x.s===s),openVolume:100000,halted:false,corporateAction:false}]))});
+ }
+ const out=compareKrxResearch({inputKind:'synthetic',source:'synthetic 12-hypothesis multiple testing',initialKrw:1000000,feeBps:1,slippageBps:1,participationBps:100,holdoutStart:sessions[63].date,calendar,sessions}).factorCheck;
+ const rows=Object.values(out.factors).flatMap(f=>Object.values(f)),measured=rows.filter(r=>r.pValue!==null),unmeasured=rows.filter(r=>r.pValue===null);
+ assert.equal(rows.length,12);assert.equal(measured.length,4);assert.equal(unmeasured.length,8);
+ const one=out.factors.momentum63[1];near(one.pValue,.0805357033,1e-6);near(one.qValue,.2416071099,1e-6);assert.equal(one.verdict,'not-confirmed');
+ assert.ok(unmeasured.every(r=>r.qValue===null&&r.verdict!=='consistent'));
+});
+
+test('removing contrary frozen-cohort outcomes cannot promote confirmatory inference',()=>{
+ const symbols=Array.from({length:10},(_,k)=>String(900001+k)),sessions=[],calendar={};
+ let seed=2;const rand=()=>{seed^=seed<<13;seed^=seed>>>17;seed^=seed<<5;return(seed>>>0)/4294967296;};
+ for(let date=new Date('2020-01-06T00:00:00Z');sessions.length<160;date=new Date(+date+86400000)){
+  if([0,6].includes(date.getUTCDay()))continue;const i=sessions.length,day=date.toISOString().slice(0,10);calendar[day]={open:'09:00',close:'15:30'};
+  const ranked=[symbols[9],...symbols.slice(0,9).map((s,k)=>({s,v:k*.7+rand()*10})).sort((a,b)=>a.v-b.v).map(x=>x.s)];
+  sessions.push({date:day,universe:Object.fromEntries(symbols.map((s,k)=>[s,{state:'eligible',sector:'가상 업종 '+k,sellTaxBps:0}])),
+    quotes:Object.fromEntries(symbols.map((s,k)=>[s,{signalClose:100000+i*(100+k*100),open:10000,close:10000+100*ranked.indexOf(s),openVolume:100000,halted:false,corporateAction:false}]))});
+ }
+ const input={inputKind:'synthetic',source:'synthetic frozen cohort missing contrary outcomes',initialKrw:1000000,feeBps:1,slippageBps:1,participationBps:100,holdoutStart:sessions[63].date,calendar,sessions};
+ const base=compareKrxResearch(input).factorCheck.factors.momentum63[1];near(base.qValue,.17922,1e-4);assert.equal(base.verdict,'not-confirmed');
+ const missing=structuredClone(input);for(const row of base.rows)missing.sessions.find(s=>s.date===row.entryDate).quotes[symbols[9]].close=null;
+ const after=compareKrxResearch(missing).factorCheck.factors.momentum63[1];
+ assert.ok(after.confirmation.icMean>base.confirmation.icMean);assert.ok(after.rows.every(r=>r.pending||r.observed===9));
+ assert.equal(after.verdict,'insufficient');assert.equal(after.pValue,null);assert.equal(after.qValue,null);assert.ok(after.reasons.includes('incomplete-frozen-cohort'));assert.ok(after.confirmation.incompleteOutcomeSnapshots>0);assert.equal(after.confirmation.spreadMean,null);
+});
+
+test('walk-forward gate requires compound window wins, not positive mean daily excess',()=>{
+ const dates=[];for(let d=new Date('2025-01-06T00:00:00Z');dates.length<160;d=new Date(+d+86400000))if(![0,6].includes(d.getUTCDay()))dates.push(d.toISOString().slice(0,10));
+ const strategies=['momentum','matched','filtered'],initial=1000000,keys=[...strategies,'fixed'].flatMap(x=>[x+'-1',x+'-2']);
+ let equity=initial;
+ const marks=dates.map((date,i)=>{equity=Math.round(equity*(1+(i<120?(i%2?-.18:.20):.08)));return {date,equities:Object.fromEntries(keys.map(k=>[k,k.startsWith('fixed')?initial:equity]))};});
+ const execution={evaluated:32,skipped:0,variants:Object.fromEntries(keys.map(k=>[k,{latestCommon:true,reconciled:true,fills:1}]))};
+ const rows=robustnessGate(marks,initial,{execution});for(const row of rows){
+   assert.equal(row.verdict,'rejected');assert.equal(row.walkForward.positive,1);assert.equal(row.walkForward.windows,4);
+   assert.deepEqual(row.checks.filter(c=>!c.pass).map(c=>c.rule),['walk-forward']);
+ }
+ const rs=Array.from({length:40},(_,i)=>i%2?-.18:.20),bs=Array(40).fill(0);assert.equal(walkForward(rs).positive,4);assert.equal(walkForwardPaired(rs,bs).positive,0);
+ // Compounding the excess return directly is not the same as comparing
+ // the compounded books when the benchmark moves: both finish at 1.17.
+ const a=Array.from({length:20},(_,i)=>i%5===0?.30:i%5===1?-.10:0),b=Array.from({length:20},(_,i)=>i%5===0?.17:0);
+ assert.equal(walkForwardPaired(a,b).positive,0);assert.ok(walkForwardPaired(a,b).relativeLogGrowth.every(x=>Math.abs(x)<1e-12));
+ assert.equal(walkForwardPaired(a,b.slice(1)),null);
 });

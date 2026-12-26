@@ -8,7 +8,7 @@ const NS='http://www.w3.org/2000/svg';
 const labels={fixed:'첫 바스켓 보유',momentum:'모멘텀',matched:'편입 수 맞춘 모멘텀',filtered:'위험 필터 추가'};
 const verdictText={survived:['탈락 조건 통과','accent'],rejected:['탈락','up'],insufficient:['판단 보류','']};
 const factorVerdict={consistent:['탐색적 방향 일치','accent'],'not-confirmed':['방향 미확인',''],insufficient:['자료 부족','']};
-const reasonText={'short-sample':'관측 40일 미만','missing-closes':'공통 종가 누락','unmeasured-check':'계산 불가 항목 있음','few-snapshots':'구간별 4회 미만','constant-confirmation-ic':'확인 회차 순위 상관의 변동이 없어 유의성 계산 불가','incomplete-selection':'종목 선정 검증 미완료','execution-unverified':'기본·2배 비용 체결 또는 평가 미확인','no-observed-fills':'실제 모의 체결 없음','invalid-date-grid':'거래일 순서 또는 중복 확인 필요'};
+const reasonText={'short-sample':'관측 40일 미만','missing-closes':'공통 종가 누락','unmeasured-check':'계산 불가 항목 있음','few-snapshots':'구간별 4회 미만','incomplete-frozen-cohort':'고정 종목군의 신호·수익 확인 누락으로 재현 판정 보류','constant-confirmation-ic':'확인 회차 순위 상관의 변동이 없어 유의성 계산 불가','incomplete-selection':'종목 선정 검증 미완료','execution-unverified':'기본·2배 비용 체결 또는 평가 미확인','no-observed-fills':'실제 모의 체결 없음','invalid-date-grid':'거래일 순서 또는 중복 확인 필요'};
 
 function el(tag,cls,text){const n=document.createElement(tag);if(cls)n.className=cls;if(text!==undefined)n.textContent=text;return n;}
 function svg(tag,attrs){const n=document.createElementNS(NS,tag);for(const [k,v] of Object.entries(attrs))n.setAttribute(k,String(v));return n;}

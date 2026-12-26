@@ -251,6 +251,23 @@ export function walkForward(excess,windows=4){
   }
   return {windows:rows.length,positive:rows.filter(x=>x>0).length,means:rows};
 }
+// Outperformance over a realized window means compounded account growth,
+// not a positive arithmetic daily difference (volatility drag reverses it).
+// Use paired log growth to compare books without overflow and without
+// compounding their daily difference as if it were a portfolio return.
+export function walkForwardPaired(strategy,benchmark,windows=4){
+  if(!Array.isArray(strategy)||!Array.isArray(benchmark)||strategy.length!==benchmark.length
+    ||!Number.isInteger(windows)||windows<1||strategy.some(r=>!finite(r)||r<=-1)||benchmark.some(r=>!finite(r)||r<=-1))return null;
+  const size=Math.floor(strategy.length/windows);
+  if(size<5)return null;
+  const relativeLogGrowth=[];
+  for(let w=0;w<windows;w++){
+    const start=w*size,end=w===windows-1?strategy.length:(w+1)*size;
+    let d=0;for(let i=start;i<end;i++)d+=Math.log1p(strategy[i])-Math.log1p(benchmark[i]);
+    relativeLogGrowth.push(d);
+  }
+  return {windows,positive:relativeLogGrowth.filter(x=>x>1e-12).length,relativeLogGrowth};
+}
 // Benjamini-Hochberg adjusted q-values, same order as input. Nulls stay null.
 export function benjaminiHochberg(pvalues){
   const idx=pvalues.map((p,i)=>[p,i]).filter(([p])=>finite(p)).sort((a,b)=>a[0]-b[0]);
@@ -271,7 +288,7 @@ const ruleText={
   'sign-flip':'블록 부호 순열검정 p < 0.05',
   'fdr':'여러 전략을 함께 본 BH 보정 q < 0.10',
   'deflated-sharpe':'초과수익의 시도 수 보정 샤프(DSR) ≥ 95%',
-  'walk-forward':'4개 연속 구간 중 3개 이상 초과수익',
+  'walk-forward':'4개 연속 구간 중 3개 이상 누적수익 우위',
 };
 export const robustnessRuleText=ruleText;
 
@@ -301,7 +318,7 @@ export function robustnessGate(dailyMarks,initialKrw,{strategies=['momentum','ma
     // DSR is judged on the excess series: beating buy-and-hold is the claim under test.
     const rs=excess;
     return {id,observations:excess.length,stressObservations:p2.length,gaps:s1.gaps+base1.gaps+s2.gaps+base2.gaps,missingMarks:s1.missingMarks+base1.missingMarks+s2.missingMarks+base2.missingMarks,normalComplete,stressComplete,dateGrid,executionReasons,net1,net2,excess,rs,
-      pValue:signFlipPValue(excess),walk:walkForward(excess)};
+      pValue:signFlipPValue(excess),walk:walkForwardPaired(p1.map(p=>p[0]),p1.map(p=>p[1]))};
   });
   const inferable=r=>r.normalComplete&&r.stressComplete&&!r.executionReasons.length&&r.observations>=ROBUSTNESS_RULES.minObservations&&r.stressObservations>=ROBUSTNESS_RULES.minObservations;
   // Incomplete strategies must not make another strategy's multiple-test
