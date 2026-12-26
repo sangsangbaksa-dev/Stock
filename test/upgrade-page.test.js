@@ -635,3 +635,20 @@ test('actual mobile replay import blocks future, dates older observations and qu
  await p.locator('#up-live').filter({hasText:'2026-12-23'}).waitFor();assert.match(await p.locator('#up-plan-chip').innerText(),/계획 ·/);
  assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));assert.deepEqual(errors,[]);
 });
+
+test('actual mobile preflight blocks unpinned urgent target and market quote stale at record time',{skip:!driver,timeout:40000},async t=>{
+ const {chromium}=await import(driver),browser=await chromium.launch({...process.env.MARKET_DESK_CHROMIUM&&{executablePath:process.env.MARKET_DESK_CHROMIUM}});t.after(()=>browser.close());
+ const p=await browser.newPage({viewport:{width:390,height:844},reducedMotion:'reduce'}),errors=[];p.on('pageerror',e=>errors.push(e.message));
+ const at=Date.parse('2026-12-24T01:05:00Z');await p.clock.setFixedTime(new Date(at));
+ await p.route('**/*',async r=>{const u=new URL(r.request().url());if(u.origin!=='https://desk.test')return r.abort();if(!/^\/(?:assets\/)?[\w.-]+\.(html|css|js|svg|webp)$/.test(u.pathname))return r.abort();const type={html:'text/html',js:'text/javascript',css:'text/css',svg:'image/svg+xml',webp:'image/webp'}[u.pathname.split('.').at(-1)];const body=await readFile(new URL('../public'+u.pathname,import.meta.url)).catch(()=>null);return body?r.fulfill({body,contentType:type}):r.fulfill({status:404,body:''});});
+ await p.goto('https://desk.test/upgrade.html');await p.waitForSelector('#pf-out');
+ const base={version:1,market:'KRX',state:'complete',reviewPolicy:4,checkedAt:'2026-12-24T01:01:00Z',rows:[{symbol:'900001',name:'가상',sector:'가상',route:'urgent',trigger:'price',currentBps:1000,targetBps:500,quoteAt:'2026-12-24T01:00:00Z',reason:'가상 확인',invalidate:'조건',votes:[],riskReview:{role:'독립 위험',verdict:'allow',origin:'krx:price:900001',note:'독립 확인',targetBps:500},tradeCase:{horizonSessions:5,roundTripCostBps:20,grossEdgeBps:50,basis:'가상'}}]};
+ const missing=structuredClone(base);delete missing.rows[0].riskReview.targetBps;
+ const stale=structuredClone(base);stale.checkedAt='2026-12-24T00:59:00Z';stale.rows[0].quoteAt='2026-12-24T00:30:00Z';
+ const upload=raw=>p.locator('#site-file').setInputFiles({name:'synthetic.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(raw))});
+ for(const [raw,reason] of [[missing,'승인한 목표 비중'],[stale,'기록 시점에 30분 이상 지난 시세']]){
+   await upload(raw);await p.locator('#pf-out').filter({hasText:reason}).waitFor();
+   assert.equal(await p.locator('#pf-out .up-pf-overall').getAttribute('data-state'),'stop');assert.match(await p.locator('#pf-out .up-pf-overall').innerText(),/보류/);
+ }
+ await upload(base);await p.locator('#pf-out .up-pf-overall[data-state="ok"]').waitFor();assert.match(await p.locator('#pf-out').innerText(),/검토권 확인은 별도/);assert.deepEqual(errors,[]);
+});

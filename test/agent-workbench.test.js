@@ -67,3 +67,16 @@ test('upgrade data lists every repo from both posts with a known tab and status'
   assert.equal(AGENT_UPGRADE_TRAITS.length,6);
   assert.ok(AGENT_UPGRADE_TRAITS.every(t=>['on','partial','off'].includes(t.state)));
 });
+
+test('preflight and record-time guard agree for urgent target binding, stale quote and observation-only',async()=>{
+ const {assertFreshDecision}=await import('../lib/decision-audit.js');
+ const at=Date.parse('2026-12-24T01:05:00Z'),base={version:1,market:'KRX',state:'complete',reviewPolicy:4,checkedAt:'2026-12-24T01:01:00Z',rows:[{symbol:'900001',name:'가상',sector:'가상',route:'urgent',trigger:'price',currentBps:1000,targetBps:500,quoteAt:'2026-12-24T01:00:00Z',reason:'가상 확인',invalidate:'조건',votes:[],riskReview:{role:'독립 위험',verdict:'allow',origin:'krx:price:900001',note:'독립 확인',targetBps:500},tradeCase:{horizonSessions:5,roundTripCostBps:20,grossEdgeBps:50,basis:'가상'}}]};
+ assert.doesNotThrow(()=>assertFreshDecision(base,new Date(at)));assert.equal(preflight(base,at).ok,true,JSON.stringify(preflight(base,at)));
+ const missing=structuredClone(base);delete missing.rows[0].riskReview.targetBps;
+ const stale=structuredClone(base);stale.checkedAt='2026-12-24T00:59:00Z';stale.rows[0].quoteAt='2026-12-24T00:30:00Z';
+ for(const [raw,re] of [[missing,/승인한 목표 비중/],[stale,/기록 시점.*지난 시세/],[{...base,observationOnly:true},/관찰 전용/]]){
+  assert.throws(()=>assertFreshDecision(raw,new Date(at)),re);const report=preflight(raw,at);assert.equal(report.ok,false);assert.match(report.checks.find(c=>c.name==='운용 규칙 검산').detail,re);
+ }
+ assert.match(preflight({...base,checkedAt:'2026-12-24T01:06:00Z'},at).checks.find(c=>c.name==='점검 신선도').detail,/현재보다 뒤/);
+ assert.equal(preflight({...base,rows:[null]},at).ok,false);
+});

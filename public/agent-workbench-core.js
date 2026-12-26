@@ -1,5 +1,5 @@
 // 에이전트 작업대의 계산 부분. DOM을 만지지 않아 Node 테스트에서도 그대로 불러온다.
-import {validateKrxTargets} from './krx-result.js';
+import {assertFreshDecision,validateKrxTargets} from './krx-result.js';
 import {edgeBufferBps,krxBarMs,krxReviewPolicy,priceOrigin,validKrxCost,validateTradeCase} from './trade-case.js';
 import {tradeHurdle} from './krx-hurdle.js';
 import {normalInv} from './krx-quant-stats.js';
@@ -50,14 +50,15 @@ export function preflight(result,now=Date.now()) {
   add('검토 정책',result.reviewPolicy===krxReviewPolicy,result.reviewPolicy===krxReviewPolicy?`검토 규칙 버전 ${krxReviewPolicy}`:`검토 규칙 버전 ${result.reviewPolicy??'없음'} (reviewPolicy ${krxReviewPolicy} 필요)`);
   const checked=Date.parse(result.checkedAt);
   const age=Number.isFinite(checked)?now-checked:NaN;
-  add('점검 신선도',age>=0&&age<krxBarMs,Number.isFinite(age)?`점검 후 ${elapsed(age)} (새 판정 기록은 30분 미만)`:'checkedAt 시각이 없습니다.');
+  add('점검 신선도',age>=0&&age<krxBarMs,Number.isFinite(age)?age<0?'점검 시각이 현재보다 뒤입니다.':`점검 후 ${elapsed(age)} (새 판정 기록은 30분 미만)`:'checkedAt 시각이 없습니다.');
   try {
     validateKrxTargets(result.rows,result.checkedAt,result.state,result.reviewPolicy);
-    add('운용 규칙 검산',true,'비중 한도·배심·근거·시세 시각 규칙 통과 (kr:validate와 같은 함수)');
+    assertFreshDecision(result,new Date(now));
+    add('운용 규칙 검산',true,'비중 한도·배심·근거·기록 시점 시세 규칙 통과 (터미널과 같은 함수, 검토권 확인은 별도)');
   } catch (error) {add('운용 규칙 검산',false,error.message);}
   const hurdles=[];
   for (const row of result.rows) {
-    if (!Object.hasOwn(row,'targetBps')||row.targetBps===row.currentBps) continue;
+    if (!row||typeof row!=='object'||!Object.hasOwn(row,'targetBps')||row.targetBps===row.currentBps) continue;
     let reason='';
     try {validateTradeCase(row);} catch (error) {reason=error.message;}
     hurdles.push({symbol:row.symbol,name:row.name||'',from:row.currentBps,to:row.targetBps,route:row.route,

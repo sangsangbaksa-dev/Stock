@@ -4,6 +4,7 @@ import {maxKrxDebates,planKrxPortfolio} from './krx-sweep.js';
 // Reservations are local guardrails, not measured Anthropic request costs.
 export const krxBudgetId='subscription-local-v4';
 export const usageMaxAgeMs=20*60000;
+export const usageRemeasureWaitMs=2*60000;
 export const krxSlotCaps=Object.freeze({full:5,urgent:2});
 export const krxBudgetCaps=Object.freeze({full:4,urgent:2,fullSymbols:6,urgentSymbols:1,maxDebates:maxKrxDebates});
 export const dailyUsage=Object.freeze({cap:450,meterBuffer:100,full:80,reduced:40,urgent:100,manualFull:180,manualUrgent:140});
@@ -37,7 +38,7 @@ export function budgetTier(usage,now,{reservedBps=0,lastClaimAt=null,protectedUr
       ![s,w].every(percent) || observed===null) {
     return status('observe','같은 한국 날짜의 20분 이내 세션·주간 사용률 기록 필요');
   }
-  if (lastClaimAt && !(checked>=Date.parse(lastClaimAt)+2*60000)) return status('observe','직전 검토가 끝난 뒤 /usage 갱신 필요');
+  if (lastClaimAt && !(checked>=Date.parse(lastClaimAt)+usageRemeasureWaitMs)) return status('observe','직전 검토가 끝난 뒤 /usage 갱신 필요');
   if (s>=85 || w>=85) return status('observe','구독 여유 확보를 위해 모델 검토 중지');
   if (roomBps<Math.min(dailyUsage.urgent,dailyUsage.reduced+protectedUrgentBps)) {
     return status('observe','거래일 사용량 4.5% 보호 한도 · 규칙 관찰만');

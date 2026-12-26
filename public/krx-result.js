@@ -22,6 +22,22 @@ export function assertApprovedRiskTarget(row) {
   if (row.riskReview?.targetBps!==row.targetBps) throw Error('독립 위험 검토가 승인한 목표 비중과 변경안이 일치해야 합니다.');
 }
 
+// Shared record-time evidence gate: the browser may preview it, but only
+// the terminal verifies and records an actual manual review receipt.
+export function assertFreshDecision(result,now) {
+  if (result.observationOnly===true || result.engine==='local-rules' || result.ruleBased===true) {
+    throw Error('관찰 전용 결과는 수동 판정 원장에 기록할 수 없습니다.');
+  }
+  const nowAt=now.getTime(), checked=time(result.checkedAt);
+  if (!(nowAt>=checked && nowAt-checked<krxBarMs)) throw Error('지난 회차 또는 미래 점검은 새 판정으로 기록할 수 없습니다.');
+  for (const row of result.rows) {
+    if (!Object.hasOwn(row,'targetBps') || row.targetBps===row.currentBps) continue;
+    if (row.route==='urgent') assertApprovedRiskTarget(row);
+    const quote=time(row.quoteAt);
+    if (!(nowAt>=quote && nowAt-quote<krxBarMs)) throw Error('기록 시점에 30분 이상 지난 시세는 다시 점검하세요.');
+  }
+}
+
 const valid=bps=>Number.isInteger(bps) && bps>=0 && bps<=10000;
 const exposureKey='전체 비중·업종 확인 필요 (보유 최대 10개, 종목·업종 30%, 현금 최소 20%)';
 const maxExposure=3000;

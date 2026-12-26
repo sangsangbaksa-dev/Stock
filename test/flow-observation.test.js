@@ -154,3 +154,32 @@ test('normalized example result and wrapped example ledger retain visible demo p
  }
  assert.equal(parseFlowImport(result).record.demo,undefined);
 });
+
+function unknownWeightPacket(weight){
+ const codes=['900001','900002','900003'],at='2026-12-24T02:00:00.000Z';
+ return {mode:'full',portfolioBaseline:{version:1,source:'configured',symbols:[codes[0]]},draft:{version:1,market:'KRX',reviewPolicy:4,state:'complete',checkedAt:at,rows:codes.map((symbol,i)=>({symbol,sector:'가상',route:'skip',currentBps:[800,weight,0][i],quoteAt:at}))},facts:codes.map(symbol=>({symbol,fresh:true,move:.02})),daily:codes.map(symbol=>({symbol,sessions:30})),roundTripCostBps:Object.fromEntries(codes.map(s=>[s,20]))};
+}
+test('configured unknown extra weight cannot imply all holdings verified or provide review candidates',async()=>{
+ const {planKrxPortfolio}=await import('../public/krx-sweep.js'),now=new Date('2026-12-24T02:02:00.000Z');
+ const packet=unknownWeightPacket(null),plan=planKrxPortfolio(packet,now);assert.equal(plan.sweep.complete,false);
+ assert.deepEqual([plan.ordinary,plan.urgent,plan.debate],[[],[],[]]);assert.match(plan.sweep.reason,/현재 비중이 확인되지/);
+ const report=buildRuleObservation(packet,{now});assert.equal(report.ruleReport.holdings,null);assert.ok(report.ruleReport.alerts.some(x=>x.code==='holdings-unverified'));
+ const imported=parseFlowImport(report,{now:+now}).record.holdingSweep;assert.equal(imported.complete,false);assert.deepEqual(imported.unknownWeights,['900002']);
+ const old=structuredClone(report);old.ruleReport.portfolioSweep.complete=true;const downgraded=parseFlowImport(old,{now:+now}).record.holdingSweep;
+ assert.equal(downgraded.complete,false);assert.deepEqual(downgraded.unknownWeights,['900002']);
+ const good=unknownWeightPacket(0);assert.equal(planKrxPortfolio(good,now).sweep.complete,true);assert.equal(parseFlowImport(buildRuleObservation(good,{now}),{now:+now}).record.holdingSweep.complete,true);
+ const paper=unknownWeightPacket(null);paper.portfolioBaseline={version:1,source:'paper',symbols:['900001']};paper.draft.rows.forEach(r=>r.currentBps=null);paper.paperBasket={holdings:[{symbol:'900001',paperBps:800}]};
+ assert.equal(planKrxPortfolio(paper,now).sweep.complete,true);
+});
+const weightDriver=process.env.MARKET_DESK_PLAYWRIGHT_MODULE;
+test('actual mobile rule receipt distinguishes configured unknown weight from verified held roster',{skip:!weightDriver,timeout:40000},async t=>{
+ const {chromium}=await import(weightDriver),browser=await chromium.launch({...process.env.MARKET_DESK_CHROMIUM&&{executablePath:process.env.MARKET_DESK_CHROMIUM}});t.after(()=>browser.close());const {readFile}=await import('node:fs/promises');
+ const p=await browser.newPage({viewport:{width:390,height:844},reducedMotion:'reduce'}),errors=[];p.on('pageerror',e=>errors.push(e.message));const now=new Date('2026-12-24T02:02:00.000Z');await p.clock.setFixedTime(now);
+ await p.route('**/*',async r=>{const u=new URL(r.request().url());if(u.origin!=='https://desk.test')return r.abort();const f=u.pathname==='/'?'/index.html':u.pathname;if(!/^\/(?:assets\/)?[\w.-]+\.(html|css|js|svg|webp)$/.test(f))return r.abort();const type={html:'text/html',js:'text/javascript',css:'text/css',svg:'image/svg+xml',webp:'image/webp'}[f.split('.').at(-1)];const body=await readFile(new URL('../public'+f,import.meta.url)).catch(()=>null);return body?r.fulfill({body,contentType:type}):r.fulfill({status:404,body:''});});
+ await p.goto('https://desk.test/?view=flow');await p.waitForSelector('#desktop-file',{state:'attached'});
+ const upload=raw=>p.locator('#desktop-file').setInputFiles({name:'synthetic-rule.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(raw))});
+ await upload(buildRuleObservation(unknownWeightPacket(null),{now}));
+ await p.locator('.krx-records').evaluate(el=>el.open=true);
+ const body=p.locator('.krx-records-body');await body.filter({hasText:'전체 비중 미확인 종목'}).waitFor();assert.match(await body.innerText(),/900002 · 보유 여부 확인 전 검토 보류/);assert.match(await body.innerText(),/전수 확인 미완료/);
+ const next=unknownWeightPacket(0);next.draft.checkedAt='2026-12-24T02:01:00.000Z';const control=buildRuleObservation(next,{now});await upload(control);await p.waitForFunction(()=>document.querySelector('.krx-records-selectors select').options.length===2);await p.locator('.krx-records-selectors select').first().selectOption('0');await body.filter({hasText:'전수 확인 · 모델 실행이나 검토권 증명 아님'}).waitFor();assert.doesNotMatch(await body.innerText(),/전체 비중 미확인 종목/);assert.deepEqual(errors,[]);
+});

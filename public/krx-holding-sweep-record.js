@@ -38,6 +38,7 @@ export function normaliseKrxHoldingSweep(report,bodyRows,checkedAt) {
      sweep.expected!==0||bodyRows.some(row=>row.currentBps!==0))||
      sweep.complete&&sweep.expected===0&&!allCash) return null;
 
+  const unknownWeights=sweep.source==='configured'?bodyRows.filter(row=>!Number.isSafeInteger(row.currentBps)||row.currentBps<0||row.currentBps>10000).map(row=>row.symbol):[];
   const missing=new Map(), urgent=new Map(), seen=new Set();
   let configuredBps=0;
   for(const position of sweep.positions) {
@@ -64,7 +65,8 @@ export function normaliseKrxHoldingSweep(report,bodyRows,checkedAt) {
   const agrees=(list,map,key)=>new Set(list.map(item=>item?.symbol)).size===list.length&&
     list.every(item=>map.has(item?.symbol)&&map.get(item.symbol)===item[key]);
   if(!agrees(alerts.unverified,missing,'reason')||!agrees(alerts.verifiedUrgent,urgent,'trigger')) return null;
-  return {source:sweep.source,expected:sweep.expected,verified:sweep.verified,complete:sweep.complete,allCash,
+  return {source:sweep.source,expected:sweep.expected,verified:sweep.verified,complete:sweep.complete&&!unknownWeights.length,allCash,
+    ...(unknownWeights.length?{unknownWeights}:{}),
     unverified:[...missing].map(([symbol,reason])=>({symbol,reason})),
     verifiedUrgent:[...urgent].map(([symbol,trigger])=>({symbol,trigger}))};
 }
