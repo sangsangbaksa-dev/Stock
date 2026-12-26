@@ -9,16 +9,17 @@ const plain=n=>Math.round(n).toLocaleString('ko-KR')+'원';
 const pct=(n,d=1)=>minus((n>0?'+':'')+(n*100).toFixed(d)+'%');
 const statusWord={ok:'여유',near:'주의',over:'점검 필요',unknown:'확인 불가'};
 
-export function renderXray(account,{capital=null,circuit=null,historical=false,names=null,now=Date.now()}={}) {
+export function renderXray(account,{capital=null,circuit=null,historical=false,names=null,now=Date.now(),routing=null}={}) {
   const panel=get('xray'), empty=get('xray-empty');
   if (!panel) return null;
-  const view=portfolioXray(account,{capital,circuit,now});
+  const view=portfolioXray(account,{capital,circuit,now,routing});
   panel.hidden=!view;
   if (empty) empty.hidden=!!view;
   if (!view) return null;
 
   const verdict=get('xray-verdict');
-  verdict.textContent=historical?'이전 평가 기준'+(view.worst==='unknown'?' · 미확인 항목 있음':''):view.worst==='over'?'점검 필요':view.worst==='unknown'?'미확인 항목 있음':view.worst==='near'?'주의 신호 있음':'이상 없음';
+  const verdictLabel=view.worst==='over'?'점검 필요':view.worst==='unknown'?'미확인 항목 있음':view.worst==='near'?'주의 신호 있음':'이상 없음';
+  verdict.textContent=historical?'이전 평가 기준 · '+verdictLabel:verdictLabel;
   verdict.dataset.tone=view.worst==='over'?'up':['near','unknown'].includes(view.worst)?'warn':'accent';
 
   const flags=get('xray-flags');

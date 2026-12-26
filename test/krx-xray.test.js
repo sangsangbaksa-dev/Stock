@@ -185,3 +185,29 @@ test('legacy X-ray refuses a historical valuation mixed with later ledger cash a
  assert.equal(portfolioXray(book,{capital,now:Date.parse(checkedAt)}),null);
  assert.equal(portfolioXray({...book,valuationCurrent:false,equity:49979990,cash:51938020},{capital}),null);
 });
+
+test('legacy X-ray flags aggregate official sector drift after a valid initial allocation',async()=>{
+ const {readSiteFile}=await import('../public/site-data.js'),{riskBoard}=await import('../public/site-risk.js');
+ const symbols=['000001','000002'],capital=1000000,checkedAt='2026-12-24T06:30:00Z';
+ const rows=symbols.map((symbol,i)=>({symbol,route:'skip',currentBps:1500,quoteAt:checkedAt,sector:i?'반도체 제조업':'반도체',sectorCode:'261',sectorSource:'KRX KIND'}));
+ const raw={version:1,market:'KRX',state:'complete',checkedAt,rows,
+  comparison:{symbols,initialKrw:capital,initialWeights:Object.fromEntries(symbols.map(s=>[s,1500])),
+   feeBps:0,slippageBps:0,sellTaxBps:Object.fromEntries(symbols.map(s=>[s,0])),participationBps:100,
+   frames:['2026-12-23','2026-12-24'].map((d,i)=>({at:d+'T06:00:00Z',quotes:Object.fromEntries(symbols.map(s=>[s,{open:i?14000:10000,close:i?14000:10000,openVolume:100000,halted:false,corporateAction:false}]))}))}};
+ const state=desktopState(raw),book=state.comparison.strategies.ai,now=Date.parse(checkedAt);
+ assert.equal(book.equity,1120000);assert.equal(book.cash,700000);
+ const modern=riskBoard(readSiteFile(raw,{now})).limits.find(l=>l.key==='sector');assert.equal(modern.state,'over');assert.equal(modern.value,.375);
+ const opts={capital,now,circuit:krxCircuit(book.history),routing:state.snapshot.publication.routing};
+ const legacy=portfolioXray(book,opts),flags=Object.fromEntries(legacy.flags.map(f=>[f.key,f]));
+ assert.equal(flags.stock.status,'ok');assert.equal(flags.sector.status,'over');assert.match(flags.sector.detail,/37\.5%/);assert.equal(legacy.worst,'over');
+ assert.ok(legacy.actions.some(a=>a.title.includes('업종')&&a.severity==='over'));
+ const unknown=portfolioXray(book,{...opts,routing:[]});assert.equal(unknown.flags.find(f=>f.key==='sector').status,'unknown');assert.notEqual(unknown.worst,'ok');
+ assert.ok(!unknown.actions.some(a=>a.title.includes('지금은 유지로 충분')));
+ const extra={...book,positions:{...book.positions,'000003':{units:1,mark:1000,at:checkedAt}}};
+ const mixed=portfolioXray(extra,opts);assert.equal(mixed.flags.find(f=>f.key==='sector').status,'over');assert.match(mixed.flags.find(f=>f.key==='sector').detail,/1종목.*미확인/);
+ const exact=portfolioXray({equity:1000000,cash:700000,positions:{'000001':{units:1,mark:150000,at:checkedAt},'000002':{units:1,mark:150000,at:checkedAt}},fills:[]},opts);
+ assert.equal(exact.flags.find(f=>f.key==='sector').status,'near');
+ const rounded=portfolioXray({equity:1000000,cash:699999,positions:{'000001':{units:1,mark:150001,at:checkedAt},'000002':{units:1,mark:150000,at:checkedAt}},fills:[]},opts);
+ assert.equal(rounded.flags.find(f=>f.key==='sector').status,'over');assert.match(rounded.flags.find(f=>f.key==='sector').detail,/초과|30\.000[1-9]|30\.001/);
+
+});

@@ -1,4 +1,5 @@
 import {krxCaps} from './krx-headroom.js';
+import {cleanIndustryLabel,groupKrxSectors} from './krx-industry.js';
 import {ratioCompare,riskPct} from './krx-risk-ratio.js';
 
 // 투자 기록 맨 위 '포트폴리오 X-ray'.
@@ -51,7 +52,7 @@ function bandStatus(value,equity,cap) {
 }
 
 
-export function portfolioXray(account,{capital=null,now=Date.now(),staleMs=36*3600000,circuit=null}={}) {
+export function portfolioXray(account,{capital=null,now=Date.now(),staleMs=36*3600000,circuit=null,routing=null}={}) {
   if (!account||typeof account!=='object'||account.valuationCurrent===false) return null;
   const equity=account.equity, cash=account.cash;
   if (!positive(equity)||!finite(cash)) return null;
@@ -111,6 +112,29 @@ export function portfolioXray(account,{capital=null,now=Date.now(),staleMs=36*36
   const cashText=riskPct(cash,equity,krxCaps.cashBps,cashStatus,'min');
   flags.push(top?flag('stock','단일 종목',stockStatus,`${top.symbol} ${stockText} · 한도 ${krxCaps.stockBps/100}%${unpriced?' · 다른 보유 시세 미확인':''}`):
     flag('stock','단일 종목',stockStatus,positions.length?'보유 시세 미확인':'보유 없음'));
+  // Use actual mark-to-market holdings, not the requested allocation or
+  // rounded display bps. A verified breach takes precedence over unknown names.
+  const metadata=new Map();
+  for(const row of Array.isArray(routing)?routing:[]){
+    if(row&&typeof row.symbol==='string')metadata.set(row.symbol,metadata.has(row.symbol)?null:row);
+  }
+  const classified=positions.map(p=>({...metadata.get(p.symbol),symbol:p.symbol})),groups=groupKrxSectors(classified),sectorTotals=new Map();
+  let sectorUnknown=0;
+  positions.forEach((p,i)=>{
+    const key=groups[i],row=classified[i];
+    if(!key||!finite(p.value)||p.value===null){sectorUnknown++;return;}
+    const name=cleanIndustryLabel(row.sector),g=sectorTotals.get(key)??{label:name||'업종 코드 '+row.sectorCode,value:0};
+    if(name&&g.label.startsWith('업종 코드 '))g.label=name;
+    if(!finite(g.value+p.value)){sectorUnknown++;return;}
+    g.value+=p.value;sectorTotals.set(key,g);
+  });
+  const largestSector=[...sectorTotals.values()].sort((a,b)=>b.value-a.value||a.label.localeCompare(b.label,'ko'))[0]??null;
+  const measuredSector=largestSector?bandStatus(largestSector.value,equity,krxCaps.groupBps):null;
+  const sectorStatus=measuredSector==='over'?'over':sectorUnknown?'unknown':measuredSector??(positions.length?'unknown':'ok');
+  const sectorText=largestSector?riskPct(largestSector.value,equity,krxCaps.groupBps,sectorStatus,'max'):'';
+  flags.push(flag('sector','업종 집중',sectorStatus,largestSector?
+    `${largestSector.label} ${sectorText} · 한도 ${krxCaps.groupBps/100}%${sectorUnknown?' · '+sectorUnknown+'종목 업종 또는 시세 미확인':''}`:
+    positions.length?'보유 종목 업종 또는 평가 시세 미확인':'보유 없음'));
   flags.push(flag('cash','현금 하한',cashStatus,`현금 ${cashText} · 하한 ${krxCaps.cashBps/100}%`));
   const count=positions.length;
   flags.push(flag('count','보유 종목 수',count>krxCaps.holdings?'over':count===krxCaps.holdings?'near':'ok',
@@ -130,6 +154,9 @@ export function portfolioXray(account,{capital=null,now=Date.now(),staleMs=36*36
   else if (circuit?.state==='cooldown') actions.push({severity:'near',title:'확대는 다음 거래일 이후로',why:circuit.detail});
   else if (circuitStatus==='unknown') actions.push({severity:'near',title:'거래일 평가 기록 확인',why:circuit?.detail||'낙폭을 확인할 수 있는 평가 기록이 부족합니다.'});
   if(top&&['near','over'].includes(stockStatus))actions.push({severity:stockStatus,title:`${top.symbol} 비중 확인`,why:`한 종목이 ${stockText}예요. ${stockStatus==='over'?'30% 한도를 넘었습니다.':'30% 한도 근처라 더 늘릴 자리가 거의 없어요.'}`});
+  if(largestSector&&['near','over'].includes(sectorStatus))actions.push({severity:sectorStatus,title:`${largestSector.label} 업종 비중 확인`,
+    why:`같은 업종의 평가 비중이 ${sectorText}예요. ${sectorStatus==='over'?'30% 한도를 넘었습니다.':'30% 한도에 가까워요.'}${sectorUnknown?' 다른 보유 업종 또는 시세는 아직 확인하지 못했습니다.':''}`});
+  if(sectorStatus==='unknown')actions.push({severity:'near',title:'보유 업종 분류 확인',why:'업종 또는 평가 시세가 빠져 집중 한도를 확인할 수 없습니다. 확인 전에는 모든 한도가 여유 있다고 볼 수 없어요.'});
   if(cashStatus!=='ok')actions.push({severity:cashStatus,title:'현금 여유 확인',why:`현금이 ${cashText}라 ${cashStatus==='over'?'20% 하한 아래입니다.':'20% 하한에 가까워요.'} 새 편입보다 기존 축소 검토가 먼저예요.`});
   for (const p of losers.slice(0,2)) actions.push({severity:p.unrealizedPct<=-0.15?'over':'near',
     title:`${p.symbol} 손실 −${(-p.unrealizedPct*100).toFixed(1)}%`,

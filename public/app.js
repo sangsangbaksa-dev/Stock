@@ -119,7 +119,7 @@ function render() {
   renderComparison(state.comparison,paper,attribution);
   renderUsage(state);
   const names=new Map((stored?.publication?.routing||[]).filter(row=>row.name).map(row=>[row.symbol,row.name]));
-  renderXray(paper.canShowValuation?account:null,{capital,circuit,historical:paper.historical,names});
+  renderXray(paper.canShowValuation?account:null,{capital,circuit,historical:paper.historical,names,routing:snapshot?.publication?.routing});
   renderPortfolio(snapshot?.publication,account,paper,names);
   updateFlow(state.mode, snapshot, state.market, {
     state:state.check?.state, observationOnly:state.observationOnly, ruleBased:state.ruleBased, records:flowRecords,
