@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {krxSeasonPlan,KRX_SEASON_PLAN} from '../public/krx-season.js';
+import {krxSeasonPlan,krxCapRanks,krxSeasonPacket,KRX_SEASON_PLAN} from '../public/krx-season.js';
 
 const big=Array.from({length:200},(_,i)=>({market:'KOSPI',symbol:String(100000+i*10).padStart(6,'0'),name:'대형'+i,group:'ST',
   blocked:null,entryBlock:null,basePrice:50000,previousVolume:100000,marketCapEok:100000-i}));
@@ -79,4 +79,17 @@ test('reserve substitutions respect the same per-stock affordability as primary 
  assert.equal(plan.reserve.length,KRX_SEASON_PLAN.reserve);
  assert.ok(plan.reserve.every(s=>changed.find(r=>r.symbol===s).basePrice<=plan.perStockKrw));
  assert.deepEqual(plan.reserve.slice(0,-1),initial.reserve.slice(1));
+});
+
+test('equal caps across the study cutoff use average rank, never ticker ordering to manufacture eligibility',()=>{
+ const make=(i,marketCapEok)=>({market:'KOSPI',symbol:String(100000+i*10),name:'가상'+i,group:'ST',blocked:null,entryBlock:null,basePrice:1000,previousVolume:500000,marketCapEok});
+ const upper=Array.from({length:198},(_,i)=>make(i,2000-i)),ties=Array.from({length:3},(_,i)=>make(198+i,1000)),lower=Array.from({length:29},(_,i)=>make(201+i,900-i)),all=[...upper,...ties,...lower];
+ const ranks=krxCapRanks(all);assert.deepEqual(ties.map(r=>ranks.get(r.symbol)),[200,200,200]);
+ assert.deepEqual([...krxCapRanks([...all].reverse())],[...ranks]);
+ const packet=krxSeasonPacket('2026-12-30',{ranks,symbols:all.map(r=>r.symbol)});assert.equal(packet.smallCaps.length,29);
+ const plan=krxSeasonPlan(all,{year:2026,amountKrw:3000000,count:30});assert.equal(plan.ok,false);assert.equal(plan.eligible,29);assert.equal(plan.picked,29);
+ assert.ok(plan.picks.every(r=>!ties.some(x=>x.symbol===r.symbol)));
+ const away=[...upper,make(198,1100),make(199,1050),make(200,1000),make(201,1000),...lower.map((r,i)=>make(202+i,900-i))],validRanks=krxCapRanks(away);
+ assert.equal(validRanks.get(make(200,1000).symbol),201.5);assert.equal(validRanks.get(make(201,1000).symbol),201.5);
+ assert.equal(krxSeasonPlan(away,{year:2026,amountKrw:3000000,count:30}).ok,true);
 });

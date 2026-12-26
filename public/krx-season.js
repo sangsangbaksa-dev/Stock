@@ -120,7 +120,17 @@ export function krxCapRanks(listings) {
     .filter(row=>/^[0-9A-Z]{5}0$/.test(row.symbol)&&(row.group==='ST'||row.market==='KONEX'&&row.group==='KN')&&
       Number.isFinite(row.marketCapEok)&&row.marketCapEok>0)
     .sort((a,b)=>b.marketCapEok-a.marketCapEok||a.symbol.localeCompare(b.symbol));
-  return new Map(rows.map((row,i)=>[row.symbol,i+1]));
+  // The underlying pandas study uses rank(method='average'). Equal market
+  // caps must share their average rank, not an arbitrary alphabetical ordinal,
+  // particularly across the small-cap cutoff of rank > 200.
+  const ranks=new Map();
+  for(let i=0;i<rows.length;){
+    let end=i+1;while(end<rows.length&&rows[end].marketCapEok===rows[i].marketCapEok)end++;
+    const rank=(i+1+end)/2;
+    for(let k=i;k<end;k++)ranks.set(rows[k].symbol,rank);
+    i=end;
+  }
+  return ranks;
 }
 
 // 점검 파일에 남길 요약. 창 밖이면 null. 소형주 표시는 순위를 확인한 종목만.

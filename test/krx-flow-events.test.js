@@ -258,3 +258,27 @@ test('historical flow and Edge Lab reject aliases that clone a single winning sy
  assert.throws(()=>runFlowEventStudy({...input,costBps:{default:20,symbols:{'310006.KS':10}}}),/비용의 종목코드/);
  const malformed=structuredClone(input);malformed.sessions[0].symbols=[];assert.throws(()=>runFlowEventStudy(malformed),/종목 자료 형식/);
 });
+
+test('historical survival requires explicit false halt and corporate-action observations, not absent fields',async()=>{
+ const {runEdgeLab}=await import('../public/krx-edge-lab.js');
+ const dates=[],calendar={};for(let t=Date.UTC(2023,0,2);dates.length<540;t+=86400000){const date=new Date(t).toISOString().slice(0,10);if([0,6].includes(new Date(t).getUTCDay()))calendar[date]=null;else{calendar[date]={open:'09:00',close:'15:30'};dates.push(date);}}
+ const discovery=Array.from({length:12},(_,i)=>21+21*i),holdout=Array.from({length:12},(_,i)=>280+21*i),eventDates=new Set([...discovery,...holdout]);
+ const sessions=dates.map((date,i)=>({date,marketClose:10000,symbols:Object.fromEntries(Array.from({length:8},(_,n)=>{
+  const event=eventDates.has(i),after=eventDates.has(i-1),p=(i-1<275?discovery:holdout).indexOf(i-1);
+  const delta=after&&n>=6?1000+(p%3)*10:0;
+  return [String(310000+n),{open:10000,close:10000+delta,volume:event?1000:100,marketCapKrw:1e9,netBuyKrw:{institution:(n+1)*1e6,foreign:0,retail:0},halted:false,corporateAction:false}];
+ }))}));
+ const input={inputKind:'historical-unverified',source:'synthetic validation fixture',sessions,calendar,holdoutStart:dates[275],costBps:20,horizons:[1],minEvents:10,variants:[{volumeRatio:5,horizon:1,type:'institution'}]};
+ const read=x=>({flow:runFlowEventStudy(x),lab:runEdgeLab(x),collected:collectFlowEvents(x,{horizon:1})});
+ const good=read(input);assert.equal(good.flow.verdicts[0].verdict,'hypothesis-survives');assert.equal(good.lab.results[0].state,'survived');
+ for(const field of ['corporateAction','halted'])for(const value of ['absent',null,true]){
+  const x=structuredClone(input),row=x.sessions[281].symbols['310007'];if(value==='absent')delete row[field];else row[field]=value;
+  const measured=read(x),cell=measured.flow.cells.find(c=>c.period==='holdout'&&c.type==='institution');
+  assert.equal(measured.flow.verdicts[0].verdict,'insufficient');assert.equal(cell.coverage.Q4.missing,1);assert.equal(cell.Q4.n,22);assert.equal(measured.lab.results[0].state,'killed');assert.equal(measured.lab.results[0].round,0);
+  assert.ok(!measured.collected.events.some(e=>e.symbol==='310007'&&e.index===280));
+ }
+ const synthetic=structuredClone(input);synthetic.inputKind='synthetic';delete synthetic.sessions[281].symbols['310007'].corporateAction;
+ assert.equal(read(synthetic).flow.verdicts[0].verdict,'hypothesis-survives');
+ const missingLookback=structuredClone(input);delete missingLookback.sessions[279].symbols['310007'].halted;
+ assert.equal(read(missingLookback).flow.verdicts[0].verdict,'insufficient');
+});

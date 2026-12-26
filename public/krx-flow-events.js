@@ -18,8 +18,11 @@ const finite=value=>typeof value==='number'&&Number.isFinite(value);
 const isDate=value=>typeof value==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(value)&&Number.isFinite(Date.parse(value+'T00:00:00Z'))&&new Date(value+'T00:00:00Z').toISOString().slice(0,10)===value;
 const validCost=v=>finite(v)&&v>=0&&v<=2000;
 const positive=v=>finite(v)&&v>0;
-const flagged=(row,key)=>Object.hasOwn(row,key)&&row[key]!==false;
-const blocked=row=>!row||flagged(row,'halted')||flagged(row,'corporateAction');
+// A historical claim cannot treat an absent halt/action field as verified
+// false. Legacy and explicitly synthetic fixtures keep their descriptive
+// convention, but real historical input requires both observations.
+const flagged=(row,key,strict=false)=>(strict||Object.hasOwn(row,key))&&row[key]!==false;
+const blocked=(row,strict=false)=>!row||flagged(row,'halted',strict)||flagged(row,'corporateAction',strict);
 function validateCosts(costs){
   if(costs==null)return; // legacy, no-event reports can still say no sample
   if(finite(costs)){if(!validCost(costs))throw Error('왕복 비용(bp)은 0~2000이어야 합니다.');return;}
@@ -109,7 +112,7 @@ function flowClassification(row) {
 }
 export function dominantFlow(row) { return flowClassification(row).flow; }
 
-function detectEvents(sessions,ratio,coverage={tiedFlow:0,missingFlow:[],missingVolume:[]}) {
+function detectEvents(sessions,ratio,coverage={tiedFlow:0,missingFlow:[],missingVolume:[]},strict=false) {
   const events=[],confirmedBlocked=row=>row?.halted===true||row?.corporateAction===true;
   const symbols=new Set(sessions.flatMap(s=>Object.keys(s.symbols)));
   for(const symbol of symbols){
@@ -118,13 +121,13 @@ function detectEvents(sessions,ratio,coverage={tiedFlow:0,missingFlow:[],missing
     for(let t=Math.max(LOOKBACK,first+LOOKBACK);t<sessions.length;t++){
       const row=sessions[t].symbols[symbol];
       if(!row||confirmedBlocked(row)||row.volume===0)continue;
-      let sum=0,unknown=blocked(row),excluded=false;
+      let sum=0,unknown=blocked(row,strict),excluded=false;
       for(let k=t-LOOKBACK;k<t;k++){
         const prior=sessions[k].symbols[symbol],v=prior?.volume;
         // A verified halt/event or explicit zero is outside the original
         // positive, tradable lookback rule, not an unobserved signal.
         if(confirmedBlocked(prior)||v===0){excluded=true;break;}
-        if(blocked(prior)||!positive(v))unknown=true;
+        if(blocked(prior,strict)||!positive(v))unknown=true;
         if(positive(v))sum+=v;
       }
       if(excluded)continue;
@@ -157,7 +160,7 @@ export const flowVolumeReason=counts=>`거래량 급증 자격 근거 누락(탐
 
 // 진입: t+1 시가. 청산: 진입일을 1일째로 센 h번째 거래일 종가.
 // 시장 조정: 같은 구간의 지수 수익률(t 종가→청산일 종가)을 뺀다. 지수 시가가 없어 하루 밤사이 차이가 남는다.
-function outcome(sessions,event,h,cost) {
+function outcome(sessions,event,h,cost,strict=false) {
   const entry=sessions[event.index+1];
   const exit=sessions[event.index+h];
   if (!entry||!exit) return {state:'pending'};
@@ -166,8 +169,8 @@ function outcome(sessions,event,h,cost) {
   for (let k=event.index+1;k<=event.index+h;k+=1) {
     const row=sessions[k].symbols[event.symbol];
     if (!row||!positive(row.close)) return {state:'missing',reason:'시세 누락'};
-    if (flagged(row,'halted')) return {state:'missing',reason:'거래정지 또는 거래 상태 미확인'};
-    if (flagged(row,'corporateAction')) return {state:'missing',reason:'기업행사 또는 행사 상태 미확인'};
+    if (flagged(row,'halted',strict)) return {state:'missing',reason:'거래정지 또는 거래 상태 미확인'};
+    if (flagged(row,'corporateAction',strict)) return {state:'missing',reason:'기업행사 또는 행사 상태 미확인'};
   }
   const close=exit.symbols[event.symbol]?.close;
   if (!finite(close)||close<=0) return {state:'missing',reason:'청산 종가 없음'};
@@ -233,7 +236,7 @@ export function runFlowEventStudy(input) {
   const minEvents=input.minEvents??30;
   if(!Number.isSafeInteger(minEvents)||minEvents<1)throw Error('minEvents는 양의 정수여야 합니다.');
   const sessions=input.sessions;
-  const coverage={tiedFlow:0,missingFlow:[],missingVolume:[]},all=detectEvents(sessions,ratio,coverage),signalCoverage=missingSignals(coverage,input.holdoutStart),volumeCoverage=missingVolumes(coverage,input.holdoutStart);
+  const coverage={tiedFlow:0,missingFlow:[],missingVolume:[]},all=detectEvents(sessions,ratio,coverage,input.inputKind==='historical-unverified'),signalCoverage=missingSignals(coverage,input.holdoutStart),volumeCoverage=missingVolumes(coverage,input.holdoutStart);
   const main=horizons.at(-1);
   // 같은 종목의 평가 기간이 겹치면 첫 사건만 쓴다(표본 독립성).
   const lastUsed=new Map();
@@ -265,7 +268,7 @@ export function runFlowEventStudy(input) {
           if (period==='discovery'&&crossesHoldout(sessions,e,h,input.holdoutStart)) {purged+=1;if(cohort)cohort.purged++;continue;}
           if (!sessions[e.index+h]) {pending+=1;if(cohort)cohort.pending++;continue;}
           if(!quartile&&!validCost(costValue(input.costBps??input.costs,e.symbol))){const why='분류 보류 사건 비용 미확인';missing[why]=(missing[why]||0)+1;cohort.missing++;continue;}
-          const r=outcome(sessions,e,h,costFor(input.costBps??input.costs,e.symbol));
+          const r=outcome(sessions,e,h,costFor(input.costBps??input.costs,e.symbol),input.inputKind==='historical-unverified');
           if (r.state==='pending') {pending+=1;cohort.pending++;continue;}
           if (r.state==='missing') {missing[r.reason]=(missing[r.reason]||0)+1;cohort.missing++;continue;}
           (quartile?byQ[quartile]:unclassified).push({index:e.index,netBps:r.netBps});cohort.scored++;
@@ -327,7 +330,7 @@ export function collectFlowEvents(input,{volumeRatio=5,horizon=20,costMultiplier
   const sessions=input.sessions;
   const lastUsed=new Map();
   const coverage={tiedFlow:0,missingFlow:[],missingVolume:[]};
-  const events=detectEvents(sessions,volumeRatio,coverage).filter(e=>{
+  const events=detectEvents(sessions,volumeRatio,coverage,input.inputKind==='historical-unverified').filter(e=>{
     const prev=lastUsed.get(e.symbol);
     if (prev!==undefined&&e.index<=prev+horizon) return false;
     lastUsed.set(e.symbol,e.index);
@@ -346,7 +349,7 @@ export function collectFlowEvents(input,{volumeRatio=5,horizon=20,costMultiplier
     if (period==='discovery'&&crossesHoldout(sessions,e,horizon,input.holdoutStart)) {purged+=1;if(cohort)cohort.purged++;continue;}
     if (!sessions[e.index+horizon]) {pending+=1;if(cohort)cohort.pending++;continue;}
     if(!quartile&&!validCost(costValue(input.costBps??input.costs,e.symbol))){missing++;cohort.missing++;continue;}
-    const r=outcome(sessions,e,horizon,costFor(input.costBps??input.costs,e.symbol)*costMultiplier);
+    const r=outcome(sessions,e,horizon,costFor(input.costBps??input.costs,e.symbol)*costMultiplier,input.inputKind==='historical-unverified');
     if (r.state==='pending') {pending+=1;cohort.pending++;continue;}
     if (r.state==='missing') {missing+=1;cohort.missing++;continue;}
     cohort.scored++;
