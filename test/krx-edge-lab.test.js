@@ -157,3 +157,15 @@ test('actual planted demo and legacy exports retain explicit unverified input pr
   assert.equal(flow.inputKind,'synthetic');assert.equal(flow.inputSource,demo.source);
   assert.match(flow.provenanceNotice,/가상 자료/);
 });
+
+test('one busy entry month cannot hide behind quiet months in the turnover gate',()=>{
+ const days=[];for(let i=0;days.length<150;i++){const d=new Date(Date.UTC(2020,0,1+i));if(![0,6].includes(d.getUTCDay()))days.push(d.toISOString().slice(0,10));}
+ const sessions=days.map(date=>({date,marketClose:100,symbols:{}}));
+ for(let k=0;k<16;k++){
+   const symbol=String(900001+k),event=k<12?20+2*k:50+2*(k-12);
+   for(let i=0;i<days.length;i++)sessions[i].symbols[symbol]={open:10000,close:i===event+1?10800+(k%4)*100:10000,volume:i===event?1000:100,marketCapKrw:1e9,netBuyKrw:{institution:i===event?(k<12?(k+1)*1e6:20e6):0,foreign:0,retail:0},halted:false,corporateAction:false};
+ }
+ const input={sessions,holdoutStart:days[45],costBps:20,minEvents:3,variants:[{volumeRatio:5,horizon:1,type:'institution'}]};
+ const blocked=runEdgeLab({...input,maxEventsPerMonth:3});const bad=blocked.results[0];assert.equal(bad.state,'killed',bad.reason);assert.equal(bad.round,6);assert.equal(bad.holdoutN,4);assert.equal(bad.maxMonthEvents,4);assert.equal(bad.maxMonth,'2020-03');assert.equal(bad.averageEventsPer21Sessions,.8);assert.match(bad.reason,/2020-03.*4건.*3건/);
+ const allowed=runEdgeLab({...input,maxEventsPerMonth:4});assert.equal(allowed.results[0].state,'survived',allowed.results[0].reason);assert.equal(allowed.results[0].maxMonthEvents,4);assert.match(edgeLabReport(allowed),/진입월 최대 4건.*21거래일 환산 평균 0.8건/);
+});

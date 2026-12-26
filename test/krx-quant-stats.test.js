@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {tearSheet,returnsFromMarks,probabilisticSharpe,deflatedSharpe,signFlipPValue,benjaminiHochberg,
+import {tearSheet,returnsFromMarks,researchTearSheets,probabilisticSharpe,deflatedSharpe,signFlipPValue,benjaminiHochberg,
   walkForward,robustnessGate,normalCdf,normalInv,studentTCdf,studentTInv} from '../public/krx-quant-stats.js';
 import {krxFactorCheck,spearman} from '../public/krx-factor-check.js';
 import {compareKrxResearch,readKrxResearchInput} from '../public/krx-research.js';
@@ -470,4 +470,15 @@ test('mobile actual tear-sheet table does not display undefined regression stati
   return {shape:row('왜도').children[1].textContent,beta:row('베타').children[2].textContent,alpha:row('연환산 알파').children[2].textContent,excess:row('첫 바스켓 대비 초과').children[2].textContent};
  });
  assert.deepEqual({...actual,excess:undefined},{shape:'— / —',beta:'—',alpha:'—',excess:undefined});assert.match(actual.excess,/%/);
+});
+
+
+test('rising day share includes observed flat days and never counts unavailable days as flat',async()=>{
+ const {sheetRows}=await import('../public/research-quant.js'),display=sheetRows.find(([label])=>label==='상승일 비율')[1];
+ const marks=values=>values.map((v,i)=>({date:'d'+i,equities:v===null?null:{'fixed-1':v}}));
+ const calc=values=>researchTearSheets(marks(values),1000000,['fixed-1'])['fixed-1'];
+ const one=calc(Array(100).fill(1010000));assert.equal(one.observations,100);assert.equal(one.winRate,1);assert.equal(one.risingDayRate,.01);assert.equal(one.flatDays,99);assert.equal(display(one),'1.0%');
+ const mixed=calc([1010000,...Array(99).fill(1000000)]);assert.equal(mixed.winRate,.5);assert.equal(mixed.risingDayRate,.01);assert.equal(mixed.flatDays,98);assert.equal(display(mixed),'1.0%');
+ const flat=calc(Array(100).fill(1000000));assert.equal(flat.winRate,null);assert.equal(flat.risingDayRate,0);assert.equal(flat.flatDays,100);assert.equal(display(flat),'0.0%');
+ const gap=calc([1010000,null,1000000,1000000]);assert.equal(gap.observations,2);assert.equal(gap.risingDayRate,.5);assert.equal(gap.flatDays,1);assert.equal(display(gap),'50.0%');
 });

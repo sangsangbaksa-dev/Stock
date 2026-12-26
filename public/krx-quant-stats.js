@@ -156,7 +156,10 @@ export function tearSheet(series,benchmark=null){
     maxDrawdown:dd?.maxDrawdown??null,longestDrawdownSessions:dd?.longestDrawdownSessions??null,
     calmar:dd&&dd.maxDrawdown>0?cagr/dd.maxDrawdown:null,
     var95,cvar95,skew,excessKurtosis:kurtosis===null?null:kurtosis-3,
+    // Preserve the QuantStats non-flat conditional win rate as a separate
+    // metric. Rising observed days include confirmed flat days, not missing returns.
     winRate:wins.length+losses.length?wins.length/(wins.length+losses.length):null,
+    risingDayRate:wins.length/n,risingDays:wins.length,flatDays:n-wins.length-losses.length,
     profitFactor:lossSum>0?gainSum/lossSum:null,
     bestDay:sorted.at(-1),worstDay:sorted[0]};
   if(benchmark)sheet.versus=relative(series,benchmark);

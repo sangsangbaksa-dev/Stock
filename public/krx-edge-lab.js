@@ -90,11 +90,20 @@ export function runEdgeLab(input,options={}) {
     const base=load(v,1);
     const disc=pick(base,'discovery'),hold=pick(base,'holdout');
     const net=hold.map(e=>e.netBps);
+    // Turnover cap is a hard maximum in each entry-date calendar month,
+    // not a normalized average diluted by quiet months. These are scored
+    // synthetic event entries; pending outcomes retain separate coverage.
+    const monthCounts=new Map();
+    for(const e of hold){const month=input.sessions[e.index+1].date.slice(0,7);monthCounts.set(month,(monthCounts.get(month)||0)+1);}
+    const monthly=[...monthCounts.entries()].sort(([a],[b])=>a.localeCompare(b));
+    const peak=monthly.reduce((best,row)=>!best||row[1]>best[1]?row:best,null);
+    const perMonth=hold.length/months,turnover={maxMonth:peak?.[0]??null,maxMonthEvents:peak?.[1]??0,
+      monthEventCounts:Object.fromEntries(monthly),averageEventsPer21Sessions:r2(perMonth),eventsPerMonth:r2(perMonth)};
     const d=summarizeFlowWindows(disc,v.horizon),o=summarizeFlowWindows(hold,v.horizon);
     const t=o.tStat,days=new Set(hold.map(e=>e.index)).size;
     const hurdleT=o.windows>1?studentTInv(passLevel,o.windows-1):null;
     const coverage={discovery:base.outcomeCoverage.discovery[v.type].Q4,holdout:base.outcomeCoverage.holdout[v.type].Q4};
-    const stats={coverage,quartileStatus:base.quartileStatus[v.type],unclassified:{discovery:base.unclassified.discovery[v.type],holdout:base.unclassified.holdout[v.type]},discoveryN:disc.length,holdoutN:hold.length,holdoutDays:days,discoveryWindows:d.windows,holdoutWindows:o.windows,holdoutWindowMeanBps:r2(o.windowMeanBps),holdoutMeanBps:r2(mean(net)),holdoutT:r2(t),hurdleT:r2(hurdleT)};
+    const stats={...turnover,coverage,quartileStatus:base.quartileStatus[v.type],unclassified:{discovery:base.unclassified.discovery[v.type],holdout:base.unclassified.holdout[v.type]},discoveryN:disc.length,holdoutN:hold.length,holdoutDays:days,discoveryWindows:d.windows,holdoutWindows:o.windows,holdoutWindowMeanBps:r2(o.windowMeanBps),holdoutMeanBps:r2(mean(net)),holdoutT:r2(t),hurdleT:r2(hurdleT)};
     const kill=(round,reason,extra={})=>({id,...v,state:'killed',round,reason,...stats,...extra});
     if(base.quartileStatus[v.type]!=='ready')return kill(0,flowQuartileReason(base.quartileStatus[v.type]));
     // 0. Hold the verdict if any elapsed required outcomes are missing.
@@ -119,11 +128,10 @@ export function runEdgeLab(input,options={}) {
     const hit=hold.filter(e=>{for (let k=e.index+1;k<=e.exitIndex;k+=1) if (crash.has(k)) return true;return false;}).map(e=>e.netBps);
     if (hit.length&&mean(hit)<rules.crashFloorBps) return kill(5,`폭락 주간과 겹친 ${hit.length}건 평균 ${show(mean(hit))}bp`);
     // 6. 회전율 상한
-    const perMonth=hold.length/months;
-    if (perMonth>rules.maxEventsPerMonth) return kill(6,`월 ${r2(perMonth)}건으로 상한 ${rules.maxEventsPerMonth}건 초과`);
+    if(turnover.maxMonthEvents>rules.maxEventsPerMonth)return kill(6,`${turnover.maxMonth} 모의 진입 ${turnover.maxMonthEvents}건으로 월 상한 ${rules.maxEventsPerMonth}건 초과`);
     return {id,...v,state:'survived',round:6,reason:'모든 라운드 통과. 매매 승인 아님, 다음 모의 회차에서 별도 확인',
       ...stats,stressedMeanBps:r2(mean(stressed)),trimmedMeanBps:r2(mean(trimmed)),crashOverlapN:hit.length,
-      crashOverlapMeanBps:r2(mean(hit)),eventsPerMonth:r2(perMonth)};
+      crashOverlapMeanBps:r2(mean(hit))};
   });
   const now=options.now??new Date();
   const survived=results.filter(r=>r.state==='survived');
@@ -155,13 +163,13 @@ export function edgeLabReport(lab) {
     `**입력 자료:** ${provenance.provenanceNotice}`,
     `**거래일 범위:** ${flowCalendarNotice(lab.calendarBasis)}`,
     ...(plain?[`입력자가 표시한 출처(미검증): ${plain}`]:[]),'',
-    `변형 ${lab.variantsTested}개 중 ${lab.survived}개 생존. 평가 ${lab.holdoutStart}~${lab.holdoutEnd}(${lab.holdoutSessions}${lab.calendarBasis==='input-sequence'||!lab.calendarBasis?'개 입력 행':'거래일'}), 비용 차감·배당 제외, 다중검정 t 문턱 ${lab.tHurdle}(겹치지 않는 평가 기간이 적으면 더 높음), 평가 구간 폭락 ${lab.crashSessionsInHoldout}개 행. 비용 스트레스 ${lab.rules.costStress}배, 상위 ${r2(lab.rules.trimTop*100)}% 제외.`,''];
+    `변형 ${lab.variantsTested}개 중 ${lab.survived}개 생존. 평가 ${lab.holdoutStart}~${lab.holdoutEnd}(${lab.holdoutSessions}${lab.calendarBasis==='input-sequence'||!lab.calendarBasis?'개 입력 행':'거래일'}), 비용 차감·배당 제외, 다중검정 t 문턱 ${lab.tHurdle}(겹치지 않는 평가 기간이 적으면 더 높음), 평가 구간 폭락 ${lab.crashSessionsInHoldout}개 행. 비용 스트레스 ${lab.rules.costStress}배, 상위 ${r2(lab.rules.trimTop*100)}% 제외, 평가된 사건의 모의 진입월별 최대 ${lab.rules.maxEventsPerMonth}건.`,''];
   const dropped=Object.entries(lab.killedByRound).map(([k,n])=>`${ROUND_NAMES[k]} ${n}`).join(', ');
   if (dropped) lines.push(`폐기 라운드: ${dropped}`,'');
   lines.push('## 생존');
   const alive=lab.results.filter(r=>r.state==='survived');
   if (!alive.length) lines.push('- 없음. 이 판정에서 추가 모의 검증을 통과한 후보가 없습니다.');
-  for (const r of alive) lines.push(`- ${r.id}: 평가 ${r.holdoutN}건(사건일 ${r.holdoutDays}일, 겹치지 않는 기간 ${r.holdoutWindows}개) 사건 평균 ${show(r.holdoutMeanBps)}bp, 기간 평균 ${show(r.holdoutWindowMeanBps)}bp (t ${show(r.holdoutT)}, 문턱 ${show(r.hurdleT)}), 비용 ${lab.rules.costStress}배 ${show(r.stressedMeanBps)}bp, 평가 대기 ${r.coverage?.holdout.pending??0}건, 폭락 겹침 ${r.crashOverlapN}건`);
+  for (const r of alive) lines.push(`- ${r.id}: 평가 ${r.holdoutN}건(사건일 ${r.holdoutDays}일, 겹치지 않는 기간 ${r.holdoutWindows}개) 사건 평균 ${show(r.holdoutMeanBps)}bp, 기간 평균 ${show(r.holdoutWindowMeanBps)}bp (t ${show(r.holdoutT)}, 문턱 ${show(r.hurdleT)}), 비용 ${lab.rules.costStress}배 ${show(r.stressedMeanBps)}bp, 평가 대기 ${r.coverage?.holdout.pending??0}건, 폭락 겹침 ${r.crashOverlapN}건, 진입월 최대 ${r.maxMonthEvents}건(${r.maxMonth??'없음'}), 21거래일 환산 평균 ${show(r.averageEventsPer21Sessions)}건`);
   lines.push('','## 폐기');
   for (const r of lab.results.filter(x=>x.state==='killed')) lines.push(`- ${r.id}: ${ROUND_NAMES[r.round]}에서 탈락. ${r.reason}`);
   lines.push('','거래정지·기업행사 표시가 없는 구형 입력은 실제 거래 가능성을 확인한 것이 아닙니다.','살아남은 변형도 매매 승인이 아닙니다. 다음 모의 회차에서 따로 확인합니다.');

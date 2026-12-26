@@ -68,7 +68,8 @@ function render(lab,sourceText) {
         metric(`비용 ${lab.rules.costStress}배`,bp(r.stressedMeanBps)),
         metric(`상위 ${Math.round(lab.rules.trimTop*10000)/100}% 제외`,bp(r.trimmedMeanBps)),
         metric('폭락 주간 겹침',`${r.crashOverlapN}건 · ${bp(r.crashOverlapMeanBps)}`),
-        metric('월 사건 수',`${r.eventsPerMonth}건`))));
+        metric('진입월 최대 사건 수',`${r.maxMonthEvents}건 (${r.maxMonth??'없음'})`),
+        metric('21거래일 환산 평균',`${r.averageEventsPer21Sessions}건`))));
   }
   const killed=lab.results.filter(r=>r.state==='killed');
   const table=el('table',{},el('caption',{},`${killed.length}개 폐기`),

@@ -70,7 +70,7 @@ export const sheetRows=[
   ['칼마',s=>annualized(s,f(s.calmar))],
   ['일간 VaR 95%',s=>pct(s.var95)],
   ['일간 CVaR 95%',s=>pct(s.cvar95)],
-  ['상승일 비율',s=>pct(s.winRate,1)],
+  ['상승일 비율',s=>pct(s.risingDayRate,1)],
   ['이익 합 ÷ 손실 합',s=>f(s.profitFactor)],
   ['왜도 / 초과첨도',s=>f(s.skew)+' / '+f(s.excessKurtosis)],
   ['첫 바스켓 대비 초과 누적',s=>signedPct(s.versus?.excessTotal),s=>s.versus?.excessTotal],
@@ -84,7 +84,7 @@ export const sheetRows=[
 function renderSheet(sheets,cost){
   const days=sheets['fixed-'+cost]?.observations??0;
   const s=section('rq-sheet-h'+cost,'지표','성과 지표 '+(cost===1?'· 기본 비용':'· 비용 2배'),
-    '평가 '+days+'거래일의 비용 차감 가격 수익률입니다(배당 제외). 종가가 빠진 날은 0%로 채우지 않습니다. 누락 구간을 이어 붙인 누적 수익·낙폭은 표시하지 않으며, 일간 통계는 확인된 연속 일간 수익만 사용합니다.'+
+    '평가 '+days+'거래일의 비용 차감 가격 수익률입니다(배당 제외). 종가가 빠진 날은 0%로 채우지 않습니다. 누락 구간을 이어 붙인 누적 수익·낙폭은 표시하지 않으며, 일간 통계는 확인된 연속 일간 수익만 사용합니다. 상승일 비율의 분모에는 수익률 0%인 날도 포함합니다.'+
     (days<QUANT_PERIODS?' 1년이 안 되는 기록이라 연환산 수익률은 적지 않고, 샤프·변동성도 표본이 짧아 크게 흔들릴 수 있습니다.':' 과거 기록이며 앞으로의 수익을 뜻하지 않습니다.'));
   const wrap=el('div','rq-table');wrap.tabIndex=0;wrap.setAttribute('role','region');wrap.setAttribute('aria-label','성과 지표 표');
   const table=el('table');const tr=el('tr');tr.append(el('th',undefined,'지표'));
