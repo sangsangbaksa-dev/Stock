@@ -552,7 +552,7 @@ function renderDayGrid(view){
     for(const cell of week.cells){
       const td=document.createElement('td');
       if(cell){
-        const change=cell.missingPrevious?'직전 거래일 기록 없음':dayChangeText(cell.changePct);
+        const change=cell.missingClose?'마감 평가 미확인':cell.missingPrevious?'직전 거래일 또는 마감 평가 기록 없음':dayChangeText(cell.changePct);
         td.dataset.tone=cell.tone;td.dataset.level=String(cell.level);
         td.append(node('span',dayLabel(cell.day),'daygrid-date'),node('b',cell.changePct==null?'·':change));
         td.title=dayLabel(cell.day)+' · '+money.format(cell.close)+' · '+change;

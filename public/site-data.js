@@ -194,6 +194,9 @@ export function portfolioView(state,body,{now=Date.now(),demo=false}={}){
     openingUnverified:paper.openingUnverified,valuationGap:paper.valuationGap,valued,capital,equity,valuationCash,cash:ai?.cash??null,
     pnl,returnPct:pnl===null?null:pnl/capital,preCostPnl:pnl===null?null:pnl+costs.total-costAfter,fillsAfterMark:after.length,
     drawdown:valued&&Number.isFinite(ai.drawdown)?ai.drawdown:null,
+    // Retain the validated identity roster even for unheld rows: a zero
+    // weight supplier code can connect aliases used by held names.
+    sectorRoster:[...names].map(([symbol,r])=>({symbol,sector:r.sector,sectorCode:r.sectorCode,sectorSource:r.sectorSource})),
     costs,fills,holdings,closed,
     // 모의 계좌가 없는 파일은 0원이 아니라 빈칸이다.
     realized:ai?[...basis.values()].reduce((n,b)=>n+b.realized,0):null,

@@ -118,10 +118,11 @@ export function portfolioXray(account,{capital=null,now=Date.now(),staleMs=36*36
   for(const row of Array.isArray(routing)?routing:[]){
     if(row&&typeof row.symbol==='string')metadata.set(row.symbol,metadata.has(row.symbol)?null:row);
   }
-  const classified=positions.map(p=>({...metadata.get(p.symbol),symbol:p.symbol})),groups=groupKrxSectors(classified),sectorTotals=new Map();
+  const roster=[...metadata.values()].filter(Boolean),groups=groupKrxSectors(roster),
+    groupBySymbol=new Map(roster.map((r,i)=>[r.symbol,groups[i]])),sectorTotals=new Map();
   let sectorUnknown=0;
-  positions.forEach((p,i)=>{
-    const key=groups[i],row=classified[i];
+  positions.forEach(p=>{
+    const key=groupBySymbol.get(p.symbol),row=metadata.get(p.symbol);
     if(!key||!finite(p.value)||p.value===null){sectorUnknown++;return;}
     const name=cleanIndustryLabel(row.sector),g=sectorTotals.get(key)??{label:name||'업종 코드 '+row.sectorCode,value:0};
     if(name&&g.label.startsWith('업종 코드 '))g.label=name;

@@ -61,7 +61,7 @@ test('the day line names its date and base day, and says 오늘 only on the same
   assert.equal(day.day,'2026-12-23');
   assert.equal(p.text('h-day-label'),'12. 23.(수) 하루');
   assert.equal(p.text('h-day'),`${signedWon(day.pnl)} (${pct(day.pct)})`);
-  assert.equal(p.text('h-day-note'),'12. 22.(화) 마지막 평가 대비 · 15:30까지');
+  assert.equal(p.text('h-day-note'),'12. 22.(화) 마감 평가 대비 · 15:30까지');
   assert.equal(dayLabel('2027-01-04'),'1. 4.(월)');
   const same=open({raw:demoInput(now),at:Date.parse('2026-12-23T07:00:00Z')});t.after(same.close);
   assert.equal(same.text('h-day-label'),'오늘 하루');

@@ -32,7 +32,7 @@ export function periodText(p){
   if(!p)return null;
   return {head:p.whole?`${p.short?'기록이 아직 ':'전체 '}${p.sessions}거래일`:`최근 ${p.sessions}거래일`,
     value:`${signedWon(p.pnl)} (${pct(p.pct)})`,
-    note:(p.baselinePct===null?'단순 보유 비교 기록 없음':'단순 보유 '+pct(p.baselinePct))+' · '+(p.whole?'원금':dayLabel(p.fromDay)+' 마지막 평가')+' 대비'+(p.gapped?' · 중간 거래일 평가 누락':'')};
+    note:(p.baselinePct===null?'단순 보유 비교 기록 없음':'단순 보유 '+pct(p.baselinePct))+' · '+(p.whole?'원금':dayLabel(p.fromDay)+' 마지막 평가')+' 대비'+(p.gapped?' · 중간 거래일 또는 마감 평가 누락':'')};
 }
 
 // 화면 취향(기간·정렬·종목 띠)만 이 브라우저에 남긴다. 운용 기록은 여기에 넣지 않는다.
@@ -167,7 +167,7 @@ export function startHome(doc=document,win=window){
     const day=dayChange(view);
     set('h-day-label',!day?'하루 변화':day.day===kstDay(Date.now())?'오늘 하루':dayLabel(day.day)+' 하루');
     set('h-day',day?signedWon(day.pnl)+' ('+pct(day.pct)+')':'—',tone(day?.pnl));
-    set('h-day-note',!day?(dayChangeMissing(view)?'직전 거래일 평가 기록 없음':'평가 기록 없음'):(day.prevDay?dayLabel(day.prevDay)+' 마지막 평가':'원금')+' 대비 · '+kst(day.at,{date:false})+'까지');
+    set('h-day-note',!day?(dayChangeMissing(view)?'직전 거래일 마감 평가 기록 없음':'평가 기록 없음'):(day.prevDay?dayLabel(day.prevDay)+' 마감 평가':'원금')+' 대비 · '+kst(day.at,{date:false})+'까지');
     set('k-equity',won(view.equity));
     set('k-equity-sub',view.valued&&Number.isFinite(view.valuationCash)?(view.valuationGap?'평가 당시 ':'')+'주식 '+won(view.equity-view.valuationCash)+' + 현금 '+won(view.valuationCash):'평가 시점이 맞지 않아 비워 뒀어요');
     set('k-cash',won(view.cash));set('k-cash-sub',view.valuationGap?'현재 체결 원장 · 평가 비중 보류':'비중 '+cashWeight(view));

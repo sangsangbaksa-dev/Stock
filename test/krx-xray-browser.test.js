@@ -13,7 +13,7 @@ const input={version:1,market:'KRX',state:'complete',checkedAt:now,
     sources:[{label:'가공 자료',url:'https://example.com/evidence',at:now}]})),
   comparison:{symbols:syms,initialWeights:{'005930':2800,'000660':2500,'035420':2200},initialKrw:50000000,
     feeBps:8,slippageBps:15,sellTaxBps:Object.fromEntries(syms.map(s=>[s,15])),participationBps:100,
-    frames:days.map((d,i)=>({at:d+'T00:00:00.000Z',quotes:Object.fromEntries(syms.map(s=>[s,
+    frames:days.map((d,i)=>({at:d+(i===days.length-1?'T00:00:00.000Z':'T06:00:00.000Z'),quotes:Object.fromEntries(syms.map(s=>[s,
       {open:path[s][Math.max(0,i-1)],close:path[s][i],openVolume:1000000,halted:false,corporateAction:false}]))}))}};
 
 test('portfolio X-ray and the drawdown circuit read the imported paper ledger on desktop and phone',
@@ -56,6 +56,11 @@ test('portfolio X-ray and the drawdown circuit read the imported paper ledger on
         await page.locator('#circuit').waitFor({state:'visible'});
         assert.equal(await page.locator('#circuit').getAttribute('data-state'),'cooldown');
         assert.equal(await page.locator('#circuit-state').textContent(),'쉬어 가기');
+        const early={...input,comparison:{...input.comparison,frames:input.comparison.frames.map(f=>f.at.startsWith('2026-12-07')?{...f,at:'2026-12-07T00:00:00.000Z'}:f)}};
+        await page.locator('#desktop-file').setInputFiles({name:'synthetic-early.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(early))});
+        await page.waitForFunction(()=>document.querySelector('#circuit').dataset.state==='unknown');
+        assert.match(await page.locator('#circuit-detail').textContent(),/마감 평가 기록 부족/);
+        assert.match(await page.locator('#daygrid-note').textContent(),/마감 평가 미확인/);
         const gap={...input,comparison:{...input.comparison,frames:input.comparison.frames.filter(f=>!f.at.startsWith('2026-12-07'))}};
         await page.locator('#desktop-file').setInputFiles({name:'synthetic-gap.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(gap))});
         await page.waitForFunction(()=>document.querySelector('#circuit').dataset.state==='unknown');

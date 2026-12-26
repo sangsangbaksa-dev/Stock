@@ -162,7 +162,7 @@ test('monthly annualization is not inferred from a selectively missing set of tr
 });
 
 test('holding day P&L uses the exact common account marks, not later individual closes or calendar-only fills',()=>{
-  const a='2026-12-23T00:30:00.000Z', b='2026-12-24T00:30:00.000Z', later='2026-12-23T01:00:00.000Z';
+  const a='2026-12-23T06:30:00.000Z', b='2026-12-24T00:30:00.000Z', later='2026-12-23T07:00:00.000Z';
   const view=base({capital:10000000,equity:10800000,history:[{t:a,v:10000000},{t:b,v:10800000}]});
   const holding={units:80,mark:20000,series:[{t:a,v:10000},{t:later,v:20000},{t:b,v:20000}],fills:[{at:'2026-12-23T00:00:00.000Z',side:'buy',units:80,gross:800000}]};
   const other={units:80,mark:10000,series:[{t:a,v:10000},{t:b,v:10000}],fills:[]};
@@ -186,6 +186,7 @@ test('imported replay with a missing second-symbol mark reconciles the holding P
     comparison:{symbols:[A,B],initialWeights:{[A]:800,[B]:800},initialKrw:10000000,feeBps:0,slippageBps:0,sellTaxBps:{[A]:0,[B]:0},participationBps:100,frames:[
       {at:'2026-12-23T00:00:00.000Z',quotes:{[A]:q(10000),[B]:q(10000)}},
       {at:'2026-12-23T00:30:00.000Z',quotes:{[A]:q(20000),[B]:q(null)}},
+      {at:'2026-12-23T06:00:00.000Z',quotes:{[A]:q(10000),[B]:q(10000)}},
       {at:'2026-12-24T00:00:00.000Z',quotes:{[A]:q(20000),[B]:q(10000)}}]}};
   const view=readSiteFile(raw,{now}),day=dayChange(view);
   assert.equal(view.valuationGap,false);

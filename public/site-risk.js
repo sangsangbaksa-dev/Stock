@@ -1,4 +1,4 @@
-import {isKrxSession,adjacentKrxSessions} from './krx-sessions.js';
+import {isKrxSession,adjacentKrxSessions,isKrxClosingMark} from './krx-sessions.js';
 import {cleanIndustryLabel,groupKrxSectors} from './krx-industry.js';
 import {ratioCompare,riskPct} from './krx-risk-ratio.js';
 
@@ -44,9 +44,11 @@ function limitRows(view,L){
   };
   // Use the same canonical group keys as the portfolio exposure guard.
   // Unknown sectors are not a single proven group and cannot be declared safe.
-  const sectors=new Map(),keys=groupKrxSectors(H);let unknownSector=false;
-  H.forEach((h,i)=>{
-    const key=keys[i];if(!key){unknownSector=true;return;}
+  const sectors=new Map(),roster=Array.isArray(view.sectorRoster)?view.sectorRoster:[],known=new Set(roster.map(r=>r.symbol));
+  const metadata=[...roster,...H.filter(h=>!known.has(h.symbol))],groups=groupKrxSectors(metadata);
+  const keys=new Map(metadata.map((r,i)=>[r.symbol,groups[i]]));let unknownSector=false;
+  H.forEach(h=>{
+    const key=keys.get(h.symbol);if(!key){unknownSector=true;return;}
     const label=cleanIndustryLabel(h.sector);
     const group=sectors.get(key)??{label:label||'업종 코드 '+h.sectorCode,weight:0,value:0};
     if(label&&group.label.startsWith('업종 코드 '))group.label=label;
@@ -83,20 +85,20 @@ export function limitSummary(limits){
 
 export function riskBoard(view,{limits=KRX_PAPER_LIMITS,goal=KRX_GOAL}={}){
   const closes=view?.valued?dailyCloses(view.history):[];
-  const gapAt=(c,i)=>i>0&&!adjacentKrxSessions(closes[i-1].day,c.day);
-  const missingDays=closes.filter(gapAt).length;
+  const complete=c=>isKrxClosingMark(c.day,c.at),gapAt=(c,i)=>i>0&&!adjacentKrxSessions(closes[i-1].day,c.day);
+  const gaps=closes.filter(gapAt).length,missingCloses=closes.slice(0,-1).filter(c=>!complete(c)).length,
+    pendingClose=closes.length>0&&!complete(closes.at(-1)),missingDays=gaps+missingCloses;
   const changes=closes.flatMap((c,i)=>{
-    if(gapAt(c,i))return [];
+    if(!complete(c)||gapAt(c,i)||i>0&&!complete(closes[i-1]))return [];
     const r=c.v/(i?closes[i-1].v:view.capital)-1;
     return Number.isFinite(r)?[{day:c.day,r}]:[];
   });
-  const rets=changes.map(x=>x.r);
-  const sessions=closes.length;
-  // 목표 대비 속도: 거래일이 짧으면 환산하지 않는다(며칠 결과를 월로 늘리면 운이 그대로 커진다).
-  const monthly=view?.valued&&sessions>=minPaceSessions&&!missingDays&&view.equity>0&&view.equity===closes.at(-1)?.v?Math.pow(view.equity/view.capital,monthSessions/sessions)-1:null;
+  const rets=changes.map(x=>x.r),sessions=closes.filter(complete).length;
+  // Only full regular closes support completed-day volatility and monthly pace.
+  const monthly=view?.valued&&sessions>=minPaceSessions&&!missingDays&&!pendingClose&&view.equity>0&&view.equity===closes.at(-1)?.v?Math.pow(view.equity/view.capital,monthSessions/sessions)-1:null;
   const pace={sessions,monthly,goal,
     state:monthly===null?'unknown':monthly>=goal.monthLow?'ok':'over',
-    note:monthly===null?(view?.valued?`${sessions}거래일 기록 · ${missingDays?'누락된 거래일이 있어 월 환산 보류':minPaceSessions+'거래일부터 월로 환산해요'}`:'평가 불가')
+    note:monthly===null?(view?.valued?`${sessions}거래일 기록 (마감) · ${missingDays?'누락된 거래일 또는 마감 평가가 있어 월 환산 보류':pendingClose?'최근 장중 평가라 월 환산 보류':minPaceSessions+'거래일부터 월로 환산해요'}`:'평가 불가')
       :`${sessions}거래일 기준 · 목표 월 ${pctNum(goal.monthLow)}~${pctNum(goal.monthHigh)}%`+(monthly>=goal.monthLow?'':'보다 낮음')};
   let worst=null;
   changes.forEach(c=>{if(worst===null||c.r<worst.r)worst=c;});
@@ -107,7 +109,7 @@ export function riskBoard(view,{limits=KRX_PAPER_LIMITS,goal=KRX_GOAL}={}){
     // 비용 빼기 전에 번 돈 중 비용으로 나간 몫. 비용 전 수익이 0 이하이면 '전부'라 비율이 의미 없다.
     shareOfGain:!view?.valuationGap&&Number.isFinite(view?.preCostPnl)&&view.preCostPnl>0?total/view.preCostPnl:null,
     preCostPnl:view?.preCostPnl??null,total};
-  return {limits:limitRows(view||{},limits),pace,worstDay:worst,downDays:rets.filter(r=>r<0).length,dailyVol:vol,missingDays,cost};
+  return {limits:limitRows(view||{},limits),pace,worstDay:worst,downDays:rets.filter(r=>r<0).length,dailyVol:vol,missingDays,missingCloses,pendingClose,cost};
 }
 
 // 13년 검증 결과를 월로 바꾼 값. 목표와의 차이를 숨기지 않으려고 같이 보여 준다.
@@ -117,13 +119,13 @@ export const bestTestedMonthly=Math.pow(1+KRX_GOAL.bestTestedYear,1/12)-1;
 // 마지막 거래일의 마지막 평가액에서 직전 거래일 평가액을 뺀 값. 첫날은 원금이 기준이다.
 export function dayChangeMissing(view){
   const closes=view?.valued?dailyCloses(view.history):[];
-  return closes.length>1&&!adjacentKrxSessions(closes.at(-2).day,closes.at(-1).day);
+  return closes.length>1&&(!adjacentKrxSessions(closes.at(-2).day,closes.at(-1).day)||!isKrxClosingMark(closes.at(-2).day,closes.at(-2).at));
 }
 export function dayChange(view){
   const closes=view?.valued&&view.capital>0?dailyCloses(view.history):[];
   if(!closes.length)return null;
   const last=closes.at(-1),prev=closes.at(-2)??null,from=prev?prev.v:view.capital;
-  if(!(from>0)||prev&&!adjacentKrxSessions(prev.day,last.day))return null;
+  if(!(from>0)||prev&&(!adjacentKrxSessions(prev.day,last.day)||!isKrxClosingMark(prev.day,prev.at)))return null;
   return {day:last.day,prevDay:prev?.day??null,prevAt:prev?.at??null,at:last.at,from,to:last.v,pnl:last.v-from,pct:last.v/from-1};
 }
 
@@ -163,7 +165,7 @@ export function periodReturn(view,days=0){
   const base=dailyCloses(view.baselineHistory),baseLast=base.at(-1);
   const baseFrom=start?base.find(c=>c.day===start.day)?.v:view.capital;
   const window=closes.slice(Math.max(0,closes.length-sessions-1));
-  const gapped=window.some((c,i)=>i>0&&!adjacentKrxSessions(window[i-1].day,c.day));
+  const gapped=window.some((c,i)=>i>0&&(!adjacentKrxSessions(window[i-1].day,c.day)||!isKrxClosingMark(window[i-1].day,window[i-1].at)));
   return {sessions,whole:!start,short:days>closes.length,gapped,fromDay:start?.day??null,pnl:last.v-from,pct:last.v/from-1,
     baselinePct:baseLast?.day===last.day&&baseFrom>0?baseLast.v/baseFrom-1:null};
 }

@@ -21,6 +21,11 @@ export function isKrxSession(day){
   if(!Number.isFinite(t)||new Date(t).toISOString().slice(0,10)!==day)return false;
   return ![0,6].includes(new Date(t).getUTCDay())&&!krxClosed.has(day);
 }
+// A morning mark is not an exchange closing valuation. Do not let a
+// missing closing candle masquerade as a completed session.
+export function isKrxClosingMark(day,at){
+  return isKrxSession(day)&&Date.parse(at)===Date.parse(day+'T15:30:00+09:00');
+}
 // 두 기록 사이에 거래일 누락이 없는지 확인. 알려진 휴장일과 주말은 건너뜁니다.
 export function adjacentKrxSessions(previous,current){
   if(!isKrxSession(previous)||!isKrxSession(current)||previous>=current)return false;

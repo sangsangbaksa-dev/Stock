@@ -48,7 +48,7 @@ test('the visible window still compares its first day with the day before it', (
 });
 
 test('broken values are counted and the sentence stays honest', () => {
-  const view=dayGrid([close('2026-12-07',100),{t:'bad',value:1},close('2026-12-08',0),close('2026-12-08',100,'07:00')]);
+  const view=dayGrid([close('2026-12-07',100),{t:'bad',value:1},close('2026-12-08',0),close('2026-12-08',100)]);
   assert.equal(view.skipped,2);
   assert.equal(view.flat,1);
   assert.match(dayGridSentence(view,d=>d.slice(5)),/보합 1.*뺀 기록 2건/);
