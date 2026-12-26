@@ -92,16 +92,20 @@ export function runEdgeLab(input,options={}) {
     const net=hold.map(e=>e.netBps);
     const {t,days}=clusteredT(hold);
     const hurdleT=days>1?studentTInv(passLevel,days-1):null;
-    const stats={discoveryN:disc.length,holdoutN:hold.length,holdoutDays:days,holdoutMeanBps:r2(mean(net)),holdoutT:r2(t),hurdleT:r2(hurdleT)};
+    const coverage={discovery:base.outcomeCoverage.discovery[v.type].Q4,holdout:base.outcomeCoverage.holdout[v.type].Q4};
+    const stats={coverage,discoveryN:disc.length,holdoutN:hold.length,holdoutDays:days,holdoutMeanBps:r2(mean(net)),holdoutT:r2(t),hurdleT:r2(hurdleT)};
     const kill=(round,reason,extra={})=>({id,...v,state:'killed',round,reason,...stats,...extra});
-    // 0. 표본
+    // 0. Hold the verdict if any elapsed required outcomes are missing.
+    if(coverage.discovery.missing||coverage.holdout.missing)return kill(0,`종료 사건 결과 누락 ${coverage.discovery.missing+coverage.holdout.missing}건 (탐색 ${coverage.discovery.missing}, 평가 ${coverage.holdout.missing}); 관측된 성과만으로 통과시키지 않습니다.`);
     if (disc.length<rules.minEvents||hold.length<rules.minEvents) return kill(0,`상위 사분위 표본 부족(탐색 ${disc.length}, 평가 ${hold.length}, 최소 ${rules.minEvents})`);
     // 1. 탐색 구간에서 이미 비용을 못 넘으면 평가 구간을 볼 이유가 없다.
     if (!(mean(disc.map(e=>e.netBps))>0)) return kill(1,'탐색 구간에서 비용 차감 후 평균이 0 이하');
     // 2. 처음 보는 평가 구간, 다중검정 문턱
     if (!(mean(net)>0)||t===null||hurdleT===null||!(t>=hurdleT)) return kill(2,`평가 구간 t ${show(t)}, 문턱 ${show(hurdleT)} 미달(변형 ${variants.length}개, 사건일 ${days}일 기준)`);
     // 3. 비용 2배
-    const stressed=pick(load(v,rules.costStress),'holdout').map(e=>e.netBps);
+    const stressSet=load(v,rules.costStress),stressQ=stressSet.outcomeCoverage.holdout[v.type].Q4;
+    if(stressQ.missing||stressQ.scored!==coverage.holdout.scored)return kill(3,'비용 스트레스 결과가 같은 종료 사건 전체와 일치하지 않습니다.');
+    const stressed=pick(stressSet,'holdout').map(e=>e.netBps);
     if (!(mean(stressed)>0)) return kill(3,`비용 ${rules.costStress}배에서 평균 ${show(mean(stressed))}bp`);
     // 4. 상위 몇 건에 기대는지
     const sorted=[...net].sort((a,b)=>b-a);
@@ -130,6 +134,7 @@ export function runEdgeLab(input,options={}) {
     crashSessionsInHoldout:crash.size,results,
     caveats:[
       '변형 목록과 판정 기준은 결과를 보기 전에 고정해야 합니다. 결과를 보고 고친 뒤 다시 돌린 회차는 탐색용입니다.',
+      '종료된 상위 사분위 사건의 결과가 누락되면 통과시키지 않습니다. 미종료 사건은 별도로 대기합니다.',
       '같은 날 사건은 한 묶음으로 봤지만, 보유 기간이 겹치는 사건끼리는 여전히 같은 시장 흐름을 탈 수 있습니다.',
       '거래정지·기업행사 표시가 없는 구형 입력은 시세만으로 계산한 자료이며, 실제 거래 가능성을 확인한 것은 아닙니다.',
       '살아남은 변형도 실전 신호가 아닙니다. 기존 검토권·비용 기준·배심 규칙을 그대로 거칩니다.',
@@ -152,7 +157,7 @@ export function edgeLabReport(lab) {
   lines.push('## 생존');
   const alive=lab.results.filter(r=>r.state==='survived');
   if (!alive.length) lines.push('- 없음. 이 판정에서 추가 모의 검증을 통과한 후보가 없습니다.');
-  for (const r of alive) lines.push(`- ${r.id}: 평가 ${r.holdoutN}건(${r.holdoutDays}일) 평균 ${show(r.holdoutMeanBps)}bp (t ${show(r.holdoutT)}, 문턱 ${show(r.hurdleT)}), 비용 ${lab.rules.costStress}배 ${show(r.stressedMeanBps)}bp, 폭락 겹침 ${r.crashOverlapN}건`);
+  for (const r of alive) lines.push(`- ${r.id}: 평가 ${r.holdoutN}건(${r.holdoutDays}일) 평균 ${show(r.holdoutMeanBps)}bp (t ${show(r.holdoutT)}, 문턱 ${show(r.hurdleT)}), 비용 ${lab.rules.costStress}배 ${show(r.stressedMeanBps)}bp, 평가 대기 ${r.coverage?.holdout.pending??0}건, 폭락 겹침 ${r.crashOverlapN}건`);
   lines.push('','## 폐기');
   for (const r of lab.results.filter(x=>x.state==='killed')) lines.push(`- ${r.id}: ${ROUND_NAMES[r.round]}에서 탈락. ${r.reason}`);
   lines.push('','거래정지·기업행사 표시가 없는 구형 입력은 실제 거래 가능성을 확인한 것이 아닙니다.','살아남은 변형도 매매 승인이 아닙니다. 다음 모의 회차에서 따로 확인합니다.');

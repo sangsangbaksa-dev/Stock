@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
 import {once} from 'node:events';
 import {readFile} from 'node:fs/promises';
+import {flowMissingOutcomesFixture} from './fixtures/flow-missing-outcomes.js';
 const driver=process.env.MARKET_DESK_PLAYWRIGHT_MODULE;
 
 test('edge lab renders the kill report from synthetic data without leaving the page',{skip:!driver,timeout:60_000},async t=>{
@@ -52,6 +53,13 @@ test('edge lab renders the kill report from synthetic data without leaving the p
       await page.locator('#lab-file').setInputFiles({name:'gap.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(missing))});
       await page.waitForFunction(()=>document.querySelector('#lab-status').textContent.includes('거래일 자료가 누락'));
       assert.equal(await page.locator('#lab-output').isHidden(),true);
+      const {missing:cohort}=flowMissingOutcomesFixture();
+      await page.locator('#lab-file').setInputFiles({name:'missing-outcomes.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(cohort))});
+      await page.waitForFunction(()=>document.querySelector('#lab-killed').textContent.includes('결과 누락 9건'));
+      assert.match(await page.locator('#lab-summary').innerText(),/변형 1개 중 0개/);
+      const pending=page.waitForEvent('download');await page.locator('#lab-json').click();const file=await pending;
+      const json=JSON.parse(await readFile(await file.path(),'utf8'));assert.equal(json.results[0].coverage.holdout.missing,9);assert.equal(json.results[0].coverage.holdout.scored,3);
+
 
     }
     assert.deepEqual(errors,[]);

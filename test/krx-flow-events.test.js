@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {flowMissingOutcomesFixture} from './fixtures/flow-missing-outcomes.js';
 import {collectFlowEvents,dominantFlow,runFlowEventStudy} from '../public/krx-flow-events.js';
 
 const day=i=>new Date(Date.UTC(2023,0,2+i)).toISOString().slice(0,10);
@@ -138,10 +139,10 @@ test('the newest observed event is detected and pending until its next-session o
  const before=runFlowEventStudy(input),after=runFlowEventStudy({...input,sessions});
  const cell=r=>r.cells.find(c=>c.period==='holdout'&&c.type==='institution');
  assert.equal(before.events.detected,9);assert.equal(before.events.holdout,1);assert.equal(after.events.detected,9);
- assert.equal(cell(before).pending,1);assert.equal(cell(before).Q4.n,0);
+ assert.equal(cell(before).pending,1);assert.equal(cell(before).Q4.n,0);assert.equal(cell(before).coverage.Q4.pending,1);assert.equal(cell(before).coverage.Q4.missing,0);
  assert.equal(cell(after).pending,0);assert.equal(cell(after).Q4.n,1);assert.equal(cell(after).Q4.meanBps,-30);
  const a=collectFlowEvents(input,{volumeRatio:3,horizon:1}),b=collectFlowEvents({...input,sessions},{volumeRatio:3,horizon:1});
- assert.equal(a.pending,1);assert.equal(b.pending,0);assert.equal(b.events.length,a.events.length+1);
+ assert.equal(a.pending,1);assert.equal(a.outcomeCoverage.holdout.institution.Q4.pending,1);assert.equal(a.outcomeCoverage.holdout.institution.Q4.missing,0);assert.equal(b.pending,0);assert.equal(b.events.length,a.events.length+1);
  // A valid newest event remains pending even when there is no quartile baseline.
  const noTraining={...input,sessions:input.sessions.map((s,t)=>t!==21?s:{...s,symbols:Object.fromEntries(Object.entries(s.symbols).map(([id,q])=>[id,{...q,volume:100}]))})};
  assert.equal(runFlowEventStudy(noTraining).cells.find(c=>c.period==='holdout'&&c.type==='institution').pending,1);
@@ -204,4 +205,23 @@ test('historical flow dates outside the built-in table require explicit weekday 
  const gap=sessions[11].date;delete calendar[gap];
  assert.throws(()=>runFlowEventStudy({...input,calendar,sessions:sessions.filter(s=>s.date!==gap)}),/거래일 표가 누락/);
  const synthetic=runFlowEventStudy({...input,inputKind:'synthetic'});assert.equal(synthetic.calendarBasis,'input-sequence');assert.match(synthetic.entry,/실제 거래일 미검증/);
+});
+
+test('deleting only elapsed losing outcomes cannot turn a fixed flow cohort into a surviving hypothesis',async()=>{
+ const {runEdgeLab,edgeLabReport}=await import('../public/krx-edge-lab.js');
+ const {complete:input,missing,symbols,eventIndex}=flowMissingOutcomesFixture();
+ const complete=runFlowEventStudy(input),labComplete=runEdgeLab(input);
+ const completeCell=complete.cells.find(c=>c.period==='holdout'&&c.type==='institution');
+ assert.equal(complete.events.detected,25);assert.equal(completeCell.Q4.n,12);assert.equal(completeCell.Q4.meanBps,-3495);
+ assert.equal(labComplete.results[0].state,'killed');assert.equal(complete.verdicts[0].verdict,'not-supported');
+ const result=runFlowEventStudy(missing),lab=runEdgeLab(missing),cell=result.cells.find(c=>c.period==='holdout'&&c.type==='institution');
+ assert.equal(result.events.detected,25);assert.equal(cell.Q4.n,3);assert.equal(cell.Q4.meanBps,1080);assert.equal(cell.q4MinusQ1Bps,null);assert.equal(cell.observedQ4MinusQ1Bps,1100);
+ assert.equal(result.verdicts[0].verdict,'insufficient');assert.match(result.verdicts[0].reason,/누락/);
+ assert.equal(lab.results[0].state,'killed');assert.equal(lab.results[0].round,0);assert.match(lab.results[0].reason,/누락/);
+ assert.equal(cell.coverage.Q4.missing,9);assert.equal(cell.coverage.Q4.scored,3);
+ assert.equal(lab.results[0].coverage.holdout.missing,9);assert.equal(lab.results[0].coverage.holdout.scored,3);
+ assert.match(edgeLabReport(lab),/누락 9건/);
+ const comparator=structuredClone(input);delete comparator.sessions[eventIndex(24)+1].symbols[symbols[24]];
+ const q1=runFlowEventStudy(comparator);assert.equal(q1.verdicts[0].verdict,'insufficient');assert.equal(q1.cells.find(c=>c.period==='holdout'&&c.type==='institution').coverage.Q1.missing,1);
+
 });

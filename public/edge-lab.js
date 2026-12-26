@@ -63,7 +63,7 @@ function render(lab,sourceText) {
       el('dl',{},
         metric('평가 구간 평균(비용 차감)',bp(r.holdoutMeanBps)),
         metric('t값 / 문턱',`${num(r.holdoutT)} / ${num(r.hurdleT)}`),
-        metric('표본',`${r.holdoutN}건 · 사건일 ${r.holdoutDays}일`),
+        metric('표본',`${r.holdoutN}건 · 사건일 ${r.holdoutDays}일 · 대기 ${r.coverage?.holdout.pending??0}건`),
         metric(`비용 ${lab.rules.costStress}배`,bp(r.stressedMeanBps)),
         metric(`상위 ${Math.round(lab.rules.trimTop*10000)/100}% 제외`,bp(r.trimmedMeanBps)),
         metric('폭락 주간 겹침',`${r.crashOverlapN}건 · ${bp(r.crashOverlapMeanBps)}`),
