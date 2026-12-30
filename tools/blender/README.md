@@ -34,3 +34,11 @@ native research floor; the exterior and other floors do not depend on this room.
 In the browser, “휴식 연출” is an optional local animation, off by default. It
 does not create a worker status, signal, conversation or job; imported/stale
 records, reduced motion and inactive tabs remain still.
+
+## 실전 앱의 혼천의
+
+`honcheonui.blend`는 `desk-app` 대시보드에서 움직이는 혼천의의 원본이다. 내려받은 모델이나 유료 생성은 쓰지 않았다. 모양을 고친 뒤 아래 명령으로 `machine-model.js`와 정지 그림 `machine-still.png`를 다시 만든다. 부품 이름과 회전축을 바꾸면 `desk-app/web/machine.js`도 함께 고쳐야 한다.
+
+```sh
+blender -b tools/blender/honcheonui.blend -P tools/blender/export_honcheonui.py -- desk-app/web
+```

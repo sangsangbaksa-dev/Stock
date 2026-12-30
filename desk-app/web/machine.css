@@ -1,0 +1,52 @@
+/* 대시보드 맨 위의 혼천의 무대. 만원권 뒷면의 혼천의에서 녹청과 황동 색을 가져왔다.
+   이 화면에서 움직이는 큰 장식은 이것 하나다. 상태의 뜻은 machine.js 첫머리에 있다. */
+/* 대시보드에서는 최신 이벤트 한 줄만 보여 무대 자리를 낸다. 모두 보기는 그대로다. */
+body:has(#view-dashboard:not([hidden])) .events-peek li:nth-child(n+2){display:none}
+.h-hero{grid-template-columns:minmax(0,1fr);gap:0}
+.h-total{display:flex;flex-direction:column;justify-content:center;min-height:432px;padding:26px 30px 24px;border:0;color:#eef4ef;
+  background:radial-gradient(ellipse 46% 62% at 70% 46%,#2f6a5b 0,#1c4a3f 48%,transparent 100%),linear-gradient(180deg,#16402f 0,#123a31 58%,#0d2c26 100%)}
+.h-total::after{display:none}
+.h-total>*:not(.machine){z-index:2;max-width:min(39%,480px);pointer-events:none}
+.h-total>*:not(.machine) :is(a,button,[title]),.h-total>[title]{pointer-events:auto}
+.h-total .h-eyebrow{font-size:13px;color:#c3d6cc}
+.h-total-value{margin:10px 0 6px;font-size:clamp(34px,4.1vw,58px)}
+.h-total :is(.h-total-sub,.h-day,.h-total-asof,.h-total-empty){color:#c3d6cc}
+.h-total :is(.h-day,.h-total-empty){border-top-color:#ffffff2e}
+.h-total [data-tone=up]{color:#ff9d8f}.h-total [data-tone=down]{color:#a3c3ff}.h-total [data-tone=flat]{color:#eef4ef}
+.h-total .site-btn{color:#eef4ef;border-color:#ffffff66}
+
+.h-total>.machine{position:absolute;inset:0;z-index:1}
+.machine canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:pan-y;cursor:grab;opacity:0}
+.machine[data-ready] canvas{opacity:1;transition:opacity .7s}
+.machine canvas:active{cursor:grabbing}
+.machine canvas[data-pick=true]{cursor:pointer}
+.machine canvas:focus-visible{outline-offset:-3px}
+.machine-labels span{position:absolute;left:0;top:0;padding:1px 6px;font:600 12px/1.5 var(--s-sans);color:#d5e4db;white-space:nowrap;pointer-events:none;text-shadow:0 1px 3px #0b2620,0 0 8px #0b2620}
+.machine-labels [data-state=running]{color:#ffcb74}
+.machine-labels [data-state=waiting]{color:#ffcb74}
+.machine-labels [data-state=blocked]{color:#ff9d8f}
+.machine-tip{position:absolute;left:0;top:0;display:grid;gap:1px;padding:7px 11px;background:#f6f9f7;color:var(--s-ink);font:13px/1.4 var(--s-sans);white-space:nowrap;pointer-events:none;box-shadow:0 3px 14px #06191580}
+.h-total .machine-tip[data-tone=up] span{color:var(--s-up)}.h-total .machine-tip[data-tone=down] span{color:var(--s-down)}
+.h-total .machine-tip[data-tone]{color:var(--s-ink)}
+.machine-pause{position:absolute;right:12px;top:12px;min-height:32px;padding:0 12px;border:1px solid #ffffff52;border-radius:3px;background:#0d2c26b3;color:#eef4ef;font:600 12px/1 var(--s-sans);cursor:pointer}
+.machine-pause:hover{background:#0d2c26}
+.machine[data-still]{background:url(/machine-still.png) 78% 60%/auto 108% no-repeat}
+.machine[data-still]>*{display:none}
+body[data-stopped=true] .h-total{background:radial-gradient(ellipse 46% 62% at 70% 46%,#5b3a35 0,#2f3c37 52%,transparent 100%),linear-gradient(180deg,#2b3733 0,#1c2a26 100%)}
+
+.h-keys{grid-template-columns:repeat(6,minmax(0,1fr));border-top:0}
+.h-keys div.is-key{background:var(--s-card);box-shadow:none}
+.h-keys div.is-key dt{color:var(--s-ink-2);font-weight:400}
+@media (max-width:1240px){.h-keys{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media (max-width:1080px){.h-total>*:not(.machine){max-width:43%}}
+@media (max-width:760px){
+  .h-total{justify-content:flex-start;min-height:0;padding:0 16px 18px;
+    background:radial-gradient(ellipse 80% 190px at 50% 150px,#2f6a5b 0,#1c4a3f 50%,transparent 100%),linear-gradient(180deg,#16402f 0,#123a31 58%,#0d2c26 100%)}
+  .h-total>*:not(.machine){max-width:none}
+  .h-total>.machine{position:relative;inset:auto;flex:0 0 auto;height:312px;margin:0 -16px 4px}
+  .h-keys{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .h-keys div:is(.is-key,:last-child){grid-column:auto}
+  .machine[data-still]{background-position:50% 70%}
+  .machine-pause{min-height:44px;right:8px;top:8px}
+}
+@media print{.machine{display:none!important}.h-total{min-height:0;background:none;color:#000}.h-total *{color:#000!important}}

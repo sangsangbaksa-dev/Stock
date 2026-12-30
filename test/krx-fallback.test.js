@@ -3,6 +3,7 @@ import test from 'node:test';
 import {mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
+import {fileURLToPath} from 'node:url';
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import {buildRuleObservation} from '../lib/krx-fallback.js';
@@ -90,7 +91,7 @@ test('actual automatic CLI with missing usage falls back locally even when auto 
     p.draft.rows=p.draft.rows.map(row=>({...row,quoteAt:new Date(now-5000).toISOString()}));
     await writeFile(file,JSON.stringify(p));
     const script=new URL('../scripts/krx-auto.mjs',import.meta.url);
-    const result=await run(process.execPath,[script.pathname,file],{env:{...process.env,MARKET_DESK_DIR:dir,
+    const result=await run(process.execPath,[fileURLToPath(script),file],{env:{...process.env,MARKET_DESK_DIR:dir,
       KRX_AUTO_ENABLED:'true',MARKET_DESK_CLAUDE:'/this-must-not-run'}});
     const fallback=JSON.parse(result.stdout).fallback;
     assert.equal(fallback.mode,'observe');

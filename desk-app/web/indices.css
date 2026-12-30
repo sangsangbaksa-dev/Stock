@@ -1,0 +1,28 @@
+.market-indices{display:flex;align-items:stretch;justify-content:center;background:var(--s-card);border-bottom:1px solid var(--s-line);gap:0}
+.market-indices button,#index-chart button{appearance:none;cursor:pointer;background:transparent;color:var(--s-ink);font:600 13px/1.4 var(--s-sans);border:0;padding:6px 12px}
+.market-indices button{display:flex;align-items:center;justify-content:center;gap:8px;min-height:34px;font-variant-numeric:tabular-nums}
+.market-indices button+button{border-left:1px solid var(--s-line)}
+.market-indices button:hover,#index-chart button:hover{background:var(--s-paper-2)}
+.market-indices strong[data-direction=up]{color:var(--s-up)}
+.market-indices strong[data-direction=down]{color:var(--s-down)}
+.market-indices small{color:var(--s-ink-2);font-size:12px}
+.market-indices [data-old] small{color:#87430a}
+#index-chart{position:fixed;inset:0;margin:auto;width:560px;height:fit-content;padding:16px 20px;z-index:45;border-top:4px solid var(--s-orange);font:13px/1.55 var(--s-sans);word-break:keep-all;overflow-wrap:anywhere}
+#index-chart header{display:flex;align-items:center;justify-content:space-between;gap:8px}
+#index-chart h2{margin:0;font:700 20px/1.4 var(--s-sans)}
+#index-chart button{border:1px solid var(--s-line);min-height:36px}
+#index-chart button[aria-pressed=true]{background:var(--s-ink);color:var(--s-card)}
+.index-period{display:flex;margin:8px 0}
+#index-summary{font-weight:650;font-variant-numeric:tabular-nums;margin:8px 0}
+#index-source{margin:6px 0 0;color:var(--s-ink-2);font-size:12px}
+#index-plot svg{width:100%;display:block;overflow:visible;font:13px var(--s-sans);font-variant-numeric:tabular-nums}
+@media(max-height:700px){
+ #index-chart{inset:124px 0 8px;max-height:calc(100vh - 132px);overflow:auto}
+}
+@media(max-width:540px){
+ .market-indices button{display:grid;flex:1 1 50%;grid-template-columns:auto auto;gap:0 6px;padding:3px 2px;min-height:44px}
+ .market-indices small{grid-column:1/-1}
+ #index-chart{padding:12px}
+ #index-chart button{min-height:44px}
+}
+#index-risk{border-top:1px solid var(--s-line);padding-top:10px;white-space:pre-line;font-variant-numeric:tabular-nums;color:var(--s-ink)}

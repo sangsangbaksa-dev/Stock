@@ -88,8 +88,15 @@ test('dashboard opens with labeled demo data, takes a terminal file, and the det
     const context=await browser.newContext({viewport:{width,height:900},reducedMotion:'reduce'});
     const page=await context.newPage();
     const errors=[];page.on('pageerror',e=>errors.push(e.message));page.on('console',m=>{if(m.type()==='error')errors.push(m.text());});
+    const reads=new Set(),responses=new Map([
+      ['/api/market',{state:'off',reason:'keys'}],
+      ['/api/astra-review',{state:'waiting'}],
+      ['/api/stock-paper',{kind:'stock-paper',status:'waiting'}],
+    ]);
     await context.route('https://desk.test/**',async route=>{
       let path=new URL(route.request().url()).pathname;if(path==='/')path='/home.html';
+      if(route.request().method()!=='GET')return route.abort();
+      if(responses.has(path)){reads.add(path);return route.fulfill({json:responses.get(path)});}
       if(!/^\/(?:assets\/)?[\w.-]+\.(html|css|js|svg|webp)$/.test(path))return route.abort();
       const type={html:'text/html',js:'text/javascript',css:'text/css',svg:'image/svg+xml',webp:'image/webp'}[path.split('.').at(-1)];
       const body=await readFile(new URL('../public'+path,import.meta.url)).catch(()=>null);
@@ -98,6 +105,10 @@ test('dashboard opens with labeled demo data, takes a terminal file, and the det
     await page.clock.setFixedTime(new Date('2026-12-04T00:31:00.000Z'));
     await page.goto('https://desk.test/');
     await page.waitForSelector('#h-rows tr[data-symbol]');
+    await page.getByText('첫 장중 판단을 기다리고 있습니다.',{exact:true}).waitFor();
+    await page.locator('#stock-paper p').filter({hasText:'첫 판단 대기'}).waitFor();
+    assert.deepEqual(reads,new Set(responses.keys()));
+    assert.equal(await page.locator('#astra-content button').count(),0);
     assert.equal(await page.locator('#site-chip').textContent(),'예시 데이터');
     assert.match(await page.locator('#site-note').textContent(),/예시/);
     assert.match(await page.locator('#h-total').textContent(),/원$/);

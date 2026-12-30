@@ -32,7 +32,7 @@ export function forgetSharedFile(getSession) {
 export function startDesktopFileImport({input,clear,getStorage,feedback,apply,reset}) {
   let revision=0;
   if(!removeLegacy(getStorage)) feedback(cleanupNotice);
-  input.addEventListener('change',async()=>{
+  async function readSelection(){
     const file=input.files?.[0];
     if(!file) return;
     const token=++revision;
@@ -56,7 +56,8 @@ export function startDesktopFileImport({input,clear,getStorage,feedback,apply,re
     } finally {
       if(token===revision) input.value='';
     }
-  });
+  }
+  input.addEventListener('change',readSelection);
   clear.addEventListener('click',()=>{
     revision++;
     input.value='';
@@ -64,4 +65,7 @@ export function startDesktopFileImport({input,clear,getStorage,feedback,apply,re
     input.focus();
     feedback(removeLegacy(getStorage)?['이 탭의 터미널 기록을 지웠습니다.',note].filter(Boolean).join(' '):cleanupNotice);
   });
+  // Navigation loads app.js on demand. The picker can already hold a file
+  // whose change event arrived before this module started listening.
+  if(input.files?.length)void readSelection();
 }

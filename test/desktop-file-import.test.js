@@ -15,9 +15,10 @@ const result={
       halted:false,corporateAction:false}}}]},
 };
 const inputFile=value=>{const raw=JSON.stringify(value);return {size:Buffer.byteLength(raw),text:async()=>raw};};
-function fixture({getStorage}={}){
+function fixture({getStorage,selected}={}){
   const el=()=>({events:{},value:'',focus(){this.focused=true;},addEventListener(key,fn){this.events[key]=fn;}});
   const input=el(),clear=el();
+  if(selected)input.files=[selected];
   const old=[
     ['market-desk.desktop.v1','RAW-OLD-FIXTURE'],
     ['market-desk.desktop.debates.v1','OLD-COUNTS'],
@@ -36,6 +37,23 @@ function fixture({getStorage}={}){
     choose(file){input.files=[file];return input.events.change();},close(){clear.events.click();}};
 }
 const deferred=()=>{let done;const promise=new Promise(resolve=>{done=resolve;});return {promise,done};};
+
+test('a file chosen during lazy startup is applied once, and a later choice or clear still takes priority',async()=>{
+  const turn=()=>new Promise(resolve=>setImmediate(resolve));
+  const early=fixture({selected:inputFile(result)});
+  await turn();
+  assert.equal(early.applied.length,1);
+  assert.match(early.messages.at(-1),/이 탭에만/);
+  for(const cancel of [true,false]){
+    const wait=deferred();
+    const t=fixture({selected:{size:100,text:()=>wait.promise}});
+    if(cancel)t.close();else await t.choose(inputFile(result));
+    wait.done('PRIVATE-EARLY-READ');
+    await turn();
+    assert.equal(t.applied.length,cancel?0:1);
+    assert.doesNotMatch(t.messages.join(' '),/PRIVATE|유효한 JSON/);
+  }
+});
 
 test('tab-local import preserves comparison, simulated fills, flow, and sources without putting the original into storage',async()=>{
   const t=fixture();

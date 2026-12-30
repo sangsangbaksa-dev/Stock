@@ -48,6 +48,15 @@ test('probe unavailable or misleading reply refuses paths without accepting a fa
     {basePath,exchange:async()=>{throw Error('private path hidden');}}),safeRefusal);
 });
 
+test('a missing plan is reported only after its location and the data root are verified',async()=>{
+  const probe=async change=>prepareKrxWindowsPaperInvocation('plan.json',root,{basePath,exchange:async req=>{
+    const ans=reply(req);ans.paths[1].state='missing';change(ans.paths);return ans;
+  }});
+  await assert.rejects(probe(()=>{}),e=>e.code==='ENOENT'&&e.path===path.join(basePath,'plan.json'));
+  await assert.rejects(probe(rows=>{rows[1].path=path.join(basePath,'other.json');}),safeRefusal);
+  await assert.rejects(probe(rows=>{rows[2].state='unreadable';}),safeRefusal);
+});
+
 test('output gate covers lock sidecars and manifest-bound receipts but never probes fresh evidence',async()=>{
   const capture=[];
   await guardKrxWindowsPaperOutputs(root,plan,{basePath,exchange:exchange(capture)});

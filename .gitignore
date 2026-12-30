@@ -1,5 +1,23 @@
 .env*
+*.env
+.market-desk-private/
 .vercel/
 node_modules/
 .market-desk/
 .claude/settings.local.json
+__pycache__/
+*.pyc
+
+# Local brokerage exports and authentication state
+holdings.json
+token.json
+*.pem
+*.pfx
+*.p12
+*.key
+kis-credentials.json
+/desk-app/state.json
+/desk-app/history.json
+/desk-app/orders.json
+/desk-app/passkey.json
+auto-approve.json

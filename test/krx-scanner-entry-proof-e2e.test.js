@@ -1,7 +1,7 @@
 import {createHash} from 'node:crypto';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {crc32,deflateRawSync} from 'node:zlib';
+import {fixtureMaster} from './fixtures/krx-kis-scanner.js';
 import {spawnSync} from 'node:child_process';
 import {mkdtemp,mkdir,readFile,rm,writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
@@ -11,34 +11,15 @@ import {makeKrxPaperWeekEntryProof,readKrxPaperWeekEntryProof} from '../lib/krx-
 
 import {validateKrxEntryEligibility} from '../lib/krx-universe.js';
 const day='2026-12-04',at='2026-12-04T00:32:00.000Z',before=new Date('2026-12-04T06:40:00Z');
-const defs={
-  KOSPI:[288,41,60,81,22,32,29],KOSDAQ:[282,36,55,76,18,27,24,30],KONEX:[245,2,21,42],
-};
 const entries={KOSPI:[['900001','ST','0','00'],['900002','ST','1','00'],['900003','ST','0','00','Y']],
   KOSDAQ:[['800001','ST','0','02']],KONEX:[['70000A','KN','0','00']]};
-function master(board){
-  const [width,price,halt,volume,etp,heat,spac,caution]=defs[board];
-  const bytes=Buffer.concat(entries[board].map(([symbol,group,product,warning,runUp='N'])=>{
-    const row=Buffer.alloc(width,32);row.write(symbol);row.write('FIXTURE '+symbol,21);
-    const field=(offset,x)=>row.write(x,61+offset);
-    field(({KOSPI:160,KOSDAQ:155,KONEX:121})[board],runUp);field(0,group);field(price,'000010000');field(volume,'000000100000');field(halt,'NNN'+warning+'NN');
-    if(board!=='KONEX'){
-      field(16,'N');field(etp,product);field(heat,'0');field(spac,'N');if(caution)field(caution,'N');
-    }
-    return Buffer.concat([row,Buffer.from('\r\n')]);
-  }));
-  const filename=Buffer.from(board.toLowerCase()+'_code.mst'),compressed=deflateRawSync(bytes),h=Buffer.alloc(30);
-  h.writeUInt32LE(0x04034b50);h.writeUInt16LE(8,8);h.writeUInt16LE((46<<9)|(12<<5)|4,12);
-  h.writeUInt32LE(crc32(bytes),14);h.writeUInt32LE(compressed.length,18);h.writeUInt32LE(bytes.length,22);
-  h.writeUInt16LE(filename.length,26);return Buffer.concat([h,filename,compressed]);
-}
 
 for(const closeConflict of [false,true])test(closeConflict?
   'real offline scanner quarantines a fresh master candidate with contradictory Naver close aliases and keeps an independent stock':
   'real offline scanner CLI builds a cash-stock reference, KIS-risk rows stay monitored but cannot be added even by rehashing',async t=>{
   const dir=await mkdtemp(join(tmpdir(),'krx-scan-entry-e2e-'));t.after(()=>rm(dir,{recursive:true,force:true}));
   const root=join(dir,'kr');await mkdir(root);
-  for(const board of Object.keys(entries))await writeFile(join(dir,board.toLowerCase()+'.zip'),master(board));
+  for(const board of Object.keys(entries))await writeFile(join(dir,board.toLowerCase()+'.zip'),fixtureMaster(board,entries[board]));
   const json=(name,value)=>writeFile(join(root,name),JSON.stringify(value));
   await json('feed-access.json',{version:1,provider:'naver-stock',scope:'automated-quotes-and-news-analysis',
     authorizationRef:'SYNTHETIC-NO-NETWORK',validThrough:day,claudeUseApproved:false});

@@ -24,11 +24,13 @@ test('portfolio X-ray and the drawdown circuit read the imported paper ledger on
     for(const width of [390,1280]){
       const page=await browser.newPage({viewport:{width,height:900}});
       const errors=[];page.on('pageerror',e=>errors.push(e.message));
+      let waitForSelection=null,release;
       try{
         await page.route('**/*',async route=>{
           const url=new URL(route.request().url());
           if(url.origin!=='https://stock.test')return route.abort();
           const name=url.pathname==='/'?'index.html':url.pathname.slice(1);
+          if(name==='app.js'&&waitForSelection)await waitForSelection;
           if(!/^[a-z0-9-]+\.(html|css|js)$/.test(name))return route.fulfill({status:404,body:'unavailable'});
           const mime={html:'text/html',css:'text/css',js:'text/javascript'};
           const body=await readFile(new URL('../public/'+name,import.meta.url)).catch(()=>null);
@@ -49,12 +51,19 @@ test('portfolio X-ray and the drawdown circuit read the imported paper ledger on
         assert.equal(await page.locator('#xray-verdict').textContent(),'주의 신호 있음');
         const overflow=await page.evaluate(()=>document.documentElement.scrollWidth-document.documentElement.clientWidth);
         assert.ok(overflow<=1,'X-ray must not widen the page at '+width+'px');
-        await page.goto('https://stock.test/?view=overview');
+        // The file picker is present before navigation's lazy app import has finished.
+        // Delay that import so the early selection cannot pass by winning a timing race.
+        waitForSelection=new Promise(resolve=>{release=resolve;});
+        await page.goto('https://stock.test/?view=overview',{waitUntil:'domcontentloaded'});
         await page.locator('#desktop-file').setInputFiles({name:'synthetic.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(input))});
+        assert.equal(await page.locator('#desktop-file').evaluate(n=>n.files.length),1);
+        release();
+        await page.locator('#mode[data-mode]').waitFor({state:'attached'});
+        await page.waitForFunction(()=>document.getElementById('desktop-file').files.length===0,null,{timeout:4000});
         await page.locator('#circuit').waitFor({state:'visible'});
         assert.equal(await page.locator('#circuit').getAttribute('data-state'),'cooldown');
         assert.equal(await page.locator('#circuit-state').textContent(),'쉬어 가기');
         assert.deepEqual(errors,[]);
-      }finally{await page.close();}
+      }finally{release?.();await page.close();}
     }
   });
