@@ -11,6 +11,10 @@
 <link rel="stylesheet" href="/site.css">
 <link rel="stylesheet" href="/home.css">
 <script type="module" src="/home.js"></script>
+<script type="module" src="/stock-holdings.js"></script>
+<script type="module" src="/stock-paper.js"></script>
+<link rel="stylesheet" href="/astra-review.css">
+<script type="module" src="/astra-review.js"></script>
 </head>
 <body class="site-page">
 <a class="h-skip" href="#site-main">본문으로 건너뛰기</a>
@@ -32,6 +36,23 @@
 </header>
 <p class="site-note" id="site-note" role="status" hidden></p>
 <main id="site-main" tabindex="-1">
+  <section class="h-card kis-local" id="astra-review" aria-label="Astra 모의 판단">
+    <div class="kis-bar"><div><strong>Astra · 국내 주식 모의 판단</strong>
+      <p>GO!는 검토 확인만 기록합니다. 실전 주문 전송 없음 · 모의 체결과 별개</p>
+      <p id="astra-status" role="status">인증 상태 확인 중</p></div></div>
+    <div id="astra-content"></div>
+  </section>
+  <section class="h-card kis-local" id="stock-paper" aria-label="Stock 모의매매">모의매매 기록 확인 중</section>
+  <section class="h-card kis-local" aria-labelledby="kis-title">
+    <div class="kis-bar">
+      <div><strong id="kis-title">한국투자증권 · 실계좌 보유 주식</strong>
+        <p id="kis-info" role="status">조회 전용 · 이 PC의 holdings.json 파일을 연결하세요. 모의 수익과 별도로 표시됩니다.</p></div>
+      <button class="site-btn" id="kis-connect" type="button">보유 파일 연결</button>
+      <button class="site-btn is-ghost" id="kis-clear" hidden type="button">연결 해제</button>
+      <input id="kis-picker" type="file" accept=".json" hidden>
+    </div>
+    <div id="kis-view"></div>
+  </section>
   <section class="h-market" id="h-market" aria-label="국내 지수" hidden>
     <ul class="h-market-list" id="h-market-list"></ul>
     <p class="h-market-note" id="h-market-note"></p>

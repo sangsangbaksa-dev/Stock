@@ -95,6 +95,9 @@ test('dashboard opens with labeled demo data, takes a terminal file, and the det
         marketRequests.push({method:route.request().method(),query:url.search,body:route.request().postData()});
         return route.fulfill({status:200,json:{state:'off',reason:'keys'}});
       }
+      // 모의매매·모의 판단 카드의 읽기 주소. 이 검사는 기록이 아직 없는 상태를 본다.
+      if(path==='/api/stock-paper')return route.fulfill({status:200,json:{kind:'stock-paper',version:1,status:'waiting'}});
+      if(path==='/api/astra-review')return route.fulfill({status:200,json:{state:'waiting',submission:false}});
       if(!/^\/(?:assets\/)?[\w.-]+\.(html|css|js|svg|webp)$/.test(path))return route.abort();
       const type={html:'text/html',js:'text/javascript',css:'text/css',svg:'image/svg+xml',webp:'image/webp'}[path.split('.').at(-1)];
       const body=await readFile(new URL('../public'+path,import.meta.url)).catch(()=>null);

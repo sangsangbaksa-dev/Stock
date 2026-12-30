@@ -1,7 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createDeskRuntime} from '../public/navigation.js';
-import {startDeskMenu} from '../public/desk-menu.js';
 import {cleanupNotice} from '../public/desktop-legacy.js';
 
 function fixture() {
@@ -51,16 +50,3 @@ test('module failure is actionable only on the active operational screen and ret
   assert.equal(f.error.hidden,true);assert.equal(attempts,3);
 });
 
-test('native menu closes on Escape, outside click/focus, history traversal, and page caching',()=>{
-  const de={},we={};let focus=null,prevent=0;
-  const child={},other={},trigger={focus(opts){focus=opts;}},menu={open:true,querySelector:()=>trigger,contains:t=>t===child||t===trigger};
-  startDeskMenu({querySelector:()=>menu,addEventListener:(k,fn)=>{de[k]=fn;}},{addEventListener:(k,fn)=>{we[k]=fn;}});
-  de.click({target:child});assert.equal(menu.open,true);
-  de.keydown({key:'Enter',target:child});de.keydown({key:'Escape',target:other});
-  de.keydown({key:'Escape',target:child,defaultPrevented:true});assert.equal(menu.open,true);
-  de.keydown({key:'Escape',target:child,preventDefault(){prevent++;}});
-  assert.equal(menu.open,false);assert.deepEqual(focus,{preventScroll:true});assert.equal(prevent,1);
-  for(const close of [()=>de.click({target:other}),()=>de.focusin({target:other}),we.pagehide,we.popstate]){
-    menu.open=true;close();assert.equal(menu.open,false);
-  }
-});

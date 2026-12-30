@@ -5,6 +5,8 @@ import {choseong,normalize,requiredCatalogDay,readUniverse,pruneFutureUniverse,m
 import {demoInput,storageKey} from '../public/site-data.js';
 
 const day='2026-12-24';
+// 목록 날짜(12/24)와 같은 시점의 시계. 실제 시계를 쓰면 다음 거래일부터 모두 '이전 목록'이 된다.
+const clock=()=>Date.parse('2026-12-26T02:00:00Z');
 const kinds=['보통주','우선주','스팩','리츠·인프라','외국주식·DR','투자회사'];
 const risks=[['거래정지','stop'],['관리종목','stop'],['시장경보','warn']];
 const payload=(over={})=>({version:1,exchangeStatus:'complete',dates:{KOSPI:day,KOSDAQ:day,KONEX:day},kinds,risks,
@@ -14,7 +16,7 @@ const payload=(over={})=>({version:1,exchangeStatus:'complete',dates:{KOSPI:day,
     KOSDAQ:[['018260','삼성에스디에스'],['0061P0','영문코드',0,2],['123450','가나정지',0,0],['450050','하나스팩25호',2]],
     KONEX:[['000440','코넥스기업']],
   },reference:{status:'source-required',asOf:null,rows:[]},...over});
-const stocks=readUniverse(payload()).stocks;
+const stocks=readUniverse(payload(),{now:clock()}).stocks;
 const names=query=>searchStocks(stocks,query).map(row=>row.name);
 
 test('초성, 섞어 쓴 초성, 한 글자로 묶인 초성과 풀어 쓴 한글이 같은 종목을 찾는다',()=>{
@@ -55,7 +57,7 @@ test('한글과 영문 표기가 다른 이름을 함께 찾고, 입력 중인 �
 });
 
 test('목록은 실제로 온 종류와 위험만 쓰고, 빠진 시장과 깨진 행을 0종목으로 꾸미지 않는다',()=>{
-  const full=readUniverse(payload());
+  const full=readUniverse(payload(),{now:clock()});
   assert.equal(full.state,'complete');
   assert.deepEqual(full.kinds,['보통주','우선주','스팩','리츠·인프라']);
   assert.deepEqual(full.stocks.find(row=>row.symbol==='123450').risk,{label:'거래정지',level:'stop'});
@@ -121,7 +123,7 @@ const reply=(body,status=200)=>async()=>Response.json(body,{status});
 
 test('검색어를 주소에 남기고, 한글 조합 중에는 결과만 바꾸고 주소는 그대로 둔다',async()=>{
   const p=page();
-  await startStocks(p.doc,p.win,reply(payload()));
+  await startStocks(p.doc,p.win,reply(payload()),{now:clock});
   assert.equal(p.get('s-count').textContent,'15종목');
   p.get('s-q').value='삼서';p.get('s-q').fire('input',{isComposing:true});p.flush();
   assert.ok(p.rows().includes('삼성전자'));
@@ -136,21 +138,21 @@ test('검색어를 주소에 남기고, 한글 조합 중에는 결과만 바꾸
 
 test('주소의 검색어와 종류로 바로 열리고, 없는 종류는 전체로 돌아온다',async()=>{
   const p=page({href:'https://desk.test/stocks.html?q=%E3%85%85%E3%85%85%E3%85%88%E3%85%88&show=%EC%9A%B0%EC%84%A0%EC%A3%BC'});
-  await startStocks(p.doc,p.win,reply(payload()));
+  await startStocks(p.doc,p.win,reply(payload()),{now:clock});
   assert.equal(p.get('s-q').value,'ㅅㅅㅈㅈ');
   assert.deepEqual(p.rows(),['삼성전자우']);
   assert.equal(p.chip('우선주').attributes['aria-pressed'],'true');
   p.chip('전체').fire('click');
   assert.deepEqual(p.rows(),['삼성전자','삼성전자우']);
   const other=page({href:'https://desk.test/stocks.html?show=nope'});
-  await startStocks(other.doc,other.win,reply(payload()));
+  await startStocks(other.doc,other.win,reply(payload()),{now:clock});
   assert.equal(other.chip('전체').attributes['aria-pressed'],'true');
   assert.equal(other.rows().length,15);
 });
 
 test('처음에는 30종목만 그리고 더 보기는 이어 붙이며 새로 나온 첫 줄로 초점을 옮긴다',async()=>{
   const p=page(),many=Array.from({length:95},(_,i)=>[String(100000+i*10),'종목'+i]);
-  await startStocks(p.doc,p.win,reply(payload({rows:{KOSPI:many,KOSDAQ:[['200000','하나']],KONEX:[['300000','둘']]}})));
+  await startStocks(p.doc,p.win,reply(payload({rows:{KOSPI:many,KOSDAQ:[['200000','하나']],KONEX:[['300000','둘']]}})),{now:clock});
   assert.equal(p.rows().length,30);
   assert.equal(p.get('s-count').textContent,'97종목 중 30종목 표시');
   const first=p.get('s-list').children[0];
@@ -168,18 +170,18 @@ test('처음에는 30종목만 그리고 더 보기는 이어 붙이며 새로 �
 
 test('별표는 다시 열어도 남고, 저장이 막힌 브라우저에서도 검색과 별표가 동작한다고 솔직히 알린다',async()=>{
   const local=new Map(),p=page({local});
-  await startStocks(p.doc,p.win,reply(payload()));
+  await startStocks(p.doc,p.win,reply(payload()),{now:clock});
   const row=p.get('s-list').children.find(item=>item.dataset.symbol==='005380');
   p.parts(row,'s-star').fire('click');
   assert.equal(p.parts(row,'s-star').attributes['aria-pressed'],'true');
   assert.equal(p.chip('관심').children[1].textContent,'1');
   const again=page({local});
-  await startStocks(again.doc,again.win,reply(payload()));
+  await startStocks(again.doc,again.win,reply(payload()),{now:clock});
   assert.equal(again.rows()[0],'현대차');
   again.chip('관심').fire('click');
   assert.deepEqual(again.rows(),['현대차']);
   const blocked=page({blocked:true});
-  await startStocks(blocked.doc,blocked.win,reply(payload()));
+  await startStocks(blocked.doc,blocked.win,reply(payload()),{now:clock});
   assert.equal(blocked.rows().length,15);
   blocked.parts(blocked.get('s-list').children[0],'s-star').fire('click');
   assert.equal(blocked.chip('관심').children[1].textContent,'1');
@@ -188,16 +190,16 @@ test('별표는 다시 열어도 남고, 저장이 막힌 브라우저에서도 
 
 test('내 결과 파일의 종목만 보유와 상세항목 링크가 붙고, 예시 데이터는 보유로 보이지 않는다',async()=>{
   const demo=page();
-  await startStocks(demo.doc,demo.win,reply(payload()));
+  await startStocks(demo.doc,demo.win,reply(payload()),{now:clock});
   assert.equal(demo.chip('보유'),undefined);
   assert.ok(demo.get('s-list').children.every(row=>!demo.parts(row,'s-link')));
-  for(const file of [demoInput(),{...demoInput(Date.now()+10*86400000),demo:false}]){
+  for(const file of [demoInput(clock()),{...demoInput(clock()+10*86400000),demo:false}]){
     const imported=page({session:{[storageKey]:JSON.stringify(file)}});
-    await startStocks(imported.doc,imported.win,reply(payload()));
+    await startStocks(imported.doc,imported.win,reply(payload()),{now:clock});
     assert.equal(imported.chip('보유'),undefined);
   }
-  const p=page({session:{[storageKey]:JSON.stringify({...demoInput(),demo:false})}});
-  await startStocks(p.doc,p.win,reply(payload()));
+  const p=page({session:{[storageKey]:JSON.stringify({...demoInput(clock()),demo:false})}});
+  await startStocks(p.doc,p.win,reply(payload()),{now:clock});
   const row=p.get('s-list').children.find(item=>item.dataset.symbol==='005930');
   assert.equal(p.parts(row,'s-link').href,'/detail.html?code=005930');
   assert.deepEqual(p.parts(row,'s-tags').children.map(tag=>tag.textContent),['보유']);
@@ -205,8 +207,8 @@ test('내 결과 파일의 종목만 보유와 상세항목 링크가 붙고, �
 });
 
 test('대시보드에서 이 기기에 계속 보관을 켜면 기록이 탭에서 옮겨 가도 보유 표시가 남고, 다른 탭에서 지우면 함께 사라진다',async()=>{
-  const p=page({local:new Map([[storageKey,JSON.stringify({...demoInput(),demo:false})]])});
-  await startStocks(p.doc,p.win,reply(payload()));
+  const p=page({local:new Map([[storageKey,JSON.stringify({...demoInput(clock()),demo:false})]])});
+  await startStocks(p.doc,p.win,reply(payload()),{now:clock});
   const held=()=>p.get('s-list').children.find(item=>item.dataset.symbol==='005930');
   assert.ok(p.chip('보유'));
   assert.equal(p.parts(held(),'s-link').href,'/detail.html?code=005930');
@@ -222,7 +224,7 @@ test('실패, 오프라인, 일부 시장 누락을 구분해 알리고 다시 �
   const p=page({online:false});let calls=0;
   const get=async()=>{calls++;if(calls===1)throw TypeError('offline');
     return Response.json(calls===2?payload({dates:{KOSPI:day,KONEX:day},rows:{KOSPI:[['005930','삼성전자']],KONEX:[['000440','코넥스기업']]}}):payload());};
-  await startStocks(p.doc,p.win,get);
+  await startStocks(p.doc,p.win,get,{now:clock});
   assert.match(p.get('s-state-text').textContent,/연결이 끊겨/);
   assert.equal(p.get('s-count').textContent,'목록이 없어 검색할 수 없어요.');
   assert.equal(p.get('s-state').hidden,false);
@@ -270,7 +272,7 @@ test('new smaller complete board removes delisted names and refreshes risk; fail
 test('removing the only starred stock in the watch filter redraws rows, count and focus immediately',async()=>{
  const local=new Map([[watchKey,JSON.stringify({version:1,items:[{symbol:'005930',name:'삼성전자'}]})]]);
  const p=page({local,href:'https://desk.test/stocks.html?show=watch'});
- await startStocks(p.doc,p.win,reply(payload()));
+ await startStocks(p.doc,p.win,reply(payload()),{now:clock});
  assert.deepEqual(p.rows(),['삼성전자']);assert.equal(p.get('s-count').textContent,'1종목');
  p.parts(p.get('s-list').children[0],'s-star').fire('click');
  assert.deepEqual(p.rows(),[]);assert.equal(p.get('s-count').textContent,'0종목');
@@ -281,7 +283,7 @@ test('remove a paginated watch row and focus the next actionable star',async()=>
  const names=Array.from({length:31},(_,i)=>[String(910000+i),'합성 '+i]);
  const local=new Map([[watchKey,JSON.stringify({version:1,items:names.map(([symbol,name])=>({symbol,name}))})]]);
  const p=page({local,href:'https://desk.test/stocks.html?show=watch'});
- await startStocks(p.doc,p.win,reply(payload({rows:{KOSPI:names,KOSDAQ:[['920001','다른']],KONEX:[['920002','또 다른']]}})));
+ await startStocks(p.doc,p.win,reply(payload({rows:{KOSPI:names,KOSDAQ:[['920001','다른']],KONEX:[['920002','또 다른']]}})),{now:clock});
  p.get('s-more').fire('click');assert.equal(p.rows().length,31);
  const removed=p.get('s-list').children[29],code=removed.dataset.symbol;
  p.parts(removed,'s-star').fire('click');

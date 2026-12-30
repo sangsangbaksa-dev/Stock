@@ -12,7 +12,7 @@ const assets=[
   'krx-budget.js','krx-coverage.js','krx-dispatch-record.js','krx-health.js','krx-holding-sweep-record.js','krx-industry.js',
   'krx-paper-execution.js','krx-risk-ratio.js','krx-paper-week-evidence.js','krx-result.js','krx-review-roles.js','krx-scheduler-report.js',
   'krx-subinterval-drawdown.js','krx-sweep.js','krx-watch-status.js','landing.css','landing.html',
-  'landing.js','desk-menu.css','desk-menu.js','desktop-legacy.js','market-desk-guide.md','market-scope.js','navigation.js','command-center.html','office-state.js','office-orbit.css','office-orbit.js',
+  'landing.js','desk-menu.css','desktop-legacy.js','market-desk-guide.md','market-scope.js','navigation.js','command-center.html','office-state.js','office-orbit.css','office-orbit.js',
   'ops-budget-receipt-panel.js',
   'ops-observation-policy.js','performance-attribution.js','style.css','teams.js','trade-case.js',
   'us-equities.js','universe.css','universe.js','research.html','research.css','research.js',
@@ -20,7 +20,7 @@ const assets=[
   'krx-hurdle.js','krx-headroom.js','krx-underwater.js','krx-day-grid.js','krx-xray.js','krx-circuit.js','xray-panel.js','xray.css','assets/headroom-level.webp','assets/underwater-tank.webp','assets/daygrid-tiles.webp','assets/hero-desk.webp','assets/hero-desk-sm.webp','assets/hurdle-scale.webp',
   ...['overview','search','records','research','agents','office','guide'].map(name=>`assets/icons/${name}.webp`),'assets/icons/clawd.webp',
   'research-evidence.js','krx-ticker-window-coverage.js','krx-quant-stats.js','krx-factor-check.js','research-quant.js','research-quant.css','agents-state.js',
-  'upgrade.html','upgrade.css','upgrade.js','engine-tools.js','agent-workbench-core.js','krx-three-strike.js','agent-upgrade-data.js','assets/engine-sprite.webp','site.css',
+  'upgrade.html','upgrade.css','upgrade.js','engine-tools.js','agent-workbench-core.js','krx-three-strike.js','assets/engine-sprite.webp','site.css',
   'site-shell.js','site-forecast.js','file-json-text.js','site-data.js','site-risk.js','krx-sessions.js','krx-disclosure-classify.js','krx-dilution-guard.js','krx-event-guard.js','research-season.js','krx-season.js',
 ];
 const base='/Stock/',prod='https://stock-market-desk-phi.vercel.app/';

@@ -1,7 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {dangerKeys,demoAudit,demoResult,preflight,specVerdict} from '../public/agent-workbench-core.js';
-import {AGENT_UPGRADE_REPOS,AGENT_TRADING_REPOS,AGENT_UPGRADE_TABS,AGENT_UPGRADE_TRAITS} from '../public/agent-upgrade-data.js';
 import {threeStrike} from '../public/krx-three-strike.js';
 
 const now=Date.parse('2026-12-09T01:00:00Z');
@@ -51,21 +50,6 @@ test('demo audit ends in safety mode so the page shows the three-strike state',(
   const strike=threeStrike(demoAudit().rounds);
   assert.equal(strike.state,'safety');
   assert.equal(strike.streak,3);
-});
-
-test('upgrade data lists every repo from both posts with a known tab and status',()=>{
-  assert.equal(AGENT_UPGRADE_REPOS.length,12);
-  assert.equal(AGENT_TRADING_REPOS.length,10);
-  const tabs=new Set(AGENT_UPGRADE_TABS.map(t=>t.id)),status=new Set(['이번 추가','기존 적용','원리만','안 씀']);
-  for(const r of [...AGENT_UPGRADE_REPOS,...AGENT_TRADING_REPOS]){
-    assert.match(r.url,/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+$/);
-    assert.ok(status.has(r.status),r.slug);
-    assert.ok(r.starsPosted===null||Number.isSafeInteger(r.starsPosted),r.slug);
-    if(r.tool) assert.match(r.tool,/^\/[a-z-]+\.html(#[a-z]+)?$/);
-  }
-  for(const r of AGENT_UPGRADE_REPOS) assert.ok(tabs.has(r.tab),r.slug);
-  assert.equal(AGENT_UPGRADE_TRAITS.length,6);
-  assert.ok(AGENT_UPGRADE_TRAITS.every(t=>['on','partial','off'].includes(t.state)));
 });
 
 test('preflight and record-time guard agree for urgent target binding, stale quote and observation-only',async()=>{

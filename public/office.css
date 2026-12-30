@@ -41,7 +41,7 @@ body.office-body{margin:0;color:var(--text);background:linear-gradient(135deg,va
 .office-role-detail p{font-size:.8rem;color:var(--muted);margin:.3rem 0 0}
 .office-role-detail p:nth-of-type(1){color:var(--accent)}
 .office-roles{list-style:none;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.35rem;margin:0;padding:0}
-.office-roles button{display:flex;align-items:center;justify-content:space-between;gap:.35rem;padding:.48rem;min-height:2.65rem;width:100%;text-align:left;background:var(--ds-surface-3);border:1px solid var(--ds-line-strong);border-radius:.48rem;cursor:pointer;font-size:.75rem}
+.office-roles button{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.35rem;padding:.48rem;min-height:2.65rem;width:100%;text-align:left;background:var(--ds-surface-3);border:1px solid var(--ds-line-strong);border-radius:.48rem;cursor:pointer;font-size:.75rem}
 .office-roles button[aria-pressed=true]{border-color:var(--ds-text-2);background:var(--ds-line-strong)}
 .office-roles small{flex-shrink:0;color:var(--muted);font-size:.67rem}
 .office-roles [data-status=working],.office-roles [data-status=talking],.office-roles [data-status=walking]{color:var(--accent)}
