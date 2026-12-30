@@ -205,7 +205,7 @@ function secondHolding({packet:p,entry,positions,claim},row){
   p.routePlan=planKrxPortfolio(p);
   const listings=p.draft.rows.map(r=>({symbol:r.symbol,market:r.listingMarket}));
   const series=p.daily.map(d=>({symbol:d.symbol,daily:d}));
-  entry.result.coverage=p.draft.coverage=krxCoverage(listings,p.draft.rows,series);
+  entry.result.coverage=p.draft.coverage=krxCoverage(listings,p.draft.rows,series,p.draft.checkedAt);
   entry.result.rows.push({...row,...p.draft.rows[1],route:'debate',evidenceBasis:{priceId,independentId,support:'합성 자료'},
     votes:row.votes.map(v=>({...v,origins:[priceId]}))});
   claim.maxDebates=2;
@@ -236,7 +236,7 @@ test('unheld sector aliases remain in the grouping graph without requiring quote
     p.universe.total=p.universe.counts.KOSPI=4;
     for(const r of p.draft.rows)r.listingMarket='KOSPI';
     const listings=p.draft.rows.map(r=>({symbol:r.symbol,market:r.listingMarket}));
-    entry.result.coverage=p.draft.coverage=krxCoverage(listings,p.draft.rows,p.daily.map(d=>({symbol:d.symbol,daily:d})));
+    entry.result.coverage=p.draft.coverage=krxCoverage(listings,p.draft.rows,p.daily.map(d=>({symbol:d.symbol,daily:d})),p.draft.checkedAt);
   });
   const {portfolio}=await f.read(),groups=groupKrxSectors(portfolio);
   assert.equal(portfolio.length,4);

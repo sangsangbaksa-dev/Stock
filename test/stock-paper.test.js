@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {advance,emptyBook,targets,summary,initialCash} from '../lib/stock-paper.js';
 import {paperProjection} from '../lib/stock-paper-projection.js';
+import {previousHistorySession,recentHistoryDates} from '../lib/krx-history-window.js';
+import {seoulDay} from '../lib/krx-universe.js';
 const first='2026-12-28T00:42:00.000Z',second='2026-12-28T01:12:00.000Z';
 const q={'005930':{price:100000,name:'A'}},w={'005930':800};
 test('paper orders need confirmation; exit also waits for next quote, with both costs',()=>{
@@ -31,10 +33,11 @@ test('dashboard projection excludes raw prices and internal state',()=>{
   assert.throws(()=>paperProjection({...data,kind:'real'}));
 });
 test('existing Stock basket ranks by market cap and limits sector concentration',()=>{
+  const dates=recentHistoryDates(previousHistorySession(seoulDay(new Date(first))),20);
   const quotes={},list=Array.from({length:12},(_,i)=>{
     const symbol=String(i+1).padStart(6,'0');
     quotes[symbol]={sector:i<5?'금융':'업종'+i,bars:Array.from({length:20},(_,j)=>({
-      date:'202611'+String(j+1).padStart(2,'0'),c:100000,v:100000}))};
+      date:dates[j],c:100000,v:100000}))};
     return {symbol,market:'KOSPI',group:'ST',entryBlock:null,marketCapEok:10000+i};
   });
   const selected=targets(list,quotes,{KOSPI:'2026-12-28'},first);
