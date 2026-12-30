@@ -79,3 +79,21 @@ test('a delayed file cannot bring a dismissed memory-only receipt back',async()=
   assert.deepEqual(p.rows(),[]);
   assert.match(p.feedback.textContent,/기록을 닫았습니다/);
 });
+
+const driver=process.env.MARKET_DESK_PLAYWRIGHT_MODULE;
+test('actual mobile ops rejects permissive stale or pre-reservation meter without replacing verified evidence',{skip:!driver,timeout:40000},async t=>{
+ const {chromium}=await import(driver),browser=await chromium.launch({...process.env.MARKET_DESK_CHROMIUM&&{executablePath:process.env.MARKET_DESK_CHROMIUM}});t.after(()=>browser.close());
+ const {readFile}=await import('node:fs/promises'),{makeKrxObservationBudgetReceipt:make}=await import('../lib/krx-budget-receipt.js');
+ const p=await browser.newPage({viewport:{width:390,height:844},reducedMotion:'reduce'}),errors=[];p.on('pageerror',e=>errors.push(e.message));
+ const at=new Date('2026-12-24T02:05:00.000Z');await p.clock.setFixedTime(at);
+ await p.route('**/*',async r=>{const u=new URL(r.request().url());if(u.origin!=='https://desk.test')return r.abort();const file=u.pathname==='/'?'/index.html':u.pathname;if(!/^\/(?:assets\/)?[\w.-]+\.(html|css|js|svg|webp)$/.test(file))return r.abort();const type={html:'text/html',js:'text/javascript',css:'text/css',svg:'image/svg+xml',webp:'image/webp'}[file.split('.').at(-1)];const body=await readFile(new URL('../public'+file,import.meta.url)).catch(()=>null);return body?r.fulfill({body,contentType:type}):r.fulfill({status:404,body:''});});
+ const meter=checkedAt=>({checkedAt,sessionPct:10,weeklyPct:10,fableWeeklyPct:10,observedBps:0}),claim={claimedAt:'2026-12-24T02:01:00.000Z',role:'full',automatic:true,slot:Math.floor(Date.parse('2026-12-24T02:01:00.000Z')/1800000),reserveBps:80,protectedUsedBps:80};
+ const good=make(at,{claims:[claim],usage:meter('2026-12-24T02:04:00.000Z')});
+ const stale=make(at,{claims:[],usage:meter('2026-12-24T01:00:00.000Z')}),before=make(at,{claims:[claim],usage:meter('2026-12-24T01:55:00.000Z')});
+ await p.goto('https://desk.test/?view=ops');await p.locator('#ops-budget-receipt summary').click();
+ const input=p.locator('#ops-budget-evidence-file'),panel=p.locator('section[aria-labelledby="ops-budget-evidence-title"]');
+ const upload=raw=>input.setInputFiles({name:'synthetic-budget.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(raw))});
+ await upload(good);await panel.getByText(/기록 당시 사용량 보호 기준: 여유 있음/).waitFor();assert.match(await panel.innerText(),/개별 예약 시각은 파일에 없어/);
+ for(const raw of [stale,before]){await upload({...raw,guardState:'normal'});await panel.getByText('안전한 검토권 상태 JSON 형식이 아닙니다.').waitFor();assert.match(await panel.innerText(),/11:04:00/);}
+ await upload(before);await panel.getByText(/기록 당시 사용량 보호 기준: 규칙 관찰만/).waitFor();assert.doesNotMatch(await panel.innerText(),/여유 있음/);assert.deepEqual(errors,[]);
+});

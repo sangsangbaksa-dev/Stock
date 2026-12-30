@@ -32,12 +32,15 @@ test('command wall works on mobile and desktop and never fetches the retired bui
     await wall.getByRole('heading',{name:'사장실 관제 화면'}).waitFor();
     assert.equal(await wall.getByText('연결되지 않음',{exact:true}).isVisible(),true);
     assert.equal(await wall.getByRole('button',{name:'회전 켜기'}).getAttribute('aria-pressed'),'false');
-    const role=wall.getByRole('button',{name:/반대 토론/});
+    const role=wall.locator('[data-key="con"] .cw-role');
     await role.click();
     assert.equal(await role.getAttribute('aria-pressed'),'true');
     assert.match(await wall.locator('.cw-focus').textContent(),/가장 강한 반론/);
     const routes=wall.getByRole('region',{name:'선택 역할의 구조상 연결'});
-    assert.match(await routes.textContent(),/받는 곳 1.*일반 토론 선별.*보내는 곳 2.*위험 배심.*반론 배심/);
+    assert.match(await routes.textContent(),/받는 곳 2.*중기 매매 의견.*일반 토론 선별.*보내는 곳 2.*위험 배심.*반론 배심/);
+    await routes.getByRole('button',{name:'중기 매매 의견 연결 보기'}).click();
+    assert.match(await routes.getByRole('heading').textContent(),/중기 매매 의견/);
+    await role.click();
     await routes.getByRole('button',{name:'위험 배심 연결 보기'}).click();
     assert.match(await routes.getByRole('heading').textContent(),/위험 배심/);
     assert.equal(await routes.getByRole('heading').evaluate(n=>n===document.activeElement),true);

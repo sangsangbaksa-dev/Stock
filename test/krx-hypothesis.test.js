@@ -79,3 +79,18 @@ test('automatic payload carries only the selected symbol’s prior hypothesis an
   assert.equal(seen.rows[0].previousHypothesis.observedClose,9950);
   assert.match(seen.task,/prior hypothesis is context only/);
 });
+
+test('same-instant conflicting prior hypotheses are quarantined rather than chosen by load order',()=>{
+ const a=observation(code,prior,'종가 10000원 미만'),b=observation(code,'2026-12-04T10:02:00+09:00','종가 9000원 미만');
+ const old=observation(code,'2026-12-04T00:32:00Z','종가 8000원 미만');
+ assert.deepEqual(priorHypotheses([a,b,old],packet(),now),{});
+ assert.deepEqual(priorHypotheses([old,b,a],packet(),now),{});
+ const duplicate={...a,checkedAt:b.checkedAt};
+ assert.equal(priorHypotheses([a,duplicate],packet(),now)[code].status,'met');
+ const newer=observation(code,'2026-12-04T01:10:00Z','종가 9000원 미만');
+ assert.equal(priorHypotheses([a,b,newer],packet(),now)[code].status,'not-met');
+ assert.equal(priorHypotheses([newer,b,a],packet(),now)[code].status,'not-met');
+ const p=packet();p.draft.checkedAt='2026-03-02T01:32:00Z';p.draft.rows[0].quoteAt='2026-03-02T01:30:00Z';p.facts[0].bars[0].t='2026-03-02T01:00:00Z';
+ assert.deepEqual(priorHypotheses([observation(code,'2026-02-30T01:02:00Z')],p,new Date(p.draft.checkedAt)),{});
+ assert.equal(modelPriorHypothesis({sourceAt:'2026-02-30T01:02:00Z',thesis:'가상 가설',invalidation:'종가 10000원 미만'},p.draft.checkedAt,{fact:p.facts[0],quoteAt:p.draft.rows[0].quoteAt}),null);
+});

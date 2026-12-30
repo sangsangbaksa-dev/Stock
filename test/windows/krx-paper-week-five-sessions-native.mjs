@@ -18,6 +18,8 @@ test('relative fixture excludes KST weekends and the current weekday until after
   const completed=['2026-12-07','2026-12-08','2026-12-09','2026-12-10','2026-12-11'];
   assert.deepEqual(syntheticCompletedWeekdays(Date.parse('2026-12-11T06:31:00Z')),completed);
   assert.deepEqual(syntheticCompletedWeekdays(Date.parse('2026-12-13T10:00:00Z')),completed);
+  assert.deepEqual(syntheticCompletedWeekdays(Date.parse('2026-12-26T03:00:00Z')),['2026-12-18','2026-12-21','2026-12-22','2026-12-23','2026-12-24']);
+  assert.deepEqual(syntheticCompletedWeekdays(Date.parse('2027-01-04T06:31:00Z')),['2026-12-24','2026-12-28','2026-12-29','2026-12-30','2027-01-04']);
 });
 
 test('no plan or data-root arguments are accepted, and non-Windows does not report success',()=>{

@@ -19,6 +19,8 @@ export function exposureHeadroom(routing) {
   if (!rows.length) return null;
   if (rows.some(row=>!bpsOk(row.currentBps)||!bpsOk(row.targetBps??row.currentBps))) return {complete:false};
   const next=row=>row.targetBps??row.currentBps;
+  const investedNow=rows.reduce((sum,row)=>sum+row.currentBps,0), investedNext=rows.reduce((sum,row)=>sum+next(row),0);
+  if(investedNow>10000||investedNext>10000)return {complete:false,reason:'weight-total'};
   if (!rows.some(row=>row.currentBps>0||next(row)>0)) return null;
   const keys=groupKrxSectors(rows), groups=new Map();
   rows.forEach((row,i)=>{
@@ -35,7 +37,6 @@ export function exposureHeadroom(routing) {
     const peak=Math.max(group.currentBps,group.targetBps);
     return {...group,headroomBps:krxCaps.groupBps-peak,status:status(peak,krxCaps.groupBps,group.known)};
   }).sort((a,b)=>Math.max(b.currentBps,b.targetBps)-Math.max(a.currentBps,a.targetBps)||a.label.localeCompare(b.label,'ko'));
-  const investedNow=rows.reduce((sum,row)=>sum+row.currentBps,0), investedNext=rows.reduce((sum,row)=>sum+next(row),0);
   const cash={currentBps:10000-investedNow,targetBps:10000-investedNext};
   const lowCash=Math.min(cash.currentBps,cash.targetBps);
   const held={current:rows.filter(row=>row.currentBps>0).length,target:rows.filter(row=>next(row)>0).length};

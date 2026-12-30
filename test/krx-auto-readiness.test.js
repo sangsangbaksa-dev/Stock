@@ -135,3 +135,20 @@ test('scheduled status carries only sanitized candidate and usage metadata',asyn
   assert.doesNotMatch(JSON.stringify(health),/secret|weeklyPct|sessionPct/);
   assert.throws(()=>parseKrxHealth({...health,readiness:{...health.readiness,secret:'bad'}},{now:+now}),/기록 형식/);
 });
+
+test('readiness state cannot contradict meter expiry at the exact next slot',async()=>{
+ const {normaliseKrxAutoReadiness:normalise}=await import('../public/krx-auto-readiness.js');
+ const now=new Date('2026-12-24T02:05:00Z'),check={nextModelSlotAt:'2026-12-24T02:30:00.000Z'};
+ const readiness=await readKrxAutoReadiness('/synthetic-unused',{now,source:'scheduled',check,enabled:true},{
+  budget:async()=>({usageAt:'2026-12-24T02:00:00.000Z',tier:'normal',stopped:false}),recovery:async()=>null});
+ assert.equal(readiness.state,'usage-required');assert.equal(readiness.usageExpiresAt,'2026-12-24T02:20:00.000Z');
+ const health={version:1,kind:'krx-auto-health',market:'KRX',state:'rules',source:'scheduled',startedAt:'2026-12-24T02:02:00.000Z',finishedAt:now.toISOString(),readiness};
+ assert.deepEqual(parseKrxHealth(health,{now:+now}),health);
+ for(const state of ['conditional','budget-blocked']){
+  for(const usageExpiresAt of [null,readiness.usageExpiresAt])assert.throws(()=>parseKrxHealth({...health,readiness:{...readiness,state,usageExpiresAt}},{now:+now}),/기록 형식/);
+  assert.ok(normalise({...readiness,state,usageExpiresAt:check.nextModelSlotAt}));
+ }
+ assert.equal(normalise({...readiness,usageExpiresAt:check.nextModelSlotAt}),null);
+ assert.equal(normalise({...readiness,state:'schedule-unknown'}),null);
+ assert.ok(normalise({...readiness,usageExpiresAt:null}));
+});

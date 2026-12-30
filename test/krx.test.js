@@ -252,7 +252,7 @@ test('allow only KIS direct-equity with known no-warning evidence for Korean pap
   const [fund]=readMaster('KONEX',fixtureArchive({group:'MF'})).listings;
   assert.equal(fund.entryBlock,'직접 주권 대상 아님');
   const dates={KONEX:'2026-12-03'},symbol='0061P0',row={symbol,currentBps:800,listingMarket:'KONEX'};
-  const original={draft:{checkedAt:stamp,rows:[row]},universe:{dates},daily:[quietDaily(symbol)]};
+  const original={draft:{checkedAt:stamp,rows:[row]},universe:{dates},daily:[quietDaily(symbol,26,dates.KONEX)]};
   const entry={policy:krxEntryPolicy,market:'KONEX',group:'KN',day:dates.KONEX,block:null};
   const growth={rows:[{...row,targetBps:900}]};
   const check=(e,r=growth)=>validateKrxEntryEligibility({...original,entryEligibility:{[symbol]:e}},r);
@@ -286,7 +286,7 @@ test('all three master formats block abnormal-run-up flags or unknowns for fresh
     assert.equal(selectCoverage(listings,{}).length,runUp==='N'?1:0);
     assert.deepEqual(selectCoverage(listings,{[code]:800}),listings);
     const row={symbol:code,currentBps:800,listingMarket:market};
-    const p={draft:{checkedAt,rows:[row]},universe:{dates:{[market]:date}},daily:[quietDaily(code)],
+    const p={draft:{checkedAt,rows:[row]},universe:{dates:{[market]:date}},daily:[quietDaily(code,26,date)],
       entryEligibility:{[code]:{policy:krxEntryPolicy,day:date,group:item.group,market,block:item.entryBlock}}};
     const change=targetBps=>validateKrxEntryEligibility(p,{rows:[{...row,targetBps}]});
     assert.doesNotThrow(()=>change(600));

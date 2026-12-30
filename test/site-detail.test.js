@@ -41,8 +41,8 @@ function fakeDom({width=900,height=400}={}){
     querySelectorAll:()=>ranges,addEventListener:(t,f)=>{(docEvents[t]??=[]).push(f);}};
   return {document,byId,ranges,active,docEvents,Node};
 }
-function openDetail(t,raw,search='',size){
-  t.mock.method(Date,'now',()=>now);
+function openDetail(t,raw,search='',size,at=now){
+  t.mock.method(Date,'now',()=>at);
   const dom=fakeDom(size),store=new Map(),events={};
   const win={location:{href:'https://desk.test/detail.html'+search},devicePixelRatio:3,
     history:{log:[],pushState(_,__,u){this.log.push('push');win.location.href=String(u);},replaceState(_,__,u){this.log.push('replace');win.location.href=String(u);}},
@@ -110,9 +110,9 @@ test('previous/next and arrow keys move between symbols, keep focus, center the 
 });
 
 test('the forecast is shown as a real price step with its date and stays direction-free',t=>{
-  const page=openDetail(t,null,'?code=005930');
+  const page=openDetail(t,null,'?code=005930',undefined,Date.parse('2026-12-23T23:50:00Z'));
   const row=page.byId('d-stats').children.find(d=>/예측 범위/.test(d.textContent));
-  assert.match(row.textContent,/^다음 장\(12\.24\) 예측 범위 80%/);
+  assert.match(row.textContent,/^향후 13봉\(12\.24\) 예측 범위 80%/);
   const [lo,hi]=row.children[1]._text.split(' ~ ').map(s=>Number(s.replaceAll(',','')));
   assert.ok(lo%100===0&&hi%100===0&&lo<hi,row.textContent);
   const labels=page.byId('d-chart').ctx.texts.map(x=>x.s);
@@ -122,7 +122,7 @@ test('the forecast is shown as a real price step with its date and stays directi
 });
 
 test('chart values can be read by touch and keyboard, with a first/last/high/low summary',t=>{
-  const page=openDetail(t,null,'?code=005930'),c=page.byId('d-chart'),tip=page.byId('d-tip');
+  const page=openDetail(t,null,'?code=005930',undefined,Date.parse('2026-12-23T23:50:00Z')),c=page.byId('d-chart'),tip=page.byId('d-tip');
   assert.equal(c.width,2700,'화면 배율 3배까지 그대로 그린다');
   assert.match(c.attrs['aria-label'],/종가 흐름\. 처음 [\d,]+.*마지막 [\d,]+.*최고 [\d,]+.*최저 [\d,]+/);
   assert.equal(c.attrs.role,'slider');assert.equal(c.attrs.tabindex,'0');
@@ -263,4 +263,65 @@ test('a file without a paper account shows blank costs, not zero won',t=>{
   const p=openDetail(t,raw);
   assert.doesNotMatch(p.text('d-costs'),/\d/);assert.match(p.text('d-costs'),/합계—/);
   assert.equal(p.text('d-name'),'보유 종목이 없어요');
+});
+
+test('halted, corporate-action and out-of-session raw prices never become a verified chart close or forecast basis',t=>{
+  const raw=demoInput(now,1),symbol=raw.rows[0].symbol,good=readSiteFile(raw,{now}).holdings.find(h=>h.symbol===symbol);
+  for(const kind of ['halted','corporateAction','afterHours']){
+    const changed=structuredClone(raw),frame=structuredClone(changed.comparison.frames.at(-1));
+    frame.at=kind==='afterHours'?'2026-12-23T07:00:00.000Z':'2026-12-24T00:00:00.000Z';
+    changed.comparison.calendar['2026-12-24']={open:'09:00',close:'15:30'};
+    frame.quotes[symbol].close=good.mark*2;
+    if(kind!=='afterHours')frame.quotes[symbol][kind]=true;
+    changed.comparison.frames.push(frame);changed.checkedAt=new Date(Date.parse(frame.at)+1800000).toISOString();
+    for(const row of changed.rows)row.quoteAt=changed.checkedAt;
+    const view=readSiteFile(changed,{now}),h=view.holdings.find(h=>h.symbol===symbol);
+    assert.equal(view.valuationGap,true,kind);
+    assert.equal(h.mark,good.mark,kind);assert.equal(h.series.at(-1).v,good.mark,kind);
+    assert.equal(h.series.length,good.series.length,kind);
+    assert.ok(!h.series.some(p=>p.v===good.mark*2),kind);
+    if(kind==='corporateAction'){
+      const later=structuredClone(frame);later.at='2026-12-24T00:30:00.000Z';later.quotes[symbol].corporateAction=false;
+      changed.comparison.frames.push(later);changed.checkedAt='2026-12-24T01:00:00.000Z';for(const row of changed.rows)row.quoteAt=changed.checkedAt;
+      const h2=readSiteFile(changed,{now}).holdings.find(h=>h.symbol===symbol);
+      assert.deepEqual(h2.series,good.series,'do not bridge an unadjusted corporate action');
+      const page=openDetail(t,changed,'?code='+symbol);assert.equal(page.byId('d-key-band').hidden,true,'no prediction from a stale mark');
+    }
+  }
+});
+
+test('a corporate action before acquisition keeps later verified chart prices without bridging bases',t=>{
+  const A='900001',B='900002',at=i=>new Date(Date.parse('2026-12-24T00:00:00Z')+i*1800000).toISOString();
+  const q=(price,corporateAction=false)=>({open:price,close:price,openVolume:100000,halted:false,corporateAction});
+  const raw={version:1,market:'KRX',state:'complete',checkedAt:at(3),
+    rows:[A,B].map(s=>({symbol:s,name:s,route:'skip',currentBps:s===A?800:0,quoteAt:at(3),reason:'합성',invalidate:'기록'})),
+    comparison:{symbols:[A,B],initialWeights:{[A]:800},initialKrw:10000000,feeBps:0,slippageBps:0,sellTaxBps:{[A]:0,[B]:0},participationBps:100,frames:[
+      {at:at(0),quotes:{[A]:q(10000),[B]:q(10000,true)},ai:{[A]:0,[B]:800},decidedAt:'2026-12-24T00:31:00.000Z'},
+      {at:at(1),quotes:{[A]:q(10000),[B]:q(5000)}},
+      {at:at(2),quotes:{[A]:q(10000),[B]:q(5000)}}]}};
+  const view=readSiteFile(raw,{now}),b=view.holdings.find(h=>h.symbol===B);
+  assert.equal(view.valued,true);assert.equal(view.valuationGap,false);assert.equal(b.mark,5000);
+  assert.ok(b.fills.some(f=>f.side==='buy'));assert.deepEqual(b.series,[{t:at(2),v:5000},{t:at(3),v:5000}]);
+  const p=openDetail(t,raw,'?code='+B);assert.match(p.text('d-name'),new RegExp(B));
+});
+
+test('detail flags exact won excess even if normal percent rounds to the threshold',t=>{
+ const a='900001',b='900002',checkedAt='2026-12-24T00:30:00.000Z',q=c=>({open:100000000,close:c,openVolume:1000000,halted:false,corporateAction:false});
+ const raw={version:1,market:'KRX',state:'complete',checkedAt,rows:[{symbol:a,name:'가상 A',sector:'업종 A',route:'skip',currentBps:3000,quoteAt:checkedAt,reason:'유지',invalidate:'근거 변경'},{symbol:b,name:'가상 B',sector:'업종 B',route:'skip',currentBps:1,quoteAt:checkedAt,reason:'유지',invalidate:'근거 변경'}],
+ comparison:{symbols:[a,b],initialWeights:{[a]:3000,[b]:1},initialKrw:1e12,feeBps:0,slippageBps:0,sellTaxBps:{[a]:0,[b]:0},participationBps:100,frames:[{at:'2026-12-24T00:00:00.000Z',quotes:{[a]:q(100000000),[b]:q(99997000)}}]}};
+ const p=openDetail(t,raw,'?code='+a),row=p.byId('d-stats').children.find(d=>/계좌 비중/.test(d.textContent));assert.match(row.textContent,/30% 초과\(반올림 표시\) · 한도 밖/);assert.equal(row.children[1].dataset.tone,'up');
+});
+
+function futureValuationFixture(){
+ const symbol='900001',checkedAt='2026-12-28T06:30:00.000Z',start=Date.parse('2026-12-28T00:00:00.000Z');
+ return {version:1,market:'KRX',state:'complete',checkedAt,rows:[{symbol,name:'가상 A',sector:'가상',route:'skip',currentBps:800,quoteAt:checkedAt,reason:'유지',invalidate:'근거 변경'}],
+ comparison:{symbols:[symbol],initialWeights:{[symbol]:800},initialKrw:1000000,feeBps:0,slippageBps:0,sellTaxBps:{[symbol]:0},participationBps:100,frames:Array.from({length:13},(_,i)=>({at:new Date(start+i*1800000).toISOString(),quotes:{[symbol]:{open:10000,close:10000+i*100+(i%2?100:0),openVolume:100000,halted:false,corporateAction:false}}}))}};
+}
+test('future file cannot expose holding contribution or forecast on detail before observed time',t=>{
+ const p=openDetail(t,futureValuationFixture(),'?code=900001'),stat=label=>p.byId('d-stats').children.find(d=>d.children[0].textContent.includes(label)).children[1].textContent;
+ assert.equal(p.text('d-mark'),'—');assert.equal(stat('평가액'),'—');assert.doesNotMatch(stat('평가손익'),/9,600/);assert.equal(stat('계좌 수익 기여'),'—');assert.match(stat('예측 범위'),/^—현재 이후의 확인 가능한 예측 구간 없음/);assert.ok(p.byId('d-key-band').hidden);assert.match(p.text('d-stats'),/파일 원장 수량/);
+});
+test('same imported record legitimately exposes valuation and forecast after observed close',t=>{
+ const p=openDetail(t,futureValuationFixture(),'?code=900001',undefined,Date.parse('2026-12-28T06:31:00.000Z')),stat=label=>p.byId('d-stats').children.find(d=>d.children[0].textContent.includes(label)).children[1].textContent;
+ assert.equal(p.text('d-mark'),'11,200원');assert.equal(stat('평가액'),'89,600원');assert.match(stat('평가손익'),/9,600원/);assert.match(stat('계좌 수익 기여'),/0.96%/);assert.notEqual(stat('예측 범위'),'—');assert.equal(p.byId('d-key-band').hidden,false);
 });

@@ -1,3 +1,4 @@
+import {readJsonText} from './file-json-text.js';
 import {normaliseKrxModelReview,normaliseKrxUnansweredRules,krxUnansweredRulesLabel} from './krx-watch-status.js';
 import {parseKrxSchedulerReceipt,parseKrxSchedulerDay,scheduleOutcomeLabels,schedulerDayStates} from './krx-scheduler-report.js';
 import {krxReadinessLabel,normaliseKrxAutoReadiness} from './krx-auto-readiness.js';
@@ -363,7 +364,7 @@ export function startKrxHealthPanel(doc, win,{clock=Date.now}={}) {
     try {
       if (file.size>16384) throw Error('16KB 이하의 예약 보고서 또는 점검 상태 JSON을 선택하세요.');
       let raw;
-      try { raw=await file.text(); }
+      try { raw=await readJsonText(file); }
       catch {throw Error('선택한 파일을 읽을 수 없습니다.');}
       if(token!==selection)return;
       const value=JSON.parse(raw);

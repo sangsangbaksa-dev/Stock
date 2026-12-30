@@ -1,4 +1,4 @@
-import {krxBudgetCaps,krxSlotCaps} from './krx-budget.js';
+import {krxBudgetCaps,krxSlotCaps,usageMaxAgeMs,usageRemeasureWaitMs} from './krx-budget.js';
 const offset=9*3600000,halfHour=1800000;
 const exact=(v,keys)=>v&&typeof v==='object'&&!Array.isArray(v)&&
   Object.keys(v).length===keys.length&&keys.every(key=>Object.hasOwn(v,key));
@@ -41,5 +41,12 @@ export function parseKrxObservationBudgetReceipt(value,{now=Date.now()}={}){
     slotAutomatic=counter(value.counts.slotAutomatic,{full:1,urgent:1});
   if(slotAutomatic.ordinary+slotAutomatic.urgent>1||['ordinary','urgent'].some(s=>
     slotAutomatic[s]>dayAutomatic[s]||slotAutomatic[s]>slotAll[s]))throw invalid();
+  // A permissive v1 summary cannot contradict its own timestamps.
+  // The exact last reservation time is not included, so use only the
+  // earliest possible claim in this slot; do not claim exact verification.
+  if(['normal','reduced','urgent-only'].includes(value.guardState)){
+    const meter=parse(value.usageRecordAt);
+    if(at-meter>usageMaxAgeMs||slotAll.ordinary+slotAll.urgent>0&&meter<Date.parse(slotAt)+usageRemeasureWaitMs)throw invalid();
+  }
   return {...value,counts:{dayAutomatic,slotAll,slotAutomatic}};
 }

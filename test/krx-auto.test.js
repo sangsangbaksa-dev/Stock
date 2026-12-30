@@ -1,4 +1,4 @@
-import {basketPacket} from './fixtures/krx-basket-packet.js';
+import {basketPacket,recentBasketBars} from './fixtures/krx-basket-packet.js';
 import {krxEntryPolicy} from '../lib/krx-universe.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -323,9 +323,7 @@ test('weekends do not leave permanent blind spots in a 273-stock rotating pool',
 test('paper basket holds near ten without inventing unknown sectors or forcing cash deployment',()=>{
   const rows=Array.from({length:16},(_,i)=>({symbol:String(i+100000),quoteAt:'2026-12-03T00:30:00Z',
     sector:i<8?' 업종A ':i<11?'업종B':i<14?'업종C':i===14?'업종D':null}));
-  const daily=rows.map(row=>({symbol:row.symbol,bars:Array.from({length:20},(_,i)=>({
-    date:'202611'+String(i+1).padStart(2,'0'),c:100+i,v:4_000_000
-  }))}));
+  const daily=rows.map(row=>({symbol:row.symbol,bars:recentBasketBars('2026-12-03',i=>({c:100+i,v:4_000_000}))}));
   const full=paperBasket(basketPacket(rows,daily));
   assert.equal(full.holdings.length,10);
   assert.equal(full.cashBps,2000);
@@ -342,9 +340,7 @@ test('thin paper names remain observable but cannot consume the fixed 8% allocat
     ['444444',1_000,400_001],
   ];
   const rows=setup.map(([symbol],i)=>({symbol,quoteAt:'2026-12-04T00:30:00Z',sector:'sector'+i}));
-  const daily=setup.map(([symbol,c,v])=>({symbol,bars:Array.from({length:20},(_,i)=>({
-    date:'202611'+String(i+1).padStart(2,'0'),c,v
-  }))}));
+  const daily=setup.map(([symbol,c,v])=>({symbol,bars:recentBasketBars('2026-12-04',()=>({c,v}))}));
   const result=paperBasket(basketPacket(rows,daily));
   assert.deepEqual(result.holdings.map(row=>row.symbol),['444444','333333']);
   assert.equal(result.capacity.minimumDailyTurnoverKrw,400_000_000);

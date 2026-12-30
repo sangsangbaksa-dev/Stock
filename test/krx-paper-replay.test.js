@@ -67,6 +67,11 @@ test('corporate action halts unadjusted performance; no unknown market orders or
   f.sellTaxBps={};
   assert.throws(()=>replayKrxBasket(f),/매도비용/);
 });
+test('omitted held quote is an unknown action basis; known price-only gap can recover',()=>{
+ const f=fixture();f.snapshots=f.snapshots.slice(0,1);f.frames=[q('01',{[a]:quote()}),q('02',{}),q('02',{[a]:quote(5000,5000)},'09:30','10:00')];
+ const missing=replayKrxBasket(f);assert.match(missing.strategy.paused,/기업행사 근거 미확인/);assert.match(missing.baseline.paused,/기업행사 근거 미확인/);assert.equal(missing.strategy.lastMarkedAt,'2026-12-01T00:30:00.000Z');assert.equal(missing.latestAligned.at,'2026-12-01T00:30:00.000Z');
+ f.frames[1].quotes[a]={halted:false,corporateAction:false};const resumed=replayKrxBasket(f);assert.equal(resumed.strategy.paused,null);assert.equal(resumed.strategy.lastMarkedAt,'2026-12-02T01:00:00.000Z');assert.ok(resumed.strategy.markedEquityKrw<missing.strategy.markedEquityKrw);
+});
 test('basket drift with one partially sold ticker does not open a fourth name in its sector',()=>{
   const f=fixture(), c='005380', d='000270';
   f.sellTaxBps[c]=20;f.sellTaxBps[d]=20;
@@ -183,13 +188,13 @@ test('sector whitespace aliases cannot create a fourth holding or defeat the cap
 test('paper replay rejects calendar rollover evidence instead of filling on a different day',()=>{
   const f=fixture();
   const positions=[...f.snapshots];
-  f.snapshots=[{...positions[0],observedAt:'2026-02-30T08:45:00+09:00',universeAsOf:'2026-03-02T08:30:00+09:00'}];
-  f.frames=[{...f.frames[0],at:'2026-03-02T09:00:00+09:00',closeAt:'2026-03-02T09:30:00+09:00'}];
+  f.snapshots=[{...positions[0],observedAt:'2026-02-30T08:45:00+09:00',universeAsOf:'2026-03-03T08:30:00+09:00'}];
+  f.frames=[{...f.frames[0],at:'2026-03-03T09:00:00+09:00',closeAt:'2026-03-03T09:30:00+09:00'}];
   assert.throws(()=>replayKrxBasket(f),/당시 저장한 종목 목록과 관찰 시각/);
-  f.snapshots[0].observedAt='2026-03-02T08:45:00+09:00';
+  f.snapshots[0].observedAt='2026-03-03T08:45:00+09:00';
   f.frames[0].at='2026-02-30T09:00:00+09:00';
   assert.throws(()=>replayKrxBasket(f),/체결 기록의 시각/);
-  f.frames[0].at='2026-03-02T00:00Z';
+  f.frames[0].at='2026-03-03T00:00Z';
   assert.equal(replayKrxBasket(f).baseline.fills,1);
 });
 
@@ -251,4 +256,48 @@ test('absent close cannot become a mark for an admitted pre-epoch synthetic date
   assert.equal(r.activation.status,'stock-filled');
   assert.equal(r.strategy.lastMarkedAt,null);
   assert.equal(r.strategy.returnPct,null);
+});
+
+test('implicit session calendar rejects known closures and delayed-open premarket fills in both replay and browser',async()=>{
+  const {desktopState}=await import('../public/desktop.js');
+  const {krxReplaySession,krxPaperTime,krxCalendarBasis}=await import('../public/krx-paper-execution.js');
+  for(const [day,clock,valid] of [['2026-12-25','09:00',false],['2027-01-04','09:00',false],['2027-01-04','10:00',true]]){
+    const at=day+'T'+clock+':00+09:00',close=day+'T'+clock.slice(0,2)+':30:00+09:00',quotes={[a]:quote(10000,12000)};
+    const f={source:'synthetic',initialKrw:10000000,feeBps:0,slippageBps:0,participationBps:100,sellTaxBps:{[a]:0},
+      snapshots:[{observedAt:day+'T08:45:00+09:00',universeAsOf:day+'T08:30:00+09:00',holdings:[{symbol:a,sector:'가상',paperBps:800}]}],frames:[{at,closeAt:close,quotes}]};
+    const r=replayKrxBasket(f);
+    const doc={version:1,market:'KRX',state:'complete',checkedAt:close,rows:[{symbol:a,route:'skip',currentBps:800,quoteAt:close}],
+      comparison:{symbols:[a],initialWeights:{[a]:800},initialKrw:10000000,feeBps:0,slippageBps:0,sellTaxBps:{[a]:0},participationBps:100,frames:[{at,quotes}]}};
+    const cmp=desktopState(doc).comparison;
+    assert.equal(r.baseline.fills,valid?1:0,day);
+    assert.equal(cmp.strategies.ai.fills.length,valid?1:0,day);
+    assert.equal(cmp.calendarBasis,'known-table');assert.equal(r.calendarBasis,'known-table');
+    if(valid)assert.ok(r.baseline.returnPct>0);else assert.equal(r.baseline.returnPct,null);
+  }
+  const holiday=krxPaperTime('2026-12-25T09:00:00+09:00');
+  assert.ok(krxReplaySession(holiday,{'2026-12-25':{open:'09:00',close:'15:30'}}),'explicit synthetic calendar remains authoritative');
+  assert.equal(krxCalendarBasis([holiday],{}),'explicit-input');
+  assert.equal(krxCalendarBasis([krxPaperTime('2028-02-29T09:00:00+09:00')]),'weekday-approximation');
+});
+
+test('unowned action rejects only the rebalance and keeps later valid decisions and existing marks',()=>{
+  const f=fixture();
+  f.snapshots=[plan('01',[a]),plan('02',[b]),plan('03',[a])];
+  f.frames=[q('01',{[a]:quote()}),q('02',{[a]:quote(10000,9000),[b]:{...quote(),corporateAction:true}}),q('03',{[a]:quote(9000,11000)})];
+  const r=replayKrxBasket(f);
+  assert.equal(r.strategy.paused,null);
+  assert.equal(r.strategy.blockedActionRounds,1);
+  assert.ok(r.strategy.positions[a]>0);assert.equal(r.strategy.positions[b],undefined);
+  assert.equal(r.strategy.lastMarkedAt,'2026-12-03T00:30:00.000Z');
+  assert.equal(r.alignedRisk.commonFrames,3);assert.equal(r.alignedRisk.missedCommonFrames,0);
+  assert.equal(r.unprocessedSnapshots,0);
+  // No held shares at all: first invalid candidate doesn't contaminate the
+  // subsequent verified initial allocation.
+  const fresh=replayKrxBasket({...f,snapshots:f.snapshots.slice(1),frames:f.frames.slice(1)});
+  assert.equal(fresh.strategy.paused,null);assert.equal(fresh.strategy.blockedActionRounds,1);
+  assert.equal(fresh.activation.status,'stock-filled');assert.equal(fresh.activation.at,'2026-12-03T00:00:00.000Z');
+  // The same flag on held A still fails closed, even if the target is B.
+  f.frames[1].quotes[a].corporateAction=true;
+  const held=replayKrxBasket(f);assert.ok(held.strategy.paused);assert.ok(held.baseline.paused);
+  assert.equal(held.alignedRisk.commonFrames,1);
 });

@@ -311,7 +311,7 @@ test('desktop and portrait share every connection; selecting a role retains an h
     [rulesFixture,'규칙 관찰',['data','rulesDoc']],
     [watchFixture,'자동 관찰',['data','watch']],
     [fixture,'가져온 분석 결과',['data']],
-    [{...rulesFixture,state:'error',ruleReport:{...rulesFixture.ruleReport,mode:'stale'}},'점검 실패',['data','rulesDoc']],
+    [{...rulesFixture,state:'error',rows:[{...fixture.rows[0],quoteAt:null}],ruleReport:{...rulesFixture.ruleReport,mode:'stale',counts:{fresh:0}}},'점검 실패',['rulesDoc']],
   ]) {
     const {record}=parseFlowImport(body);
     updateFlow('desktop',{},'KRX',{records:[record]});

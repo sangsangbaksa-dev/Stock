@@ -17,9 +17,9 @@ try {
   const evidence=prepareKrxAuditEvidence(raw);
   const audit=auditDecisionRecords(records,evidence);
   // Summary only: a significance check of scored decisions vs their alternatives.
-  audit.decisionEdge={nextSessionOpen:decisionEdge(audit.rounds),afterDecision:decisionEdge(audit.rounds,{basis:'afterDecision'})};
+  audit.decisionEdge={nextSessionOpen:decisionEdge(audit.rounds,{evidenceAsOf:audit.evidenceAsOf}),afterDecision:decisionEdge(audit.rounds,{basis:'afterDecision',evidenceAsOf:audit.evidenceAsOf})};
   // Advisory only: consecutive net losses do not change the ledger, claims or validation.
-  audit.threeStrike=threeStrike(audit.rounds);
+  audit.threeStrike=threeStrike(audit.rounds,{evidenceAsOf:audit.evidenceAsOf});
   console.log(JSON.stringify(audit,null,2));
 } catch(error) {
   console.error(krxCliMessage(error));

@@ -1,17 +1,17 @@
 // 상세항목: 종목별 가격 그래프·평단·체결, 시장 시세, 계좌 비용 내역, 손익 맞춰 보기, 전체 체결 기록.
 import {krxPaperFillPriceBasis} from './krx-paper-execution.js';
 import {krxTick,kst,pct,plain,signedWon,tone,won} from './site-data.js';
-import {loadMarket,marketTime,quoteOf} from './market-live.js';
+import {loadMarket,marketTime,marketReason,futureMarketTime,quoteOf,marketOrderConflict,marketOrderNote,quoteEvidence,expectedMarketSession,marketPollingSession,sameDayMarketCloseVerified} from './market-live.js';
 import {chartColors,mountLineChart,seriesStats,summaryText} from './site-chart.js';
-import {forecastBand,tickRange} from './site-forecast.js';
+import {liveForecastBand,tickRange} from './site-forecast.js';
 import {el,startShell} from './site-shell.js';
-import {KRX_PAPER_LIMITS} from './site-risk.js';
-import {nextQuoteAt} from './krx-sessions.js';
+import {KRX_PAPER_LIMITS,holdingWeightStatus} from './site-risk.js';
+import {nextQuoteAt,isKrxSession} from './krx-sessions.js';
 
 const reasonLabel={initial:'초기 배분',decision:'AI 판단'};
 const sideLabel={buy:'매수',sell:'매도'};
 const firstFills=50;
-const kstIso=iso=>{const t=Date.parse(iso);return Number.isFinite(t)?new Date(t+9*3600000).toISOString():'';};
+const kstIso=iso=>{const t=Date.parse(iso)+9*3600000;return Number.isFinite(t)&&Math.abs(t)<=8640000000000000?new Date(t).toISOString():'';};
 const monthDay=iso=>kstIso(iso).slice(5,10).replace('-','.');
 
 export const symbolsOf=view=>[...view.holdings,...view.closed];
@@ -54,16 +54,23 @@ export function fillsCsv(view){
 const quoteEvery=60000,dailyEvery=10*60000,turnWait=400,dailyMax=100;
 const above0=n=>Number.isFinite(n)&&n>0;
 
-export function dailyCloses(data){
-  const by=new Map();
-  if(data?.state==='ok'||data?.state==='partial')for(const d of Array.isArray(data.days)?data.days:[])
-    if(/^\d{4}-\d\d-\d\d$/.test(d?.day)&&Number.isFinite(Date.parse(d.day))&&above0(d.close))by.set(d.day,d.close);
-  return [...by].sort(([a],[b])=>a<b?-1:1).slice(-dailyMax).map(([day,v])=>({t:day+'T06:30:00.000Z',v}));
+const calendarDay=d=>typeof d==='string'&&/^\d{4}-\d\d-\d\d$/.test(d)&&Number.isFinite(Date.parse(d+'T00:00:00Z'))&&new Date(d+'T00:00:00Z').toISOString().slice(0,10)===d;
+export function dailyCloses(data,expectedSymbol=null,now=Date.now()){
+  const by=new Map(),conflicts=new Set();
+  if(expectedSymbol!==null&&(data?.code!==expectedSymbol||!marketTime(data,now)))return [];
+  const through=kstIso(data?.fetchedAt).slice(0,10),phase=expectedMarketSession(data),today=kstIso(new Date(now).toISOString()).slice(0,10);
+  if(futureMarketTime(data,now))return [];
+  if(data?.state==='ok'||data?.state==='partial')for(const d of Array.isArray(data.days)?data.days:[]){
+    if(!calendarDay(d?.day)||!isKrxSession(d.day)||d.day===through&&phase==='before'||(through&&d.day>through)||(today&&d.day>today)||!above0(d.close)||conflicts.has(d.day))continue;
+    if(by.has(d.day)&&by.get(d.day)!==d.close){by.delete(d.day);conflicts.add(d.day);continue;}
+    by.set(d.day,d.close);
+  }
+  return [...by].sort(([a],[b])=>a<b?-1:1).slice(-dailyMax).map(([day,v])=>({t:day===through&&!sameDayMarketCloseVerified(data)?new Date(Date.parse(data.fetchedAt)).toISOString():day+'T06:30:00.000Z',v}));
 }
 // 마지막 점이 오늘이고 정규장이 끝났다고 확인되지 않았으면 확정 종가가 아니다.
 export function unsettledNote(data,points){
   const last=points.at(-1),got=kstIso(data?.fetchedAt);
-  if(!last||!got||kstIso(last.t).slice(0,10)!==got.slice(0,10)||data.session==='after'||data.session==='closed')return '';
+  if(!last||!got||kstIso(last.t).slice(0,10)!==got.slice(0,10)||sameDayMarketCloseVerified(data))return '';
   return '마지막 점('+monthDay(last.t)+')은 '+got.slice(11,16)+'에 받은 값이라 확정 종가가 아니에요.';
 }
 export function recordGap(price,mark){
@@ -77,14 +84,15 @@ function mountMarket(doc,win){
   const chart=mountLineChart($('d-daily'),{tooltip:$('d-daily-tip'),format:v=>plain(v),label:t=>kst(t,{time:false}),whole:true});
   const quotes=new Map(),dailies=new Map(),busy=new Set();
   let target=null,timer=null,want=false,works=false,off=false,away=false,drawn;
-  const quote=symbol=>{const d=quotes.get(symbol)?.data,q=d&&(d.state==='ok'||d.state==='partial')?quoteOf(d,symbol):null;return q&&q.price>0?q:null;};
+  const quote=symbol=>{const d=quotes.get(symbol)?.data,q=d&&(d.state==='ok'||d.state==='partial')&&marketTime(d)?quoteOf(d,symbol):null;return q&&q.price>0?q:null;};
 
   // 다음 조회는 하나만 걸어 둔다. 같은 종목은 60초 안에 다시 부르지 않고, 장중에 화면이 보일 때만 되풀이한다.
   // 장 시작 전에 연 화면은 09:00 직후부터 이어 받는다.
   function plan(wait=0){
     clearTimeout(timer);timer=null;
     if(!target||off||away||doc.hidden||busy.has(target.symbol))return;
-    const e=quotes.get(target.symbol),left=e?e.at+quoteEvery-Date.now():0,next=e?nextQuoteAt(e.session,e.at,quoteEvery):null;
+    const e=quotes.get(target.symbol),now=Date.now(),rollback=e&&e.at>now,left=e&&!rollback?e.at+quoteEvery-now:0,next=e?nextQuoteAt(e.session,e.at,quoteEvery)??(!e.session&&e.future?e.at+quoteEvery:null):null;
+    if(rollback)want=true; // A negative receipt age cannot throttle the corrected clock.
     if(left>0)want=false;
     if(e&&next===null&&!want)return;
     timer=setTimeout(ask,Math.max(wait,!e||want?left:next-Date.now(),0));
@@ -92,13 +100,25 @@ function mountMarket(doc,win){
   async function ask(){
     timer=null;want=false;
     const symbol=target.symbol;busy.add(symbol);
-    const data=await loadMarket({codes:[symbol]}),session=data?data.session:quotes.get(symbol)?.session;
-    quotes.set(symbol,{at:Date.now(),data,session});off=data?.state==='off';
-    const found=!!quote(symbol);works=found||works&&!!data&&!off;
+    const data=await loadMarket({codes:[symbol]}),at=Date.now(),future=futureMarketTime(data,at),prev=quotes.get(symbol);
+    const accepted=marketTime(prev?.accepted,at)?prev.accepted:null,conflict=['ok','partial'].includes(data?.state)&&marketOrderConflict(accepted,data,d=>quoteEvidence(d,symbol));
+    const rejected=future||conflict,valid=!rejected&&['ok','partial'].includes(data?.state)&&marketTime(data,at)&&quoteOf(data,symbol);
+    const session=rejected?prev?.session:data?marketPollingSession(data):prev?.session;
+    quotes.set(symbol,{at,data:rejected?accepted:data,accepted:valid?data:accepted,session,future,conflict});
+    const found=!!quote(symbol);
+    // 늦은 이전 종목 응답은 캐시에만 남긴다. 현재 종목의 연결 상태나
+    // 새 종목의 시세 조회를 그 응답 하나로 꺼 버리지 않는다.
+    if(target?.symbol===symbol){off=!rejected&&data?.state==='off';works=found||works&&!!data&&!off;}
     const day=dailies.get(symbol);
-    const old=!day||day.session!==data?.session||Date.now()-day.at>=(dailyCloses(day.data).length>1?dailyEvery:quoteEvery);
+    const old=!day||day.at>at||futureMarketTime(day.data,at)||futureMarketTime(day.accepted,at)||day.session!==marketPollingSession(data)||at-day.at>=(dailyCloses(day.data,symbol).length>1?dailyEvery:quoteEvery);
     render();
-    if(found&&old){dailies.set(symbol,{at:Date.now(),session:data.session,data:await loadMarket({chart:symbol})});render();}
+    if(found&&old&&!rejected){
+      const received=await loadMarket({chart:symbol}),chartAt=Date.now(),bad=futureMarketTime(received,chartAt);
+      const accepted=marketTime(day?.accepted,chartAt)?day.accepted:null;
+      const conflict=['ok','partial'].includes(received?.state)&&marketOrderConflict(accepted,received,d=>dailyCloses(d,symbol,chartAt));
+      const valid=!bad&&!conflict&&dailyCloses(received,symbol,chartAt).length>0;
+      dailies.set(symbol,{at:chartAt,session:marketPollingSession(data),data:bad||conflict?accepted:received,accepted:valid?received:accepted,future:bad,conflict});render();
+    }
     busy.delete(symbol);
     if(target?.symbol===symbol)plan();
   }
@@ -106,8 +126,8 @@ function mountMarket(doc,win){
   // 늘 지금 종목의 값만 그린다. 늦게 온 다른 종목의 답은 담아 두기만 한다.
   function render(){
     const symbol=target?.symbol,entry=quotes.get(symbol),q=quote(symbol),loading=!!target&&!entry&&works;
-    $('d-market').hidden=!(q||loading);
-    if(!q&&!loading)return;
+    $('d-market').hidden=!(q||loading||entry?.future);
+    if(!q&&!loading&&!entry?.future)return;
     $('d-market-note').textContent=target.demo?'예시 기록의 가격과는 상관없는 실제 시세예요.':'위 기록과 따로 받은 값이라 기록 속 가격과 손익은 바뀌지 않아요.';
     $('d-market-price').textContent=won(q?.price);
     const c=$('d-market-change');c.textContent=q?'전일 대비 '+signedWon(q.change)+' ('+pct(q.rate/100)+')':'—';c.dataset.tone=tone(q?.change);
@@ -115,21 +135,26 @@ function mountMarket(doc,win){
     const row=(k,v,t,sub)=>{const d=el('div'),dd=el('dd',null,v);if(t)dd.dataset.tone=t;if(sub)dd.append(el('small',null,sub));d.append(el('dt',null,k),dd);list.append(d);};
     // 장 시작 전에는 시가·고가·저가가 0으로 온다. 0원으로 적지 않는다.
     for(const [k,label] of [['open','시가'],['high','고가'],['low','저가']])row(label,above0(q?.[k])?won(q[k]):'—');
-    row('거래량',Number.isFinite(q?.volume)?plain(q.volume)+'주':'—');
-    const gap=target.demo?null:recordGap(q?.price,target.mark);
+    row('거래량',Number.isSafeInteger(q?.volume)&&q.volume>=0?plain(q.volume)+'주':'—');
+    const gap=target.demo||target.actionBasisUnavailable?null:recordGap(q?.price,target.mark);
+    if(q&&!target.demo&&target.actionBasisUnavailable)row('기록 속 가격과 차이','비교 보류',undefined,'기업행사 전후 가격 기준의 연속성을 확인하지 못했습니다.');
     if(gap)row('기록 속 가격과 차이',gap.text,tone(gap.gap),'기록 '+won(target.mark)+' · '+kst(target.markAt));
-    $('d-market-source').textContent='한국투자증권 · '+(q?marketTime(entry.data)||'조회 시각 미확인':'시세를 받는 중이에요');
-    const got=dailies.get(symbol),points=dailyCloses(got?.data),ready=points.length>1;
+    const got=dailies.get(symbol),points=dailyCloses(got?.data,symbol),ready=points.length>1;
+    $('d-market-source').textContent='한국투자증권 · '+(q?marketTime(entry.data)||'조회 시각 미확인':entry?.future?'현재 시세 미확인':'시세를 받는 중이에요')+
+      (entry?.future?' · 조회 시각이 현재보다 뒤예요.'+(q?' 앞서 받은 값이에요.':''):'')+
+      (entry?.conflict?' · '+marketOrderNote+(q?' 앞서 받은 값이에요.':''):'')+
+      (got?.future?' · 일봉 조회 시각이 현재보다 뒤예요.'+(ready?' 앞서 받은 일봉이에요.':''):'')+
+      (got?.conflict?' · 일봉 조회 시각 또는 값이 이전 기록과 충돌해 이전 일봉을 표시해요.':'');
     $('d-daily-box').hidden=!!got&&!ready;
     if(got&&!ready)return;
     $('d-daily-count').textContent=ready?'최근 '+points.length+'거래일':'';
-    $('d-daily-sum').textContent=ready?'종가 기준 · '+summaryText(points,v=>plain(v),t=>kst(t,{time:false})):'';
     const note=ready?unsettledNote(got.data,points):'';
+    $('d-daily-sum').textContent=ready?(note?'종가와 마지막 잠정값 · ':'종가 기준 · ')+summaryText(points,v=>plain(v),t=>kst(t,{time:false})):'';
     $('d-daily-open').textContent=note;$('d-daily-open').hidden=!note;
     // 값이 그대로면 다시 그리지 않아 짚어 보던 자리가 남는다.
     if(drawn!==(got?.data??null)){
       drawn=got?.data??null;
-      chart.set({series:ready?[{name:'종가',points,color:chartColors.INK,width:1.5,fill:'rgba(22,22,22,.06)'}]:[],empty:'일봉을 받는 중이에요'});
+      chart.set({series:ready?[{name:note?'종가·잠정값':'종가',points,color:chartColors.INK,width:1.5,fill:'rgba(22,22,22,.06)'}]:[],empty:'일봉을 받는 중이에요'});
     }
   }
   doc.addEventListener?.('visibilitychange',()=>plan());
@@ -192,7 +217,7 @@ export function startDetail(doc=document,win=window){
       if(to)$(id).setAttribute('aria-label',word+' 종목 '+to.name);
     }
     const end=h&&seriesStats(h.series)?.last,open=h&&Object.hasOwn(h,'units');
-    market.watch(h?{symbol:h.symbol,mark:open?h.mark:end?.v,markAt:open?h.markAt:end?.t,demo:view.demo}:null);
+    market.watch(h?{symbol:h.symbol,mark:open?h.mark:end?.v,markAt:open?h.markAt:end?.t,demo:view.demo,actionBasisUnavailable:view.actionBasisGap||view.actionBasisHalted}:null);
     if(h)return drawHolding(h);
     doc.title='상세항목 · Market Desk';
     $('d-name').textContent='보유 종목이 없어요';$('d-code').textContent='—';
@@ -217,9 +242,9 @@ export function startDetail(doc=document,win=window){
     const change=seen&&seen.count>1?seen.last.v/seen.first.v-1:null;
     const c=$('d-change');c.textContent=(days?days+'일 ':'기간 ')+pct(change);c.dataset.tone=tone(change);
     $('d-range').textContent=seen?monthDay(seen.first.t)+' ~ '+monthDay(seen.last.t)+' 종가 · 최고 '+plain(seen.high.v)+' ('+kst(seen.high.t)+') · 최저 '+plain(seen.low.v)+' ('+kst(seen.low.t)+')':'';
-    const markers=h.fills.map(f=>{const t=new Date(Date.parse(f.at)+30*60*1000).toISOString();return {t,v:f.referencePrice??f.price,side:f.side};});
-    // 다음 정규장 한 번(30분봉 13개) 예측 범위. 변동성은 보이는 기간과 상관없이 전체 기록으로 잡고, 중앙선은 '변화 없음'.
-    const fc=open?forecastBand(h.series,{horizon:13}):null;
+    const markers=h.fills.filter(f=>!view.fileFuture||Date.parse(f.at)+30*60000<=Date.now()).map(f=>{const t=new Date(Date.parse(f.at)+30*60*1000).toISOString();return {t,v:f.referencePrice??f.price,side:f.side};});
+    // 향후 30분봉 13개 예측 범위. 변동성은 보이는 기간과 상관없이 전체 기록으로 잡고, 중앙선은 '변화 없음'.
+    const fc=open&&view.valued&&!view.valuationGap&&h.series.at(-1)?.t===h.markAt?liveForecastBand(h.series,{horizon:13,cadence:'30min',calendar:view.valuationCalendar}):null;
     const day=fc?monthDay(fc.band.at(-1).t):'';
     const range=(lo,hi)=>{const r=tickRange(lo,hi,krxTick);return r?plain(r.lo)+' ~ '+plain(r.hi):'—';};
     chart.set({series:[{name:'종가',points:series,color:chartColors.INK,width:1.5,fill:'rgba(22,22,22,.06)'},
@@ -233,22 +258,22 @@ export function startDetail(doc=document,win=window){
     const stats=$('d-stats');stats.replaceChildren();
     const row=(k,v,t,sub)=>{const d=el('div'),dd=el('dd',null,v);if(t)dd.dataset.tone=t;if(sub)dd.append(el('small',null,sub));d.append(el('dt',null,k),dd);stats.append(d);};
     if(open){
-      row('보유 수량',plain(h.units)+'주');row('평단 · 비용 포함',won(h.avgCost));row('평가액',won(h.value));
-      const over=h.weight!==null&&h.weight>KRX_PAPER_LIMITS.maxSymbolWeight+1e-9;
-      row('계좌 비중 · 한도 '+KRX_PAPER_LIMITS.maxSymbolWeight*100+'%',h.weight===null?'—':plain(h.weight*100,1)+'%'+(over?' 한도 밖':''),over?'up':undefined);
+      row(view.fileFuture?'파일 원장 수량':'보유 수량',plain(h.units)+'주');row(view.fileFuture?'파일 원장 평단 · 비용 포함':'평단 · 비용 포함',won(h.avgCost));row('평가액',won(h.value));
+      const measure=holdingWeightStatus(view,h),over=measure.state==='over';
+      row('계좌 비중 · 한도 '+KRX_PAPER_LIMITS.maxSymbolWeight*100+'%',measure.text+(over?' · 한도 밖':''),over?'up':undefined);
       row('평가손익',signedWon(h.unrealized),tone(h.unrealized),pct(h.unrealizedPct));
     }
-    row('실현손익',signedWon(h.realized),tone(h.realized));
+    row(view.fileFuture?'파일 원장 실현손익':'실현손익',signedWon(h.realized),tone(h.realized));
     row('이 종목 비용',won(h.fee+h.tax+h.slippage));
     // 손익 기여: 이 종목 평가·실현 손익을 원금으로 나눈 값. 비용은 평단·실현에 이미 들어 있다.
     // 평가를 못 한 종목은 실현손익만으로 채우지 않고 비워 둔다.
     const pl=open?(Number.isFinite(h.unrealized)?h.unrealized+(h.realized||0):null):h.realized||0;
-    row('계좌 수익 기여',view.capital>0&&pl!==null?pct(pl/view.capital):'—',tone(pl));
+    row('계좌 수익 기여',view.valued&&!view.valuationGap&&view.capital>0&&pl!==null?pct(pl/view.capital):'—',!view.valued||view.valuationGap?'flat':tone(pl));
     const fromPeak=seen?last/seen.high.v-1:null;
     row((days?days+'일':'기간')+' 고점 대비',fromPeak===null?'—':pct(fromPeak),fromPeak<0?'down':undefined);
     if(open)row('마지막 평가',h.markAt?kst(h.markAt)+' KST':'—');
     const end=fc&&tickRange(fc.band.at(-1).lo,fc.band.at(-1).hi,krxTick),base=fc?.center[0].v;
-    if(open)row('다음 장'+(day?'('+day+')':'')+' 예측 범위 80%',end?plain(end.lo)+' ~ '+plain(end.hi):'—',undefined,end?pct(end.lo/base-1)+' ~ '+pct(end.hi/base-1):'');
+    if(open)row(fc?'향후 13봉('+day+') 예측 범위 80%':'예측 범위',end?plain(end.lo)+' ~ '+plain(end.hi):'—',undefined,end?pct(end.lo/base-1)+' ~ '+pct(end.hi/base-1):'현재 이후의 확인 가능한 예측 구간 없음');
     const body=$('d-fills');body.replaceChildren();
     for(const f of [...h.fills].reverse()){
       const tr=el('tr');
@@ -275,8 +300,9 @@ export function startDetail(doc=document,win=window){
     // 더한 값이 총 환산 수익과 1원 넘게 다르면 숨기지 않고 차이를 적는다.
     const gap=Number.isFinite(view.pnl)&&Number.isFinite(view.unrealized)?view.pnl-view.unrealized-view.realized:0;
     const late=view.fills.some(f=>Date.parse(f.at)>=Date.parse(view.valuationAt));
-    if(Math.abs(gap)>1)line(late?'마지막 평가 뒤 체결분':'맞지 않는 금액 · 확인 필요',gap,'is-gap');
-    line('총 환산 수익',view.pnl,'is-total');
+    if(view.valuationGap)line('마지막 공통 평가와 현재 원장 합산 보류',null,'is-gap');
+    else if(Math.abs(gap)>1)line(late?'마지막 평가 뒤 체결분':'맞지 않는 금액 · 확인 필요',gap,'is-gap');
+    line(view.valuationGap?'마지막 공통 평가 수익':'총 환산 수익',view.pnl,'is-total');
     drawFills();
   }
 
@@ -325,7 +351,7 @@ export function startDetail(doc=document,win=window){
     if(current)drawHolding(current);
   });
   win.addEventListener('popstate',draw);
-  startShell(doc,win,next=>{view=next;shown=firstFills;draw();drawAccount();});
+  startShell(doc,win,next=>{view=next;shown=firstFills;draw();drawAccount();},{forecastRefresh:true});
 }
 
 if(typeof document!=='undefined'&&typeof window!=='undefined'&&document.getElementById('d-chart'))startDetail(document,window);

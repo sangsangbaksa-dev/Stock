@@ -214,3 +214,21 @@ test('muted, up and down text keep AA contrast on every dark surface',async()=>{
     assert.ok((hi+.05)/(lo+.05)>=4.5,text+' on '+surface);
   }
 });
+
+test('legacy desk follows shared device changes in another tab but leaves a local picked file alone',async t=>{
+  const page=await desk(t,{local:memory({[storageKey]:JSON.stringify(record())})});
+  const storage=key=>page.win.events.storage.forEach(fn=>fn({key,storageArea:page.local}));
+  assert.equal(page.at('performance').dataset.empty,'false');assert.equal(page.text('mode'),'터미널 기록');
+  const updated=record();updated.rows=updated.rows.map(r=>({...r,name:'새 가상 '+r.name}));
+  page.local.map.set(storageKey,JSON.stringify(updated));storage(storageKey);
+  assert.match(page.text('holdings'),/새 가상 삼성전자/);
+  page.local.map.delete(storageKey);storage(storageKey);
+  assert.equal(page.at('performance').dataset.empty,'true');
+  assert.equal(page.at('portfolio').dataset.empty,'true');assert.equal(page.at('latest-decision').dataset.empty,'true');
+  await page.minute();assert.equal(page.at('performance').dataset.empty,'true');
+  page.local.map.set(storageKey,JSON.stringify(record()));storage(storageKey);
+  assert.equal(page.text('mode'),'터미널 기록');
+  await page.choose(updated);assert.match(page.text('desktop-file-scope'),/새로고침하거나 닫으면/);
+  page.local.map.clear();storage(null);assert.match(page.text('holdings'),/새 가상 삼성전자/);
+  assert.equal(page.at('performance').dataset.empty,'false');
+});

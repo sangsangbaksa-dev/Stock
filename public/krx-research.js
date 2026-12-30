@@ -1,10 +1,11 @@
 import {krxSymbol} from './krx-result.js';
+import {isKrxSession,krxKnown,assertKnownSpecialOpen} from './krx-sessions.js';
 import {cleanIndustryLabel} from './krx-industry.js';
 import {krxPaperPrice as price,krxPaperRate as rate,krxPaperObject as object,
-  krxPaperCanMark,krxReplaySession,rebalanceKrxPaper,reconcileKrxPaper} from './krx-paper-execution.js';
+  krxPaperCanMark,usableKrxOpen,krxReplaySession,rebalanceKrxPaper,reconcileKrxPaper} from './krx-paper-execution.js';
 import {robustnessGate,researchTearSheets} from './krx-quant-stats.js';
 import {krxTickerWindowCoverage} from './krx-ticker-window-coverage.js';
-import {krxFactorCheck} from './krx-factor-check.js';
+import {krxFactorCheck,researchSignalCloses} from './krx-factor-check.js';
 import {restoreKrxResearch,compactValidatedKrxResearch,krxResearchMaxRows,krxResearchMaxDates} from './krx-research-format.js';
 
 const SOURCES=Object.freeze({
@@ -43,6 +44,7 @@ function validate(input,asOf) {
   if(!Number.isFinite(dayStamp(first))||!Number.isFinite(dayStamp(last))) throw Error('거래일 형식은 YYYY-MM-DD입니다.');
   const calendarDates=Object.keys(calendar);
   if(calendarDates.length>4000||calendarDates.some(date=>!Number.isFinite(dayStamp(date)))) throw Error('거래일 표의 날짜를 확인하세요.');
+  if(inputKind==='historical-unverified')for(const date of calendarDates)assertKnownSpecialOpen(date,calendar[date]);
   const openDates=calendarDates.filter(d=>d>=first&&d<=last&&calendar[d]!==null).sort();
   if(openDates.length!==sessions.length||openDates.some((d,i)=>sessions[i]?.date!==d))
     throw Error('기록이 공식 거래일 표와 시간순으로 한 줄씩 일치해야 합니다.');
@@ -55,6 +57,20 @@ function validate(input,asOf) {
   if(inputKind==='historical-unverified'&&finalSession&&
     (!Number.isFinite(asOf)||finalSession.close>asOf))
     throw Error('과거 자료는 한국시간 기준 장 마감이 지난 거래일까지 입력하세요.');
+  if(inputKind==='historical-unverified'){
+    // A calendar and data set can agree while both omit a real open day.
+    // Require an explicit weekday verdict outside the known exchange table;
+    // within that table do not compress any known open session into a gap.
+    const from=dayStamp(first),through=dayStamp(last),oneDay=86400000;
+    if(through-from>6000*oneDay)throw Error('거래일 표의 날짜 범위가 너무 넓습니다.');
+    for(let at=from;at<=through;at+=oneDay){
+      const date=new Date(at).toISOString().slice(0,10),weekend=[0,6].includes(new Date(at).getUTCDay()),present=Object.hasOwn(calendar,date);
+      const known=date>=krxKnown.from&&date<=krxKnown.to,open=present&&calendar[date]!==null;
+      if(weekend&&open||known&&open&&!isKrxSession(date))throw Error(date+' 휴장일을 거래일로 입력할 수 없습니다.');
+      if(known&&isKrxSession(date)&&!open||!known&&!weekend&&!present)
+        throw Error(date+' 거래일 표가 누락되었습니다. 확인된 거래일 자료 또는 명시적인 휴장일을 포함하세요.');
+    }
+  }
   let quoteRows=0,rosterRows=0;
   for(const row of sessions){
     if(!krxReplaySession(dayStamp(row.date),calendar)||!object(row.quotes)||!object(row.universe))
@@ -84,13 +100,11 @@ export function readKrxResearchInput(input,{asOf=Date.now()}={}) {
 
 function candidates(sessions,i) {
   const row=sessions[i], eligible=Object.entries(row.universe).filter(([,u])=>u.state==='eligible');
-  const sample=sessions.slice(i-LOOKBACK+1,i+1);
   const ranked=[];
   for(const [symbol,info] of eligible){
-    const track=sample.map(({quotes})=>quotes[symbol]);
-    // Adjusted signal prices are intentionally distinct from unadjusted execution prices.
-    if(track.some(q=>!price(q?.signalClose))||track.at(-1).halted||track.at(-1).corporateAction) continue;
-    const closes=track.map(q=>q.signalClose), last=closes.at(-1);
+    const closes=researchSignalCloses(sessions,i,symbol);
+    if(!closes)continue;
+    const last=closes.at(-1);
     const momentum=last/closes[0]-1;
     const up=last>mean(closes.slice(-20));
     const moves=closes.slice(-21).slice(1).map((c,j)=>c/closes.at(-21+j)-1);
@@ -125,7 +139,7 @@ function weeklyRankObservation(data,signalDate,row) {
   const signals=[],moves=[];
   for(const {symbol,momentum} of data.ranked){
     const q=row.quotes[symbol];
-    if(!Object.hasOwn(row.universe,symbol)||!q||!price(q.open)||!price(q.close)||q.halted||q.corporateAction) continue;
+    if(!Object.hasOwn(row.universe,symbol)||!usableKrxOpen(q)||!price(q.close)) continue;
     signals.push(momentum);moves.push(q.close/q.open-1);
   }
   const scorable=data.ranked.length, observed=moves.length;
@@ -296,7 +310,10 @@ export function compareKrxResearch(input,{asOf=Date.now(),targetBps=800}={}) {
     const all=Object.values(books);
     const valid=all.map(book=>{
       if([...book.positions.keys()].some(s=>row.quotes[s]?.corporateAction)) book.paused=true;
-      if(book.paused||!krxPaperCanMark(book,row.quotes)) {book.unmarked++;return false;}
+      // A close is only attributable to a held security if its ticker was
+      // confirmed in that date's roster. Known excluded securities may still
+      // be marked (eligibility governs entry); orphan quote rows may not.
+      if(book.paused||[...book.positions.keys()].some(s=>!Object.hasOwn(row.universe,s))||!krxPaperCanMark(book,row.quotes)) {book.unmarked++;return false;}
       return true;
     });
     if(!valid.every(Boolean)){
@@ -332,7 +349,7 @@ export function compareKrxResearch(input,{asOf=Date.now(),targetBps=800}={}) {
     holdout,rounds,variants,weeklyRankIC,weeklyRankSummary:summarizeWeeklyRankIC(weeklyRankIC),initialKrw,targetBps,dailyMarks,
     paired:compareKrxResearchPair(variants,{...holdout,...rounds}),
     tearSheets:researchTearSheets(dailyMarks,initialKrw,Object.keys(variants)),
-    robustness:robustnessGate(dailyMarks,initialKrw),
+    robustness:robustnessGate(dailyMarks,initialKrw,{execution:{variants,evaluated:totalRounds,skipped}}),
     factorCheck:krxFactorCheck(config),tickerWindowCoverage:krxTickerWindowCoverage(config),
     monthly:months.map(({anchor,ending,previousSession,...period})=>{
       const complete=period.commonFrames===period.sessions&&ending?.date===period.lastDate&&
@@ -347,7 +364,7 @@ export function compareKrxResearch(input,{asOf=Date.now(),targetBps=800}={}) {
       '시가 체결량이 없거나 기업행사를 확인할 수 없으면 체결하지 않습니다.',
       '수량은 입력 시가를 본 뒤 산출하는 모의 가정입니다. 같은 시가 단일가에 미리 그 수량을 냈거나 결제됐다는 증거가 아닙니다.',
       '수익률은 거래비용을 차감한 가격 수익률입니다. 배당과 예수금 이자는 포함하지 않습니다.',
-      '모든 전략의 가격을 확인한 공통 종가만 평가하며 장중 저점은 포함하지 않습니다.',
+      '모든 전략의 보유 종목이 해당 날짜 목록에 확인되고 가격도 검증된 공통 종가만 평가합니다. 진입 제외 종목도 보유 중이면 확인된 가격으로 평가할 수 있지만 장중 저점은 포함하지 않습니다.',
       '편입 수 대조군은 선별 당시 목표 비중만 맞춥니다. 실제 체결량과 보유 비중은 달라질 수 있습니다.',
       '월별 수익률은 공통 종가가 모두 있고 직전 거래일 기준값이 있을 때만 표시합니다.',
       '원본 거래일·적격 종목·상장폐지·가격 조정·세율의 완전성은 이 도구가 인증하지 않습니다.']};

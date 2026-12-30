@@ -56,6 +56,7 @@ export function createKrxBudgetReceiptPanel(doc,{clock=Date.now}={}) {
       '기록 당시 사용량 보호 기준: '+guards.get(receipt.guardState)+' · 실행을 보장하지 않음',
     ];
     if(receipt.counts){
+      if(['normal','reduced','urgent-only'].includes(receipt.guardState))lines.push('개별 예약 시각은 파일에 없어 실제 재측정 여부를 독립적으로 확인할 수 없습니다.');
       lines.push('거래일 자동 검토권: '+count(receipt.counts.dayAutomatic),
         '30분 전체 검토권 (자동+수동): '+count(receipt.counts.slotAll),
         '위 30분 기록 중 예약 자동: '+count(receipt.counts.slotAutomatic));

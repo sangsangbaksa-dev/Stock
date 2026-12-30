@@ -67,8 +67,9 @@ export function planKrxPortfolio(packet,now=Date.parse(packet?.draft?.checkedAt)
   const symbols=validRoster?base.symbols:[];
   const source=['configured','paper'].includes(base?.source)?base.source:null;
   const allCash=source==='configured'&&symbols.length===0;
+  const weightsKnown=source!=='configured'||Array.isArray(draft?.rows)&&draft.rows.every(row=>weight(row?.currentBps));
   const hasRoster=base?.version===1&&validRoster&&symbols.length<=maxKrxHoldings
-    && (source==='configured'?sameRoster(symbols,configured)&&
+    && (source==='configured'?weightsKnown&&sameRoster(symbols,configured)&&
       configured.reduce((sum,symbol)=>sum+rows.get(symbol).currentBps,0)<=10000&&
       (!allCash||[...rows.values()].every(row=>row?.currentBps===0)):
       source==='paper'&&symbols.length>0&&configured.length===0&&sameRoster(symbols,paper));
@@ -92,7 +93,7 @@ export function planKrxPortfolio(packet,now=Date.parse(packet?.draft?.checkedAt)
     && [...rows.values()].every(Boolean));
   const sweep={source,targetHoldings:maxKrxHoldings,expected:symbols.length,verified,complete,positions,
     ...(complete&&allCash?{allCash:true}:{}),
-    reason:complete?null:allCash?'현금 100% 설정과 현재 점검 자료를 다시 확인하세요.':
+    reason:complete?null:!weightsKnown?'현재 비중이 확인되지 않은 종목이 있어 보유 전수 확인 및 모델 검토를 보류합니다.':allCash?'현금 100% 설정과 현재 점검 자료를 다시 확인하세요.':
       !symbols.length?'확인할 보유 종목이나 모의 바스켓이 없습니다.':
       '보유·모의 바스켓 전 종목의 자료를 확인할 때까지 모델 검토를 보류합니다.'};
   if (!complete) return {sweep,urgent:[],ordinary:[],debate:[]};

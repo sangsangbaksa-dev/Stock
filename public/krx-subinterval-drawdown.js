@@ -17,31 +17,32 @@ export function krxSubintervalTracker(evidence,records,names,capital) {
     if(!expectedTimes.has(at)||maps.has(at)||!krxPaperObject(point?.close)){complete=false;break;}
     maps.set(at,point.close);
   }
-  let observed=0,previous=null,openingObserved=0,openingUnverified=0;
+  let observed=0,previous=null,openingObserved=0,openingUnverified=0,postFillOpeningObserved=0,postFillOpeningUnverified=0;
   const put=(name,value)=>{
     const b=books.get(name);
     b.peak=Math.max(b.peak,value);
     b.drawdown=Math.max(b.drawdown,1-value/b.peak);
   };
 
-  return {
-    skip(){complete=false;},
-    opening(frame,positions) {
+  const captureOpening=(frame,positions)=>{
       if(!complete)return null;
       // Read units and cash before this candle's synthetic orders. A price
       // alone is not an opening print: require the recorded volume and flags.
       return Object.fromEntries(names.map(name=>{
-        const {cash,positions:units}=positions[name];
-        if(!units.size)return [name,{holding:false,value:cash}];
+        const {cash,positions:units,fills}=positions[name],count=fills.length;
+        if(!units.size)return [name,{holding:false,value:cash,fillCount:count}];
         let value=cash;
         for(const [symbol,count] of units){
           const quote=frame.quotes[symbol];
-          if(!usableKrxOpen(quote))return [name,{holding:true,value:null}];
+          if(!usableKrxOpen(quote))return [name,{holding:true,value:null,fillCount:count}];
           value+=count*quote.open;
         }
-        return [name,{holding:true,value:Number.isSafeInteger(value)?value:null}];
+        return [name,{holding:true,value:Number.isSafeInteger(value)?value:null,fillCount:count}];
       }));
-    },
+  };
+  return {
+    skip(){complete=false;},
+    opening:captureOpening,
     mark(frame,active,positions,opening) {
       if(!complete) return;
       if(previous!==null&&krxPaperDay(previous)===krxPaperDay(frame.open)&&previous!==frame.open) {
@@ -54,6 +55,16 @@ export function krxSubintervalTracker(evidence,records,names,capital) {
           openingObserved++;
           for(const name of active) put(name,opening[name].value);
         }else openingUnverified++;
+      }
+      // Orders model fees, taxes and slippage at the same verified opening.
+      // Observe the post-fill book at that print before any later rebound.
+      // Never invent an opening mark for a surviving, unverified holding.
+      if(opening&&active.some(name=>positions[name].fills.length>opening[name].fillCount)){
+        const post=captureOpening(frame,positions);
+        if(active.every(name=>Number.isSafeInteger(post[name].value))){
+          postFillOpeningObserved++;
+          for(const name of active)put(name,post[name].value);
+        }else postFillOpeningUnverified++;
       }
       for(let at=frame.open+cadence;at<frame.close;at+=cadence){
         const prices=maps.get(at);
@@ -77,7 +88,7 @@ export function krxSubintervalTracker(evidence,records,names,capital) {
     result(){
       const verified=complete&&observed>0&&observed===expectedTimes.size;
       return {status:verified?'observed':evidence===undefined?'unavailable':'incomplete',
-        intervalMinutes:declared?interval:null,observed,expected:expectedTimes.size,openingObserved,openingUnverified,
+        intervalMinutes:declared?interval:null,observed,expected:expectedTimes.size,openingObserved,openingUnverified,postFillOpeningObserved,postFillOpeningUnverified,
         drawdowns:verified?Object.fromEntries([...books].map(([name,book])=>[name,book.drawdown])):null};
     }
   };

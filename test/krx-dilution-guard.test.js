@@ -8,8 +8,9 @@ import {loadKrxDilutionStates,saveKrxShareSnapshot} from '../lib/krx-share-histo
 import {classifyDisclosure} from '../lib/krx-disclosures.js';
 import {krxEntryPolicy,validateKrxEntryEligibility} from '../lib/krx-universe.js';
 import {quietDaily} from './fixtures/krx-quiet-daily.js';
+import {isKrxSession} from '../public/krx-sessions.js';
 
-const days=n=>Array.from({length:n},(_,i)=>new Date(Date.UTC(2026,5,1)+i*864e5).toISOString().slice(0,10));
+const days=n=>Array.from({length:n*2+40},(_,i)=>new Date(Date.UTC(2026,5,1)+i*864e5).toISOString().slice(0,10)).filter(isKrxSession).slice(0,n);
 
 test('dilutive filing titles are recognised; bonus issues, withdrawals and buybacks are not',()=>{
   for (const title of ['주요사항보고서(유상증자결정)','주요사항보고서(전환사채권발행결정)','주요사항보고서 (신주인수권부사채권 발행결정)',
@@ -84,4 +85,21 @@ test('kr:validate refuses an increase after confirmed dilution but allows hold a
   assert.doesNotThrow(()=>change(diluted,500));
   assert.doesNotThrow(()=>change(packet({[symbol]:{status:'partial',sessions:3}}),900),'short history is not a block');
   assert.doesNotThrow(()=>change(packet(undefined),900),'older packets without the field keep the existing checks');
+});
+
+test('120-session coverage means consecutive known KRX observations, not 121 stored snapshots',()=>{
+ const day='2026-12-21',end=Date.parse(day+'T00:00:00Z');
+ const sparse=Array.from({length:121},(_,i)=>({day:new Date(end-(120-i)*7*864e5).toISOString().slice(0,10),shares:1_000_000,market:'KOSPI'}));
+ assert.deepEqual(krxDilutionStatus({history:sparse,day}),{status:'partial',sessions:0});
+ const open=Array.from({length:220},(_,i)=>new Date(end-(219-i)*864e5).toISOString().slice(0,10)).filter(isKrxSession).slice(-121);
+ const span=open.map(day=>({day,shares:1_000_000,market:'KOSPI'}));
+ assert.deepEqual(krxDilutionStatus({history:span,day}),{status:'clear',sessions:120});
+ const missing=span.filter((_,i)=>i!==100);
+ assert.deepEqual(krxDilutionStatus({history:missing,day}),{status:'partial',sessions:19});
+ const holiday=[{day:'2026-09-23',shares:100,market:'KOSPI'},{day:'2026-09-28',shares:100,market:'KOSPI'}];
+ assert.deepEqual(krxDilutionStatus({history:holiday,day:'2026-09-28'}),{status:'partial',sessions:1});
+ const oldRise=[{day:'2024-09-02',shares:100},{day:'2024-09-09',shares:200},{day,shares:200}];
+ assert.equal(krxDilutionStatus({history:oldRise,day}).status,'partial');
+ const recentRise=[{day:'2026-12-14',shares:100},{day,shares:102}];
+ const observed=krxDilutionStatus({history:recentRise,day});assert.equal(observed.status,'dilution');assert.equal(observed.previousDay,'2026-12-14');
 });

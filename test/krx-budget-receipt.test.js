@@ -50,3 +50,14 @@ test('safe local CLI backend ignores unrelated files and will not open a linked 
   assert.equal(protectedResult.counts,null);
   assert.deepEqual(opened,[original]);assert.doesNotMatch(JSON.stringify(protectedResult),/PRIVATE/);
 });
+
+test('permissive receipt must agree with its meter age and earliest slot reservation time',()=>{
+ const at=new Date('2026-12-24T02:05:00.000Z'),meter=checkedAt=>({checkedAt,sessionPct:10,weeklyPct:10,fableWeeklyPct:10,observedBps:0});
+ const claim=row('2026-12-24T02:01:00.000Z','full',true);
+ for(const [claims,checkedAt] of [[[],'2026-12-24T01:00:00.000Z'],[[claim],'2026-12-24T01:55:00.000Z'],[[claim],'2026-12-24T02:01:59.999Z']]){
+  const receipt=make(at,{claims,usage:meter(checkedAt)});assert.equal(receipt.guardState,'rules-only');assert.deepEqual(verify(receipt,{now:+at}),receipt);
+  for(const guardState of ['normal','reduced','urgent-only'])assert.throws(()=>verify({...receipt,guardState},{now:+at}));
+ }
+ const good=make(at,{claims:[claim],usage:meter('2026-12-24T02:04:00.000Z')});assert.equal(good.guardState,'normal');assert.deepEqual(verify(good,{now:+at}),good);
+ const exact=make(at,{claims:[],usage:meter('2026-12-24T01:45:00.000Z')});assert.equal(exact.guardState,'normal');assert.deepEqual(verify(exact,{now:+at}),exact);
+});

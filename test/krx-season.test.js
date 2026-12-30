@@ -85,3 +85,14 @@ test('a weekend Christmas closes the following Monday from 2023 on',()=>{
   assert.equal(krxYearEndWindow(2027).exDate,'2027-12-29');
   assert.equal(krxYearEndWindow(2022).preStart,'2022-12-21');
 });
+
+test('unreal calendar dates are unknown and ordinary alphanumeric codes count once',()=>{
+  assert.equal(krxYearEndSeason('2026-02-30').phase,'unknown');
+  assert.equal(krxYearEndSeason('2026-13-01').phase,'unknown');
+  assert.equal(krxYearEndSeason('2026-12-32').phase,'unknown');
+  assert.equal(krxYearEndCountdown('2027-02-29'),null);
+  const a={symbol:'0000A0',market:'KOSPI',group:'ST',marketCapEok:900};
+  const b={symbol:'000010',market:'KOSPI',group:'ST',marketCapEok:500};
+  assert.deepEqual([...krxCapRanks([a,a,b])],[['0000A0',1],['000010',2]]);
+  assert.deepEqual([...krxCapRanks([a,{...a,marketCapEok:100},b])],[['000010',1]]);
+});
