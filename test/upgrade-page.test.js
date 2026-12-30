@@ -381,6 +381,7 @@ test('engine page shows route, gates, board and cost-adjusted record on desktop 
     assert.match(await page.locator('#p-delta').textContent(),/원/);
     assert.ok(await page.locator('#up-flow [data-planned=on]').count()>3);
     assert.equal(await page.locator('#up-flow .up-flow-node').count(),14);
+    assert.equal(await page.locator('#up-flow .up-flow-node[data-id="krx-midterm-analyst"]').count(),1);
     // 예시 버튼은 '가상'이라고 밝히고, 결과 파일이 없으면 점검을 지어내지 않는다
     assert.match(await page.locator('#pf-out').textContent(),/결과 파일/);
     await page.locator('[data-pf-demo=fail]').click();

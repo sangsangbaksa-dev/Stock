@@ -5,6 +5,7 @@ import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import {mkdir,mkdtemp,readFile,readdir,rm,writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
+import {pathToFileURL} from 'node:url';
 import {tmpdir} from 'node:os';
 import {checkKrxBudgetClaim,claimKrxBudget,startKrxManualUrgent} from '../lib/krx-budget-store.js';
 import {krxBudgetId,dailyUsage} from '../public/krx-budget.js';
@@ -65,7 +66,7 @@ async function manualCli({root,file},{role='full',sessionAt=checkedAt}={}){
   const clock=join(root,'fixed.mjs');
   await writeFile(clock,"const D=Date;const stamp="+JSON.stringify(sessionAt)+
     ";globalThis.Date=class extends D{constructor(...values){super(...(values.length?values:[stamp]));}static now(){return D.parse(stamp);}};");
-  const {stdout}=await exec(process.execPath,['--import',clock,'scripts/desktop-check.mjs','--claim-daily',role,file],
+  const {stdout}=await exec(process.execPath,['--import',pathToFileURL(clock).href,'scripts/desktop-check.mjs','--claim-daily',role,file],
     {env:{...process.env,MARKET_DESK_DIR:root}});
   return JSON.parse(stdout);
 }

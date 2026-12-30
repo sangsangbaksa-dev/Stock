@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
+import {pathToFileURL} from 'node:url';
 import {spawnSync} from 'node:child_process';
 import {defaultSymbols} from '../lib/performance.js';
 
@@ -46,7 +47,7 @@ test('broker execution verifies cash-only settings and bounds submissions in bot
     const packet={draft,mode:'full',review:symbols,facts:[],daily:symbols.map(symbol=>({symbol,sessions:20}))};
     const resultFile=join(folder,'result.json'),packetFile=join(folder,'packet.json');
     await Promise.all([writeFile(resultFile,JSON.stringify(result)),writeFile(packetFile,JSON.stringify(packet)),writeFile(ordersFile,'')]);
-    const response=spawnSync(process.execPath,['--import',preload,'scripts/alpaca-execute.mjs',resultFile,packetFile],{
+    const response=spawnSync(process.execPath,['--import',pathToFileURL(preload).href,'scripts/alpaca-execute.mjs',resultFile,packetFile],{
       encoding:'utf8',env:{...process.env,MARKET_DESK_DIR:join(folder,String(i)),
         EXECUTION_ACCOUNT:i%2?'paper':'live',EXECUTION_SUBMIT:'true',EXECUTION_ALPACA_KEY:'mock',EXECUTION_ALPACA_SECRET:'mock',
         MOCK_BROKER:JSON.stringify({scenario,symbols,ordersFile})}

@@ -87,10 +87,11 @@ test('dashboard opens with labeled demo data, takes a terminal file, and the det
   for(const width of [390,1440]){
     const context=await browser.newContext({viewport:{width,height:900},reducedMotion:'reduce'});
     const page=await context.newPage();
-    const errors=[],marketRequests=[],external=[];page.on('pageerror',e=>errors.push(e.message));page.on('console',m=>{if(m.type()==='error')errors.push(m.text());});
+    const reads=new Set(),errors=[],marketRequests=[],external=[];page.on('pageerror',e=>errors.push(e.message));page.on('console',m=>{if(m.type()==='error')errors.push(m.text());});
     await context.route('**/*',route=>{external.push(route.request().url());return route.abort();});
     await context.route('https://desk.test/**',async route=>{
       const url=new URL(route.request().url());let path=url.pathname;if(path==='/')path='/home.html';
+      if(path.startsWith('/api/'))reads.add(path);
       if(path==='/api/market'){
         marketRequests.push({method:route.request().method(),query:url.search,body:route.request().postData()});
         return route.fulfill({status:200,json:{state:'off',reason:'keys'}});
@@ -106,6 +107,10 @@ test('dashboard opens with labeled demo data, takes a terminal file, and the det
     await page.clock.setFixedTime(new Date('2026-12-04T00:31:00.000Z'));
     await page.goto('https://desk.test/');
     await page.waitForSelector('#h-rows tr[data-symbol]');
+    await page.getByText('첫 장중 판단을 기다리고 있습니다.',{exact:true}).waitFor();
+    await page.locator('#stock-paper p').filter({hasText:'첫 판단 대기'}).waitFor();
+    assert.deepEqual(reads,new Set(['/api/market','/api/stock-paper','/api/astra-review']));
+    assert.equal(await page.locator('#astra-content button').count(),0);
     assert.equal(await page.locator('#site-chip').textContent(),'예시 데이터');
     assert.match(await page.locator('#site-note').textContent(),/예시/);
     assert.match(await page.locator('#h-total').textContent(),/원$/);

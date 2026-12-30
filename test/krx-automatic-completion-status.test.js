@@ -79,7 +79,10 @@ test('after an interrupted tracked claim, a later fresh slot records rules witho
   assert.deepEqual(await readdir(marker),[]);
 });
 
-test('native Windows doctor shows unverified completion without querying a real task or exposing the data root',
+const supportedDoctorRuntime=process.versions.node.split('.')[0]==='24';
+test(supportedDoctorRuntime?
+  'native Windows doctor shows unverified completion without querying a real task or exposing the data root':
+  'native Windows doctor rejects an unsupported Node version before reporting private status',
   {skip:process.platform!=='win32'},async t=>{
     const {root}=await fixture(t),kr=join(root,'kr'),at=new Date();
     // Include either side of KST midnight so a slow CI launch cannot change the fixture.
@@ -90,6 +93,12 @@ test('native Windows doctor shows unverified completion without querying a real 
     const env={SystemRoot:process.env.SystemRoot,MARKET_DESK_DIR:root};
     const proc=spawnSync(process.execPath,[fileURLToPath(new URL('../scripts/krx-windows-doctor.mjs',import.meta.url)),'S-1-5-21-111-222-333-1001'],
       {input:frame,encoding:'utf8',windowsHide:true,env,timeout:15000});
+    if(!supportedDoctorRuntime){
+      assert.equal(proc.status,1);
+      assert.equal(proc.stdout,'');
+      assert.equal(proc.stderr.trim(),'Market Desk Windows preflight failed: runtime.');
+      return;
+    }
     assert.equal(proc.status,0,proc.stderr);
     const info=JSON.parse(proc.stdout);
     assert.equal(info.task.state,'missing');

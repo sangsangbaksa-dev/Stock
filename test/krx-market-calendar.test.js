@@ -190,3 +190,15 @@ test('an expired or missing quote-source record says what stopped the check with
   assert.equal(soon.run.status,1); // 가짜 네트워크라 시세 점검은 실패한다.
   assert.match(soon.data.notices.join('\n'),/2026-12-31.*끝나요/);
 });
+
+test('KIS calendar keeps confirmed closures and uses only the overlap with a special session',async t=>{
+  const early={open:'09:00',close:'15:30'},short={open:'10:30',close:'15:00'};
+  const orders=local=>folder(t,local).then(root=>readKrxOperatingCalendar(root,{forOrders:true}));
+  const c=await orders({'2026-12-31':early,'2027-01-04':early,'2027-02-08':early});
+  assert.equal(c['2026-12-31'],null);
+  assert.equal(c['2027-02-08'],null);
+  assert.deepEqual(c['2027-01-04'],{open:'10:00',close:'15:30'});
+  assert.deepEqual((await orders({'2027-01-04':short}))['2027-01-04'],short);
+  assert.equal((await orders({'2027-01-04':null}))['2027-01-04'],null);
+  await assert.rejects(orders({'2027-01-04':{open:'08:00'}}),/특별 개장/);
+});

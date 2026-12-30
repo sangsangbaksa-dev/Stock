@@ -1,0 +1,193 @@
+/* 대시보드·상세항목 본문. 공통 머리는 site.css. */
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--s-paper);color:var(--s-ink)}
+body{font:13px/1.55 var(--s-sans);word-break:keep-all;overflow-wrap:break-word;-webkit-font-smoothing:antialiased;font-variant-numeric:tabular-nums}
+body[data-drop=on]{outline:3px dashed var(--s-orange);outline-offset:-8px}
+a{color:inherit}
+:focus-visible{outline:2px solid var(--s-orange);outline-offset:2px}
+.h-skip{position:absolute;left:-999px;top:8px;background:var(--s-ink);color:var(--s-paper);padding:8px 12px;z-index:40}
+.h-skip:focus{left:8px}
+main{display:grid;gap:12px;padding:14px var(--s-pad) 18px;max-width:1520px;margin:0 auto}
+main:focus{outline:none}
+[data-tone=up]{color:var(--s-up)}[data-tone=down]{color:var(--s-down)}[data-tone=flat]{color:var(--s-ink)}
+.h-eyebrow{margin:0;font-size:12px;color:var(--s-ink-2)}
+
+/* 맨 위 지수 띠: 카드가 아니라 얇은 줄 하나. 받기 전에는 hidden이라 자리를 차지하지 않는다. */
+.h-market{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:4px 24px;min-width:0;padding:0 2px 9px;border-bottom:1px solid var(--s-line);font-size:12px;color:var(--s-ink-2)}
+.h-market-list{display:flex;flex-wrap:wrap;gap:4px 28px;min-width:0;margin:0;padding:0;list-style:none}
+.h-market-list li{display:flex;align-items:baseline;gap:0 8px;min-width:0;font:12.5px/1.5 var(--s-mono);white-space:nowrap}
+.h-market-list b{font:600 12.5px/1.5 var(--s-sans);color:var(--s-ink)}
+.h-market-list .m-price{font-weight:600;font-size:13.5px;color:var(--s-ink)}
+.h-market-list [data-tone=flat]{color:var(--s-mute)}
+.h-market-list .m-count{display:none;font:12px/1.5 var(--s-sans)}
+.h-market-note{margin:0;min-width:0}
+@media (min-width:1500px){.h-market-list .m-count{display:inline}}
+@media (max-width:860px){
+  .h-market-list{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px 8px;width:100%}
+  .h-market-list li{flex-wrap:wrap;align-content:start;gap:0 6px;font-size:12px}
+  .h-market-list b,.h-market-list .m-price{flex:0 0 100%}
+}
+
+/* 첫 줄: 총 환산 수익 + 핵심 숫자 */
+.h-hero{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,1.4fr);gap:12px}
+.h-total{position:relative;overflow:hidden;padding:20px 22px 18px;background:var(--s-card);border:1px solid var(--s-line);border-bottom:2px solid var(--s-orange)}
+.h-total::after{content:'';position:absolute;right:-40px;top:-40px;width:240px;height:240px;border-radius:50%;
+  background:radial-gradient(circle at 50% 50%,#ffd2bd66,#a8761f14 45%,transparent 70%);pointer-events:none}
+.h-engine{position:absolute;right:4px;top:2px;width:124px;height:auto;aspect-ratio:1;z-index:1;pointer-events:none}
+.h-total>*:not(.h-engine){position:relative;z-index:2}
+@media (max-width:720px){.h-engine{width:96px;right:0;top:0}}
+.h-total-value{margin:12px 0 4px;font:700 clamp(34px,4.6vw,60px)/1 var(--s-mono);letter-spacing:-.03em;word-break:keep-all}
+.h-total-sub{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 14px;margin:8px 0 0;color:var(--s-ink-2)}
+.h-total-sub b{font:700 19px/1 var(--s-mono);letter-spacing:-.01em}
+.h-total-sub span{font-size:13px}
+#h-benchmark{word-break:keep-all;line-height:1.6;cursor:help}
+#h-benchmark strong{font-family:var(--s-mono);white-space:nowrap}
+.h-day{display:flex;flex-wrap:wrap;align-items:baseline;gap:3px 12px;margin:14px 0 0;padding-top:12px;border-top:1px solid var(--s-line-2);font-size:13px;color:var(--s-ink-2)}
+.h-day b{font:700 17px/1.2 var(--s-mono);letter-spacing:-.01em}
+.h-day small{font-size:12px}
+.h-total-asof{margin:10px 0 0;font-size:12px;color:var(--s-ink-2)}
+.h-keys{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1px;margin:0;background:var(--s-line);border:1px solid var(--s-line)}
+.h-keys div{display:grid;align-content:start;gap:6px;padding:14px 16px;background:var(--s-card);min-width:0}
+.h-keys dt{font-size:12px;color:var(--s-ink-2)}
+.h-keys dd{margin:0;font:600 clamp(16px,1.6vw,21px)/1.15 var(--s-mono);letter-spacing:-.01em;overflow-wrap:anywhere}
+.h-keys small{font-size:12px;line-height:1.45;color:var(--s-ink-2);overflow-wrap:anywhere}
+/* 수익성 핵심: 비용 뺀 AI 대 단순 보유를 첫 칸에 강조 */
+.h-keys div.is-key{background:#f6efdd;box-shadow:inset 3px 0 0 var(--s-orange)}
+.h-keys div.is-key dt{color:#6b480d;font-weight:600}
+
+/* 한도 한 줄 요약 */
+.h-status{padding:9px 16px;background:var(--s-card);border:1px solid var(--s-line);border-left:3px solid #98a49e;font-size:13px;color:var(--s-ink-2)}
+.h-status[data-state=ok]{border-left-color:#2f7d4f}
+.h-status[data-state=over]{border-left-color:var(--s-up);background:#fdf1ec;color:#8a1f19;font-weight:600}
+.h-status p{margin:0}
+.h-status a{margin-left:6px;color:inherit;text-underline-offset:3px}
+.h-status .h-status-alert{margin-top:4px;color:#8a1f19;font-weight:600}
+#h-risk-title{scroll-margin-top:120px}
+
+/* 한도와 위험 */
+.h-risk-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:1px;margin:0;background:var(--s-line-2)}
+.h-risk-grid div{display:grid;align-content:start;gap:5px;padding:12px 16px;background:var(--s-card);border-top:3px solid var(--st,transparent);min-width:0}
+.h-risk-grid div[data-state=ok]{--st:#2f7d4f}
+.h-risk-grid div[data-state=over]{--st:var(--s-up);background:#fdf1ec}
+.h-risk-grid div[data-state=unknown]{--st:#98a49e}
+.h-risk-grid dt{display:flex;flex-wrap:wrap;justify-content:space-between;gap:0 8px;font-size:12px;color:var(--s-ink-2)}
+.h-risk-grid dt em{font-style:normal;font-weight:700;color:var(--s-ink-2)}
+.h-risk-grid div[data-state=over] dt em{color:#a3261e}
+.h-risk-grid dd{margin:0;font:600 clamp(15px,1.4vw,19px)/1.15 var(--s-mono);letter-spacing:-.01em}
+.h-risk-grid small{font-size:12px;line-height:1.45;color:var(--s-ink-2);overflow-wrap:anywhere}
+.h-risk-foot{margin:0;padding:10px 16px 12px;font-size:12px;color:var(--s-ink-2);border-top:1px solid var(--s-line-2)}
+
+/* 카드 */
+.h-card{background:var(--s-card);border:1px solid var(--s-line);min-width:0}
+.h-card-head{display:flex;flex-wrap:wrap;align-items:flex-end;gap:10px 22px;padding:14px 16px 10px;border-bottom:1px solid var(--s-line-2)}
+.h-card-head>div:first-child{flex:1 1 300px;min-width:0}
+.h-card-head h2{margin:0;font:700 15.5px/1.3 var(--s-sans);letter-spacing:-.01em}
+.h-card-head h2 b{margin-left:6px;font-family:var(--s-mono);color:var(--s-orange-ink)}
+.h-card-head p{margin:4px 0 0;font-size:12.5px;color:var(--s-ink-2)}
+.h-legend{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:12px;color:var(--s-ink-2)}
+.h-legend i{display:inline-block;width:16px;height:0;margin-right:6px;vertical-align:middle;border-top:2px solid var(--s-orange)}
+.h-legend i.is-base{border-top:2px dashed #98a49e}
+.h-range{display:flex;border:1px solid var(--s-line)}
+.h-range button{appearance:none;min-height:32px;padding:0 14px;border:0;background:none;color:var(--s-ink-2);font:600 12.5px/1 var(--s-sans);cursor:pointer}
+.h-range button+button{border-left:1px solid var(--s-line)}
+.h-range button[aria-pressed=true]{background:var(--s-ink);color:var(--s-paper)}
+.h-period{display:flex;flex-wrap:wrap;align-items:baseline;gap:3px 12px;margin:0;padding:10px 16px 0;font-size:13px;color:var(--s-ink-2)}
+.h-period b{font:700 15px/1.3 var(--s-mono)}
+.h-period small{font-size:12px}
+.h-plot{position:relative;height:clamp(220px,32vh,340px);padding:6px 4px 2px}
+.h-plot canvas{display:block;width:100%;height:100%;touch-action:pan-y}
+.h-tip{position:absolute;left:0;top:0;display:grid;gap:3px;min-width:140px;padding:8px 10px;background:#fafcfbf5;border:1px solid var(--s-ink);font:12px/1.4 var(--s-mono);pointer-events:none;box-shadow:0 8px 24px -16px #0006}
+.h-tip b{font:600 11px/1.3 var(--s-sans);color:var(--s-ink-2)}
+.h-tip span::before{content:'';display:inline-block;width:7px;height:7px;margin-right:6px;border-radius:50%;background:var(--c)}
+
+/* 보유 종목 표 */
+.h-table-wrap{overflow-x:auto}
+.h-table{width:100%;border-collapse:collapse;font:12.5px/1.45 var(--s-mono)}
+.h-table th,.h-table td{padding:10px 14px;text-align:right;white-space:nowrap;border-bottom:1px solid var(--s-line-2);font-weight:400}
+.h-table thead th{padding-top:9px;padding-bottom:9px;font:600 12px/1.3 var(--s-sans);color:var(--s-ink-2);background:var(--s-paper-2)}
+.h-table tfoot th{font-family:var(--s-sans)}
+.h-table th:first-child,.h-table td:first-child{text-align:left}
+.h-table tbody tr{cursor:pointer;transition:background .15s}
+.h-table tbody tr:hover{background:#fff}
+.h-table tfoot th,.h-table tfoot td{color:var(--s-ink-2);border-bottom:0}
+.h-name{display:grid;gap:2px;text-decoration:none}
+.h-name b{font:700 14px/1.3 var(--s-sans)}
+.h-name small{font-size:12px;color:var(--s-ink-2)}
+.h-name:hover b{color:var(--s-orange-ink)}
+.h-spark{display:block;width:120px;height:34px;margin-left:auto}
+.c-weight{min-width:120px}
+.c-weight>span:last-child{display:inline-block;min-width:44px}
+.h-bar{display:inline-block;width:60px;height:5px;margin-right:8px;vertical-align:middle;background:var(--s-line-2)}
+.h-bar i{display:block;height:100%;background:var(--s-orange)}
+.h-bar[data-over=true] i{background:var(--s-up)}
+.c-pl{display:table-cell}
+.c-pl b,.c-day b{display:block;font-weight:700}
+.c-pl small,.c-day small{display:block;font-size:12px}
+.h-table-foot{margin:0;padding:10px 16px 12px;font-size:12px;color:var(--s-ink-2);border-top:1px solid var(--s-line-2)}
+.h-empty{text-align:center!important;color:var(--s-ink-2);padding:26px!important}
+
+/* 아래 띠: 이음매가 안 보이게 간격을 칸 안쪽(padding)에 둔다. 안 보이거나 멈춤이면 움직이지 않는다. */
+.h-ticker{display:flex;align-items:center;gap:14px;height:36px;padding:0 var(--s-pad);background:var(--s-ink);color:#dfe8e3;font:12px/1 var(--s-mono);overflow:hidden}
+.h-live{color:#d9ac4c;font:600 12px/1 var(--s-sans);white-space:nowrap}
+.h-ticker-track{flex:1;min-width:0;overflow:hidden;-webkit-mask-image:linear-gradient(90deg,transparent,#000 4%,#000 96%,transparent);mask-image:linear-gradient(90deg,transparent,#000 4%,#000 96%,transparent)}
+.h-ticker-run{display:inline-flex;white-space:nowrap;animation:h-run var(--run,84s) linear infinite}
+.h-ticker-run span{padding-right:34px}
+.h-ticker[data-paused=true] .h-ticker-run,.h-ticker-track:hover .h-ticker-run{animation-play-state:paused}
+.h-ticker-run b{color:#fff;margin-right:4px}
+.h-ticker-run em{font-style:normal}
+.h-ticker-run [data-tone=up]{color:#ff7a6c}.h-ticker-run [data-tone=down]{color:#7fa6ff}.h-ticker-run [data-tone=flat]{color:inherit}
+.h-ticker-stop{appearance:none;align-self:stretch;padding:0 10px;border:0;background:none;color:#dfe8e3;font:600 12px/1 var(--s-sans);white-space:nowrap;cursor:pointer}
+.h-ticker-stop:hover{color:#fff;text-decoration:underline}
+.h-ticker-stop:focus-visible{outline-offset:-4px}
+@keyframes h-run{to{transform:translateX(-50%)}}
+@media (prefers-reduced-motion:reduce){.h-ticker-run{animation:none}.h-ticker-run [data-copy],.h-ticker-stop{display:none}}
+
+/* 상세항목 전용 규칙은 detail.css */
+.h-legend .is-band{height:8px;border-top:0;background:rgba(228,87,42,.22);border-radius:2px}
+
+@media (max-width:1240px){.h-holdings .c-spark{display:none}}
+@media (max-width:1080px){
+  .h-hero{grid-template-columns:1fr}
+  .h-holdings .h-table th,.h-holdings .h-table td{padding-left:10px;padding-right:10px}
+  .d-body{grid-template-columns:1fr}
+  .d-stats{grid-template-columns:repeat(2,minmax(0,1fr));border-left:0;border-top:1px solid var(--s-line-2)}
+}
+@media (max-width:720px){
+  main{padding:10px 10px 14px;gap:10px}
+  .h-keys{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .h-risk-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .h-risk-grid div{padding:10px 12px}
+  .h-keys div{padding:12px}
+  .h-keys div.is-key{grid-column:1/-1}
+  .h-keys div:last-child{grid-column:1/-1}
+  .h-total{padding:16px}
+  .d-grid{grid-template-columns:1fr}
+  .d-stats{grid-template-columns:1fr}
+  .h-range button{min-height:44px}
+  .h-card-head .h-range{width:100%}
+  .h-card-head .h-range button{flex:1;padding:0 6px}
+  .h-table th,.h-table td{padding:9px 10px}
+  /* 휴대폰: 한 종목을 카드 한 장으로 접는다. 수량·평단·현재가는 상세항목에서 본다.
+     이름 | 평가손익(원·%) / 하루 변화 | 평가액 / 비중 막대 */
+  .h-holdings .h-table thead{display:none}
+  .h-holdings .h-table,.h-holdings .h-table tbody,.h-holdings .h-table tfoot{display:block}
+  .h-holdings .h-table tr{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px 12px;align-items:baseline;padding:12px;border-bottom:1px solid var(--s-line-2)}
+  .h-holdings .h-table th,.h-holdings .h-table td{display:none;padding:0;border:0;text-align:left}
+  .h-holdings .h-table th:first-child{display:block;grid-area:1/1;white-space:normal}
+  .h-holdings .h-table td.c-pl{display:block;grid-area:1/2;text-align:right}
+  .h-holdings .h-table td.c-pl b{font-size:15px}
+  .h-holdings .h-table tbody td.c-day{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 6px;grid-area:2/1;font-size:12.5px;white-space:normal}
+  .h-holdings .h-table td.c-value{display:block;grid-area:2/2;text-align:right;font-size:12.5px}
+  .h-holdings .h-table td.c-weight{display:flex;align-items:center;grid-area:3/1/auto/-1;min-width:0;font-size:12.5px}
+  .h-holdings .h-table td.c-weight .h-bar{flex:1;margin:0 10px}
+  .h-holdings .h-table td.c-weight>span:last-child{min-width:0}
+  .h-holdings .h-table td[data-label]::before{content:attr(data-label);margin-right:6px;font:12px/1.4 var(--s-sans);color:var(--s-ink-2)}
+  .h-holdings .h-table td.c-weight::before{margin-right:0}
+  .h-holdings .h-table tfoot tr{grid-template-columns:1fr auto auto;border-bottom:0}
+  .h-holdings .h-table tfoot td.c-weight{grid-area:1/2}
+  .h-holdings .h-table tfoot td.c-value{grid-area:1/3;color:var(--s-ink)}
+  .h-holdings .h-table tfoot td.c-pl{display:none}
+  .h-holdings .h-table td.h-empty{display:block;grid-column:1/-1}
+}
+/* 721~900px: 표를 유지하되 덜 급한 열(수량·평단)은 상세항목으로 넘긴다 */
+@media (min-width:721px) and (max-width:900px){.h-holdings .c-units,.h-holdings .c-avg{display:none}.h-holdings .c-weight{min-width:0}.h-holdings .c-weight .h-bar{width:34px}}

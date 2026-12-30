@@ -41,6 +41,7 @@ test('command wall works on mobile and desktop and never fetches the retired bui
     await routes.getByRole('button',{name:'중기 매매 의견 연결 보기'}).click();
     assert.match(await routes.getByRole('heading').textContent(),/중기 매매 의견/);
     await role.click();
+    assert.equal(await routes.getByRole('button',{name:'중기 매매 의견 연결 보기'}).count(),1);
     await routes.getByRole('button',{name:'위험 배심 연결 보기'}).click();
     assert.match(await routes.getByRole('heading').textContent(),/위험 배심/);
     assert.equal(await routes.getByRole('heading').evaluate(n=>n===document.activeElement),true);

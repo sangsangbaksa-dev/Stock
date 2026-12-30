@@ -9,6 +9,16 @@ a{color:inherit}
 .h-skip:focus{left:8px}
 main{display:grid;gap:12px;padding:14px var(--s-pad) 18px;max-width:1520px;margin:0 auto}
 main:focus{outline:none}
+.kis-local{padding:16px 20px;border-left:3px solid var(--s-orange)}
+.kis-bar{display:flex;align-items:center;flex-wrap:wrap;gap:10px}
+.kis-bar>div{flex:1 1 260px}
+.kis-bar strong{font-size:16px}
+.kis-bar p{margin:4px 0 0;color:var(--s-mute)}
+#kis-view{overflow-x:auto}
+#kis-view table{width:100%;min-width:420px;margin-top:14px}
+#kis-view :is(th,td){text-align:right;padding:8px;border-top:1px solid var(--s-line)}
+#kis-view :is(th,td):first-child{text-align:left}
+#kis-view h3{margin:16px 0 0;font-size:20px}
 [data-tone=up]{color:var(--s-up)}[data-tone=down]{color:var(--s-down)}[data-tone=flat]{color:var(--s-ink)}
 .h-eyebrow{margin:0;font-size:12px;color:var(--s-ink-2)}
 

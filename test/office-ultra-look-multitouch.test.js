@@ -23,7 +23,8 @@ test('a second touch on the first-person canvas does not take the original look 
   const plan=page.locator('.md-at-plan');
   if(!await plan.evaluate(el=>el.open))await plan.locator('summary').tap();
   const box=await canvas.boundingBox(),pt=(x,y,id)=>({x:Math.round(box.x+box.width*x),y:Math.round(box.y+box.height*y),id});
-  const left=pt(.67,.40,21),right=pt(.70,.68,42);
+  // Use distinct, small contact IDs accepted by Chromium's touch event protocol.
+  const left=pt(.67,.40,1),right=pt(.70,.68,2);
   for(const p of [left,right])assert.equal(await canvas.evaluate((el,p)=>el.ownerDocument.elementFromPoint(p.x,p.y)===el,p),true);
   const client=await page.context().newCDPSession(page);
   const dispatch=(type,...touchPoints)=>client.send('Input.dispatchTouchEvent',{type,touchPoints});
@@ -43,7 +44,7 @@ test('a second touch on the first-person canvas does not take the original look 
   await dispatch('touchEnd');
   // A primary contact on the walking pad must not prevent a second contact from looking.
   const pad=page.getByRole('button',{name:'왼쪽 이동',exact:true}),pb=await pad.boundingBox();
-  const held={id:63,x:Math.round(pb.x+pb.width/2),y:Math.round(pb.y+pb.height/2)};
+  const held={id:3,x:Math.round(pb.x+pb.width/2),y:Math.round(pb.y+pb.height/2)};
   assert.equal(await pad.evaluate((el,p)=>el.contains(document.elementFromPoint(p.x,p.y)),held),true);
   const untilPad=await pose();
   await dispatch('touchStart',held);await dispatch('touchStart',held,right);
