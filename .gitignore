@@ -21,3 +21,6 @@ kis-credentials.json
 /desk-app/orders.json
 /desk-app/passkey.json
 auto-approve.json
+
+# App mechanic: broken copies kept before a restore
+.mechanic/

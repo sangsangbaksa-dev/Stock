@@ -116,7 +116,7 @@ export async function scanKisFixture(t,side='buy',{extraHolding=false,trigger=''
   }
   const review=trigger?{route:'urgent',riskReview:{role:'독립 위험',verdict:'allow',targetBps,origin:priceId,note:'합성 독립 확인'}}:{
     route:'debate',evidenceBasis:{priceId,independentId:'krx:opendart:'+filingId,support:'합성 근거'},
-    votes:['증거','위험'].map(voter=>({voter,action:side,origins:[priceId]}))};
+    votes:['증거','위험','반론'].map(voter=>({voter,action:side,origins:[priceId]}))};
   await put('proposal.json',{...draft,claimId,rows:draft.rows.map(r=>r.symbol!==symbol?r:{...r,targetBps,
     reason:'합성 판단',invalidate:'시세 변경',tradeCase:{horizonSessions:5,roundTripCostBps:20,grossEdgeBps:40,basis:'합성 비교'},
     ...review})});

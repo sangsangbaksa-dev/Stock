@@ -129,7 +129,7 @@ export function demoPlan(now=Date.now()){
     ],
     dilutionWatch:{status:'partial',from:null,to:checkedAt.slice(0,10),missingWeekdays:3,backfill:null,sharesSessions:4,lookbackSessions:120},
     threeStrike:{state:'watch',streak:2,scored:9,limit:3},
-    stages:['triage','pro','con','evidence','risk','counter','judge','validate'].map(k=>krxReviewRoles[k]),
+    stages:['triage','evidence','risk','counter','pro','con','judge','validate'].map(k=>krxReviewRoles[k]),
   },{now:Date.parse(checkedAt)});
 }
 
@@ -394,7 +394,7 @@ function nextStep(r,plan,verdict){
   if(r.scope&&r.quoteStale)return {tone:'warn',text:'후보 시세 재점검 · 규칙 관찰만'};
   const blocked=candidateBlock(r,plan);if(blocked)return {tone:'warn',text:blocked+' · 새 점검과 계획으로 확인'};
   if(r.scope==='paper-increase-review')return verdict&&!verdict.accountOpen?{tone:'warn',text:verdict.accountUnseen?'확인 안 된 계좌 장치를 확인한 뒤 검토':'계좌 전체 차단이 풀린 뒤 검토'}
-    :plan.route==='urgent'?{tone:'go',text:'긴급 위험 검토'}:{tone:'go',text:'토론·배심 뒤 위험 배심 동의와 운영자 확인(kr:approve-scale)'};
+    :plan.route==='urgent'?{tone:'go',text:'긴급 위험 검토'}:{tone:'go',text:'배심 3명 전원 동의와 운영자 확인(kr:approve-scale)'};
   if(r.scope==='reduce-only')return {tone:'warn',text:plan.route==='urgent'?'긴급 위험 검토 뒤 비용 검산':'줄이는 쪽만 토론한 뒤 비용 검산'};
   if(r.route==='urgent')return {tone:'warn',text:'긴급 검토권과 시작 기록(kr:start) 필요'};
   if(r.route==='debate')return {tone:'warn',text:'검토 계획 확인 필요'};

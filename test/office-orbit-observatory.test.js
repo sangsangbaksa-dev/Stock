@@ -91,7 +91,8 @@ test('3D inspection changes the rendered camera without fabricating activity; no
 
 test('orbit cables use real role names and never imply research is run automatically',()=>{
   const pairs=scene.wires.map(e=>e.from+'>'+e.to);
-  assert.ok(pairs.includes('triage>pro'));
+  for(const juror of ['evidence','risk','counter'])assert.ok(pairs.includes('triage>'+juror));
+  assert.ok(!pairs.includes('triage>pro'));
   assert.ok(pairs.includes('risk>judge'));
   assert.ok(!pairs.some(pair=>/scenario|news|outcome|strategy/.test(pair)));
   for(const {from,to,samples} of scene.wires){

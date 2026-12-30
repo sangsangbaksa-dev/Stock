@@ -77,7 +77,7 @@ test('portfolio file import rejects the future fill and keeps the last accepted 
 test('result verdicts and wrapped ledger dates reject JS calendar rollover',()=>{
   const symbol='900001',when='2026-11-31T09:32:00+09:00',quote='2026-11-31T09:30:00+09:00';
   const row={symbol,route:'debate',currentBps:0,targetBps:100,quoteAt:quote,sector:'가상',reason:'synthetic hypothesis',invalidate:'synthetic invalidation',
-    tradeCase:{horizonSessions:5,basis:'synthetic evidence',roundTripCostBps:30,grossEdgeBps:40},votes:['증거','위험'].map(voter=>({voter,action:'buy',origins:['krx:price:'+symbol]}))};
+    tradeCase:{horizonSessions:5,basis:'synthetic evidence',roundTripCostBps:30,grossEdgeBps:40},votes:['증거','위험','반론'].map(voter=>({voter,action:'buy',origins:['krx:price:'+symbol]}))};
   const raw={version:1,market:'KRX',reviewPolicy:4,state:'complete',checkedAt:when,rows:[row]},now=Date.parse('2026-12-01T00:33:00Z');
   const read=x=>parseFlowImport(x,{now});
   assert.throws(()=>read(raw),/점검 시각/);

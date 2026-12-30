@@ -8,7 +8,7 @@ const at='2026-12-04T09:32:00+09:00';
 const row=(symbol,sector,currentBps,targetBps,extra={})=>({symbol,sector,currentBps,
   ...(targetBps===undefined?{route:'skip'}:{targetBps,route:'debate'}),quoteAt:'2026-12-04T09:30:00+09:00',
   reason:'검증된 근거',invalidate:'새 자료 확인',tradeCase:{basis:'증거',horizonSessions:7,roundTripCostBps:20,grossEdgeBps:40},
-  votes:['증거','위험'].map(voter=>({voter,action:targetBps>currentBps?'buy':'sell',origins:[priceOrigin(symbol)]})),...extra});
+  votes:['증거','위험','반론'].map(voter=>({voter,action:targetBps>currentBps?'buy':'sell',origins:[priceOrigin(symbol)]})),...extra});
 const check=rows=>validateKrxTargets(rows,at,'complete',krxReviewPolicy);
 
 test('normalized label aliases cannot bypass the 30% sector cap',()=>{

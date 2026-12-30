@@ -65,7 +65,7 @@ const stamp='2026-12-03T09:32:00+09:00';
 const base={symbol:'0061P0',route:'debate',currentBps:0,quoteAt:'2026-12-03T09:30:00+09:00',
   sector:'철강',reason:'확인',invalidate:'조건',
   tradeCase:{horizonSessions:5,basis:'사전 추정 근거',roundTripCostBps:30,grossEdgeBps:40},
-  votes:['증거','위험'].map(voter=>({voter,action:'buy',origins:['krx:price:0061p0']}))};
+  votes:['증거','위험','반론'].map(voter=>({voter,action:'buy',origins:['krx:price:0061p0']}))};
 const result=rows=>({version:1,market:'KRX',reviewPolicy:4,state:'complete',checkedAt:stamp,rows});
 test('Korean result honours market, evidence, whole portfolio and 30% caps',()=>{
   assert.equal(desktopState(result([{...base,targetBps:3000}])).market,'KRX');

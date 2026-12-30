@@ -12,7 +12,7 @@ const plan=(extra={})=>({version:1,kind:'krx-agent-review-plan',market:'KRX',mod
   route:'ordinary',reason:null,checkedAt:'2026-12-10T02:00:00Z',preparedAt:'2026-12-10T02:05:00Z',
   checkedHoldings:3,expectedHoldings:3,maxDebates:1,threeStrike:{state:'normal',streak:0,scored:4,limit:3},
   candidates:[{symbol:'005930',scope:'paper-increase-review',postEvent:'clear',paperChangeProof:'pinned-pair',dilution:{status:'clear'}}],
-  stages:[{name:'debate-triage',label:'일반 토론 선별',model:'Opus',effort:'high'}],...extra});
+  stages:[{name:'debate-triage',label:'일반 후보 선별',model:'Opus',effort:'high'}],...extra});
 // 고점 100에서 days일 동안 평가액이 움직인 기록(30분 간격 대신 하루 한 점)
 const history=values=>values.map((v,i)=>({t:['2026-12-04','2026-12-07','2026-12-08','2026-12-09'].slice(-values.length)[i]+'T06:30:00.000Z',v}));
 const historical=values=>values.map((v,i)=>({t:new Date(Date.parse('2026-12-01T06:30:00Z')+i*86400000).toISOString(),v}));

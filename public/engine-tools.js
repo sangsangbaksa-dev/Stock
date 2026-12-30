@@ -14,13 +14,13 @@ export const replayKind='market-desk-office-replay';
 export const replayKey='market-desk:engine-replay';
 
 // ── 검토 흐름 ───────────────────────────────────────────────
-// 일반 경로는 선별→찬반 토론→배심 3명→최종→검산, 긴급은 독립 위험 하나→최종→검산.
+// 일반 경로는 선별→상시 배심 3명→최종→검산(의견이 갈리면 토론 기록만 남기고 유지), 긴급은 독립 위험 하나→최종→검산.
 export const FLOW=Object.freeze([
   {stage:'입력',ids:['session','scheduled-normal','scheduled-urgent']},
   {stage:'총괄',ids:['krx-review-coordinator']},
-  {stage:'선별',ids:['debate-triage','krx-midterm-analyst']},
-  {stage:'토론',ids:['krx-debate-pro','krx-debate-con']},
+  {stage:'선별',ids:['debate-triage']},
   {stage:'배심',ids:['evidence-juror','risk-juror','countercase-juror']},
+  {stage:'토론',ids:['krx-midterm-analyst','krx-debate-pro','krx-debate-con']},
   {stage:'긴급',ids:['krx-urgent-risk']},
   {stage:'판정',ids:['final-judge']},
   {stage:'검산',ids:['kr:validate']},

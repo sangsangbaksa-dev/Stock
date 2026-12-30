@@ -9,6 +9,8 @@
     "stock:desk": "node scripts/stock-desk.mjs --app",
     "stock:viewer": "node scripts/stock-viewer.mjs",
     "test": "node --test",
+    "mechanic": "node scripts/app-mechanic.mjs",
+    "stock:band-study": "node scripts/rebalance-band-study.mjs",
     "kr:universe": "node scripts/krx-check.mjs universe",
     "kr:check": "node scripts/krx-check.mjs check",
     "kr:validate": "node scripts/desktop-check.mjs --validate",

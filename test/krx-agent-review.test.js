@@ -29,7 +29,7 @@ test('coordinator planning is not a claim, model run, or trading decision',()=>{
   assert.equal(result.claimReserved,false);
   assert.equal(result.noLiveOrders,true);
   assert.deepEqual(result.stages.map(s=>s.name),
-    ['debate-triage','krx-midterm-analyst','krx-debate-pro','krx-debate-con','evidence-juror','risk-juror','countercase-juror','final-judge','kr:validate']);
+    ['debate-triage','evidence-juror','risk-juror','countercase-juror','krx-midterm-analyst','krx-debate-pro','krx-debate-con','final-judge','kr:validate']);
   assert.equal(result.optionalAfterValidation.name,'closing-reporter');
   assert.equal(result.optionalStrategyAfterValidation.name,'krx-strategy-analyst');
   assert.equal(result.optionalStrategyAfterValidation.model,'Fable');
@@ -105,6 +105,12 @@ test('role instructions and checked-in model defaults match the plan',async()=>{
     const identifier=model==='Fable'?'claude-fable-5-2':model.toLowerCase();
     assert.match(md,new RegExp('^model: '+identifier+'$','m'));
     assert.match(md,new RegExp('^effort: '+effort,'m'));
+  }
+  // 상시 배심 3명은 토론과 서로의 의견을 보지 않는다.
+  for(const k of ['evidence','risk','counter']){
+    const md=await readFile(new URL('../.claude/agents/'+krxReviewRoles[k].name+'.md',import.meta.url),'utf8');
+    assert.match(md,/^tools: Read$/m);
+    assert.match(md,/상시 배심 3명 중 하나.*다른 배심의 기록과 토론은 열지 않는다/);
   }
 });
 

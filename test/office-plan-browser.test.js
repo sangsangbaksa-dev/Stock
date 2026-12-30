@@ -31,7 +31,7 @@ test('2D atlas shares real role/replay state and never starts the GPU for a plan
       await button.focus();await page.clock.runFor(1200);assert.ok(await button.evaluate(n=>n===document.activeElement));
       await page.locator('#office-demo').click();await page.clock.runFor(5400);
       await atlas.getByRole('button',{name:'2층',exact:true}).click();
-      assert.match(await atlas.locator('.md-plan-handoff').textContent(),/심층 검토 총괄 → 2층 일반 토론 선별/);
+      assert.match(await atlas.locator('.md-plan-handoff').textContent(),/심층 검토 총괄 → 2층 일반 후보 선별/);
       assert.ok(await atlas.locator('.md-plan-wire').isVisible());
       assert.equal(await atlas.locator('.md-plan-source').textContent(),'모의 데모 · 실제 데이터 아님');
       assert.ok(!requests.some(f=>/\.glb$|^api\//.test(f)),'no 3D asset, data fetch or model call on public atlas');

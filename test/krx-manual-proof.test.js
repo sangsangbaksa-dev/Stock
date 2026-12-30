@@ -19,7 +19,7 @@ const pinned=()=>pinKrxIndependentEvidence(rawRows,[snapshot],checkedAt);
 const packet={daily:[quietDaily(symbol)],universe:{dates:{KOSPI:day}},entryEligibility:{[symbol]:{policy:krxEntryPolicy,market:'KOSPI',group:'ST',day,block:null}},draft:{checkedAt,rows:rawRows},priceEvidenceIds:{[symbol]:priceId},independentEvidence:pinned()};
 const raw=JSON.stringify(packet);
 const receipt={claimId,packetHash:createHash('sha256').update(raw).digest('hex'),claimedSymbols:[symbol]};
-const votes=['증거','위험'].map(voter=>({voter,action:'buy',origins:[priceId]}));
+const votes=['증거','위험','반론'].map(voter=>({voter,action:'buy',origins:[priceId]}));
 const changed={...rawRows[0],route:'debate',targetBps:900,votes,
   evidenceBasis:{priceId,independentId,support:'공시의 확인 사항을 시세와 별도로 확인'}};
 const result={checkedAt,rows:[changed]};
@@ -50,9 +50,16 @@ test('ordinary upsize cannot pass on risk hold or exceed a separately pinned loc
     {checkedAt,rows:[{...changed,targetBps:850}]},
   ]) await assert.rejects(checkKrxScaleApprovals('/local',fake,receipt,now,async()=>proof),/범위를 벗어났거나/);
   const riskHold={checkedAt,rows:[{...changed,votes:[
-    votes[0],{voter:'반론',action:'buy',origins:[priceId]},{...votes[1],action:'hold'},
+    votes[0],votes[2],{...votes[1],action:'hold'},
   ]}]};
   await assert.rejects(checkKrxScaleApprovals('/local',riskHold,receipt,now,async()=>proof),/위험 의견이 유지/);
+  // 위험 배심이 동의해도 한 명이라도 유지·반대·미응답이면 확대하지 않는다.
+  for(const split of [[votes[0],votes[1]],[votes[1],votes[2]],[votes[0],votes[1],{...votes[2],action:'hold'}],
+    [{...votes[0],action:'sell'},votes[1],votes[2]]]) {
+    await assert.rejects(checkKrxScaleApprovals('/local',{checkedAt,rows:[{...changed,votes:split}]},receipt,now,async()=>proof),/세 배심/);
+  }
+  // 축소는 전원 일치를 요구하지 않는다.
+  await checkKrxScaleApprovals('/local',{checkedAt,rows:[{...changed,targetBps:changed.currentBps-1,votes:[votes[0],votes[1]].map(v=>({...v,action:'sell'}))}]},receipt,now,async()=>null);
   await assert.rejects(checkKrxScaleApprovals('/local',result,receipt,now,async()=>({...proof,packetHash:'b'.repeat(64)})),/범위를 벗어났거나/);
   await assert.rejects(checkKrxScaleApprovals('/local',result,receipt,new Date(day+'T01:07:00Z'),async()=>proof),/범위를 벗어났거나/);
   assert.throws(()=>prepareKrxScaleApproval(raw,{...requested,maxTargetBps:3001},receipt,now),/30% 이하/);

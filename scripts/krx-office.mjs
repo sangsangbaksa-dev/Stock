@@ -26,7 +26,7 @@ const assets=new Map([
   ['/office-orbit.js',['office-orbit.js',js]],['/office-orbit.css',['office-orbit.css',css]],
   ['/office-scene.css',['office-scene.css',css]],['/krx-review-roles.js',['krx-review-roles.js',js]],
   ['/office-command-wall.css',['office-command-wall.css',css]],['/office-command-wall.js',['office-command-wall.js',js]],
-  ['/assets/icons/clawd.webp',['assets/icons/clawd.webp','image/webp']],['/favicon.svg',['favicon.svg','image/svg+xml']],
+  ['/assets/icons/clawd.webp',['assets/icons/clawd.webp','image/webp']],['/favicon.svg',['favicon.svg','image/svg+xml']],['/mechanic.js',['mechanic.js',js]],
   ['/mobile.js',['mobile.js',js]],['/agents-state.js',['agents-state.js',js]],
 ]);
 const csp="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; "+

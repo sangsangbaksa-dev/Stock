@@ -10,7 +10,7 @@ const driver=process.env.MARKET_DESK_PLAYWRIGHT_MODULE;
 const origin='https://office.test',model='/office-blender-model.json';
 const people=['/office-makehuman.js','/office-makehuman-people.json'];
 const staticFiles=new Set(['/office.html','/office.css','/office-scene.css','/office-chat.css','/office-terminal.css','/office-research-stack.css','/office-orbit.css','/ds.css','/mobile.css',
-  '/office-command-wall.css','/office-command-wall.js','/assets/icons/clawd.webp','/favicon.svg',
+  '/office-command-wall.css','/office-command-wall.js','/assets/icons/clawd.webp','/favicon.svg','/mechanic.js',
   '/office.js','/office-scene.js','/office-state.js','/office-plan.js','/office-terminal.js','/office-chat.js','/krx-review-roles.js',
   '/office-blender.js','/office-blender-gpu.js','/office-ambience.js',model,...people]);
 const previewFiles=['/office-blender.js','/office-blender-gpu.js','/office-ambience.js',model];

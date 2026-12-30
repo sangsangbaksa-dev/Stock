@@ -6,7 +6,7 @@ import {fileURLToPath,pathToFileURL} from 'node:url';
 // In particular, never publish .env, .market-desk, API handlers, operational JSON exports,
 // credentials, broker files, snapshots, or an automatic directory dump.
 const assets=[
-  'account.css','app.js','commands.css','comparison.js','competition.js','desktop-file-import.js','desktop.js',
+  'mechanic.js','account.css','app.js','commands.css','comparison.js','competition.js','desktop-file-import.js','desktop.js',
   'flow-krx.css','flow-legacy.js','flow-observation.js','flow-records-panel.js','flow.js',
   'guide.css','guide.html','guide.js','index.html','krx-auto-readiness.js','krx-budget-receipt.js',
   'krx-budget.js','krx-coverage.js','krx-dispatch-record.js','krx-health.js','krx-holding-sweep-record.js','krx-industry.js',
@@ -77,6 +77,9 @@ function transform(file,value){
       "async function refresh(){\n  server={mode:'setup',market:'KRX'};\n  render();\n}");
     // No production-origin legacy cleanup or storage reads on this mirror.
     value=unique(value,'getStorage:()=>window.localStorage','getStorage:()=>({removeItem(){}})');
+  }else if(file==='mechanic.js'){
+    // 미러는 저장소를 쓰지 않는다. 자동으로 다시 열지 않고 안내 막대만 띄운다.
+    value=unique(value,'try{return window.sessionStorage;}catch(e){return null;}','return null;');
   }else if(file==='navigation.js'){
     // Pages project paths share an origin: do not run production-origin cleanup.
     value=unique(value,'removeLegacy(()=>win.localStorage)','removeLegacy(()=>({removeItem(){}}))');

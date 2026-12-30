@@ -37,15 +37,16 @@ test('command wall works on mobile and desktop and never fetches the retired bui
     assert.equal(await role.getAttribute('aria-pressed'),'true');
     assert.match(await wall.locator('.cw-focus').textContent(),/가장 강한 반론/);
     const routes=wall.getByRole('region',{name:'선택 역할의 구조상 연결'});
-    assert.match(await routes.textContent(),/받는 곳 2.*중기 매매 의견.*일반 토론 선별.*보내는 곳 2.*위험 배심.*반론 배심/);
+    assert.match(await routes.textContent(),/받는 곳 1.*중기 매매 의견.*보내는 곳 0/);
     await routes.getByRole('button',{name:'중기 매매 의견 연결 보기'}).click();
     assert.match(await routes.getByRole('heading').textContent(),/중기 매매 의견/);
     await role.click();
     assert.equal(await routes.getByRole('button',{name:'중기 매매 의견 연결 보기'}).count(),1);
-    await routes.getByRole('button',{name:'위험 배심 연결 보기'}).click();
-    assert.match(await routes.getByRole('heading').textContent(),/위험 배심/);
+    await routes.getByRole('button',{name:'중기 매매 의견 연결 보기'}).click();
+    await routes.getByRole('button',{name:'반론 배심 연결 보기'}).click();
+    assert.match(await routes.getByRole('heading').textContent(),/반론 배심/);
     assert.equal(await routes.getByRole('heading').evaluate(n=>n===document.activeElement),true);
-    assert.equal(await wall.locator('[data-key="risk"] .cw-role').getAttribute('aria-pressed'),'true');
+    assert.equal(await wall.locator('[data-key="counter"] .cw-role').getAttribute('aria-pressed'),'true');
     await wall.locator('[data-key="news"] .cw-role').click();
     assert.equal(await routes.getByRole('button').count(),0);
     assert.equal(await routes.getByText('표시된 역할 간 경로 없음').count(),2);
@@ -84,7 +85,7 @@ test('local wall shows verified hook metadata, never sample data, and clears act
   const wall=page.locator('#office-command-wall');
   await wall.getByText('로컬 작업 신호 · 읽기 전용',{exact:true}).waitFor();
   await wall.getByText('수신 확인',{exact:true}).waitFor();
-  assert.match(await wall.locator('.cw-log').textContent(),/일반 토론 선별.*작업 신호/);
+  assert.match(await wall.locator('.cw-log').textContent(),/일반 후보 선별.*작업 신호/);
   await page.clock.setFixedTime(freshAt+91_000);
   const resumed=await page.evaluate(()=>{
     document.dispatchEvent(new Event('visibilitychange'));
@@ -95,11 +96,11 @@ test('local wall shows verified hook metadata, never sample data, and clears act
   await wall.getByText('수신 확인',{exact:true}).waitFor({timeout:9000});
   old=true;
   await wall.getByText('오래된 기록',{exact:true}).waitFor({timeout:9000});
-  assert.match(await wall.locator('.cw-log').textContent(),/일반 토론 선별/);
+  assert.match(await wall.locator('.cw-log').textContent(),/일반 후보 선별/);
   assert.doesNotMatch(await wall.textContent(),/DO NOT RENDER|데모 화면/);
   assert.equal(await wall.getByRole('button',{name:'다음 단계'}).count(),0);
   assert.equal(await wall.locator('form,input,textarea').count(),0);
   offline=true;
   await wall.getByText('로컬 작업 신호 · 연결 없음',{exact:true}).waitFor({timeout:9000});
-  assert.doesNotMatch(await wall.locator('.cw-log').textContent(),/일반 토론 선별/);
+  assert.doesNotMatch(await wall.locator('.cw-log').textContent(),/일반 후보 선별/);
 });

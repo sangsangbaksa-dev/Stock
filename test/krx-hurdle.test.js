@@ -46,7 +46,7 @@ test('불러온 한국장 결과의 변경안만 비용 문턱 원장으로 이�
   const row={symbol:'0061P0',route:'debate',currentBps:0,targetBps:100,quoteAt:'2026-12-03T09:30:00+09:00',
     sector:'철강',reason:'확인',invalidate:'조건',
     tradeCase:{horizonSessions:5,basis:'사전 추정 근거',roundTripCostBps:30,grossEdgeBps:52},
-    votes:['증거','위험'].map(voter=>({voter,action:'buy',origins:['krx:price:0061p0']}))};
+    votes:['증거','위험','반론'].map(voter=>({voter,action:'buy',origins:['krx:price:0061p0']}))};
   const hold={symbol:'005930',route:'skip',currentBps:500,sector:'반도체'};
   const state=desktopState({version:1,market:'KRX',reviewPolicy:4,state:'complete',checkedAt:'2026-12-03T09:32:00+09:00',rows:[row,hold]});
   const ledger=hurdleLedger(state.snapshot.publication.routing);

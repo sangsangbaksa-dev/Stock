@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {advance,emptyBook,targets,summary,initialCash} from '../lib/stock-paper.js';
+import {advance,emptyBook,targets,summary,initialCash,rebalanceBandBps} from '../lib/stock-paper.js';
 import {paperProjection} from '../lib/stock-paper-projection.js';
 import {previousHistorySession,recentHistoryDates} from '../lib/krx-history-window.js';
 import {seoulDay} from '../lib/krx-universe.js';
@@ -44,4 +44,16 @@ test('existing Stock basket ranks by market cap and limits sector concentration'
   assert.equal(Object.keys(selected).length,10);
   assert.equal(selected['000001'],undefined);
   assert.equal(selected['000005'],800);
+});
+test('a held target is rebalanced only after it drifts by the band; exits ignore the band',()=>{
+  assert.equal(rebalanceBandBps,100);
+  const two={'005930':{price:100000},'000270':{price:100000}},book={...emptyBook(),cash:initialCash-7_600_000,
+    units:{'005930':36,'000270':40},at:first};
+  // 36주는 목표 8%에서 0.8%p 모자란다: 그대로 둔다.
+  assert.deepEqual(advance(book,{'005930':800,'000270':800},two,second).pending,{});
+  const wide={...book,cash:book.cash+200_000,units:{'005930':34,'000270':40}};
+  assert.deepEqual(advance(wide,{'005930':800,'000270':800},two,second).pending,{'005930':6});
+  // 바스켓에서 빠진 종목은 비중이 작아도 전량 정리 대상이다.
+  const small={...book,cash:initialCash-300_000,units:{'005930':3}};
+  assert.deepEqual(advance(small,{'000270':800},two,second).pending,{'005930':-3,'000270':40});
 });

@@ -49,10 +49,10 @@ test('midterm Fable opinion sits in the ordinary flow but never votes or reaches
   const coordinator=read('.claude/agents/krx-review-coordinator.md');
   assert.ok(coordinator.match(/^tools: Agent\(([^)]+)\)/m)[1].split(', ').includes(role.name));
   assert.ok(read('public/market-desk-guide.md').includes(role.name));
-  assert.ok(krxReviewTeamGroups.find(g=>g.label.startsWith('일반 심층')).roles.includes(role));
+  assert.ok(krxReviewTeamGroups.find(g=>g.label.startsWith('의견 갈릴 때만')).roles.includes(role));
   assert.equal(stationById.get(role.name).model,'Fable');
   const {juryRoles}=await import('../public/trade-case.js');
   assert.ok(!juryRoles.includes('중기'));
   const {FLOW}=await import('../public/engine-tools.js');
-  assert.ok(FLOW.find(c=>c.stage==='선별').ids.includes(role.name));
+  assert.ok(FLOW.find(c=>c.stage==='토론').ids.includes(role.name));
 });

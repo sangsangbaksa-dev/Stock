@@ -88,7 +88,7 @@ test('real claim and validation CLI require installed cash, fresh evidence, cost
   const target={...p.draft.rows[0],route:'debate',targetBps:500,reason:'검증된 모의 근거',
     invalidate:'완료 시세 재검증',tradeCase:{horizonSessions:5,roundTripCostBps:20,grossEdgeBps:40,basis:'사전 비교'},
     evidenceBasis:{priceId:priceOrigin(symbol),independentId,support:'공시에 기재된 모의 평가 근거'},
-    votes:['증거','위험'].map(voter=>({voter,action:'buy',origins:[priceOrigin(symbol)]}))};
+    votes:['증거','위험','반론'].map(voter=>({voter,action:'buy',origins:[priceOrigin(symbol)]}))};
   const result={...p.draft,rows:[target]};
   await mkdir(scope);
   await put(join(scope,day+'-usage.json'),usage);
@@ -194,7 +194,7 @@ test('paper liquidation is not an account update; fresh confirmed cash can re-en
       tradeCase:{horizonSessions:5,roundTripCostBps:20,grossEdgeBps:40,basis:'합성 비교'},
       ...(urgent?{riskReview:{role:'독립 위험',verdict:'allow',origin,targetBps,note:'모의 자료'}}:{
         evidenceBasis:{priceId:origin,independentId,support:'합성 독립 자료'},
-        votes:['증거','위험'].map(voter=>({voter,action:currentBps?'sell':'buy',origins:[origin]}))})};
+        votes:['증거','위험','반론'].map(voter=>({voter,action:currentBps?'sell':'buy',origins:[origin]}))})};
     const raw=JSON.stringify(p);await writeFile(input,raw);
     await put(join(scope,date+'-usage.json'),{...usage,checkedAt:check});
     return {p,decision,raw,fictional};

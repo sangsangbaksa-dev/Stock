@@ -12,7 +12,7 @@ test('KRX graph keeps ordinary/urgent Claude and rules-only lanes separate from 
   assert.deepEqual(krxFlowRoutes.watch,['watch']);
   assert.deepEqual(krxFlowRoutes.rules,['rules','rulesDoc']);
   assert.deepEqual(krxFlowRoutes.reserve,['reserve']);
-  assert.deepEqual(krxFlowRoutes.manual,[['triage','debate','jury'],['risk']]);
+  assert.deepEqual(krxFlowRoutes.manual,[['triage','jury','debate'],['risk']]);
   assert.deepEqual(krxFlowRoutes.decision,[['fable'],['hold']]);
   assert.deepEqual(krxFlowRoutes.final,['validate']);
   assert.deepEqual(krxFlowRoutes.outcomes,[['saved'],['rejected']]);
@@ -43,7 +43,7 @@ test('KRX graph keeps ordinary/urgent Claude and rules-only lanes separate from 
   assert.match(krxFlowNodes.gate.detail,/누락되거나.*모델을 호출하지 않습니다/);
   assert.match(krxFlowNodes.gate.detail,/이상급등·위험 경보.*당일 위험 상태를 확인하지 못한.*신규 편입·확대를 보류/);
   assert.match(krxFlowNodes.gate.detail,/기존 보유를 감시 대상에서 제외하지 않으며, 모의 축소는 별도로 검토/);
-  assert.equal(krxFlowNodes.triage.summary,'토론 후보 0~'+maxKrxDebates+'종목');
+  assert.equal(krxFlowNodes.triage.summary,'검토 후보 0~'+maxKrxDebates+'종목');
   assert.match(krxFlowNodes.triage.detail,/후보가 0종목이면 토론·배심과 후속 모델 호출을 생략/);
   assert.match(krxFlowNodes.opus.detail,/토론·배심은 생략.*같은 신호를 일반 경로로 넘기지 않습니다/);
   assert.match(krxFlowNodes.risk.detail,/최대 한 종목을 독립 경로.*일반 경로로 넘기지 않습니다/);
@@ -60,6 +60,11 @@ test('network wires make branching, merges and conditional cross-links explicit'
   assert.deepEqual(targets('opus'),['watch','rules']);
   assert.deepEqual(targets('risk'),['fable','hold']);
   assert.deepEqual(starts('report'),['saved']);
+  // 상시 배심이 토론보다 먼저이고, 토론은 최종 판단으로 가지 못한다.
+  assert.deepEqual(starts('jury'),['triage']);
+  assert.deepEqual(targets('jury'),['fable','debate']);
+  assert.deepEqual(targets('debate'),['hold']);
+  assert.match(krxFlowNodes.jury.detail,/확대는 3명 모두, 축소는 2명 이상/);
   assert.equal(krxFlowLinks.find(([from,to])=>from==='opus'&&to==='rules')[3],true);
   assert.equal(krxFlowLinks.find(([from,to])=>from==='saved'&&to==='report')[3],true);
   const pairs=new Set();
@@ -79,7 +84,7 @@ test('network wires make branching, merges and conditional cross-links explicit'
 
 test('portrait decision arrows enter their named receiving ports and optional paths are conditional',()=>{
   const paths={
-    'jury:fable':'M 246 403 L 110 403',
+    'jury:debate':'M 292 349 L 292 374',
     'risk:fable':'M 58 275 L 58 374',
     'hold:validate':'M 175 349 L 175 436',
   };
