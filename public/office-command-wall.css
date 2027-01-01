@@ -86,3 +86,19 @@
 .cw-neighbor:hover{border-color:var(--cw-brass)}
 .cw-no-route{color:var(--cw-soft);font-size:12px}
 @media(max-width:640px){.cw-route-detail{grid-template-columns:1fr;gap:8px}}
+
+/* 옥상: 장식 그림. 회전 멈춤 버튼과 동작 줄이기 설정을 함께 따른다. */
+.cw-roof{margin:14px 0 0}
+.cw-roof svg{display:block;width:100%;height:clamp(112px,15vw,200px);background:linear-gradient(#0c151b,#1b2c33);border:1px solid var(--cw-line);border-radius:12px 12px 0 0}
+.cw-roof figcaption{padding:8px 2px 0;font-size:13px;font-weight:650;word-break:keep-all}
+.cw-roof figcaption span{color:var(--cw-soft);font-size:12px;font-weight:400;display:inline-block}
+.cw-roof-window{fill:#d9a766}.cw-roof-wire{fill:none;stroke:#5d7370;stroke-width:1.2}.cw-roof-bulb{fill:#ffd79a}
+.cw-roof-prop{fill:#22343a;stroke:#5d7370;stroke-width:2}.cw-roof-lamp{fill:#f08a6a}
+.cw-roof-sign{fill:#ffc98a;font:700 21px ui-monospace,SFMono-Regular,Consolas,monospace;letter-spacing:.18em}
+.cw-roof-gear{fill:#33484b;stroke:#b9cbc3;stroke-width:2}.cw-roof-glow{fill:none;stroke:var(--cw-mint);stroke-width:4;stroke-linecap:round}
+.cw-roof-curl{fill:none;stroke:#241a15;stroke-width:2.4;stroke-linecap:round}
+.cw-roof-pal{animation:cw-roof-bob 1.2s ease-in-out infinite}
+.cw-roof-pal-2,.cw-roof-pal-4{animation-delay:-.6s}.cw-roof-pal-5{animation-duration:.8s}
+@keyframes cw-roof-bob{50%{transform:translateY(-5px)}}
+.cw-main:has(.cw-motion[aria-pressed=false]) .cw-roof-pal{animation:none}
+@media(prefers-reduced-motion:reduce){.cw-roof-pal{animation:none}}

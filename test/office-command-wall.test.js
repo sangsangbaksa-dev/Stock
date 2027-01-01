@@ -28,3 +28,13 @@ test('the old office URL is rewritten before filesystem and the standalone wall 
     assert.doesNotMatch(source,/view=stack|>3D 사무실/);
   }
 });
+
+test('the rooftop shows exactly five decorative pals and obeys the motion control',async()=>{
+  const read=path=>readFile(new URL('../'+path,import.meta.url),'utf8');
+  const html=await read('public/command-center.html'),css=await read('public/office-command-wall.css');
+  const roof=html.match(/<figure class="cw-roof">[\s\S]*?<\/figure>/)?.[0]??'';
+  assert.equal(roof.match(/class="cw-roof-pal /g)?.length,5);
+  assert.match(roof,/5마리/);assert.match(roof,/실제 작업 신호가 아닙니다/);
+  assert.match(css,/:has\(\.cw-motion\[aria-pressed=false\]\) \.cw-roof-pal\{animation:none\}/);
+  assert.match(css,/prefers-reduced-motion:reduce\)\{\.cw-roof-pal\{animation:none\}/);
+});
